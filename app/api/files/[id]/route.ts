@@ -1,5 +1,5 @@
 /**
- * Shows an uploaded file (PO, tax invoice, supplier bill, job file) to people allowed to see it.
+ * Shows an uploaded file (PO, tax invoice, supplier bill, job file, website attachment) to people allowed to see it.
  * The file is streamed from private Blob storage; the storage link never reaches the browser.
  */
 import { get } from "@vercel/blob";
@@ -24,7 +24,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/files/[id]">
   if (!f) return new Response("This file could not be found.", { status: 404 });
   // POs and tax invoices show sale prices; supplier bills show stock costs.
   const allowed =
-    f.kind === "JOB" ? can(me, "planning.view") : f.kind === "BILL" ? can(me, "inventory.view") && can(me, "money.stock_costs") : can(me, "orders.view") && can(me, "money.sale_prices");
+    f.kind === "WEBSITE" ? can(me, "crm.view") : f.kind === "JOB" ? can(me, "planning.view") : f.kind === "BILL" ? can(me, "inventory.view") && can(me, "money.stock_costs") : can(me, "orders.view") && can(me, "money.sale_prices");
   if (!allowed) return new Response("You don't have access to this document. Ask your admin if you need it.", { status: 403 });
   if (!blobConfigured()) return new Response("File storage isn't set up on this copy of the app.", { status: 503 });
 

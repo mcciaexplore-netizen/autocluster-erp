@@ -20,6 +20,8 @@ export function proxy(request: NextRequest) {
 
   // Vercel Cron: no cookies; the route itself refuses anyone without the cron secret.
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
+  // The website's server (signed requests) and Razorpay (signed webhooks): each route checks its own signature.
+  if (pathname.startsWith("/api/public/") || pathname.startsWith("/api/webhooks/")) return NextResponse.next();
 
   if (authEnabled()) {
     const passedGate = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, Date.now());

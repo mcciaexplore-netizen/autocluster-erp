@@ -127,6 +127,19 @@ node scripts/embed-fonts.mjs   # only if you change the PDF fonts in assets/font
 
 ---
 
+## The AutoCluster website (back office in the ERP)
+
+The website keeps its public pages, forms and booking calendar; every record lives in the ERP. Its server calls the ERP at `/api/public/v1/...`, and only it can: each request is signed with a shared secret (`lib/public-api/signing.ts`), refused if older than 5 minutes or seen before, limited per visitor connection, and every create call carries a request key so a double-submitted form makes one record. See `WEBSITE-BACKOFFICE-MAP.md` for what moved where.
+
+- **Connection settings (ERP):** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (the website has the same two as `ERP_API_KEY_ID` / `ERP_API_SECRET`, plus `ERP_API_URL`). GST lookup: `GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`.
+- **Which ERP the website talks to:** the website's **test copy** talks to the ERP **Preview** copy, reset with `DEMO_COMPANY=acdri`, so the live ERP demo stays generic. The **live website** connects later to a real ERP copy with demo mode off (`DEMO_MODE` not `true`); that copy isn't built yet.
+- **Endpoints so far:** `GET /ping` (connection check), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage).
+- **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
+
+  ```zsh
+  npm run website:import -- ~/path/to/website/.data --csv ~/Downloads/google-form.csv --dry-run
+  ```
+
 ## Deployment (Vercel + Neon)
 
 ### 1. Neon database

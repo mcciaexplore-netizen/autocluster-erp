@@ -1,6 +1,6 @@
 # Website back office → ERP: map
 
-Phase 1 of `ERPONE-WEBSITE-BACKOFFICE-PROMPT.md`. What the Auto-Cluster website does today, and where each part goes in the ERP. Nothing is built yet.
+Phase 1 of `ERPONE-WEBSITE-BACKOFFICE-PROMPT.md`. What the Auto-Cluster website does today, and where each part goes in the ERP. The decisions were confirmed on 2 Dec 2026 (section 11).
 
 **Which website code this maps:** branch `feature/responsive-and-badge-cleanup` (latest commit d3c6ca5, 2 Dec 2026). It is 11 commits ahead of `main` and holds the current booking code: pencil bookings, the visitor's "manage booking" page, the 15-minute cron and the booking tests. `main` still has the older pay-in-full-only flow. `erp-connect` will branch from the feature branch.
 
@@ -304,3 +304,20 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 **D11. Website branch.** Build `erp-connect` from `feature/responsive-and-badge-cleanup` (not `main`), since that's where the current booking code is.
 
 **D12. Halls.** The ERP demo uses the prompt's three halls (Exhibition Centre, Auditorium, Training & Seminar Hall), matching what's bookable on the website. Should Meeting Room 1, Meeting Room 2 and Open Space be added? Their rates are on the rate card: meeting rooms at 2, 4 or 8 hours, open space ₹45,000 a day.
+
+---
+
+## 11. Decisions confirmed (2 Dec 2026)
+
+1. **Booking flow:** copy the website's self-service flow (pay later, pay part now, pay in full; takeover and automatic refunds). "Request → approval → payment link" is a Settings > Venues option, off by default. The approve / record-payment split applies when approval mode is on.
+2. **Calendar:** whole days for now.
+3. **Visitor emails:** on by default: acknowledgement; payment received / booking confirmed; hold expiring (24 h before); hold expired; cancelled / refunded. The others exist but are off. Every template is editable.
+4. **Departments:** add **BAT – Battery & Cell Testing** as a sixth department. The rest are routed by assignee in the routing map: venue → Venue manager; training → Training coordinator; careers, tenders, general → Marketing.
+5. **Enquiry numbers:** the normal ERP number; imported enquiries keep their old `AC-…` reference too.
+6. **Booking references:** a readable number for staff, plus a separate random code in the visitor's link.
+7. **Email:** Resend, as the website. No SMS for now.
+8. **Import:** no data folder. No Google Form CSV yet (the import reads one when given).
+9. **Test connection:** the website's test copy talks to an ERP **Preview** copy reset with `DEMO_COMPANY=acdri`.
+10. **Scheduled jobs:** the ERP is on Vercel Pro, so the 15-minute job runs on Vercel Cron. The 48-hour "no update" reminder is switched on.
+11. **Website branch:** `erp-connect` is built from `feature/responsive-and-badge-cleanup`.
+12. **Extra halls:** add Meeting Room 1, Meeting Room 2 and Open Space, each with a "Show on website" switch (off by default).

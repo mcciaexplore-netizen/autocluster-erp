@@ -40,7 +40,7 @@ export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMP
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
-export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB"]);
+export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE"]);
 export const paymentModeEnum = pgEnum("payment_mode", ["BANK", "UPI", "CHEQUE", "CASH"]);
 export const followUpMethodEnum = pgEnum("follow_up_method", ["CALL", "WHATSAPP", "EMAIL", "VISIT", "OTHER"]);
 export const exportMethodEnum = pgEnum("export_method", ["EXCEL_MANUAL", "TALLY"]);
@@ -598,10 +598,21 @@ export const leads = pgTable(
     lostAt: timestamp("lost_at", { withTimezone: true }),
     stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // From the website's enquiry form (empty for enquiries added in the ERP).
+    /** The website's own reference (e.g. AC-2026-7K9QXM on imported enquiries, GF-… for the Google Form). */
+    websiteRef: text("website_ref"),
+    /** The website service the visitor chose (e.g. "rubber-polymer-testing"). */
+    websiteTopic: text("website_topic"),
+    /** The form's extra answers (part name, sample count…), shown with the website's labels. */
+    websiteDetails: jsonb("website_details").$type<Record<string, string | boolean>>(),
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    /** The website page the visitor came from. */
+    cameFrom: text("came_from"),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("leads_lead_no_idx").on(t.leadNo),
+    uniqueIndex("leads_website_ref_idx").on(t.websiteRef),
     uniqueIndex("leads_fy_seq_idx").on(t.fy, t.seq),
     index("leads_stage_idx").on(t.stageId),
     index("leads_customer_idx").on(t.customerId),
@@ -1311,3 +1322,93 @@ export const signInAttempts = pgTable(
 
 export type AppUser = typeof appUsers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Website back office: the website's server talks to the ERP through /api/public/v1
+// ---------------------------------------------------------------------------
+
+/**
+ * Every signed request from the website: refuses replays (the same signature twice) and remembers
+ * the answer to each create call by its request key, so a double-submitted form makes one record.
+ * Cleaned up each night.
+ */
+export const apiRequests = pgTable(
+  "api_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    keyId: text("key_id").notNull(),
+    signature: text("signature").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    endpoint: text("endpoint").notNull(),
+    /** Null while the request is still being handled. */
+    status: integer("status"),
+    response: jsonb("response"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("api_requests_signature_idx").on(t.keyId, t.signature),
+    uniqueIndex("api_requests_idempotency_idx").on(t.keyId, t.idempotencyKey),
+    index("api_requests_created_idx").on(t.createdAt),
+  ],
+);
+
+/** Request counts per visitor connection / website key, in fixed windows. Cleaned up each night. */
+export const apiRateHits = pgTable(
+  "api_rate_hits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bucket: text("bucket").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [uniqueIndex("api_rate_hits_bucket_idx").on(t.bucket, t.windowStart), index("api_rate_hits_window_idx").on(t.windowStart)],
+);
+
+/** Company details found by GSTIN (from the GST lookup service or imported from the website), so each is looked up once. */
+export const gstCompanies = pgTable("gst_companies", {
+  gstin: text("gstin").primaryKey(),
+  legalName: text("legal_name").notNull().default(""),
+  tradeName: text("trade_name").notNull().default(""),
+  address: text("address").notNull().default(""),
+  state: text("state").notNull().default(""),
+  pincode: text("pincode").notNull().default(""),
+  gstStatus: text("gst_status").notNull().default(""),
+  /** "lookup" (the GST service) or "website" (imported). */
+  source: text("source").notNull(),
+  lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Files a website visitor attaches (drawings, résumés). The website gets only this random token;
+ * the file itself is a private `files` row (kind WEBSITE). Confirmed once the upload is seen in storage.
+ */
+export const websiteFiles = pgTable(
+  "website_files",
+  {
+    token: text("token").primaryKey(),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("website_files_file_idx").on(t.fileId)],
+);
+
+/** Files attached to an enquiry (from the website form or the import). */
+export const leadFiles = pgTable(
+  "lead_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id),
+    /** "Drawing / CAD file" or "Résumé". */
+    label: text("label").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lead_files_lead_file_idx").on(t.leadId, t.fileId)],
+);

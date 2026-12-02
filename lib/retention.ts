@@ -1,6 +1,7 @@
 /**
  * Records kept (Settings > General): each night the Activity log entries and sign-in attempts older
- * than the settings are removed, a small batch at a time so the database stays quick. One summary
+ * than the settings are removed (and the website API's request records after 2 days), a small batch
+ * at a time so the database stays quick. One summary
  * line goes to the Activity log. Never touches the records themselves.
  */
 import { eq, sql } from "drizzle-orm";
@@ -19,11 +20,15 @@ export interface CleanUpResult {
   finished: boolean;
 }
 
-async function deleteOlder(db: DB, table: "activity_log" | "sign_in_attempts", cutoff: Date, budget: { batches: number }) {
+type Kept = "activity_log" | "sign_in_attempts" | "api_requests" | "api_rate_hits";
+
+async function deleteOlder(db: DB, table: Kept, cutoff: Date, budget: { batches: number }, column = "created_at") {
   let removed = 0;
   while (budget.batches > 0) {
     budget.batches--;
-    const r = await db.execute(sql`delete from ${sql.identifier(table)} where id in (select id from ${sql.identifier(table)} where created_at < ${cutoff} order by id limit ${BATCH})`);
+    const r = await db.execute(
+      sql`delete from ${sql.identifier(table)} where id in (select id from ${sql.identifier(table)} where ${sql.identifier(column)} < ${cutoff} order by id limit ${BATCH})`,
+    );
     removed += r.rowCount ?? 0;
     if ((r.rowCount ?? 0) < BATCH) return { removed, done: true };
   }
@@ -43,6 +48,9 @@ export async function cleanUpOldEntries(db: DB, now: Date): Promise<CleanUpResul
   const budget = { batches: MAX_BATCHES };
   const a = await deleteOlder(db, "activity_log", monthsBefore(now, months), budget);
   const b = await deleteOlder(db, "sign_in_attempts", new Date(now.getTime() - days * 86_400_000), budget);
+  // The website API's request records (replays, request keys) and rate-limit counts: a day or two is plenty.
+  await deleteOlder(db, "api_requests", new Date(now.getTime() - 2 * 86_400_000), budget);
+  await deleteOlder(db, "api_rate_hits", new Date(now.getTime() - 86_400_000), budget, "window_start");
   return { activityRemoved: a.removed, attemptsRemoved: b.removed, months, days, finished: a.done && b.done };
 }
 
