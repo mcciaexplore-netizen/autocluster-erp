@@ -151,7 +151,7 @@ The website keeps its public pages, forms and booking calendar; every record liv
 6. In `vercel.json`, set `"regions"` to `["bom1"]` for Mumbai or `["sin1"]` for Singapore.
 
 ```zsh
-npm run db:push
+ALLOW_REMOTE_DB_CHANGES=yes npm run db:push   # a new, empty Neon database only
 npm run db:seed
 npm run build
 npm run start      # test at http://localhost:3000 against Neon
@@ -187,6 +187,8 @@ cp .env.local.localdb .env.local   # use the local database again
 
 ### Database updates: switch to migration files before real use
 For the demo, table changes are applied with `npm run db:push`, which compares the code with the database and applies the difference straight away.
+
+**Safety lock:** `db:push`, and any `drizzle-kit` command that changes a database (`push`, `migrate`, `drop`, `up`), refuses to run unless the database is on this computer. To change a Neon database on purpose, type `ALLOW_REMOTE_DB_CHANGES=yes` in front of that one command. Putting it in an `.env` file doesn't count. Prefer checked, additive SQL for the live and Preview databases.
 
 **Known quirk:** on Neon, every `db:push` shows the primary keys of the link tables as changed, and drops and re-adds them with the same name and columns. These are `customer_services`, `customer_departments`, `lead_departments`, `lead_services`, `lead_tags`, `inv_item_departments`, `inv_service_materials` and `inv_supplier_items`.
 - No data is affected; the key is put back within the same update.
