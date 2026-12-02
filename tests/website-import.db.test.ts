@@ -46,8 +46,8 @@ describe.skipIf(skip)("website:import (database)", () => {
     const depts = await db.select({ leadId: s.leadDepartments.leadId, code: s.leadDepartments.deptCode }).from(s.leadDepartments).where(inArray(s.leadDepartments.leadId, rows.map((r) => r.id)));
     expect(depts.filter((d) => d.leadId === by("AC-2026-AAAA11").id).map((d) => d.code)).toEqual(["RPL"]);
     expect(depts.filter((d) => d.leadId === by("AC-2026-BBBB22").id).map((d) => d.code)).toEqual(["PPF"]);
-    // BAT doesn't exist yet in the demo (added in phase 3): no department rather than a failure.
-    expect(depts.filter((d) => d.leadId === by("AC-2026-DDDD44").id)).toEqual([]);
+    // Battery testing goes to BAT, the sixth department.
+    expect(depts.filter((d) => d.leadId === by("AC-2026-DDDD44").id).map((d) => d.code)).toEqual(["BAT"]);
     const attached = await db.select({ label: s.leadFiles.label, name: s.files.fileName, kind: s.files.kind }).from(s.leadFiles).innerJoin(s.files, eq(s.files.id, s.leadFiles.fileId)).where(eq(s.leadFiles.leadId, by("AC-2026-AAAA11").id));
     expect(attached).toEqual([{ label: "Drawing / CAD file", name: "Gasket drawing.pdf", kind: "WEBSITE" }]);
     expect(stored).toHaveLength(1);

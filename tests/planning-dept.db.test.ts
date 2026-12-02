@@ -114,7 +114,7 @@ describe.skipIf(skip)("Planning: a one-department person gets no other departmen
     expect(few.chosen).not.toBeNull(); // no "All" for a few departments
     current = planner([], true);
     const every = await d.planningDeptChoice("all");
-    expect([every.allowAll, every.chosen, every.options.length]).toEqual([true, null, 5]);
+    expect([every.allowAll, every.chosen, every.options.length]).toEqual([true, null, 6]);
     expect((await d.planningDeptChoice(null, { allByDefault: false })).chosen).not.toBeNull(); // the board opens on a department
     current = null;
   });

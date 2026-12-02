@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, Handshake, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
+import { CalendarClock, Globe, Handshake, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import { TodaysActivities } from "@/components/crm/todays-activities";
 import { getCrmHomeStats, getCrmPickers, getTodaysActivities } from "@/lib/crm-data";
 import { AlertTriangle, ArrowRight, Clock, FileClock, FilePlus2, FileText, IndianRupee, Receipt, UserPlus, Users, Wallet } from "lucide-react";
@@ -201,6 +201,15 @@ async function CrmStats() {
       alert: false,
     },
     {
+      label: "New website enquiries today",
+      value: s.websiteToday.toLocaleString("en-IN"),
+      icon: Globe,
+      href: s.websiteSourceId ? `/crm?created=today&source=${s.websiteSourceId}` : "/crm?created=today",
+      hint: "Enquiries sent from the website today",
+      sub: null as string | null,
+      alert: false,
+    },
+    {
       label: "Open enquiries value (before GST)",
       value: formatINRShort(s.openValuePaise),
       icon: Handshake,
@@ -231,7 +240,7 @@ async function CrmStats() {
   // The two value cards are sale prices: only for people who may see them.
   const shown = s.openValuePaise == null ? items.filter((i) => !i.label.includes("(before GST)")) : items;
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className={shown.length === 5 ? "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" : "grid grid-cols-2 gap-4 lg:grid-cols-3"}>
       {shown.map(({ label, value, icon: Icon, href, hint, sub, alert }) => (
         <Link key={label} href={href} className="rounded-2xl" title={hint}>
           <Card className="h-full transition hover:border-primary/30">

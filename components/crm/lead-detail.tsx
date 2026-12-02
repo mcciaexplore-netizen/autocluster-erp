@@ -27,6 +27,7 @@ import {
   CalendarClock,
   CalendarX,
   CheckCheck,
+  Paperclip,
   X,
 } from "lucide-react";
 import { timeLabel } from "@/lib/crm/time";
@@ -438,6 +439,9 @@ export function LeadDetailView({
         </section>
       ) : null}
 
+      {/* From the website form */}
+      {detail.website ? <WebsiteBlock w={detail.website} /> : null}
+
       {/* Linked records */}
       <section className="rounded-xl border p-4">
         <h3 className="mb-2 font-semibold text-primary">Linked records</h3>
@@ -546,5 +550,55 @@ function ContactButton({
         <Icon className="size-4" aria-hidden /> {label}
       </a>
     </Button>
+  );
+}
+
+/** What the visitor filled in on the website: topic, form answers, attachments, consent. */
+function WebsiteBlock({ w }: { w: NonNullable<LeadDetail["website"]> }) {
+  const consent = w.consentAt ? new Date(w.consentAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  return (
+    <section className="rounded-xl border p-4 text-sm">
+      <h3 className="mb-2 font-semibold text-primary">From the website</h3>
+      <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <dt className="text-muted-foreground">Topic</dt>
+        <dd>{w.topic}</dd>
+        {w.ref ? (
+          <>
+            <dt className="text-muted-foreground">Website reference</dt>
+            <dd>{w.ref}</dd>
+          </>
+        ) : null}
+        {w.details.map((d) => (
+          <div key={d.label} className="contents">
+            <dt className="text-muted-foreground">{d.label}</dt>
+            <dd className="break-words whitespace-pre-wrap">{d.value}</dd>
+          </div>
+        ))}
+        {w.cameFrom ? (
+          <>
+            <dt className="text-muted-foreground">Came from</dt>
+            <dd className="break-all">{w.cameFrom}</dd>
+          </>
+        ) : null}
+        {consent ? (
+          <>
+            <dt className="text-muted-foreground">Agreed to be contacted</dt>
+            <dd>{consent}</dd>
+          </>
+        ) : null}
+      </dl>
+      {w.attachments.length ? (
+        <ul className="mt-3 flex flex-col gap-1.5">
+          {w.attachments.map((a) => (
+            <li key={a.fileId}>
+              <a href={`/api/files/${a.fileId}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-2 hover:underline">
+                <Paperclip className="size-4" aria-hidden />
+                {a.label}: {a.fileName}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

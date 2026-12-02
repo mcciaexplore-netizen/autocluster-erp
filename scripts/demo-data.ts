@@ -51,7 +51,7 @@ export async function isEmpty(db: DB | Tx) {
 
 export async function wipe(db: DB | Tx) {
   await db.execute(
-    sql`TRUNCATE api_requests, api_rate_hits, gst_companies, website_files, lead_files, activity_log, sign_in_attempts, shared_devices, user_roles, user_departments, role_permissions, roles, app_users, auth_sessions, auth_accounts, auth_verifications, auth_users, job_time_logs, job_events, job_files, job_bookings, jobs, machine_blocks, machine_services, machines, holidays, inv_reorder_sends, inv_count_lines, inv_counts, inv_service_materials, inv_movements, inv_documents, inv_batches, inv_supplier_items, inv_item_departments, inv_items, inv_suppliers, inv_counters, inv_categories, inv_units, inv_purposes, inv_adjust_reasons, lead_events, crm_activities, lead_tags, lead_services, lead_departments, leads, lead_counters, crm_stage_changes, crm_stages, crm_sources, crm_lost_reasons, crm_tags, team_members, ticket_events, follow_ups, payments, tickets, invoices, purchase_orders, billing_exports, files, ticket_counters, quotation_items, quotations, quote_counters, customer_services, customer_departments, customers, services, departments, settings RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE email_log, website_routes, api_requests, api_rate_hits, gst_companies, website_files, lead_files, activity_log, sign_in_attempts, shared_devices, user_roles, user_departments, role_permissions, roles, app_users, auth_sessions, auth_accounts, auth_verifications, auth_users, job_time_logs, job_events, job_files, job_bookings, jobs, machine_blocks, machine_services, machines, holidays, inv_reorder_sends, inv_count_lines, inv_counts, inv_service_materials, inv_movements, inv_documents, inv_batches, inv_supplier_items, inv_item_departments, inv_items, inv_suppliers, inv_counters, inv_categories, inv_units, inv_purposes, inv_adjust_reasons, lead_events, crm_activities, lead_tags, lead_services, lead_departments, leads, lead_counters, crm_stage_changes, crm_stages, crm_sources, crm_lost_reasons, crm_tags, team_members, ticket_events, follow_ups, payments, tickets, invoices, purchase_orders, billing_exports, files, ticket_counters, quotation_items, quotations, quote_counters, customer_services, customer_departments, customers, services, departments, settings RESTART IDENTITY CASCADE`,
   );
 }
 
@@ -63,6 +63,7 @@ const DEPARTMENTS = [
   { code: "ENV", name: "Environmental Testing", description: "Thermal shock, water spray, dust, high-low, salt spray chambers", sortOrder: 3 },
   { code: "RPL", name: "Rubber & Polymer Lab", description: "UTM, FTIR, DSC, melt flow, ozone, oven, xenon, QUV", sortOrder: 4 },
   { code: "MET", name: "Metrology & CMM", description: "Large-bed measurement of dies, auto and mechanical parts", sortOrder: 5 },
+  { code: "BAT", name: "Battery & Cell Testing", description: "EV battery packs, modules and cells: safety, performance and abuse tests", sortOrder: 6 },
 ];
 
 const UNIT_LABEL: Record<UnitType, string> = {

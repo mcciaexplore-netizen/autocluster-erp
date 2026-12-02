@@ -61,8 +61,15 @@ describe("default roles (section 3.1)", () => {
     expect(has("Sales", "inventory.view")).toBe(false);
     expect(has("Viewer", "crm.edit") || has("Viewer", "orders.po") || has("Viewer", "inventory.receive")).toBe(false);
   });
-  it("only Planner and Operator are limited to their own departments, and only scoped permissions are", () => {
-    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments).map((r) => r.name)).toEqual(["Planner", "Operator"]);
-    expect(ALL_PERMISSIONS.filter(isScoped).every((p) => !p.endsWith(".view"))).toBe(true);
+  it("only Planner, Operator and HOD are limited to their own departments; the only scoped viewing is enquiries", () => {
+    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments).map((r) => r.name)).toEqual(["Planner", "Operator", "HOD"]);
+    expect(ALL_PERMISSIONS.filter(isScoped).filter((p) => p.endsWith(".view"))).toEqual(["crm.view"]);
+    // Planner and Operator have no CRM, so the enquiry limit only reaches HODs.
+    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments && r.permissions.some((p) => p.startsWith("crm."))).map((r) => r.name)).toEqual(["HOD"]);
+  });
+  it("website roles: routing is changed only by Admin and Manager; HOD works enquiries", () => {
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "crm.routing.edit")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
+    expect(has("Marketing", "crm.routing.view") && has("Marketing", "crm.edit")).toBe(true);
+    expect(has("HOD", "crm.edit") && !has("HOD", "crm.routing.view")).toBe(true);
   });
 });

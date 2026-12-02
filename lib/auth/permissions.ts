@@ -4,16 +4,20 @@
  * and the tests.
  *
  * "scoped" permissions only work on jobs, machines and items of the person's own departments
- * when their role says "Can only act on their own departments". Viewing is never scoped.
+ * when their role says "Can only act on their own departments". Viewing is never scoped, except
+ * enquiries: such a person (e.g. an HOD) sees and works only their departments' enquiries and
+ * the ones assigned to them.
  */
 export const PERMISSIONS = {
   // General
   "actions.on_behalf": { area: "General", label: "Record work on behalf of others (change \"Done by\", and \"Who's working?\" on Today)" },
   // CRM
-  "crm.view": { area: "CRM", label: "See enquiries and activities" },
-  "crm.edit": { area: "CRM", label: "Add and change enquiries, activities and follow-ups" },
+  "crm.view": { area: "CRM", label: "See enquiries and activities", scoped: true },
+  "crm.edit": { area: "CRM", label: "Add and change enquiries, activities and follow-ups", scoped: true },
   "crm.stages": { area: "CRM", label: "Change the pipeline stages" },
   "crm.import": { area: "CRM", label: "Import enquiries from Excel" },
+  "crm.routing.view": { area: "CRM", label: "See where website enquiries go (website routing)" },
+  "crm.routing.edit": { area: "CRM", label: "Change where website enquiries go, and the website enquiry emails" },
   // Customers
   "customers.view": { area: "Customers", label: "See customers" },
   "customers.edit": { area: "Customers", label: "Add and change customers" },
@@ -118,5 +122,30 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
+  {
+    name: "Marketing",
+    description: "Website and other enquiries for all departments, and where website enquiries go.",
+    scopeOwnDepartments: false,
+    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "insights.crm"],
+  },
+  {
+    name: "HOD",
+    description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
+    scopeOwnDepartments: true,
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view"],
+  },
+  {
+    name: "Venue manager",
+    description: "Hall and venue bookings. Sees enquiries and works the ones about venues.",
+    scopeOwnDepartments: false,
+    permissions: ["crm.view", "crm.edit", "customers.view"],
+  },
+  {
+    name: "Training coordinator",
+    description: "Training programmes and certificates. Sees enquiries and works the ones about training.",
+    scopeOwnDepartments: false,
+    permissions: ["crm.view", "crm.edit", "customers.view"],
+  },
 ];

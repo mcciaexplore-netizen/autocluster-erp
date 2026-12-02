@@ -20,7 +20,7 @@ export interface CleanUpResult {
   finished: boolean;
 }
 
-type Kept = "activity_log" | "sign_in_attempts" | "api_requests" | "api_rate_hits";
+type Kept = "activity_log" | "sign_in_attempts" | "api_requests" | "api_rate_hits" | "email_log";
 
 async function deleteOlder(db: DB, table: Kept, cutoff: Date, budget: { batches: number }, column = "created_at") {
   let removed = 0;
@@ -51,6 +51,8 @@ export async function cleanUpOldEntries(db: DB, now: Date): Promise<CleanUpResul
   // The website API's request records (replays, request keys) and rate-limit counts: a day or two is plenty.
   await deleteOlder(db, "api_requests", new Date(now.getTime() - 2 * 86_400_000), budget);
   await deleteOlder(db, "api_rate_hits", new Date(now.getTime() - 86_400_000), budget, "window_start");
+  // The email log is kept as long as the Activity log.
+  await deleteOlder(db, "email_log", monthsBefore(now, months), budget);
   return { activityRemoved: a.removed, attemptsRemoved: b.removed, months, days, finished: a.done && b.done };
 }
 

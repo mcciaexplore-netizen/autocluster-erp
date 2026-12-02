@@ -90,7 +90,7 @@ export async function listActivity(f: ActivityFilters = {}) {
   const rows = r.rows.slice(0, limit).map((x) => ({
     id: x.id,
     at: new Date(x.at).toISOString(),
-    who: x.who ?? (x.area === "Sign-in" ? "Not signed in" : "System"),
+    who: x.who ?? (x.area === "Sign-in" ? "Not signed in" : x.action === "created via website" ? "Website" : "System"),
     forName: x.for_name,
     area: x.area,
     action: x.action,

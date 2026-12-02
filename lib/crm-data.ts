@@ -17,6 +17,8 @@ import {
   crmTags,
   customers,
   departments as departmentsTable,
+  files,
+  leadFiles,
   leadDepartments,
   leadEvents,
   leads,
@@ -32,6 +34,8 @@ import { leadContactLinks, type LeadContactLinks } from "@/lib/crm/contact-links
 import { toPaise } from "@/lib/pricing";
 import { peopleWith } from "@/lib/people";
 import type { ActivityType, FilterableLead } from "@/lib/crm/leads";
+import { leadScopeOf, leadScopeRaw, leadScopeWhere } from "@/lib/crm/lead-scope";
+import { websiteServiceLabel } from "@/lib/website-import";
 
 /** Stages in board order. Adds the default stages the first time, if there are none. */
 export async function getCrmStages() {
@@ -99,7 +103,8 @@ export async function getBoardLeads(): Promise<BoardLead[]> {
     .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
     .leftJoin(teamMembers, eq(teamMembers.id, leads.assignedTo))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
-    .where(isNull(leads.deletedAt));
+    // An HOD sees only their departments' enquiries (and ones assigned to them).
+    .where(and(isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))));
   if (!rows.length) return [];
   const live = sql`${leads.deletedAt} is null`;
   const [depts, tags, acts] = await Promise.all([
@@ -202,7 +207,7 @@ export async function getLeadDetail(id: string) {
     .innerJoin(crmSources, eq(crmSources.id, leads.sourceId))
     .leftJoin(teamMembers, eq(teamMembers.id, leads.assignedTo))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
-    .where(and(eq(leads.id, id), isNull(leads.deletedAt)));
+    .where(and(eq(leads.id, id), isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))));
   if (!row) return null;
   const l = row.l;
   const [depts, svcs, tags, acts, events, quotes, customer, set] = await Promise.all([
@@ -234,6 +239,14 @@ export async function getLeadDetail(id: string) {
     ? await db.select({ quotationId: tickets.quotationId, ticketNo: tickets.ticketNo, stage: tickets.stage, description: sql<string>`${tickets.snapshot}->>'description'` }).from(tickets).where(inArray(tickets.quotationId, quoteIds)).orderBy(asc(tickets.seq))
     : [];
   const s = set[0];
+  const attachments = l.websiteTopic
+    ? await db
+        .select({ fileId: leadFiles.fileId, label: leadFiles.label, fileName: files.fileName, size: files.size })
+        .from(leadFiles)
+        .innerJoin(files, eq(files.id, leadFiles.fileId))
+        .where(eq(leadFiles.leadId, id))
+        .orderBy(asc(leadFiles.addedAt))
+    : [];
   const contact: LeadContactLinks = leadContactLinks(
     { contactName: l.contactName, companyName: l.companyName, title: l.title, phone: l.phone, email: l.email },
     { whatsapp: s?.leadWhatsappTemplate ?? "", emailSubject: s?.leadEmailSubjectTemplate ?? "", emailBody: s?.leadEmailBodyTemplate ?? "" },
@@ -296,6 +309,17 @@ export async function getLeadDetail(id: string) {
       tickets: tix.filter((t) => t.quotationId === q.id).map((t) => ({ ticketNo: t.ticketNo, stage: t.stage, description: t.description })),
     })),
     contact,
+    /** From the website's form (null for enquiries added in the ERP). */
+    website: l.websiteTopic
+      ? {
+          topic: websiteServiceLabel(l.websiteTopic),
+          ref: l.websiteRef,
+          details: Object.entries(l.websiteDetails ?? {}).map(([label, value]) => ({ label, value: typeof value === "boolean" ? (value ? "Yes" : "No") : value })),
+          consentAt: l.consentAt?.toISOString() ?? null,
+          cameFrom: l.cameFrom,
+          attachments,
+        }
+      : null,
   };
 }
 export type LeadDetail = NonNullable<Awaited<ReturnType<typeof getLeadDetail>>>;
@@ -366,7 +390,7 @@ export async function getCustomerLeads(customerId: string) {
     .from(leads)
     .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
-    .where(and(eq(leads.customerId, customerId), isNull(leads.deletedAt)))
+    .where(and(eq(leads.customerId, customerId), isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))))
     .orderBy(desc(leads.createdAt));
   return rows.map((r) => ({ ...r, expectedValue: sale ? r.expectedValue : null }));
 }
@@ -376,26 +400,35 @@ export async function getCrmHomeStats() {
   await connection();
   const me = await need(["crm.view"]);
   const sale = moneyView(me).sale;
-  const r = await db.execute<{ new_month: string; open_count: string; open_value: string; due_today: string; overdue: string; won_count: string; won_value: string }>(sql`
-    with t as (select (now() at time zone 'Asia/Kolkata')::date as today)
+  // An HOD's cards count only their departments' enquiries (and ones assigned to them).
+  const inScope = leadScopeRaw(leadScopeOf(me), "l");
+  const r = await db.execute<{ new_month: string; website_today: string; open_count: string; open_value: string; due_today: string; overdue: string; won_count: string; won_value: string }>(sql`
+    with t as (select (now() at time zone 'Asia/Kolkata')::date as today),
+    l as (select * from leads l where l.deleted_at is null and ${inScope})
     select
-      (select count(*) from leads where deleted_at is null
-         and date_trunc('month', created_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as new_month,
-      (select count(*) from leads l join crm_stages s on s.id = l.stage_id where l.deleted_at is null and s.type = 'OPEN') as open_count,
-      (select coalesce(sum(l.expected_value), 0) from leads l join crm_stages s on s.id = l.stage_id where l.deleted_at is null and s.type = 'OPEN') as open_value,
-      (select count(*) from crm_activities a join leads l on l.id = a.lead_id where l.deleted_at is null and a.done_at is null and a.due_date = (select today from t)) as due_today,
-      (select count(*) from crm_activities a join leads l on l.id = a.lead_id where l.deleted_at is null and a.done_at is null and a.due_date < (select today from t)) as overdue,
-      (select count(*) from leads l join crm_stages s on s.id = l.stage_id where l.deleted_at is null and s.type = 'WON'
+      (select count(*) from l
+         where date_trunc('month', l.created_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as new_month,
+      (select count(*) from l
+         where l.website_topic is not null and (l.created_at at time zone 'Asia/Kolkata')::date = (select today from t)) as website_today,
+      (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_count,
+      (select coalesce(sum(l.expected_value), 0) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_value,
+      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and a.due_date = (select today from t)) as due_today,
+      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and a.due_date < (select today from t)) as overdue,
+      (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'WON'
          and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_count,
       -- Won value: the accepted quotation amount before GST when there is one, otherwise the expected value.
       (select coalesce(sum(coalesce(
           (select round(sum(q.taxable_value) * 100) from quotations q where q.lead_id = l.id and q.status = 'ACCEPTED' and q.deleted_at is null),
           l.expected_value)), 0)
-         from leads l join crm_stages s on s.id = l.stage_id where l.deleted_at is null and s.type = 'WON'
+         from l join crm_stages s on s.id = l.stage_id where s.type = 'WON'
          and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_value`);
   const x = r.rows[0];
+  const [web] = await db.select({ id: crmSources.id }).from(crmSources).where(sql`lower(${crmSources.name}) = 'website'`);
   return {
     newThisMonth: Number(x.new_month),
+    websiteToday: Number(x.website_today),
+    /** For the card's link: the board filtered to the Website source. */
+    websiteSourceId: web?.id ?? null,
     openCount: Number(x.open_count),
     // Sale prices: null for people who may not see them.
     openValuePaise: sale ? Number(x.open_value) : null,
@@ -409,7 +442,7 @@ export async function getCrmHomeStats() {
 /** Planned activities due today or overdue (not done), for "Today's activities" on the home page. */
 export async function getTodaysActivities() {
   await connection();
-  await need(["crm.view"]);
+  const me = await need(["crm.view"]);
   const today = sql`(now() at time zone 'Asia/Kolkata')::date`;
   const rows = await db
     .select({
@@ -427,7 +460,7 @@ export async function getTodaysActivities() {
     .from(crmActivities)
     .innerJoin(leads, and(eq(leads.id, crmActivities.leadId), isNull(leads.deletedAt)))
     .leftJoin(teamMembers, eq(teamMembers.id, crmActivities.assignedTo))
-    .where(and(isNull(crmActivities.doneAt), sql`${crmActivities.dueDate} <= ${today}`))
+    .where(and(isNull(crmActivities.doneAt), sql`${crmActivities.dueDate} <= ${today}`, leadScopeWhere(leadScopeOf(me))))
     .orderBy(asc(crmActivities.dueDate), sql`${crmActivities.dueTime} asc nulls last`)
     .limit(30);
   return rows;

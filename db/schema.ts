@@ -34,6 +34,12 @@ import {
   DEFAULT_ORDER_WHATSAPP_TEMPLATE,
 } from "../lib/inventory/templates";
 import { DEFAULT_READY_WHATSAPP_TEMPLATE } from "../lib/planning/templates";
+import {
+  DEFAULT_WEBSITE_ACK_BODY,
+  DEFAULT_WEBSITE_ACK_SUBJECT,
+  DEFAULT_WEBSITE_STAGE_BODY,
+  DEFAULT_WEBSITE_STAGE_SUBJECT,
+} from "../lib/crm/website-emails";
 
 export const categoryEnum = pgEnum("company_category", ["OEM", "TIER1", "TIER2", "MSME"]);
 export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]);
@@ -311,6 +317,15 @@ export const settings = pgTable("settings", {
   /** "Machines one person can run at once" (day-and-night machines don't count). Each person can have their own. */
   maxMachinesPerPerson: integer("max_machines_per_person").notNull().default(4),
   readyWhatsappTemplate: text("ready_whatsapp_template").notNull().default(DEFAULT_READY_WHATSAPP_TEMPLATE),
+  // Website enquiries (Settings > Website): emails to the visitor, and the "no update" reminder to the team.
+  websiteAckEnabled: boolean("website_ack_enabled").notNull().default(true),
+  websiteAckSubject: text("website_ack_subject").notNull().default(DEFAULT_WEBSITE_ACK_SUBJECT),
+  websiteAckBody: text("website_ack_body").notNull().default(DEFAULT_WEBSITE_ACK_BODY),
+  websiteStageEmailsEnabled: boolean("website_stage_emails_enabled").notNull().default(false),
+  websiteStageSubject: text("website_stage_subject").notNull().default(DEFAULT_WEBSITE_STAGE_SUBJECT),
+  websiteStageBody: text("website_stage_body").notNull().default(DEFAULT_WEBSITE_STAGE_BODY),
+  websiteNudgeEnabled: boolean("website_nudge_enabled").notNull().default(true),
+  websiteNudgeHours: integer("website_nudge_hours").notNull().default(48),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`)
@@ -608,6 +623,8 @@ export const leads = pgTable(
     consentAt: timestamp("consent_at", { withTimezone: true }),
     /** The website page the visitor came from. */
     cameFrom: text("came_from"),
+    /** When the "no update" reminder was sent to the team (once per enquiry). */
+    websiteNudgedAt: timestamp("website_nudged_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -1411,4 +1428,39 @@ export const leadFiles = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("lead_files_lead_file_idx").on(t.leadId, t.fileId)],
+);
+
+/**
+ * Settings > Website > Routing: each website topic goes to a department and a default person,
+ * with an optional team inbox that also gets the new-enquiry notice. Replaces the website's routing map.
+ */
+export const websiteRoutes = pgTable("website_routes", {
+  /** The website's service id, e.g. "rubber-polymer-testing". */
+  serviceId: text("service_id").primaryKey(),
+  label: text("label").notNull(),
+  deptCode: text("dept_code").references(() => departments.code),
+  assigneeId: uuid("assignee_id").references(() => teamMembers.id),
+  notifyEmail: text("notify_email"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Every email the ERP sends (or couldn't send). dedupe_key makes "send once" emails safe to try twice. */
+export const emailLog = pgTable(
+  "email_log",
+  {
+    id: serial("id").primaryKey(),
+    /** "website-ack", "website-team", "website-stage", "website-nudge" */
+    kind: text("kind").notNull(),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject").notNull(),
+    /** SENT, FAILED or SKIPPED (email isn't set up on this copy). */
+    status: text("status").notNull(),
+    detail: text("detail"),
+    providerId: text("provider_id"),
+    dedupeKey: text("dedupe_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("email_log_dedupe_idx").on(t.dedupeKey), index("email_log_lead_idx").on(t.leadId), index("email_log_created_idx").on(t.createdAt)],
 );

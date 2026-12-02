@@ -154,14 +154,17 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
   });
 
   describe("Viewer and the admin pages", () => {
-    it("a Viewer can't open Settings, Users, Roles or the Activity log", async () => {
+    it("a Viewer can't open general Settings, Users, Roles or the Activity log (only Settings > Website, read only)", async () => {
       current = viewer;
       const { settingsAccess, adminAccess } = await import("@/lib/admin-data");
       const forbidden = { digest: "NEXT_HTTP_ERROR_FALLBACK;403" }; // Next's forbidden(): the friendly no-access page
       await expect(settingsAccess()).rejects.toMatchObject(forbidden); // Settings
       await expect(adminAccess()).rejects.toMatchObject(forbidden); // Users, Roles and Activity log
       const { navFor } = await import("@/components/layout/nav");
-      expect(navFor(viewer.grants)).not.toContain("/settings");
+      // The Settings menu takes a Viewer straight to Settings > Website, which they can see but not change.
+      expect(navFor(viewer.grants)).toContain("/settings");
+      const { saveWebsiteRoutesAction } = await import("@/lib/actions/website-settings");
+      expect((await saveWebsiteRoutesAction([])).ok).toBe(false);
       const { saveSettings } = await import("@/lib/actions/settings");
       expect((await saveSettings({} as never)).ok).toBe(false);
       // An Admin can.

@@ -321,3 +321,14 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 10. **Scheduled jobs:** the ERP is on Vercel Pro, so the 15-minute job runs on Vercel Cron. The 48-hour "no update" reminder is switched on.
 11. **Website branch:** `erp-connect` is built from `feature/responsive-and-badge-cleanup`.
 12. **Extra halls:** add Meeting Room 1, Meeting Room 2 and Open Space, each with a "Show on website" switch (off by default).
+
+## 12. Phase 3 choices (website enquiries → CRM)
+
+- **Enquiry number:** the website shows the ERP number (e.g. `ACDRI/EN/2026-27/0042`) as the visitor's reference. Enquiries made through the API have no separate website code; imported ones keep theirs.
+- **Topics without a department** (venue hire, training, careers, tenders, general) are assigned to the first active person holding Venue manager, Training coordinator or Marketing. If nobody holds the role yet, the topic waits for someone to pick a person in Settings > Website.
+- **HOD:** sees and works their departments' enquiries **and enquiries assigned to them** (so a general enquiry handed to an HOD stays visible to them). New enquiries an HOD adds must be in one of their departments or assigned to themselves.
+- **Venue manager and Training coordinator** can change enquiries (`crm.edit`) as well as see them, so they can work the venue and training enquiries routed to them. The website only let them view.
+- **Viewer** can see Settings > Website (read only). Only Admin and Manager can change the routing and the emails.
+- **The team gets an email** for each new website enquiry (to the topic's team inbox and the assigned person) and the 48-hour reminder, as the website did.
+- **Stage emails** to the visitor are off by default (the website sent none). When switched on, Won reads "confirmed" and Lost reads "closed", so internal stage names don't reach visitors.
+- **The reminder** looks only at enquiries from the last 14 days that came through the website form (not imported history), and runs in the 15-minute job.

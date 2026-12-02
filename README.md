@@ -62,7 +62,7 @@ npm run dev
 | `AUTH_SECRET` | Long random text that signs the sign-in cookie. At least 32 characters. Make one with the command below. |
 | `DEMO_MODE` | `true` on the demo site (and locally): demo users, "Try it as..." and `db:reset` / `db:seed`. Anything else is real use: individual sign-in only, and resets refuse to run. |
 | `DEMO_COMPANY` | Which company the demo data shows, for `db:reset` / `db:seed`. `generic` (default): "Demo Manufacturing Co., Pune", numbers like DMC/QT/…, and the company line under the ERPOne logo hidden. `acdri`: the AutoCluster (ACDRI) profile and ACDRI/ numbers. Machines, rate card and stories are the same. Example: `DEMO_COMPANY=acdri npm run db:reset`. |
-| `CRON_SECRET` | Vercel only: long random text that lets Vercel's nightly clean-up (`/api/cron/clean-up`) run. Make one with the command below. |
+| `CRON_SECRET` | Vercel only: long random text that lets Vercel's scheduled jobs run (the nightly clean-up, `/api/cron/clean-up`, and the 15-minute job, `/api/cron/every-15-minutes`). Make one with the command below. |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob store's read-write token (Vercel > Storage > your Blob store). Needed to upload and view PO copies and tax invoices, and for the sample PDFs in the demo data. |
 
 ```zsh
@@ -133,7 +133,36 @@ The website keeps its public pages, forms and booking calendar; every record liv
 
 - **Connection settings (ERP):** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (the website has the same two as `ERP_API_KEY_ID` / `ERP_API_SECRET`, plus `ERP_API_URL`). GST lookup: `GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`.
 - **Which ERP the website talks to:** the website's **test copy** talks to the ERP **Preview** copy, reset with `DEMO_COMPANY=acdri`, so the live ERP demo stays generic. The **live website** connects later to a real ERP copy with demo mode off (`DEMO_MODE` not `true`); that copy isn't built yet.
-- **Endpoints so far:** `GET /ping` (connection check), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage).
+- **Endpoints so far:** `GET /ping` (connection check), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage), `POST /enquiries` (the contact form).
+- **Preview copies:** a Preview copy is behind Vercel's own login, so the website's **test copy** also sends the header `x-vercel-protection-bypass` (website setting `ERP_VERCEL_BYPASS`; test copy only, never the live website). The website API (`/api/public/*`) and webhooks (`/api/webhooks/*`) are never behind the demo-password screen; each checks its own signature.
+
+### Website enquiries (CRM)
+- A website enquiry becomes a CRM enquiry with source **Website**, the visitor's topic, their answers ("From the website" on the enquiry), attachments, the time they agreed to be contacted, and the page they came from. A GSTIN links the ERP customer with that GSTIN and adds the registered name and address. Its history says **Created via website**, and the Activity log shows it as done by "Website".
+- **Where it goes:** **Settings > Website** (permission "See where website enquiries go"; changing it needs "Change where website enquiries go"). Each topic has a department, a person it's assigned to, and an optional team inbox. It starts as the website's own map: prototype production PPF, rapid prototyping RPT, environmental testing ENV, rubber and polymer testing RPL, metrology MET, EV and battery testing **BAT** (the sixth department, Battery & Cell Testing); venue hire to the first Venue manager, training to the first Training coordinator, and careers, tenders and general enquiries to the first person in Marketing.
+- **HODs** (role "HOD", limited to their own departments) see and work only their departments' enquiries, and enquiries assigned to them. This uses the ERP's existing department limits.
+- **Emails** (Resend: `RESEND_API_KEY`, `EMAIL_FROM`; see `.env.example`):
+  - to the visitor: the acknowledgement with the ERP enquiry number (on), and an email when the enquiry changes stage (off; Won reads "confirmed", Lost "closed"). Both are editable in Settings > Website.
+  - to the team: a new-enquiry email to the topic's team inbox and the assigned person, and a reminder when a website enquiry is still in the first stage 48 hours later (Settings > Website; checked every 15 minutes, once per enquiry).
+  - Every email is listed in `email_log`. Demo and test addresses (`…example`, `example.com`) never get real email.
+- **Website statuses → CRM stages** (used by the import; staff now move enquiries in the CRM):
+
+  | Website | ERP |
+  |---|---|
+  | new, assigned | the first stage (with the person assigned) |
+  | contacted | the second stage |
+  | quoted | the last open stage (Negotiation) |
+  | won | Won |
+  | lost | Lost, reason "Other" |
+  | spam | Lost, reason "Spam" |
+
+- **Home:** the card "New website enquiries today" opens the board with today's website enquiries.
+
+### Database changes for this module
+The local database uses `npm run db:push`. Neon databases (Preview, later live) get the checked, additive SQL in `db/manual/` (safe to run twice), applied in one transaction:
+
+```zsh
+psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
+```
 - **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
 
   ```zsh

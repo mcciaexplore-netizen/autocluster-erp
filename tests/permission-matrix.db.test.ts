@@ -38,13 +38,18 @@ const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
   Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
   Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
   Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
   Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
   Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
-  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  Viewer: [...VIEW_ALL, "crm.routing.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
+  Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "insights.crm"],
+  HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view"],
+  "Venue manager": ["crm.view", "crm.edit", "customers.view"],
+  "Training coordinator": ["crm.view", "crm.edit", "customers.view"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -64,6 +69,8 @@ const NEEDS: Record<string, Need[]> = {
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
   saveSettings: p("settings.edit"),
+  // Settings > Website
+  saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
   // Customers and quotations
   saveCustomerDetails: p("customers.edit"), saveCustomerLinks: p("customers.edit"), deleteCustomer: p("customers.edit"), restoreCustomer: p("customers.edit"),
   saveQuotation: p("quotes.edit"), duplicateQuotation: p("quotes.edit"),
@@ -137,6 +144,8 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/ping:GET": "website API: signed requests only",
   "public/v1/gst/[gstin]:GET": "website API: signed requests only",
   "public/v1/uploads/sign:POST": "website API: signed requests only",
+  "public/v1/enquiries:POST": "website API: signed requests only (tested in website-enquiries.db.test.ts)",
+  "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
 };
 
 // ---- Helpers ---------------------------------------------------------------------------------------

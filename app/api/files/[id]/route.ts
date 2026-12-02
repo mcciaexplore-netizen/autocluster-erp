@@ -3,9 +3,10 @@
  * The file is streamed from private Blob storage; the storage link never reaches the browser.
  */
 import { get } from "@vercel/blob";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { files } from "@/db/schema";
+import { files, leadFiles, leads } from "@/db/schema";
+import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { can } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
 import { blobAuth, blobConfigured } from "@/lib/blob";
@@ -25,7 +26,12 @@ export async function GET(request: Request, ctx: RouteContext<"/api/files/[id]">
   // POs and tax invoices show sale prices; supplier bills show stock costs.
   const allowed =
     f.kind === "WEBSITE" ? can(me, "crm.view") : f.kind === "JOB" ? can(me, "planning.view") : f.kind === "BILL" ? can(me, "inventory.view") && can(me, "money.stock_costs") : can(me, "orders.view") && can(me, "money.sale_prices");
-  if (!allowed) return new Response("You don't have access to this document. Ask your admin if you need it.", { status: 403 });
+  // A website attachment, for an HOD: only on enquiries of their departments (or assigned to them).
+  const scope = f.kind === "WEBSITE" && allowed ? leadScopeOf(me) : null;
+  const inScope = scope
+    ? (await db.select({ id: leadFiles.leadId }).from(leadFiles).innerJoin(leads, eq(leads.id, leadFiles.leadId)).where(and(eq(leadFiles.fileId, f.id), leadScopeWhere(scope))).limit(1)).length > 0
+    : true;
+  if (!allowed || !inScope) return new Response("You don't have access to this document. Ask your admin if you need it.", { status: 403 });
   if (!blobConfigured()) return new Response("File storage isn't set up on this copy of the app.", { status: 503 });
 
   const blob = await get(f.blobPath, { access: "private", ...blobAuth() }).catch((e) => {

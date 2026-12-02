@@ -186,7 +186,7 @@ export interface WebsiteExtras {
   files?: { fileId: string; label: string }[];
 }
 
-export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string; website?: WebsiteExtras } = {}) {
+export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string; createdBy?: string; website?: WebsiteExtras } = {}) {
   return db.transaction(async (tx) => {
     const { row, deptCodes, serviceIds, tagIds } = await cleanInput(tx, input);
     const stages = await stagesInOrder(tx);
@@ -229,7 +229,7 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
     if (deptCodes.length) await tx.insert(leadDepartments).values(deptCodes.map((deptCode) => ({ leadId: lead.id, deptCode })));
     if (serviceIds.length) await tx.insert(leadServices).values(serviceIds.map((serviceId) => ({ leadId: lead.id, serviceId })));
     if (tagIds.length) await tx.insert(leadTags).values(tagIds.map((tagId) => ({ leadId: lead.id, tagId })));
-    await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: await actorName(), createdAt });
+    await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: opts.createdBy ?? (await actorName()), createdAt });
     await reportActivity(tx, { area: "CRM", action: "created", summary: opts.createdMessage ?? `Enquiry created in ${stage.name}`, entityType: "lead", entityId: lead.id });
     return lead;
   });

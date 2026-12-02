@@ -2,7 +2,7 @@
 
 import { logActivity } from "@/lib/activity";
 import { eq } from "drizzle-orm";
-import { leads } from "@/db/schema";
+import { crmActivities, leads } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -33,6 +33,8 @@ import type { Permission } from "@/lib/auth/permissions";
 import { parseRupees } from "@/lib/money-input";
 import { parseMobileOrEmail } from "@/lib/crm/contact";
 import { getLeadDetail, type LeadDetail } from "@/lib/crm-data";
+import { assertLeadsInScope, assertNewLeadInScope, leadScopeOf } from "@/lib/crm/lead-scope";
+import { afterStageChange } from "@/lib/crm/website-notify";
 import { leadFormSchema, leadInputFromForm, type LeadFormValues } from "@/lib/validation/lead";
 
 type Result<T> = { ok: true; data: T } | { ok: false; message: string };
@@ -66,7 +68,19 @@ const quickAdd = z.object({
 });
 export type QuickAddInput = z.input<typeof quickAdd>;
 
-/** Quick add from the top of a column. */
+/** An HOD may only change their departments' enquiries (and ones assigned to them). */
+async function editScope() {
+  const me = await signedInUser();
+  return me ? leadScopeOf(me, "crm.edit") : null;
+}
+async function inScope(leadIds: string[]) {
+  await assertLeadsInScope(await editScope(), leadIds);
+}
+async function activityLead(activityId: string) {
+  const [a] = await db.select({ leadId: crmActivities.leadId }).from(crmActivities).where(eq(crmActivities.id, activityId));
+  if (a?.leadId) await inScope([a.leadId]);
+}
+
 /** May the signed-in person see (and so set) sale prices such as expected values? */
 async function mayPrices() {
   return moneyView(await signedInUser()).sale;
@@ -76,6 +90,8 @@ export async function quickAddLeadAction(input: QuickAddInput) {
   return run("crm.edit", async () => {
     const v = quickAdd.parse(input);
     if (!v.sourceId) throw new UserFacingError("Please choose where the enquiry came from (the source).");
+    // Quick add has no department: an HOD's new enquiry is assigned to them, so they keep seeing it.
+    const scope = await editScope();
     const contact = parseMobileOrEmail(v.mobileOrEmail);
     if (contact.problem) throw new UserFacingError(contact.problem);
     let value: number | null = null;
@@ -93,37 +109,63 @@ export async function quickAddLeadAction(input: QuickAddInput) {
       email: contact.email,
       // Expected values are sale prices: only people who may see them can set them.
       expectedValuePaise: (await mayPrices()) ? value : null,
+      assignedTo: scope ? scope.memberId : null,
     });
     return { id: lead.id, leadNo: lead.leadNo };
   });
 }
 
 export async function moveLeadAction(leadId: string, stageId: string, lost?: { reasonId: string; note?: string | null }): Promise<Result<MoveResult>> {
-  return run("crm.edit", () => moveLead(db, id.parse(leadId), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null }));
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    const r = await moveLead(db, id.parse(leadId), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null });
+    if (r.changed) await afterStageChange(db, [r.leadId]);
+    return r;
+  });
 }
 
 export async function setLeadPriorityAction(leadId: string, priority: number) {
-  return run("crm.edit", () => setLeadPriority(db, id.parse(leadId), z.number().int().min(0).max(3).parse(priority)));
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    return setLeadPriority(db, id.parse(leadId), z.number().int().min(0).max(3).parse(priority));
+  });
 }
 
 export async function bulkMoveAction(leadIds: string[], stageId: string, lost?: { reasonId: string; note?: string | null }) {
-  return run("crm.edit", () => bulkMove(db, idList.parse(leadIds), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null }));
+  return run("crm.edit", async () => {
+    await inScope(idList.parse(leadIds));
+    const r = await bulkMove(db, idList.parse(leadIds), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null });
+    await afterStageChange(db, idList.parse(leadIds));
+    return r;
+  });
 }
 
 export async function bulkAssignAction(leadIds: string[], memberId: string | null) {
-  return run("crm.edit", () => bulkAssign(db, idList.parse(leadIds), memberId ? id.parse(memberId) : null));
+  return run("crm.edit", async () => {
+    await inScope(idList.parse(leadIds));
+    return bulkAssign(db, idList.parse(leadIds), memberId ? id.parse(memberId) : null);
+  });
 }
 
 export async function bulkAddTagAction(leadIds: string[], tagId: string) {
-  return run("crm.edit", () => bulkAddTag(db, idList.parse(leadIds), id.parse(tagId)));
+  return run("crm.edit", async () => {
+    await inScope(idList.parse(leadIds));
+    return bulkAddTag(db, idList.parse(leadIds), id.parse(tagId));
+  });
 }
 
 export async function deleteLeadsAction(leadIds: string[]) {
-  return run("crm.edit", () => deleteLeads(db, idList.parse(leadIds)));
+  return run("crm.edit", async () => {
+    await inScope(idList.parse(leadIds));
+    return deleteLeads(db, idList.parse(leadIds));
+  });
 }
 
 export async function restoreLeadsAction(leadIds: string[]) {
-  return run("crm.edit", () => restoreLeads(db, idList.parse(leadIds)));
+  return run("crm.edit", async () => {
+    await inScope(idList.parse(leadIds));
+    return restoreLeads(db, idList.parse(leadIds));
+  });
 }
 
 
@@ -142,6 +184,7 @@ export async function createLeadAction(values: LeadFormValues) {
     const v = leadFormSchema.parse(values);
     const input = leadInputFromForm(v);
     if (!(await mayPrices())) input.expectedValuePaise = null;
+    assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
     const lead = await createLead(db, input);
     return { id: lead.id, leadNo: lead.leadNo };
   });
@@ -149,24 +192,33 @@ export async function createLeadAction(values: LeadFormValues) {
 
 export async function updateLeadAction(leadId: string, values: LeadFormValues) {
   return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
     const v = leadFormSchema.parse(values);
     const input = leadInputFromForm(v);
+    assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
     // People who may not see prices never saw the value, so it stays as it was.
     if (!(await mayPrices())) {
       const [l] = await db.select({ v: leads.expectedValue }).from(leads).where(eq(leads.id, id.parse(leadId)));
       input.expectedValuePaise = l?.v ?? null;
     }
     const r = await updateLead(db, id.parse(leadId), input);
+    if (r.moved?.changed) await afterStageChange(db, [id.parse(leadId)]);
     return { changed: r.changed, moved: r.moved };
   });
 }
 
 export async function addLeadNoteAction(leadId: string, note: string) {
-  return run("crm.edit", () => addLeadNote(db, id.parse(leadId), z.string().max(5000).parse(note)));
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    return addLeadNote(db, id.parse(leadId), z.string().max(5000).parse(note));
+  });
 }
 
 export async function logLeadContactAction(leadId: string, kind: "CALL" | "WHATSAPP" | "EMAIL") {
-  return run("crm.edit", () => logLeadContact(db, id.parse(leadId), z.enum(["CALL", "WHATSAPP", "EMAIL"]).parse(kind)));
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    return logLeadContact(db, id.parse(leadId), z.enum(["CALL", "WHATSAPP", "EMAIL"]).parse(kind));
+  });
 }
 
 const dupQuery = z.object({
@@ -209,17 +261,25 @@ export type PlanActivityInput = z.input<typeof planSchema>;
 
 export async function planActivityAction(input: PlanActivityInput) {
   return run("crm.edit", async () => {
-    const a = await planActivity(db, planSchema.parse(input), todayInIndia());
+    const v = planSchema.parse(input);
+    await inScope([v.leadId]);
+    const a = await planActivity(db, v, todayInIndia());
     return { id: a.id };
   });
 }
 
 export async function markActivityDoneAction(activityId: string, outcome: string) {
-  return run("crm.edit", () => markActivityDone(db, id.parse(activityId), z.string().max(2000).parse(outcome)));
+  return run("crm.edit", async () => {
+    await activityLead(id.parse(activityId));
+    return markActivityDone(db, id.parse(activityId), z.string().max(2000).parse(outcome));
+  });
 }
 
 export async function cancelActivityAction(activityId: string) {
-  return run("crm.edit", () => cancelActivity(db, id.parse(activityId)));
+  return run("crm.edit", async () => {
+    await activityLead(id.parse(activityId));
+    return cancelActivity(db, id.parse(activityId));
+  });
 }
 
 // ---- stages (Edit stages panel and the column menu) -------------------------------------------
@@ -262,5 +322,8 @@ export async function deleteStageAction(stageId: string, moveToId: string | null
 
 /** After "Convert to customer": links the enquiry to the customer just saved. */
 export async function linkLeadToCustomerAction(leadId: string, customerId: string) {
-  return run("crm.edit", () => linkLeadToCustomer(db, id.parse(leadId), id.parse(customerId)));
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    return linkLeadToCustomer(db, id.parse(leadId), id.parse(customerId));
+  });
 }
