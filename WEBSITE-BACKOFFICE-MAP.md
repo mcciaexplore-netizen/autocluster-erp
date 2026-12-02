@@ -1,0 +1,306 @@
+# Website back office → ERP: map
+
+Phase 1 of `ERPONE-WEBSITE-BACKOFFICE-PROMPT.md`. What the Auto-Cluster website does today, and where each part goes in the ERP. Nothing is built yet.
+
+**Which website code this maps:** branch `feature/responsive-and-badge-cleanup` (latest commit d3c6ca5, 2 Dec 2026). It is 11 commits ahead of `main` and holds the current booking code: pencil bookings, the visitor's "manage booking" page, the 15-minute cron and the booking tests. `main` still has the older pay-in-full-only flow. `erp-connect` will branch from the feature branch.
+
+---
+
+## 1. How the website works today
+
+- **Storage:** JSON files, one per collection, in `.data/db/` (`src/server/store.ts`). On Vercel they are written to `/tmp`, which is wiped on every cold start and isn't shared between server copies, so records on the deployed site don't last. Payload CMS + Postgres is defined in `src/payload/` but not connected.
+- **Staff console:** `/staff/*`, with its own password sign-in (scrypt hashing and a signed cookie that lasts 30 days). Sign-in is limited to 5 tries per email and 20 per IP in 15 minutes. Staff accounts are created with `npm run seed:admin`; there is no page for managing users.
+- **Outside services:**
+  - **Razorpay:** orders, checkout, webhook and refunds, with keys in env vars.
+  - **GST lookup:** a GSP adapter, not configured, so it answers "not configured".
+  - **Email:** Resend's HTTP API, not SMTP. Without `RESEND_API_KEY` it only logs.
+  - **SMS:** a stub that only logs.
+- **Cron jobs** (`vercel.json`): only `/api/cron/pencil-expiry` is scheduled, every 15 minutes. `/api/cron/enquiry-nudges` and `/api/cron/hall-booking-holds` exist but aren't scheduled.
+
+---
+
+## 2. Routes
+
+### Public pages
+
+| Website route | What it does | After the move |
+|---|---|---|
+| `/contact` (also `?machine=`, `?category=`) | `EnquiryForm`: one form with fields that change by service | Same form; posts to the ERP |
+| `/careers` | Lists active openings, plus `EnquiryForm` locked to "careers" (résumé required) | Part B. Until then it stays on the website |
+| `/hall-booking`, `/hall-booking/[slug]`, `/hall-booking/rate-card` | Venue pages and rate card (content in `src/content/`) | Unchanged |
+| `/hall-booking/book` (`?venue=`, `?expo=`) | `HallBookingForm`: dates, then pay later, pay a part or pay in full, then Razorpay | Same form; reads availability and creates bookings in the ERP |
+| `/hall-booking/manage/[referenceCode]` | The visitor's booking page: status, "Pay balance", released or expired notes | Same page; reads from the ERP (see decision D6) |
+| `/events` | Static "pending" page with expo types | Unchanged |
+
+### Public API routes (website server)
+
+| Route | Today | After the move |
+|---|---|---|
+| `POST /api/enquiry` | Honeypot check, a 2.5-second timing check, 5 per IP every 10 min, zod; saves and emails | Checks stay on the website, then `POST /api/public/v1/enquiries` |
+| `POST /api/upload` | One file, up to 25 MB (pdf, dwg, dxf, step, stp, iges, igs, zip, png, jpg, jpeg, doc, docx); returns a token | `POST /uploads/sign` sends the file to ERP Blob |
+| `GET /api/files/[token]` | Downloads an attachment | Retired; staff open attachments in the ERP |
+| `GET /api/gst/[gstin]` | Own cache first, then provider; 20 per IP every 10 min | `GET /gst/{gstin}` (checks ERP customers, then the cache, then the provider) |
+| `GET /api/hall-booking/availability?hall&month` | A month of days: available, blocked, held or booked | `GET /halls/{slug}/availability?from&to` |
+| `GET /api/hall-booking/pencil-availability` | Checks a date range: available, pencilled or booked, plus the clashing days (set-up, event or dismantling day) | Same endpoint |
+| `POST /api/hall-booking/order` | Older single-date, pay-in-full order | Folded into `POST /hall-bookings` |
+| `POST /api/hall-booking/pencil-order` | Pay later, pay a part or pay in full; holds dates; Razorpay order | `POST /hall-bookings` |
+| `POST /api/hall-booking/pencil-balance` | Razorpay order for the balance | `POST /hall-bookings/{ref}/payment-order` |
+| `POST /api/hall-booking/verify`, `/pencil-verify` | Checks the checkout signature, then confirms | `POST /hall-bookings/{ref}/verify` (the fast path; the webhook is the authority) |
+| `POST /api/hall-booking/webhook` | Razorpay `payment.captured` / `payment.failed` | Moves to the ERP: `POST /api/webhooks/razorpay` |
+| `GET /api/cron/*` | See section 1 | ERP cron jobs (section 7) |
+
+### Staff console (all retired; `/staff` redirects to ERP sign-in)
+
+| Route | Permission | Where it goes in the ERP |
+|---|---|---|
+| `/staff/login` | – | ERP sign-in (already exists) |
+| `/staff/enquiries`, `/staff/enquiries/[id]` | `enquiries:view`, `enquiries:update-status` | CRM > Enquiries (source "Website") |
+| `/staff/settings/routing` | `routing-map:edit` (also needed just to *view* it, which is a website bug: Marketing can't open the page) | Settings > CRM > Website routing |
+| `/staff/halls`, `/staff/halls/[slug]` | `halls:manage-availability` | Venues > Halls and the Venues calendar |
+| `/staff/halls/bookings` | `halls:manage-availability` (read-only list with status filter; no actions) | Venues > Bookings |
+| `/staff/openings` | `openings:manage` | Part B: Openings |
+| `/staff/audit-log` | `audit-log:view` | Settings > Activity log (already exists) |
+
+---
+
+## 3. Enquiries → CRM (Part A1)
+
+### Fields
+
+| Website field | ERP enquiry |
+|---|---|
+| `referenceCode` (random, e.g. `AC-2026-7K9QXM`) | Enquiry number from the ERP counter; the old code is kept on imported records (D5) |
+| `serviceId` (11 services, see below) | New: "Website topic"; it also decides the department and assignee through the routing map |
+| `kind` (manufacturing, testing, careers or general) | Part of the website details |
+| `name`, `company`, `email`, `phone` | Contact name, company name, email, mobile |
+| `companyAddress`, `gstin`, `companyType` (MSME, MCCIA, OEM) | Company details. GSTIN is matched to ERP customers; the company type maps to category / MCCIA member |
+| `subject`, `message` | Enquiry title (subject, or "{service} enquiry from {company}") and notes |
+| Manufacturing: part name, material, quantity, tolerance, delivery date, process, approx. size, special requirement, CMM report, CAD format | **New:** "Website details" on the enquiry, shown as a list with the website's labels |
+| Testing: sample description, batch ID, standard or test, sample count, NABL scope, returnable, pre-conditioning (and its parameters), witness (and the body), conformity statement | The same "Website details" |
+| `cadFileToken`, `resumeFileToken` | Attachments (ERP Blob) |
+| `consentAt` | Saved ("Consent given" with the time) |
+| `source` (referring page) | Saved ("Came from" page) |
+| `status` | CRM stage (below) |
+| `routedTo`, `needsRoutingReview` | Department and assignee from the routing map, plus a "Check routing" flag |
+| `followUpDueAt`, `followUpSentAt` | The 48-hour reminder (section 7) |
+
+### Website services → ERP departments
+
+The website's own grouping (testing, prototyping, ev, venue, training, careers, tenders, general) is coarser than the ERP's departments (RPT, PPF, ENV, RPL, MET). Its routing map is service → inbox; the ERP's will be service → department + default assignee + notify email.
+
+| Service id | ERP department | Today's inbox (env seed) |
+|---|---|---|
+| `prototype-production` | PPF | ppf@ |
+| `rapid-prototyping` | RPT | rpt@ |
+| `environmental-testing` | ENV | env@ |
+| `rubber-polymer-testing` | RPL | polymer@ |
+| `metrology-cmm` | MET | customersupport@ (no own inbox) |
+| `ev-battery-testing` | none in the ERP (D4) | ev@ |
+| `venue-hire` | none; the form sends visitors to hall booking | admin2@ |
+| `training` | none (Part B) | skill@ |
+| `careers` | none (Part B) | customersupport@ |
+| `tenders`, `general` | none, so all departments | customersupport@ |
+
+### Statuses → CRM stages
+
+| Website status | ERP stage |
+|---|---|
+| new | New |
+| assigned | New, with an assignee set |
+| contacted | Contacted |
+| quoted | Negotiation |
+| won | Won |
+| lost | Lost |
+| spam | Lost, with a new lost reason "Spam" |
+
+### Emails
+
+- **Today, to the visitor:** only the acknowledgement ("We have received your enquiry — {ref}"). The website sends nothing on status changes. The ERP keeps the acknowledgement and makes it editable in Settings. Stage-change emails aren't in the website code; I'd make them optional templates, off by default (D3).
+- **Today, to the team:** a new-enquiry notice to the routed inbox, and the 48-hour "no update" reminder while still new. The ERP sends both to the routing map's notify email and the assignee.
+
+---
+
+## 4. Hall bookings → Venues (Part A2)
+
+### Halls
+
+Three halls are bookable: `exhibition-centre`, `auditorium` and `training-seminar-hall`. The meeting rooms and open space have rates in `rates.ts`, and a comment in `halls.ts` says they are bookable. They aren't in `venues.ts`, though, so they are never created. Should the ERP add them (D12)? Photos, layouts and descriptions stay in the website's content files. The ERP holds what booking needs.
+
+| Field | Meaning |
+|---|---|
+| `slug`, `name`, `capacity`, `active` | Same in the ERP |
+| `hallType`: `exhibition` or `standard` | Exhibition blocks **and charges** one set-up day before and after the event |
+| `pricingMode`: `day` or `hourly` | – |
+| `setupDayPrice`, `eventDayPrice` | Exhibition Centre: ₹2,20,000 set-up day and ₹5,00,000 event day (the "Hall A + B" row; Hall A or B alone isn't bookable) |
+| `basePricePerDay` | Standard day-priced halls |
+| `hourlyTiers` | Auditorium: 4 h ₹10,000, 8 h ₹18,000. Training hall: 2, 4 and 8 h at ₹2,600, ₹4,700 and ₹8,600. Start times between 08:00 and 20:00 |
+
+**Calendar:** one row per hall per date. A date is available, blocked, held (15-minute payment window), pencilled or booked, and can have a price override. It's whole days only: an hourly booking still takes the whole date, so there's one booking per hall per date.
+
+### Booking
+
+| Website field | ERP booking |
+|---|---|
+| `referenceCode` (random `HB-2026-XXXXXX`) | Booking number from Settings, plus a private link code (D6) |
+| `eventStartDate`, `eventEndDate`, `blockedStartDate`, `blockedEndDate` | The same four dates |
+| `startTime`, `endTime`, `tierLabel` | Hourly halls only |
+| `dailySchedule` | The organiser's own note; not used for pricing |
+| `company{name, gstin, address, state, pincode}`, `contact{name, email, phone}` | Linked to ERP Customers by GSTIN, then by mobile; else the details are kept on the booking |
+| `event{name, description}`, `expoType` (12 expo types) | Same |
+| `subtotal`, `gstAmount` (18%), `totalAmount`, `amountPaid` | In paise in the ERP |
+| `bookingType`: `pencil` or `confirmed`; `paymentChoice`: later, part or full | Same |
+| `payments[] {purpose: deposit, balance or full; amount; Razorpay order and payment ids; paidAt}` | Payments table (online and offline) |
+| `pencilExpiresAt`, `holdExpiresAt`, `releasedByBookingId`, `pendingPaymentAmount` | Same |
+
+### Statuses (the website's real ones)
+
+| Website status | Meaning | ERP label |
+|---|---|---|
+| pending-payment | In Razorpay checkout, dates held for 15 minutes | "Paying now (held until …)" |
+| pencil | Tentative hold: pay later or deposit paid | "Pencil (held until …)" |
+| confirmed | Fully paid; dates booked | "Confirmed" |
+| released | Taken over by someone else's full payment; refunded automatically | "Released (taken by …)" |
+| expired | Pencil deadline passed; refunded automatically | "Expired" |
+| cancelled | Exists as a status; no code sets it yet | "Cancelled" |
+| failed | Payment failed, or the dates were gone by then (refunded) | "Payment failed" |
+
+Your prompt also lists *Requested, Approved – awaiting payment, Advance paid, Completed* and *Declined*. The website has none of these (D1).
+
+### Rules in the website code (all in `src/content/booking-policy.ts` and `rates.ts`)
+
+**Pencil booking (Exhibition Centre only):**
+- **Pay later:** held for **48 hours**.
+- **Pay part now:** a deposit of at least **50%** (at most the total minus ₹1). The balance is due **7 days** before the first blocked day, or the booking expires and the deposit is refunded.
+- **Takeover:** someone paying in full for pencilled dates takes them over. The pencil is released and refunded automatically. A payment that arrives after the dates are gone is refunded instead of double-booking.
+
+**Other halls:** pay in full only.
+
+**General:**
+- GST is 18%, rounded to the rupee.
+- Any date in the blocked range in the past is refused.
+
+None of these are editable today. In the ERP they go into Settings > Venues.
+
+### Emails and SMS (`src/lib/email.ts`, `sms.ts`)
+
+| Email | To | ERP template |
+|---|---|---|
+| Booking confirmed | Visitor; a copy to the venue inbox (admin2@) | "Booking confirmed" |
+| Pencil confirmation (pay later or deposit received) | Visitor | "Pencil held" |
+| Pencil released (taken by a full payment) | Visitor | "Pencil released" |
+| Pencil expired | Visitor (the function is named "expiring" but is sent *after* expiry) | "Hold expired", plus a new "expiring soon" (prompt) |
+| Balance reminder | Visitor; written but never scheduled | "Balance due", daily (prompt) |
+
+SMS: each pencil event also "sends" an SMS, but no SMS provider is connected. The ERP will skip SMS until a provider is chosen (D7).
+
+---
+
+## 5. Roles and permissions
+
+| Website role | Its grants | ERP role |
+|---|---|---|
+| super-admin | Everything except `payments:record` | Admin (gets everything except `venues.payments.record`) |
+| marketing | Enquiries (all departments), update status, routing view, openings | Marketing (new) |
+| hod | Enquiries (own department), update status | HOD (new); departments from the ERP's department access |
+| venue-manager | Enquiries view, `bookings:approve`, halls availability | Venue manager (new) |
+| training-coordinator | Enquiries view, training, certificates | Training coordinator (new; training parts in Part B) |
+| accounts | `payments:record`, audit log | Accounts (existing) plus `venues.payments.record` |
+| editor | Nothing | Not created |
+
+| Website action | ERP permission |
+|---|---|
+| `enquiries:view` / `view-all-departments` | CRM view, with the existing department limits |
+| `enquiries:update-status` | CRM change stage |
+| `routing-map:view` / `:edit` | `crm.routing.view` / `crm.routing.edit` |
+| `staff:manage` | Users (already exists) |
+| `audit-log:view` | Activity log (already exists) |
+| `bookings:approve` | `venues.bookings.approve` |
+| `payments:record` | `venues.payments.record` |
+| `halls:manage-availability` | `venues.availability` |
+| `openings:manage`, `training:manage`, `certificates:issue` | Part B |
+
+**The approval and payment split** is checked when the website code loads: no role may hold both. The ERP adds: the Roles page refuses to save that combination, and no person may both approve and record a payment on the same booking.
+
+**The website never uses `bookings:approve`** (D1).
+
+---
+
+## 6. Activity log (website audit actions → ERP)
+
+| Website action | ERP |
+|---|---|
+| `enquiry.created` | "Created via website" |
+| `enquiry.status-changed` | The existing stage-change entry |
+| `routing-map.updated` | Settings change |
+| `staff.login`, `login-failed` | ERP sign-in log (already exists) |
+| `staff.created`, `role-changed` | ERP users (already exists) |
+| `booking.status-changed` (also used for block, re-open and price changes) | Venues: separate entries for block, unblock, price change and status change |
+| `booking.pencil-created`, `pencil-released`, `pencil-expired`, `payment-confirmed` | Venue booking entries (actor "Website" or "Online payment (Razorpay)") |
+| `payment.recorded` | Venue payment |
+| `job-opening.*`, `certificate.*` | Part B |
+
+---
+
+## 7. Scheduled jobs
+
+| Website | Today | ERP |
+|---|---|---|
+| `pencil-expiry` (every 15 min) | Releases unpaid 15-minute checkout holds; expires pencils and refunds them | Every 15 min: the same, plus "expiring soon" (prompt) |
+| `hall-booking-holds` | Not scheduled (covered by `pencil-expiry`) | Folded into the 15-minute job |
+| `enquiry-nudges` | **Not scheduled**: the 48-hour reminder never runs on the deployed site | Daily, or every 15 min |
+| Balance reminder | Written, never scheduled | Daily |
+| – | – | Daily: event reminders (prompt) |
+
+---
+
+## 8. One-time import (`npm run website:import <folder>`)
+
+It reads `enquiries.json`, `bookings.json`, `slots.json`, `companies.json`, `job-openings.json`, `routing-map.json`, `halls.json` and `uploads.json` (with `.data/uploads/` files), keyed by the old ids so it's safe to run twice.
+
+The deployed website keeps its data in `/tmp`, so there may be **nothing lasting to import** from it. Do you have a copy of the data folder from anywhere that matters (D8)? The Google Form CSV importer (`scripts/import-google-form.mjs`) is a separate older path. I can add a CSV mode if you want those past enquiries.
+
+---
+
+## 9. Where your prompt and the website code differ
+
+1. **No approval step.** The prompt has booking request → approval → payment link. The website is self-service: pay later (48 h), pay part now (≥50% deposit) or pay in full, with automatic takeover and refunds. `bookings:approve` is reserved but never used.
+2. **Pencil booking is Exhibition Centre only.** Other halls are pay-in-full only.
+3. **Exhibition bookings add a charged set-up day** before and after the event.
+4. **Whole-day calendar, not morning/afternoon slots.** Hourly halls price by duration (2, 4 or 8 h) but still take the whole date.
+5. **Email uses Resend, not SMTP.**
+6. **Stage-change emails to visitors don't exist** on the website; only the acknowledgement does.
+7. **Random references, not sequential.** The booking reference doubles as the key to the visitor's manage page.
+8. **No refund slabs, security deposit or event reminders** in the website code. Refunds are only automatic (release, expiry, late payment).
+9. **Routing is service → inbox**, not department + assignee, and Marketing can't open the routing page.
+10. **Only the 15-minute pencil cron is scheduled.** The 48-hour reminder never runs.
+11. **Website data isn't lasting** on the deployed site (`/tmp`).
+12. **Training and certificates don't exist on the website.** Training enquiries just reach the coordinator, and careers applications are enquiries with a résumé. Part B builds them new rather than moving them.
+13. **Booking code is on a branch, not main** (see the top).
+
+---
+
+## 10. Decisions to confirm before building
+
+**D1. Booking flow.** I'd mirror the website exactly: the self-service pencil, deposit and full-payment flow, with its takeover and automatic refunds. I'd also add the prompt's "booking request → approval → payment link" as a **second mode**: Settings > Venues "When payment is taken: at booking (as the website does today) / after approval", default *at booking*. Staff phone and walk-in bookings, offline payments, cancellation with refund slabs, the security deposit, "Completed" and "Declined" come from the prompt. The approve and record-payment split applies wherever there is an approval.
+
+**D2. Calendar.** Keep whole days (one booking per hall per date) as the website does, with time ranges stored so part-day slots can come later. No morning/afternoon slots for now.
+
+**D3. Visitor emails on stage changes.** The acknowledgement only, as today, with stage-change templates available but off by default.
+
+**D4. Departments outside the ERP's five.** EV & battery, venue, training, careers, tenders and general enquiries go to a department of "none (all)" with an assignee and notify email from the routing map. Or should EV & battery become a sixth ERP department?
+
+**D5. Enquiry numbers.** Website enquiries get the normal ERP number, and the acknowledgement quotes it. Imported enquiries keep their old `AC-…` code as well.
+
+**D6. Booking references.** The booking number comes from Settings (e.g. `.../VB/2026-27/0001`). The visitor's "manage booking" link uses a separate random code, so the readable number can't be used to open someone else's booking.
+
+**D7. Email and SMS.** The ERP sends email through **Resend**, the same provider and API key style as the website (`RESEND_API_KEY`, `EMAIL_FROM`), rather than SMTP. SMS is left out until a provider is chosen. Is SMTP required instead?
+
+**D8. Import.** Is there a copy of the website's `.data/` folder (or the Google Form CSV) with real records worth importing? If not, the import is built and tested on sample files only.
+
+**D9. Which ERP the test website talks to.** The live ERP demo now shows the generic "Demo Manufacturing Co." Visitors on the AutoCluster test website would then get emails from "Demo Manufacturing Co." with DMC numbers. I'd connect the website's test copy to the ERP **Preview** copy reset with `DEMO_COMPANY=acdri`, and keep the live demo generic for sales demos.
+
+**D10. Scheduled jobs.** The prompt needs a job every 15 minutes. Vercel's free (Hobby) plan only runs cron jobs once a day. If the ERP's Vercel plan is Hobby, the 15-minute job needs Pro or a free outside pinger (e.g. cron-job.org) calling the secret-protected URL. Which plan is the ERP on?
+
+**D11. Website branch.** Build `erp-connect` from `feature/responsive-and-badge-cleanup` (not `main`), since that's where the current booking code is.
+
+**D12. Halls.** The ERP demo uses the prompt's three halls (Exhibition Centre, Auditorium, Training & Seminar Hall), matching what's bookable on the website. Should Meeting Room 1, Meeting Room 2 and Open Space be added? Their rates are on the rate card: meeting rooms at 2, 4 or 8 hours, open space ₹45,000 a day.
