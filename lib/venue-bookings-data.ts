@@ -1,0 +1,205 @@
+/** Venue bookings: the board, the list, a booking's detail and the staff booking form. */
+import "server-only";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, type SQL } from "drizzle-orm";
+import { connection } from "next/server";
+import { db } from "@/db";
+import type { DB } from "@/db/client";
+import { emailLog, settings, venueBookingEvents, venueBookings, venueHalls, venuePayments, venueRefunds } from "@/db/schema";
+import { cancelPreview } from "@/db/venue-booking-writer";
+import { can } from "@/lib/auth/can";
+import type { CurrentUser } from "@/lib/auth/current-user";
+import { need } from "@/lib/auth/guard";
+import { todayInIndia } from "@/lib/tickets";
+import { ACTIVE, BOOKING_STATUSES, depositLimits, type BookingStatus } from "@/lib/venues/booking-rules";
+import { manageLink } from "@/lib/venues/notify";
+import { gateway, GATEWAY_LABEL } from "@/lib/venues/razorpay";
+import { addDaysTo, isDate } from "@/lib/venues/rules";
+
+export interface BookingFilters {
+  hall?: string | null;
+  status?: string | null;
+  q?: string | null;
+  from?: string | null;
+  to?: string | null;
+}
+
+/** When a booking's hold or payment window ends, if it has one. */
+const holdOf = (b: { status: string; pencilExpiresAt: Date | null; payByAt: Date | null; holdExpiresAt: Date | null }) =>
+  b.status === "PENCIL" ? b.pencilExpiresAt : b.status === "PAYING" ? b.holdExpiresAt : b.status === "APPROVED" || b.status === "ADVANCE_PAID" ? b.payByAt : null;
+
+/**
+ * Bookings for the board and the list. Without a status or date filter: every open booking, plus
+ * bookings closed or completed in the last 60 days (older ones are found by searching or by dates).
+ */
+export async function getVenueBookings(f: BookingFilters) {
+  await connection();
+  const me = await need(["venues.view"]);
+  const today = todayInIndia();
+  const halls = await db.select({ id: venueHalls.id, slug: venueHalls.slug, name: venueHalls.name, isActive: venueHalls.isActive }).from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name));
+  const where: SQL[] = [];
+  const hall = f.hall ? halls.find((h) => h.slug === f.hall) : null;
+  if (hall) where.push(eq(venueBookings.hallId, hall.id));
+  const status = f.status && (BOOKING_STATUSES as readonly string[]).includes(f.status) ? (f.status as BookingStatus) : f.status === "open" ? "open" : null;
+  if (status === "open") where.push(inArray(venueBookings.status, ACTIVE));
+  else if (status) where.push(eq(venueBookings.status, status));
+  const from = isDate(f.from) ? f.from : null;
+  const to = isDate(f.to) ? f.to : null;
+  if (from) where.push(gte(venueBookings.eventEnd, from));
+  if (to) where.push(lte(venueBookings.eventStart, to));
+  const q = f.q?.trim().slice(0, 80);
+  if (q) {
+    const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+    where.push(or(ilike(venueBookings.bookingNo, like), ilike(venueBookings.companyName, like), ilike(venueBookings.contactName, like), ilike(venueBookings.email, like), ilike(venueBookings.phone, like), ilike(venueBookings.eventName, like))!);
+  }
+  if (!status && !from && !to && !q) {
+    const since = new Date(Date.now() - 60 * 86400_000);
+    where.push(or(inArray(venueBookings.status, ACTIVE), gte(venueBookings.updatedAt, since), gte(venueBookings.eventEnd, addDaysTo(today, -60)))!);
+  }
+  const rows = await db
+    .select({ b: venueBookings, hallName: venueHalls.name, hallSlug: venueHalls.slug })
+    .from(venueBookings)
+    .innerJoin(venueHalls, eq(venueHalls.id, venueBookings.hallId))
+    .where(where.length ? and(...where) : undefined)
+    .orderBy(asc(venueBookings.eventStart), asc(venueBookings.bookingNo))
+    .limit(500);
+  return {
+    today,
+    canBook: can(me, "venues.bookings"),
+    halls: halls.map((h) => ({ slug: h.slug, name: h.name, isActive: h.isActive })),
+    filters: { hall: hall?.slug ?? "", status: status ?? "", q: q ?? "", from: from ?? "", to: to ?? "" },
+    bookings: rows.map(({ b, hallName, hallSlug }) => ({
+      id: b.id,
+      bookingNo: b.bookingNo,
+      status: b.status as BookingStatus,
+      hallName,
+      hallSlug,
+      eventStart: b.eventStart,
+      eventEnd: b.eventEnd,
+      eventName: b.eventName,
+      companyName: b.companyName,
+      contactName: b.contactName,
+      phone: b.phone,
+      email: b.email,
+      source: b.source,
+      totalPaise: b.totalPaise,
+      paidPaise: b.amountPaidPaise,
+      holdUntil: holdOf(b)?.toISOString() ?? null,
+      createdAt: b.createdAt.toISOString(),
+    })),
+  };
+}
+export type VenueBookings = Awaited<ReturnType<typeof getVenueBookings>>;
+export type BookingRow = VenueBookings["bookings"][number];
+
+/** Everything the booking panel shows, with what this person may do on it. */
+export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
+  const [row] = await dbx.select({ b: venueBookings, hall: venueHalls }).from(venueBookings).innerJoin(venueHalls, eq(venueHalls.id, venueBookings.hallId)).where(eq(venueBookings.id, id));
+  if (!row) return null;
+  const { b, hall } = row;
+  const [payments, refunds, events, emails, [s]] = await Promise.all([
+    dbx.select().from(venuePayments).where(eq(venuePayments.bookingId, id)).orderBy(asc(venuePayments.createdAt)),
+    dbx.select().from(venueRefunds).where(eq(venueRefunds.bookingId, id)).orderBy(asc(venueRefunds.createdAt)),
+    dbx.select().from(venueBookingEvents).where(eq(venueBookingEvents.bookingId, id)).orderBy(desc(venueBookingEvents.id)).limit(200),
+    dbx.select({ id: emailLog.id, kind: emailLog.kind, to: emailLog.toAddress, subject: emailLog.subject, status: emailLog.status, detail: emailLog.detail, at: emailLog.createdAt }).from(emailLog).where(eq(emailLog.bookingId, id)).orderBy(desc(emailLog.id)).limit(100),
+    dbx.select({ minPct: settings.venueDepositMinPct, mode: settings.venuePaymentMode }).from(settings).where(eq(settings.id, 1)),
+  ]);
+  const status = b.status as BookingStatus;
+  const now = new Date();
+  const today = todayInIndia(now);
+  const recordedByMe = payments.some((p) => p.recordedByUserId && p.recordedByUserId === me.id);
+  const decidedByMe = !!b.decidedByUserId && b.decidedByUserId === me.id;
+  const open = (ACTIVE as string[]).includes(status);
+  const due = Math.max(b.totalPaise - b.amountPaidPaise, 0);
+  const mayBook = can(me, "venues.bookings");
+  const mayDecide = can(me, "venues.bookings.approve");
+  const mayRecord = can(me, "venues.payments.record");
+  const preview = open && status !== "PAYING" ? await cancelPreview(dbx, id, now) : null;
+  const gw = gateway();
+  return {
+    booking: {
+      id: b.id,
+      bookingNo: b.bookingNo,
+      code: b.code,
+      status,
+      source: b.source,
+      paymentChoice: b.paymentChoice,
+      hall: { id: hall.id, name: hall.name, slug: hall.slug, hallType: hall.hallType, pricingMode: hall.pricingMode },
+      eventStart: b.eventStart,
+      eventEnd: b.eventEnd,
+      blockedStart: b.blockedStart,
+      blockedEnd: b.blockedEnd,
+      tierHours: b.tierHours,
+      startTime: b.startTime,
+      endTime: b.endTime,
+      eventName: b.eventName,
+      eventDescription: b.eventDescription,
+      expoType: b.expoType,
+      layout: b.layout,
+      guests: b.guests,
+      needs: b.needs,
+      dailySchedule: b.dailySchedule,
+      customerId: b.customerId,
+      companyName: b.companyName,
+      gstin: b.gstin,
+      companyAddress: [b.companyAddress, b.companyState, b.pincode].filter(Boolean).join(", ") || null,
+      contactName: b.contactName,
+      email: b.email,
+      phone: b.phone,
+      priceLines: b.priceLines,
+      subtotalPaise: b.subtotalPaise,
+      gstPct: Number(b.gstPct),
+      gstPaise: b.gstPaise,
+      securityDepositPaise: b.securityDepositPaise,
+      totalPaise: b.totalPaise,
+      paidPaise: b.amountPaidPaise,
+      duePaise: due,
+      refundDuePaise: b.refundDuePaise,
+      holdUntil: holdOf(b)?.toISOString() ?? null,
+      payByAt: b.payByAt?.toISOString() ?? null,
+      decidedBy: b.decidedBy,
+      decidedAt: b.decidedAt?.toISOString() ?? null,
+      declinedReason: b.declinedReason,
+      cancelReason: b.cancelReason,
+      cancelledAt: b.cancelledAt?.toISOString() ?? null,
+      completedAt: b.completedAt?.toISOString() ?? null,
+      securityRefundedAt: b.securityRefundedAt?.toISOString() ?? null,
+      notes: b.notes,
+      createdBy: b.createdBy,
+      createdAt: b.createdAt.toISOString(),
+      manageLink: manageLink(b.code),
+    },
+    payments: payments.map((p) => ({ id: p.id, purpose: p.purpose, method: p.method, status: p.status, amountPaise: p.amountPaise, orderId: p.razorpayOrderId, paymentId: p.razorpayPaymentId, reference: p.reference, note: p.note, paidAt: p.paidAt?.toISOString() ?? null, recordedBy: p.recordedBy, createdAt: p.createdAt.toISOString() })),
+    refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amountPaise, reason: r.reason, note: r.note, method: r.method, status: r.status, refundId: r.razorpayRefundId, reference: r.reference, createdBy: r.createdBy, createdAt: r.createdAt.toISOString(), doneAt: r.doneAt?.toISOString() ?? null })),
+    events: events.map((e) => ({ id: e.id, type: e.type, message: e.message, by: e.by, at: e.createdAt.toISOString() })),
+    emails: emails.map((e) => ({ ...e, at: e.at.toISOString() })),
+    cancel: preview,
+    deposit: depositLimits(b.totalPaise, s.minPct),
+    gateway: GATEWAY_LABEL[gw.mode],
+    approvalMode: s.mode === "AFTER_APPROVAL",
+    can: {
+      approve: mayDecide && (status === "REQUESTED" || (status === "APPROVED" && b.amountPaidPaise === 0)) && !recordedByMe,
+      decideBlocked: mayDecide && status === "REQUESTED" && recordedByMe,
+      extend: mayBook && (status === "PENCIL" || status === "APPROVED") && today < b.blockedStart,
+      cancel: mayBook && open && status !== "PAYING",
+      complete: mayBook && (status === "CONFIRMED" || status === "ADVANCE_PAID") && b.eventEnd <= today,
+      paymentLink: mayBook && ["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(status) && due > 0,
+      record: mayRecord && !decidedByMe && due > 0 && (open || status === "COMPLETED") && status !== "REQUESTED" && status !== "PAYING",
+      recordBlocked: mayRecord && decidedByMe && due > 0,
+      refunds: mayRecord,
+      security: mayRecord && b.securityDepositPaise > 0 && !b.securityRefundedAt && b.eventEnd <= today && (status === "COMPLETED" || status === "CONFIRMED") && b.amountPaidPaise > 0,
+      documents: status === "CONFIRMED" || status === "ADVANCE_PAID" || status === "COMPLETED",
+    },
+  };
+}
+export type BookingDetail = NonNullable<Awaited<ReturnType<typeof bookingDetail>>>;
+
+export type BookingFormHall = { id: string; slug: string; name: string; hallType: string; pricingMode: string; hourlyTiers: { hours: number; pricePaise: number }[]; openFrom: string; openTo: string; layouts: string[]; capacity: number | null };
+
+/** For the calendar: the booking on each held date, so a click opens it. */
+export async function bookingsOnDays(hallIds: string[], from: string, to: string) {
+  if (!hallIds.length) return [];
+  return db
+    .select({ id: venueBookings.id, bookingNo: venueBookings.bookingNo, status: venueBookings.status, companyName: venueBookings.companyName, eventName: venueBookings.eventName })
+    .from(venueBookings)
+    .where(and(inArray(venueBookings.hallId, hallIds), inArray(venueBookings.status, [...ACTIVE, "COMPLETED"]), lte(venueBookings.blockedStart, to), gte(venueBookings.blockedEnd, from)));
+}

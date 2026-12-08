@@ -88,6 +88,11 @@ describe.skipIf(skip)("demo mode (database)", () => {
       const iso = ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
       if (set.workingDays.includes(iso) && !hols.has(date)) workingDays.push(date);
     }
+    // Within the last 2 hours of the shift (or after it) there's no room left for a job planned to start today.
+    const nowHm = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+    const [eh, em] = set.shiftEnd.split(":").map(Number);
+    const lateToday = nowHm >= `${String(eh - 2).padStart(2, "0")}:${String(em).padStart(2, "0")}`;
+    if (lateToday && workingDays[0] === today) workingDays.shift();
     expect(workingDays.length).toBeGreaterThanOrEqual(12);
     const DEPTS: Record<string, string[]> = { "Amit Patil": ["PPF", "MET"], "Rohan Deshpande": ["RPT"], "Priya Shah": ["ENV", "RPL"] };
     for (const [name, depts] of Object.entries(DEPTS)) {

@@ -76,5 +76,8 @@ describe("default roles (section 3.1)", () => {
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.availability")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager"]);
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.settings")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
     expect(DEFAULT_ROLES.filter((r) => !has(r.name, "venues.view")).map((r) => r.name)).toEqual(["Planner", "Operator", "Store", "HOD", "Training coordinator"]);
+    // Bookings: the venue team books and approves; Accounts records the money; nobody does both.
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.bookings.approve")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager"]);
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.payments.record")).map((r) => r.name)).toEqual(["Accounts"]);
   });
 });

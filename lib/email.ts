@@ -9,7 +9,7 @@
  */
 import { eq } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { emailLog, leadEvents } from "../db/schema";
+import { emailLog, leadEvents, venueBookingEvents } from "../db/schema";
 
 export interface OutgoingEmail {
   to: string;
@@ -67,6 +67,7 @@ const currentSender = (): EmailSender => g.erpEmailSender ?? resendSender;
 export interface LoggedEmail extends OutgoingEmail {
   kind: string;
   leadId?: string | null;
+  bookingId?: string | null;
   /** Same key twice: the second is not sent. */
   dedupeKey?: string | null;
 }
@@ -74,7 +75,7 @@ export interface LoggedEmail extends OutgoingEmail {
 /** Sends one email and logs it. Never throws: an email problem must not undo the work. Returns the status, or "DUPLICATE". */
 export async function sendLogged(db: DB, e: LoggedEmail): Promise<SendResult["status"] | "DUPLICATE"> {
   try {
-    const base = { kind: e.kind, leadId: e.leadId ?? null, toAddress: e.to.slice(0, 300), subject: e.subject.slice(0, 300), dedupeKey: e.dedupeKey ?? null };
+    const base = { kind: e.kind, leadId: e.leadId ?? null, bookingId: e.bookingId ?? null, toAddress: e.to.slice(0, 300), subject: e.subject.slice(0, 300), dedupeKey: e.dedupeKey ?? null };
     // Claim the email first (the unique key stops a second copy), then send.
     const [row] = await db.insert(emailLog).values({ ...base, status: "SENDING" }).onConflictDoNothing().returning({ id: emailLog.id });
     if (!row) return "DUPLICATE";
@@ -91,6 +92,12 @@ export async function sendLogged(db: DB, e: LoggedEmail): Promise<SendResult["st
         .values({ leadId: e.leadId, type: "EMAIL", message: notSentLine(e.kind, e.to, r.detail), data: { kind: e.kind, status: r.status }, createdBy: "System" })
         .catch(() => undefined);
     }
+    if (e.bookingId) {
+      await db
+        .insert(venueBookingEvents)
+        .values({ bookingId: e.bookingId, type: "EMAIL", message: r.status === "SENT" ? `${KIND_LABEL[e.kind] ?? "Email"} sent (${e.to})` : notSentLine(e.kind, e.to, r.detail), by: "System", data: { kind: e.kind, status: r.status } })
+        .catch(() => undefined);
+    }
     return r.status;
   } catch (err) {
     console.error("email", err instanceof Error ? err.message : err);
@@ -103,6 +110,18 @@ const KIND_LABEL: Record<string, string> = {
   "website-team": "New-enquiry email to the team",
   "website-stage": "Stage email to the visitor",
   "website-nudge": "No-update reminder to the team",
+  "venue-received": "Booking received email",
+  "venue-approved": "Payment link email",
+  "venue-declined": "Declined email",
+  "venue-payment_received": "Payment received email",
+  "venue-confirmed": "Booking confirmed email",
+  "venue-expiring": "Hold expiring email",
+  "venue-expired": "Hold expired email",
+  "venue-released": "Pencil released email",
+  "venue-cancelled": "Cancellation email",
+  "venue-balance_due": "Balance due email",
+  "venue-event_reminder": "Event reminder email",
+  "venue-team": "Copy to the venue team",
 };
 
 /** "Acknowledgement to the visitor not sent: email not set up (ravi@sampleseals.in)" */

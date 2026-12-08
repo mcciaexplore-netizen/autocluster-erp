@@ -11,6 +11,8 @@ import { allow } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { slabText, venueSettingsSchema, type DayControlInput, type HallInput, type VenueSettingsInput } from "@/lib/venues/rules";
+import { z } from "zod";
+import { VENUE_EMAIL_DEFAULTS, VENUE_EMAIL_KINDS, type VenueEmailKind, type VenueEmailTemplate } from "@/lib/venues/emails";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -72,6 +74,34 @@ export async function saveVenueSettingsAction(input: VenueSettingsInput): Promis
     entityType: "settings",
     entityId: null,
   });
+  revalidatePath("/settings/venues");
+  return { ok: true };
+}
+
+const emailsSchema = z.object({
+  team: z.string().trim().max(500).refine((v) => !v || v.split(/[,;\s]+/).filter(Boolean).every((a) => z.string().email().safeParse(a).success), "Enter email addresses separated by commas."),
+  templates: z.record(z.string(), z.object({ on: z.boolean(), subject: z.string().trim().max(200), body: z.string().trim().max(5000) })),
+});
+
+/** Saves the venue emails: the team inbox and each visitor email's switch, subject and text (venues.settings). */
+export async function saveVenueEmailsAction(input: { team: string; templates: Record<string, VenueEmailTemplate> }): Promise<Result> {
+  const g = await allow("venues.settings");
+  if (!g.ok) return g;
+  const parsed = emailsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Some details need a second look." };
+  const saved: Record<string, VenueEmailTemplate> = {};
+  for (const k of VENUE_EMAIL_KINDS) {
+    const t = parsed.data.templates[k];
+    if (!t) continue;
+    if (!t.subject || !t.body) return { ok: false, message: `"${VENUE_EMAIL_DEFAULTS[k].label}" needs a subject and a text (or use "Back to the original").` };
+    // Only what differs from the original is kept, so later improvements to the originals still arrive.
+    const d = VENUE_EMAIL_DEFAULTS[k as VenueEmailKind];
+    if (t.on !== d.on || t.subject !== d.subject || t.body !== d.body) saved[k] = t;
+  }
+  const team = parsed.data.team.split(/[,;\s]+/).filter(Boolean).join(", ");
+  await db.update(settings).set({ venueTeamEmail: team || null, venueEmails: saved }).where(eq(settings.id, 1));
+  const on = VENUE_EMAIL_KINDS.filter((k) => parsed.data.templates[k]?.on ?? VENUE_EMAIL_DEFAULTS[k].on).map((k) => VENUE_EMAIL_DEFAULTS[k].label.toLowerCase());
+  await logActivity({ area: "Settings", action: "changed", summary: `Changed venue emails: on for ${on.join(", ") || "none"}; team inbox ${team || "not set"}`, entityType: "settings", entityId: null });
   revalidatePath("/settings/venues");
   return { ok: true };
 }

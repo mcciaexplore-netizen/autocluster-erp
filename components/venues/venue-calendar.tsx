@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Globe, Loader2, Tag } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Globe, Loader2, Tag } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -19,6 +19,7 @@ import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { addDaysTo, DAY_STATUS, rupeesText, shiftMonth, STAFF_STATUSES, type DayStatus, type StaffStatus } from "@/lib/venues/rules";
 import type { CalendarCell, CalendarHall, VenueCalendar } from "@/lib/venues-data";
+import { useParamPatch } from "./booking-bits";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ALL = "all";
@@ -39,7 +40,14 @@ function cellPrice(p: number | null) {
 
 export function VenueCalendarView({ data }: { data: VenueCalendar }) {
   const router = useRouter();
-  const [open, setOpen] = useState<{ hall: CalendarHall; date: string } | null>(null);
+  const [open, setOpenDay] = useState<{ hall: CalendarHall; date: string } | null>(null);
+  const { set: patch } = useParamPatch();
+  // A date a booking holds opens the booking; any other date opens the day's controls.
+  const setOpen = (o: { hall: CalendarHall; date: string }) => {
+    const b = data.cells[`${o.hall.id}|${o.date}`]?.booking;
+    if (b) patch({ booking: b.id }, true);
+    else setOpenDay(o);
+  };
   const hallParam = data.hall?.slug ?? ALL;
   const href = (p: { hall?: string; view?: string; date?: string }) => {
     const q = new URLSearchParams();
@@ -118,9 +126,12 @@ export function VenueCalendarView({ data }: { data: VenueCalendar }) {
       )}
 
       {data.hall ? <HallNote hall={data.hall} /> : null}
-      {data.canEdit ? <p className="text-sm text-muted-foreground">Pick a date from today on to block it, hold it for our own use, or give it its own price.</p> : null}
+      {data.canEdit || data.canBook ? <p className="text-sm text-muted-foreground">Pick a free date from today on to {data.canBook ? "book it, " : ""}{data.canEdit ? "block it, hold it for our own use, or give it its own price" : ""}. Pick a booked date to open its booking.</p> : null}
 
-      {open ? <DayDialog key={`${open.hall.id}|${open.date}`} hall={open.hall} date={open.date} cell={data.cells[`${open.hall.id}|${open.date}`]} canEdit={data.canEdit} today={data.today} onClose={() => setOpen(null)} /> : null}
+      {open ? <DayDialog key={`${open.hall.id}|${open.date}`} hall={open.hall} date={open.date} cell={data.cells[`${open.hall.id}|${open.date}`]} canEdit={data.canEdit} today={data.today} canBook={data.canBook} onBook={() => {
+            setOpenDay(null);
+            patch({ book: "1", bookHall: open.hall.slug, bookDate: open.date }, true);
+          }} onClose={() => setOpenDay(null)} /> : null}
     </div>
   );
 }
@@ -162,17 +173,18 @@ function Cell({ cell, date, today, canEdit, label, onPick, faded }: { cell: Cale
     <button
       type="button"
       onClick={onPick}
-      aria-label={`${label}: ${s.label}${cell.reason ? `, ${cell.reason}` : ""}${cell.fromPaise != null ? `, from ${formatINRShort(cell.fromPaise)}` : ""}`}
+      aria-label={`${label}: ${s.label}${cell.booking ? `, ${cell.booking.bookingNo} ${cell.booking.companyName}` : ""}${cell.reason ? `, ${cell.reason}` : ""}${cell.fromPaise != null ? `, from ${formatINRShort(cell.fromPaise)}` : ""}`}
       className={cn(
         "flex min-h-16 min-w-0 flex-col items-start gap-0.5 rounded-lg border p-1.5 text-left text-xs transition sm:min-h-20 sm:p-2 sm:text-sm",
         s.cls,
         (past || faded) && "opacity-50",
         date === today && "ring-2 ring-primary",
-        canEdit && !past ? "hover:border-primary" : "cursor-default",
+        (canEdit && !past) || cell.booking ? "hover:border-primary" : "cursor-default",
       )}
     >
       <span className="font-semibold">{dayNum(date)}</span>
       <span className="w-full truncate">{cell.status === "OPEN" ? "" : s.label}</span>
+      {cell.booking ? <span className="hidden w-full truncate text-xs sm:block">{cell.booking.companyName}</span> : null}
       <span className="mt-auto hidden w-full items-center gap-1 truncate text-muted-foreground sm:flex">
         {cell.overridden ? <Tag className="size-3 shrink-0" aria-hidden /> : null}
         {cellPrice(cell.fromPaise)}
@@ -231,7 +243,7 @@ const STATUS_CHOICE: Record<StaffStatus, { label: string; help: string }> = {
   STAFF_HOLD: { label: "Staff hold", help: "Kept for our own event. Shown as unavailable on the website." },
 };
 
-function DayDialog({ hall, date, cell, canEdit, today, onClose }: { hall: CalendarHall; date: string; cell: CalendarCell; canEdit: boolean; today: string; onClose: () => void }) {
+function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, onClose }: { hall: CalendarHall; date: string; cell: CalendarCell; canEdit: boolean; canBook: boolean; today: string; onBook: () => void; onClose: () => void }) {
   const router = useRouter();
   const [saving, start] = useTransition();
   const booked = !(STAFF_STATUSES as readonly string[]).includes(cell.status);
@@ -347,6 +359,11 @@ function DayDialog({ hall, date, cell, canEdit, today, onClose }: { hall: Calend
           <Button variant="outline" onClick={onClose}>
             {editable ? "Cancel" : "Close"}
           </Button>
+          {canBook && cell.status === "OPEN" && date >= today ? (
+            <Button variant="outline" onClick={onBook}>
+              <CalendarPlus aria-hidden /> Book this date
+            </Button>
+          ) : null}
           {editable ? (
             <Button onClick={save} disabled={saving}>
               {saving ? <Loader2 className="animate-spin" aria-hidden /> : null} Save

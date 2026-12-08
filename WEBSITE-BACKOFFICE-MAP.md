@@ -343,3 +343,13 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Permissions:** `venues.view` (calendar and halls: Admin, Manager, Sales, Accounts, Viewer, Marketing, Venue manager), `venues.availability` (halls and dates: Admin, Manager, Venue manager), `venues.settings` (booking rules: Admin, Manager). `venues.bookings.approve` comes with Phase 5 and `venues.payments.record` with Phase 6.
 - **Settings > Venues** holds every booking rule from the website's `booking-policy.ts` and the prompt (nothing hard-coded). Payment "at booking" stays the default until ACDRI confirms.
 - **All halls** are shown a week at a time (a row per hall); one hall can be shown by month or week. Whole days only (D2).
+
+## 14. Phase 5 choices (venue bookings)
+
+- **One status list for both flows.** Paying now, Pencil, Requested, Approved (awaiting payment), Advance paid, Confirmed, Completed, and the closed ones (Declined, Cancelled, Expired, Released, Payment failed). The website's pencil, deposit and full-payment flow keeps its rules: pencils only on halls with pencil booking on, 48-hour hold, deposit at least 50%, balance due 7 days before, full payment takes over another visitor's pencil.
+- **The date lock** is the Phase 4 one-row-per-hall-per-date table plus a per-hall lock while a booking is made, so two bookings can never get the same date (tested with four at once).
+- **Website API (signed):** `GET /booking-rules`, `GET /halls/{slug}/range`, `POST /hall-bookings`, `GET /hall-bookings/{code}`, `POST /hall-bookings/{code}/payment-order`, `POST /hall-bookings/{code}/verify`, and `POST /hall-bookings/{code}/simulate-payment` (demo copies only: the "test payment" button). Money in paise. The visitor reaches a booking only by its code.
+- **Staff bookings** are held as a pencil until a date staff pick (end of that day); there is no "pay later" timer for them beyond that.
+- **Booking numbers** use the Settings > Venues prefix and the financial year, e.g. ACDRI/VB/2026-27/0001.
+- **Emails** to the visitor are editable in Settings > Venues > Emails. On by default (2 Dec decision): received, payment received, confirmed, expiring, expired, released, cancelled. "Send payment link" always sends.
+- **Not yet:** a downloadable confirmation PDF for the visitor on the website (staff can download and email it); changing a booking's dates (cancel and re-book for now).

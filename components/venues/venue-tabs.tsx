@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/venues", label: "Calendar" },
+  { href: "/venues/bookings", label: "Bookings" },
   { href: "/venues/halls", label: "Halls" },
 ];
 

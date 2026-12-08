@@ -21,7 +21,8 @@ describe("venue rules", () => {
     expect(msg({ venueRefundSlabs: SLABS.slice(0, 2) })).toBe("Add a row for 0 days, so every cancellation has a refund rule.");
     expect(msg({ venueRefundSlabs: [...SLABS, { minDays: 15, pct: 40 }] })).toBe("Each refund row needs a different number of days.");
     expect(msg({ venuePencilRemindHours: 48 })).toBe("The reminder must come before the pencil hold ends.");
-    expect(msg({ venueBookingPrefix: "vb/" })).toBe("Use capital letters, numbers and dashes only.");
+    expect(msg({ venueBookingPrefix: "vb" })).toBe("Use capital letters, numbers, dashes and slashes only (for example ACDRI/VB).");
+    expect(msg({ venueBookingPrefix: "ACDRI/VB" })).toBeUndefined();
   });
 
   it("a date's price: the hall's usual price unless that date has its own", () => {

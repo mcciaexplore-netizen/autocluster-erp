@@ -64,6 +64,17 @@ async function main() {
   const gst = await call("GET", "/api/public/v1/gst/27AAAAA0000A1Z5");
   line([200, 404, 503].includes(gst.status), "GST lookup answers plainly", `${gst.status} ${gst.json.error ?? gst.json.legalName ?? ""}`);
 
+  const halls = await call("GET", "/api/public/v1/halls");
+  const list = (halls.json.halls as { slug: string }[] | undefined) ?? [];
+  line(halls.status === 200 && list.length > 0, "Halls for the website", `${halls.status} ${list.map((h) => h.slug).join(", ") || (halls.json.error ?? "")}`);
+  if (list[0]) {
+    const from = new Date().toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10);
+    const av = await call("GET", `/api/public/v1/halls/${list[0].slug}/availability?from=${from}&to=${to}`);
+    const days = (av.json.days as { status: string }[] | undefined) ?? [];
+    line(av.status === 200 && days.length === 7, "Availability for a week", `${av.status} ${days.map((d) => d.status).join(", ") || (av.json.error ?? "")}`);
+  }
+
   const up = await call("POST", "/api/public/v1/uploads/sign", { fileName: "drawing.pdf", size: 1234 }, { idem: `check-${randomUUID()}` });
   line(up.status === 201 || up.status === 503, "Attachment ticket", `${up.status} ${up.status === 201 ? "ticket given" : (up.json.error ?? "")}`);
 

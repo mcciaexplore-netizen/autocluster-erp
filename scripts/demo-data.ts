@@ -21,7 +21,7 @@ import { loadDemoOrders, type DemoOrdersOptions } from "./demo-orders";
 import { loadPlanningDemo } from "./demo-planning";
 import { ensureDefaultRoles } from "../db/role-writer";
 import { ensureAppUsersForTeam } from "../db/user-writer";
-import { loadVenueDemo } from "./demo-venues";
+import { loadVenueBookingsDemo, loadVenueDemo } from "./demo-venues";
 
 // Local development: read .env.local. When a database is passed in another way (e.g. --env-file for
 // Preview or live), don't mix in .env.local: its DEMO_MODE must not apply to another database.
@@ -52,7 +52,7 @@ export async function isEmpty(db: DB | Tx) {
 
 export async function wipe(db: DB | Tx) {
   await db.execute(
-    sql`TRUNCATE venue_days, venue_halls, email_log, website_routes, api_requests, api_rate_hits, gst_companies, website_files, lead_files, activity_log, sign_in_attempts, shared_devices, user_roles, user_departments, role_permissions, roles, app_users, auth_sessions, auth_accounts, auth_verifications, auth_users, job_time_logs, job_events, job_files, job_bookings, jobs, machine_blocks, machine_services, machines, holidays, inv_reorder_sends, inv_count_lines, inv_counts, inv_service_materials, inv_movements, inv_documents, inv_batches, inv_supplier_items, inv_item_departments, inv_items, inv_suppliers, inv_counters, inv_categories, inv_units, inv_purposes, inv_adjust_reasons, lead_events, crm_activities, lead_tags, lead_services, lead_departments, leads, lead_counters, crm_stage_changes, crm_stages, crm_sources, crm_lost_reasons, crm_tags, team_members, ticket_events, follow_ups, payments, tickets, invoices, purchase_orders, billing_exports, files, ticket_counters, quotation_items, quotations, quote_counters, customer_services, customer_departments, customers, services, departments, settings RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE venue_booking_events, venue_refunds, venue_payments, venue_bookings, venue_counters, venue_days, venue_halls, email_log, website_routes, api_requests, api_rate_hits, gst_companies, website_files, lead_files, activity_log, sign_in_attempts, shared_devices, user_roles, user_departments, role_permissions, roles, app_users, auth_sessions, auth_accounts, auth_verifications, auth_users, job_time_logs, job_events, job_files, job_bookings, jobs, machine_blocks, machine_services, machines, holidays, inv_reorder_sends, inv_count_lines, inv_counts, inv_service_materials, inv_movements, inv_documents, inv_batches, inv_supplier_items, inv_item_departments, inv_items, inv_suppliers, inv_counters, inv_categories, inv_units, inv_purposes, inv_adjust_reasons, lead_events, crm_activities, lead_tags, lead_services, lead_departments, leads, lead_counters, crm_stage_changes, crm_stages, crm_sources, crm_lost_reasons, crm_tags, team_members, ticket_events, follow_ups, payments, tickets, invoices, purchase_orders, billing_exports, files, ticket_counters, quotation_items, quotations, quote_counters, customer_services, customer_departments, customers, services, departments, settings RESTART IDENTITY CASCADE`,
   );
 }
 
@@ -256,6 +256,9 @@ export async function loadDemoData(db: DB | Tx, opts: { quiet?: boolean; orders?
     await db.insert(s.customerDepartments).values(depts.map((deptCode) => ({ customerId: row.id, deptCode })));
     await db.insert(s.customerServices).values(svcNames.map((n) => ({ customerId: row.id, serviceId: svcByName.get(n)!.id })));
   }
+
+  console.log("Adding venue bookings in every status...");
+  await loadVenueBookingsDemo(db);
 
   if (opts.inventory) {
     // Before the story quotations, so those keep the last numbers.

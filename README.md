@@ -165,11 +165,23 @@ The website keeps its public pages, forms and booking calendar; every record liv
 - **Halls** (Venues > Halls): name, web address name (the website's slug), capacity, size, layouts, amenities, kind (an exhibition hall also blocks and charges a set-up day before and after each event), priced by the day or by duration (hourly halls still take the whole date), GST, security deposit, pencil booking, "Show on website" and active. It starts with the website's six halls and its rate card; Meeting Room 1, Meeting Room 2 and Open Space start hidden from the website. Photos and long descriptions stay on the website.
 - **Settings > Venues** (changing it needs "Change the booking rules": Admin, Manager): when payment is taken (at booking, as the website does; or after approval), the paying window, pencil hold and its reminder, smallest deposit, balance due, security deposit refund, event reminder, cancellation refund rows (from 30 days before 90%, 15 days 50%, under that 0%), booking number prefix and terms. "Online payments" shows test mode or live from the Razorpay keys in the server settings.
 
+### Venue bookings
+
+- **Venues > Bookings:** a board (Requested, Pencil, Approved awaiting payment, Advance paid, Confirmed, Completed, Closed) or a list, filtered by hall, status, event dates or a search, with an Excel download. Clicking a booking (or a booked date on the calendar) opens its side panel: dates, customer, price, payments, refunds, the emails sent (or "not sent" and why) and the full history.
+- **New booking** (staff, for a phone call or walk-in; "Make and manage venue bookings": Admin, Manager, Venue manager): from the board or "Book this date" on the calendar. It shows the price and any clashing dates before saving, and holds the dates as a pencil until the date picked.
+- **From the website:** pay later (a pencil, only on halls with pencil booking on), pay a deposit, or pay in full. A full payment takes over dates another visitor only pencilled (theirs is released and refunded). A payment that arrives after its booking closed is refunded, never double-booked. In **approval mode** (Settings > Venues) every website booking is a request: approve it (the payment link goes out) or decline it with a reason the visitor sees ("Approve or decline venue bookings": Admin, Manager, Venue manager).
+- **Payments:** online through Razorpay (keys in the server settings; a demo copy without keys uses a simulated Razorpay where no money moves). Accounts records bank transfer, UPI, cheque or cash ("Record venue payments": Accounts only) and marks refunds as paid back. Approval and payment are kept apart: no role may hold both permissions, and nobody records a payment on a booking they approved or declined.
+- **Holds run out on their own:** every 15 minutes the paying windows, pencils and approvals that weren't paid in time are released (anything paid is refunded), and "hold expiring soon" goes out once. Event and balance reminders go out daily.
+- **Cancelling** shows the refund the policy gives (the slab's % of the hire charges, plus the security deposit in full); staff can change it, and the change and its reason are kept. Confirmation and receipt PDFs come from the booking.
+- **Settings > Venues > Emails:** the team inbox (gets a copy of each confirmed booking) and each visitor email's switch, subject and text.
+
 ### Still needed before go-live
 
 - **Email:** a Resend API key and a verified sending domain (`RESEND_API_KEY`, `EMAIL_FROM`). Until then, emails show in the enquiry history as "not sent: email not set up".
 - **GST lookup:** a GST lookup key (`GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`). Until then the website asks visitors to type the company details.
-- **Team inboxes:** an address for each topic in **Settings > Website**, so the team gets new-enquiry and "no update" emails.
+- **Team inboxes:** an address for each topic in **Settings > Website**, so the team gets new-enquiry and "no update" emails, and the venue team inbox in **Settings > Venues > Emails**.
+- **Razorpay:** live keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`) and the webhook secret (`RAZORPAY_WEBHOOK_SECRET`), with the webhook pointed at `/api/webhooks/razorpay` (payment.captured, order.paid, payment.failed). Without keys, a real copy has online payments off.
+- **Website address:** `WEBSITE_URL` on the ERP, so booking emails link to the visitor's "manage booking" page.
 
 ### Database changes for this module
 The local database uses `npm run db:push`. Neon databases (Preview, later live) get the checked, additive SQL in `db/manual/` (safe to run twice), applied in one transaction:
@@ -178,7 +190,7 @@ The local database uses `npm run db:push`. Neon databases (Preview, later live) 
 psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
 ```
 
-Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql` and `db/manual/2026-12-website-phase4.sql` (Venues) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
+Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql`, `db/manual/2026-12-website-phase4.sql` (Venues) and `db/manual/2026-12-website-phase5.sql` (venue bookings and payments) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
 - **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
 
   ```zsh

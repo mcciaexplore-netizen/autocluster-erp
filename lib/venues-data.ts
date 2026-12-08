@@ -1,14 +1,15 @@
 /** Venues: what the calendar, the halls page and Settings > Venues show. */
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { settings, venueHalls } from "@/db/schema";
+import { settings, venueBookings, venueHalls } from "@/db/schema";
 import { venueDaysBetween } from "@/db/venue-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { todayInIndia } from "@/lib/tickets";
 import { fromPrice, isDate, monthGrid, priceForDate, weekOf, type DayStatus } from "@/lib/venues/rules";
+import { venueTemplates } from "@/lib/venues/emails";
 
 export type CalendarView = "month" | "week";
 
@@ -38,6 +39,8 @@ export interface CalendarCell {
   tiers: { hours: number; pricePaise: number }[];
   priceNote: string | null;
   updatedBy: string | null;
+  /** The booking holding this date, if any. */
+  booking: { id: string; bookingNo: string; companyName: string; status: string } | null;
 }
 
 /**
@@ -57,6 +60,9 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
   const halls = one ? [one] : all;
   const rows = halls.length ? await venueDaysBetween(db, days[0], days[days.length - 1], halls.map((h) => h.id)) : [];
   const byKey = new Map(rows.map((r) => [`${r.hallId}|${r.date}`, r]));
+  const bookingIds = [...new Set(rows.map((r) => r.bookingId).filter((x): x is string => !!x))];
+  const bookings = bookingIds.length ? await db.select({ id: venueBookings.id, bookingNo: venueBookings.bookingNo, companyName: venueBookings.companyName, status: venueBookings.status }).from(venueBookings).where(inArray(venueBookings.id, bookingIds)) : [];
+  const bookingById = new Map(bookings.map((b) => [b.id, b]));
   const cells: Record<string, CalendarCell> = {};
   for (const h of halls) {
     for (const d of days) {
@@ -71,11 +77,13 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
         tiers: p.tiers,
         priceNote: r?.priceNote ?? null,
         updatedBy: r?.updatedBy ?? null,
+        booking: r?.bookingId ? (bookingById.get(r.bookingId) ?? null) : null,
       };
     }
   }
   return {
     canEdit: can(me, "venues.availability"),
+    canBook: can(me, "venues.bookings"),
     today,
     date,
     view,
@@ -117,6 +125,7 @@ export async function getVenueSettings() {
   return {
     canEdit: can(me, "venues.settings"),
     payments: onlinePaymentsMode(),
+    emails: { team: s.venueTeamEmail ?? "", templates: venueTemplates(s.venueEmails) },
     rules: {
       venuePaymentMode: s.venuePaymentMode as "AT_BOOKING" | "AFTER_APPROVAL",
       venuePencilHoldHours: s.venuePencilHoldHours,

@@ -282,7 +282,7 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
       expect((await GET(new Request("http://erp.test/api/cron/every-15-minutes"))).status).toBe(401);
       const okRes = await GET(new Request("http://erp.test/api/cron/every-15-minutes", { headers: { authorization: `Bearer ${"c".repeat(32)}` } }));
       expect(okRes.status).toBe(200);
-      expect(await okRes.json()).toEqual({ ok: true, websiteReminders: 0 });
+      expect(await okRes.json()).toMatchObject({ ok: true, websiteReminders: 0, venues: { paymentsTimedOut: 0 } });
     } finally {
       process.env.CRON_SECRET = prev;
     }

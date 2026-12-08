@@ -198,8 +198,8 @@ export const venueSettingsSchema = z
       .string()
       .trim()
       .min(1, "Please enter the booking number prefix.")
-      .max(10)
-      .regex(/^[A-Z0-9-]+$/, "Use capital letters, numbers and dashes only."),
+      .max(12)
+      .regex(/^[A-Z0-9][A-Z0-9/-]*$/, "Use capital letters, numbers, dashes and slashes only (for example ACDRI/VB)."),
   })
   .superRefine((s, ctx) => {
     const days = s.venueRefundSlabs.map((r) => r.minDays);

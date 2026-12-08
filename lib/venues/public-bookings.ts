@@ -1,0 +1,190 @@
+/**
+ * The website's side of hall bookings (/api/public/v1/hall-bookings...). Money in paise; the
+ * website shows rupees. A visitor reaches their booking only by its code (in the emails).
+ */
+import { and, asc, eq } from "drizzle-orm";
+import type { DB } from "@/db/client";
+import { settings, venueBookings, venueHalls, venuePayments, venueRefunds } from "@/db/schema";
+import { UserFacingError } from "@/db/quote-writer";
+import { addEvent, checkRange, createWebsiteBooking, freeDays } from "@/db/venue-booking-writer";
+import { confirmOnlinePayment, openBalanceOrder, openOrder, simulatedPaymentId, type ConfirmResult } from "@/db/venue-payment-writer";
+import { BOOKING_STATUS, depositLimits, type BookingStatus, type WebsiteBookingInput } from "./booking-rules";
+import { gateway, simulatedSignature } from "./razorpay";
+import { slabText } from "./rules";
+
+const CODE = /^[A-Z0-9]{6,20}$/;
+
+/** The rules the website shows next to the form (and uses to pick the right flow). */
+export async function publicBookingRules(db: DB) {
+  const [s] = await db.select().from(settings).where(eq(settings.id, 1));
+  const gw = gateway();
+  return {
+    paymentMode: s.venuePaymentMode === "AFTER_APPROVAL" ? "after-approval" : "at-booking",
+    pencilHoldHours: s.venuePencilHoldHours,
+    checkoutHoldMinutes: s.venueCheckoutHoldMinutes,
+    depositMinPct: s.venueDepositMinPct,
+    balanceDueDays: s.venueBalanceDueDays,
+    approvalPayDays: s.venueApprovalPayDays,
+    refundSlabs: s.venueRefundSlabs,
+    refundText: slabText(s.venueRefundSlabs),
+    terms: s.venueTerms,
+    onlinePayments: gw.mode === "off" ? "off" : gw.mode,
+    razorpayKeyId: gw.keyId,
+  };
+}
+
+/** Before booking: free or not (per date), and the price. */
+export async function publicRangeCheck(db: DB, slug: string, start: string | null, end: string | null, tierHours: number | null, now: Date) {
+  const [hall] = await db.select().from(venueHalls).where(and(eq(venueHalls.slug, slug), eq(venueHalls.isActive, true), eq(venueHalls.showOnWebsite, true)));
+  if (!hall) return { ok: false as const, status: 404, error: "That hall isn't available for booking." };
+  if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { ok: false as const, status: 400, error: "Give the dates as start=YYYY-MM-DD and end=YYYY-MM-DD." };
+  const r = await checkRange(db, hall, { eventStart: start, eventEnd: end, tierHours }, now);
+  const blocking = r.conflicts.filter((c) => !c.pencilled);
+  return {
+    ok: true as const,
+    hall: hall.slug,
+    blockedStart: r.blockedStart,
+    blockedEnd: r.blockedEnd,
+    /** available: book any way; pencilled: only by paying in full (someone holds it unpaid); unavailable: pick other dates. */
+    state: blocking.length ? "unavailable" : r.conflicts.length ? "pencilled" : "available",
+    pencilAllowed: hall.pencilAllowed,
+    dates: r.conflicts.map((c) => ({ date: c.date, role: c.role, state: c.pencilled ? "pencilled" : "unavailable" })),
+    problem: r.problem,
+    quote: r.quote ? { lines: r.quote.lines, subtotalPaise: r.quote.subtotalPaise, gstPct: r.quote.gstPct, gstPaise: r.quote.gstPaise, securityDepositPaise: r.quote.securityDepositPaise, totalPaise: r.quote.totalPaise } : null,
+  };
+}
+
+/** POST /hall-bookings: makes the booking and, to pay now, opens the Razorpay order. */
+export async function publicCreateBooking(db: DB, input: WebsiteBookingInput, now: Date) {
+  const { booking: b, payment } = await createWebsiteBooking(db, input, now);
+  let order = null;
+  if (payment) {
+    try {
+      order = await openOrder(db, payment.paymentId, b.bookingNo);
+    } catch (e) {
+      // No order, no payment: give the dates back straight away.
+      await db.transaction(async (tx) => {
+        await tx.update(venueBookings).set({ status: "FAILED", holdExpiresAt: null, updatedAt: now }).where(eq(venueBookings.id, b.id));
+        await tx.update(venuePayments).set({ status: "FAILED", note: "The online payment couldn't be started" }).where(eq(venuePayments.id, payment.paymentId));
+        await freeDays(tx, b.id);
+        await addEvent(tx, b.id, "PAYMENT", `The online payment couldn't be started (${e instanceof Error ? e.message.slice(0, 160) : "no answer"}); the dates are free again`, "System");
+      });
+      throw new UserFacingError(gateway().mode === "off" ? "Online payment isn't available right now. Choose Pay later, or call us to book." : "We couldn't start the online payment. Please try again in a few minutes, or call us.");
+    }
+  }
+  const [fresh] = await db.select().from(venueBookings).where(eq(venueBookings.id, b.id));
+  return {
+    bookingNo: fresh.bookingNo,
+    code: fresh.code,
+    status: fresh.status,
+    statusLabel: BOOKING_STATUS[fresh.status as BookingStatus].label,
+    blockedStart: fresh.blockedStart,
+    blockedEnd: fresh.blockedEnd,
+    subtotalPaise: fresh.subtotalPaise,
+    gstPaise: fresh.gstPaise,
+    securityDepositPaise: fresh.securityDepositPaise,
+    totalPaise: fresh.totalPaise,
+    pencilExpiresAt: fresh.pencilExpiresAt?.toISOString() ?? null,
+    payBy: fresh.holdExpiresAt?.toISOString() ?? null,
+    payment: order ? { orderId: order.orderId, amountPaise: order.amountPaise, keyId: order.keyId, simulated: order.simulated, purpose: payment!.purpose.toLowerCase() } : null,
+  };
+}
+
+async function byCode(db: DB, code: string) {
+  if (!CODE.test(code)) return null;
+  const [row] = await db.select({ b: venueBookings, hall: venueHalls }).from(venueBookings).innerJoin(venueHalls, eq(venueHalls.id, venueBookings.hallId)).where(eq(venueBookings.code, code));
+  return row ?? null;
+}
+
+/** GET /hall-bookings/{code}: what the visitor's "manage booking" page shows. No staff notes. */
+export async function publicBooking(db: DB, code: string) {
+  const row = await byCode(db, code);
+  if (!row) return null;
+  const { b, hall } = row;
+  const [s] = await db.select({ minPct: settings.venueDepositMinPct }).from(settings).where(eq(settings.id, 1));
+  const payments = await db.select().from(venuePayments).where(and(eq(venuePayments.bookingId, b.id), eq(venuePayments.status, "PAID"))).orderBy(asc(venuePayments.paidAt));
+  const refunds = await db.select().from(venueRefunds).where(eq(venueRefunds.bookingId, b.id)).orderBy(asc(venueRefunds.createdAt));
+  const status = b.status as BookingStatus;
+  const due = Math.max(b.totalPaise - b.amountPaidPaise, 0);
+  const canPay = ["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(status) && due > 0 && gateway().mode !== "off";
+  return {
+    bookingNo: b.bookingNo,
+    code: b.code,
+    status,
+    statusLabel: BOOKING_STATUS[status].label,
+    statusHelp: BOOKING_STATUS[status].help,
+    hall: { slug: hall.slug, name: hall.name },
+    eventStart: b.eventStart,
+    eventEnd: b.eventEnd,
+    blockedStart: b.blockedStart,
+    blockedEnd: b.blockedEnd,
+    startTime: b.startTime,
+    endTime: b.endTime,
+    tierHours: b.tierHours,
+    eventName: b.eventName,
+    companyName: b.companyName,
+    contactName: b.contactName,
+    priceLines: b.priceLines,
+    subtotalPaise: b.subtotalPaise,
+    gstPct: Number(b.gstPct),
+    gstPaise: b.gstPaise,
+    securityDepositPaise: b.securityDepositPaise,
+    totalPaise: b.totalPaise,
+    paidPaise: b.amountPaidPaise,
+    duePaise: due,
+    holdUntil: (status === "PENCIL" ? b.pencilExpiresAt : status === "PAYING" ? b.holdExpiresAt : status === "APPROVED" || status === "ADVANCE_PAID" ? b.payByAt : null)?.toISOString() ?? null,
+    declinedReason: status === "DECLINED" ? b.declinedReason : null,
+    cancelledAt: b.cancelledAt?.toISOString() ?? null,
+    refundDuePaise: b.refundDuePaise,
+    payments: payments.map((p) => ({ paidAt: (p.paidAt ?? p.createdAt).toISOString(), amountPaise: p.amountPaise, how: p.method === "ONLINE" ? "Online" : "Recorded by our team" })),
+    refunds: refunds.map((r) => ({ amountPaise: r.amountPaise, status: r.status === "DONE" ? "done" : r.status === "FAILED" ? "in progress" : "in progress", doneAt: r.doneAt?.toISOString() ?? null })),
+    canPay,
+    /** Approved bookings may pay the smallest advance (or more) instead of everything. */
+    minPaymentPaise: status === "APPROVED" ? Math.min(depositLimits(b.totalPaise, s.minPct).min, due) : due,
+  };
+}
+
+/** POST /hall-bookings/{code}/payment-order: pays what's due (or, once approved, an advance). */
+export async function publicPaymentOrder(db: DB, code: string, amountPaise: number | null) {
+  const row = await byCode(db, code);
+  if (!row) return null;
+  const o = await openBalanceOrder(db, code, amountPaise);
+  return { orderId: o.orderId, amountPaise: o.amountPaise, keyId: o.keyId, simulated: o.simulated, purpose: o.purpose.toLowerCase() };
+}
+
+export type VerifyAnswer = { ok: true; status: string; statusLabel: string; result: ConfirmResult["result"] } | { ok: false; status: number; error: string };
+
+const answer = async (db: DB, code: string, r: ConfirmResult): Promise<VerifyAnswer> => {
+  if (r.result === "unknown-order") return { ok: false, status: 404, error: "We couldn't find this payment. If money left your account, call us and we'll sort it out." };
+  if (r.result === "wrong-amount") return { ok: false, status: 409, error: "This payment didn't match the amount due. Please call us." };
+  const [b] = await db.select({ status: venueBookings.status }).from(venueBookings).where(eq(venueBookings.code, code));
+  const status = (b?.status ?? ("status" in r ? r.status : "FAILED")) as BookingStatus;
+  if (r.result === "refunded") return { ok: false, status: 409, error: "These dates were no longer available when the payment completed. Your payment is being refunded in full." };
+  return { ok: true, status, statusLabel: BOOKING_STATUS[status].label, result: r.result };
+};
+
+/** The order must belong to this booking. */
+async function orderOfBooking(db: DB, code: string, orderId: string) {
+  const row = await byCode(db, code);
+  if (!row) return null;
+  const [p] = await db.select().from(venuePayments).where(and(eq(venuePayments.razorpayOrderId, orderId), eq(venuePayments.bookingId, row.b.id)));
+  return p ?? null;
+}
+
+/** POST /hall-bookings/{code}/verify: Razorpay Checkout's signed answer. The webhook may have got there first. */
+export async function publicVerify(db: DB, code: string, v: { orderId: string; paymentId: string; signature: string }, now: Date): Promise<VerifyAnswer> {
+  const p = await orderOfBooking(db, code, v.orderId);
+  if (!p) return { ok: false, status: 404, error: "We couldn't find this payment for your booking." };
+  if (!gateway().checkoutSignatureOk(v.orderId, v.paymentId, v.signature)) return { ok: false, status: 400, error: "We couldn't confirm this payment. If money left your account, call us and we'll sort it out." };
+  return answer(db, code, await confirmOnlinePayment(db, { orderId: v.orderId, paymentId: v.paymentId, amountPaise: p.amountPaise }, now));
+}
+
+/** POST /hall-bookings/{code}/simulate-payment: the demo's "test payment" (simulated Razorpay only). */
+export async function publicSimulatePayment(db: DB, code: string, orderId: string, now: Date): Promise<VerifyAnswer> {
+  if (gateway().mode !== "simulated") return { ok: false, status: 404, error: "Test payments are only available on a demo copy." };
+  const p = await orderOfBooking(db, code, orderId);
+  if (!p) return { ok: false, status: 404, error: "We couldn't find this payment for your booking." };
+  const paymentId = simulatedPaymentId();
+  // Goes through the same check as a real checkout answer.
+  return publicVerify(db, code, { orderId, paymentId, signature: simulatedSignature(orderId, paymentId) }, now);
+}

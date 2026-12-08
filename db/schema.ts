@@ -344,6 +344,10 @@ export const settings = pgTable("settings", {
     .default(sql`'[{"minDays":30,"pct":90},{"minDays":15,"pct":50},{"minDays":0,"pct":0}]'::jsonb`),
   venueTerms: text("venue_terms").notNull().default(""),
   venueBookingPrefix: text("venue_booking_prefix").notNull().default("VB"),
+  /** The venue team's inbox: gets a copy of each confirmed booking. */
+  venueTeamEmail: text("venue_team_email"),
+  /** Visitor email templates by kind ({ on, subject, body }); missing kinds use the defaults in lib/venues/emails.ts. */
+  venueEmails: jsonb("venue_emails").$type<Record<string, { on: boolean; subject: string; body: string }>>().notNull().default(sql`'{}'::jsonb`),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`)
@@ -1471,6 +1475,7 @@ export const emailLog = pgTable(
     /** "website-ack", "website-team", "website-stage", "website-nudge" */
     kind: text("kind").notNull(),
     leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    bookingId: uuid("booking_id").references((): AnyPgColumn => venueBookings.id, { onDelete: "set null" }),
     toAddress: text("to_address").notNull(),
     subject: text("subject").notNull(),
     /** SENT, FAILED or SKIPPED (email isn't set up on this copy). */
@@ -1480,7 +1485,7 @@ export const emailLog = pgTable(
     dedupeKey: text("dedupe_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("email_log_dedupe_idx").on(t.dedupeKey), index("email_log_lead_idx").on(t.leadId), index("email_log_created_idx").on(t.createdAt)],
+  (t) => [uniqueIndex("email_log_dedupe_idx").on(t.dedupeKey), index("email_log_lead_idx").on(t.leadId), index("email_log_booking_idx").on(t.bookingId), index("email_log_created_idx").on(t.createdAt)],
 );
 
 // ---------------------------------------------------------------------------
@@ -1550,9 +1555,175 @@ export const venueDays = pgTable(
     /** Hourly halls: this date's tier prices. */
     tierPrices: jsonb("tier_prices").$type<VenueTier[]>(),
     priceNote: text("price_note"),
-    bookingId: uuid("booking_id"),
+    bookingId: uuid("booking_id").references((): AnyPgColumn => venueBookings.id, { onDelete: "set null" }),
     updatedBy: text("updated_by"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("venue_days_hall_date_idx").on(t.hallId, t.date), index("venue_days_date_idx").on(t.date)],
+);
+
+/** Running booking number per financial year. */
+export const venueCounters = pgTable("venue_counters", {
+  fy: text("fy").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** One line of a booking's price (before GST), e.g. "Event day, 12 Jan 2027". */
+export type VenuePriceLine = { date: string; label: string; paise: number };
+
+/**
+ * A hall booking. Statuses (lib/venues/booking-status.ts): PAYING (in online checkout, dates held a
+ * few minutes), PENCIL, REQUESTED, APPROVED (awaiting payment), ADVANCE_PAID, CONFIRMED, COMPLETED,
+ * DECLINED, CANCELLED, EXPIRED, RELEASED (taken over by a full payment), FAILED.
+ */
+export const venueBookings = pgTable(
+  "venue_bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingNo: text("booking_no").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    /** Private code in the visitor's "manage booking" link (the number alone can't open a booking). */
+    code: text("code").notNull(),
+    hallId: uuid("hall_id")
+      .notNull()
+      .references(() => venueHalls.id),
+    /** WEBSITE or STAFF (phone, walk-in). */
+    source: text("source").notNull(),
+    /** LATER (pay later), PART (deposit now), FULL, REQUEST (approval mode), STAFF. */
+    paymentChoice: text("payment_choice").notNull(),
+    status: text("status").notNull(),
+    eventStart: date("event_start").notNull(),
+    eventEnd: date("event_end").notNull(),
+    /** With an exhibition hall's set-up days. */
+    blockedStart: date("blocked_start").notNull(),
+    blockedEnd: date("blocked_end").notNull(),
+    tierHours: integer("tier_hours"),
+    startTime: text("start_time"),
+    endTime: text("end_time"),
+    eventName: text("event_name").notNull(),
+    eventDescription: text("event_description"),
+    expoType: text("expo_type"),
+    layout: text("layout"),
+    guests: integer("guests"),
+    needs: text("needs"),
+    dailySchedule: jsonb("daily_schedule").$type<{ date: string; from: string; to: string }[]>(),
+    customerId: uuid("customer_id").references(() => customers.id),
+    companyName: text("company_name").notNull(),
+    gstin: text("gstin"),
+    companyAddress: text("company_address"),
+    companyState: text("company_state"),
+    pincode: text("pincode"),
+    contactName: text("contact_name").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    priceLines: jsonb("price_lines").$type<VenuePriceLine[]>().notNull(),
+    subtotalPaise: bigint("subtotal_paise", { mode: "number" }).notNull(),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull(),
+    gstPaise: bigint("gst_paise", { mode: "number" }).notNull(),
+    securityDepositPaise: bigint("security_deposit_paise", { mode: "number" }).notNull().default(0),
+    totalPaise: bigint("total_paise", { mode: "number" }).notNull(),
+    amountPaidPaise: bigint("amount_paid_paise", { mode: "number" }).notNull().default(0),
+    /** While paying online: dates held until then. */
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    /** Pencil: lapses then unless paid (pay later: hold time; deposit paid: balance due date). */
+    pencilExpiresAt: timestamp("pencil_expires_at", { withTimezone: true }),
+    /** Approved, or advance paid: pay by then. */
+    payByAt: timestamp("pay_by_at", { withTimezone: true }),
+    decidedByUserId: uuid("decided_by_user_id").references(() => appUsers.id),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    declinedReason: text("declined_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    /** Refund promised on cancelling, release or expiry (paise). */
+    refundDuePaise: bigint("refund_due_paise", { mode: "number" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    releasedByBookingId: uuid("released_by_booking_id"),
+    securityRefundedAt: timestamp("security_refunded_at", { withTimezone: true }),
+    expiringSentAt: timestamp("expiring_sent_at", { withTimezone: true }),
+    balanceReminderAt: timestamp("balance_reminder_at", { withTimezone: true }),
+    eventReminderAt: timestamp("event_reminder_at", { withTimezone: true }),
+    notes: text("notes"),
+    createdBy: text("created_by").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => appUsers.id),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("venue_bookings_no_idx").on(t.bookingNo),
+    uniqueIndex("venue_bookings_code_idx").on(t.code),
+    index("venue_bookings_hall_idx").on(t.hallId, t.blockedStart),
+    index("venue_bookings_status_idx").on(t.status),
+  ],
+);
+
+/** Money received for a booking: online (Razorpay) or recorded by Accounts. */
+export const venuePayments = pgTable(
+  "venue_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id),
+    /** DEPOSIT, BALANCE, FULL (online), or PAYMENT (recorded). */
+    purpose: text("purpose").notNull(),
+    /** ONLINE, BANK, UPI, CHEQUE, CASH. */
+    method: text("method").notNull(),
+    /** CREATED (online order opened), PAID, FAILED. */
+    status: text("status").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    razorpayOrderId: text("razorpay_order_id"),
+    razorpayPaymentId: text("razorpay_payment_id"),
+    reference: text("reference"),
+    note: text("note"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    recordedBy: text("recorded_by"),
+    recordedByUserId: uuid("recorded_by_user_id").references(() => appUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("venue_payments_order_idx").on(t.razorpayOrderId), uniqueIndex("venue_payments_payment_idx").on(t.razorpayPaymentId), index("venue_payments_booking_idx").on(t.bookingId)],
+);
+
+/** Money returned: against an online payment (Razorpay refund) or recorded as paid back offline. */
+export const venueRefunds = pgTable(
+  "venue_refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id),
+    paymentId: uuid("payment_id").references(() => venuePayments.id),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** CANCELLED, RELEASED, EXPIRED, LATE_PAYMENT, SECURITY. */
+    reason: text("reason").notNull(),
+    note: text("note"),
+    /** ONLINE (Razorpay) or OFFLINE. */
+    method: text("method").notNull(),
+    /** PENDING (to be paid back by hand), DONE, FAILED. */
+    status: text("status").notNull(),
+    razorpayRefundId: text("razorpay_refund_id"),
+    reference: text("reference"),
+    createdBy: text("created_by").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => appUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [index("venue_refunds_booking_idx").on(t.bookingId), uniqueIndex("venue_refunds_razorpay_idx").on(t.razorpayRefundId)],
+);
+
+/** A booking's history. */
+export const venueBookingEvents = pgTable(
+  "venue_booking_events",
+  {
+    id: serial("id").primaryKey(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    by: text("by").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("venue_booking_events_booking_idx").on(t.bookingId, t.createdAt)],
 );

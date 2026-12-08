@@ -37,10 +37,11 @@ const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing",
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
 const ROLE_TABLE: Record<string, Permission[]> = {
-  Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
+  Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
   Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
   Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
   Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
   Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
@@ -48,7 +49,7 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "insights.crm"],
   HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view"],
-  "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability"],
+  "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve"],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view"],
 };
 
@@ -72,7 +73,13 @@ const NEEDS: Record<string, Need[]> = {
   // Settings > Website
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
   // Venues
-  saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"),
+  saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"),
+  // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
+  loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
+  createStaffBookingAction: p("venues.bookings"), extendVenueHoldAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10"] }], cancelVenuePreviewAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],
+  cancelVenueBookingAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", { reason: "test", refundPaise: null }] }], completeBookingAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }], sendPaymentLinkAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],
+  approveBookingAction: [{ any: ["venues.bookings.approve"], args: ["00000000-0000-4000-8000-000000000000"] }], declineBookingAction: [{ any: ["venues.bookings.approve"], args: ["00000000-0000-4000-8000-000000000000", "test reason"] }],
+  recordVenuePaymentAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000", { amountPaise: 100, method: "CASH", reference: "", paidOn: "2026-12-01", note: "" }] }], markRefundPaidAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000", "REF123"] }], refundSecurityAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000"] }],
   // Customers and quotations
   saveCustomerDetails: p("customers.edit"), saveCustomerLinks: p("customers.edit"), deleteCustomer: p("customers.edit"), restoreCustomer: p("customers.edit"),
   saveQuotation: p("quotes.edit"), duplicateQuotation: p("quotes.edit"),
@@ -134,6 +141,7 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),
+  "venues/bookings/export:GET": p("venues.view"),
   // Who may see a document depends on its kind (filled in with real files below).
   "files/[id]:GET": [],
 };
@@ -149,6 +157,13 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/halls:GET": "website API: signed requests only (tested in venues.db.test.ts)",
   "public/v1/halls/[slug]/availability:GET": "website API: signed requests only (tested in venues.db.test.ts)",
   "public/v1/enquiries:POST": "website API: signed requests only (tested in website-enquiries.db.test.ts)",
+  "public/v1/booking-rules:GET": "website API: signed requests only",
+  "public/v1/halls/[slug]/range:GET": "website API: signed requests only",
+  "public/v1/hall-bookings:POST": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]:GET": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]/payment-order:POST": "website API: signed requests only",
+  "public/v1/hall-bookings/[code]/verify:POST": "website API: signed requests only",
+  "public/v1/hall-bookings/[code]/simulate-payment:POST": "website API: signed requests only; demo copies only (tested in venue-bookings.db.test.ts)",
   "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
 };
 

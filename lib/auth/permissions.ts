@@ -50,7 +50,10 @@ export const PERMISSIONS = {
   // Venues
   "venues.view": { area: "Venues", label: "See the Venues calendar and halls" },
   "venues.availability": { area: "Venues", label: "Set up halls and rates; block, hold or re-price dates" },
-  "venues.settings": { area: "Venues", label: "Change the booking rules (Settings > Venues)" },
+  "venues.settings": { area: "Venues", label: "Change the booking rules and emails (Settings > Venues)" },
+  "venues.bookings": { area: "Venues", label: "Make phone and walk-in bookings; extend holds, cancel, mark completed, send payment links" },
+  "venues.bookings.approve": { area: "Venues", label: "Approve or decline booking requests (not together with recording payments)" },
+  "venues.payments.record": { area: "Venues", label: "Record venue payments and refunds (not together with approving bookings)" },
   // Rate Card
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
@@ -73,6 +76,10 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
 export const isScoped = (p: Permission) => "scoped" in PERMISSIONS[p] && PERMISSIONS[p].scoped === true;
 export const AREAS = [...new Set(ALL_PERMISSIONS.map((p) => PERMISSIONS[p].area))];
 
+/** No role may hold both (the website's hard rule): whoever approves a booking doesn't record its payment. */
+export const SPLIT_PAIR: [Permission, Permission] = ["venues.bookings.approve", "venues.payments.record"];
+export const SPLIT_MESSAGE = "A role can't both approve venue bookings and record their payments. Keep these in separate roles.";
+
 /** The Admin role always keeps these. */
 export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 
@@ -89,12 +96,12 @@ export interface DefaultRole {
 
 /** Section 3.1. */
 export const DEFAULT_ROLES: DefaultRole[] = [
-  { name: "Admin", description: "Everything, including users, roles and settings.", scopeOwnDepartments: false, permissions: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs") },
+  { name: "Admin", description: "Everything, including users, roles and settings (except recording venue payments, which Accounts does).", scopeOwnDepartments: false, permissions: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record") },
   {
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
   },
   {
     name: "Sales",
@@ -106,7 +113,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
   },
   {
     name: "Planner",
@@ -144,7 +151,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Venue manager",
     description: "Hall and venue bookings: halls, rates and dates. Sees enquiries and works the ones about venues.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve"],
   },
   {
     name: "Training coordinator",
