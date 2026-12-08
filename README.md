@@ -144,6 +144,7 @@ The website keeps its public pages, forms and booking calendar; every record liv
   - to the visitor: the acknowledgement with the ERP enquiry number (on), and an email when the enquiry changes stage (off; Won reads "confirmed", Lost "closed"). Both are editable in Settings > Website.
   - to the team: a new-enquiry email to the topic's team inbox and the assigned person, and a reminder when a website enquiry is still in the first stage 48 hours later (Settings > Website; checked every 15 minutes, once per enquiry).
   - Every email is listed in `email_log`. Demo and test addresses (`…example`, `example.com`) never get real email.
+  - **Until Resend is set up** (no `RESEND_API_KEY` / `EMAIL_FROM`), nothing fails: enquiries are saved as normal, and each email that would have gone out shows in the enquiry's history as, for example, "Acknowledgement to the visitor not sent: email not set up (name@company.com)". Settings > Website says emails aren't set up.
 - **Website statuses → CRM stages** (used by the import; staff now move enquiries in the CRM):
 
   | Website | ERP |

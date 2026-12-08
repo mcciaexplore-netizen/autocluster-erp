@@ -229,6 +229,45 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     expect(await sendWebsiteNudges(db, new Date(NOW.getTime() + 48 * 3600_000))).toEqual({ reminded: 0 });
   });
 
+  it("with no email service set up, nothing fails: the enquiry is saved and its history says each email wasn't sent", async () => {
+    const hod = await personWithRole("Suresh Nair", "HOD", ["RPL", "ENV"]);
+    await ensureWebsiteRoutes(db);
+    await db.update(s.websiteRoutes).set({ assigneeId: hod.id, notifyEmail: "polymer@lab.in" }).where(eq(s.websiteRoutes.serviceId, "rubber-polymer-testing"));
+    const saved = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+    setEmailSender(null); // the real sender, which finds no settings
+    try {
+      const res = await post(signed(FORM, "form-noemail"));
+      expect(res.status).toBe(201);
+      const { reference } = await res.json();
+      const [lead] = await db.select().from(s.leads).where(eq(s.leads.leadNo, reference));
+      const log = await db.select().from(s.emailLog).where(eq(s.emailLog.leadId, lead.id));
+      expect(log.map((l) => l.status)).toEqual(["SKIPPED", "SKIPPED", "SKIPPED"]);
+      const history = (await db.select().from(s.leadEvents).where(and(eq(s.leadEvents.leadId, lead.id), eq(s.leadEvents.type, "EMAIL")))).map((e) => e.message).sort();
+      expect(history).toEqual([
+        "Acknowledgement to the visitor not sent: email not set up (ravi@sampleseals.in)",
+        "New-enquiry email to the team not sent: email not set up (polymer@lab.in)",
+        "New-enquiry email to the team not sent: email not set up (suresh@lab.in)",
+      ]);
+      expect(sent).toHaveLength(0);
+      // A test address, too, reads "email not set up" while there's no email service.
+      const t = await receiveWebsiteEnquiry(db, websiteEnquirySchema.parse({ ...FORM, email: "website.check@example.com" }), NOW);
+      const [line] = await db.select().from(s.leadEvents).where(and(eq(s.leadEvents.leadId, t.leadId), eq(s.leadEvents.type, "EMAIL"), sql`${s.leadEvents.message} like 'Acknowledgement%'`));
+      expect(line.message).toBe("Acknowledgement to the visitor not sent: email not set up (website.check@example.com)");
+    } finally {
+      if (saved.key !== undefined) process.env.RESEND_API_KEY = saved.key;
+      if (saved.from !== undefined) process.env.EMAIL_FROM = saved.from;
+      setEmailSender(async (e) => {
+        sent.push(e);
+        return { status: "SENT", id: `fake-${sent.length}` };
+      });
+    }
+    const r = await receiveWebsiteEnquiry(db, websiteEnquirySchema.parse(FORM), NOW);
+    expect(await db.select().from(s.leadEvents).where(and(eq(s.leadEvents.leadId, r.leadId), eq(s.leadEvents.type, "EMAIL")))).toHaveLength(0);
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
   it("demo and test addresses never get real email", () => {
     expect(undeliverable("vikram.shah@demo.erpone.example")).toBe(true);
     expect(undeliverable("someone@example.com")).toBe(true);

@@ -4,11 +4,12 @@
  * try at the same moment. Plain Node (no Next.js imports): used by routes, the scheduled job and tests.
  *
  * Settings: RESEND_API_KEY and EMAIL_FROM (e.g. "ERPOne <erp@yourdomain>"); EMAIL_REPLY_TO optional.
- * Without them nothing is sent and each email is logged as SKIPPED.
+ * Without them nothing is sent: each email is logged as SKIPPED and, for an enquiry, its history says
+ * "… not sent: email not set up". Nothing fails because of it.
  */
 import { eq } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { emailLog } from "../db/schema";
+import { emailLog, leadEvents } from "../db/schema";
 
 export interface OutgoingEmail {
   to: string;
@@ -30,8 +31,11 @@ export function undeliverable(address: string): boolean {
   return !a.includes("@") || /@(.+\.)?(example\.(com|org|net)|[a-z0-9.-]+\.example|localhost|test|invalid)$/.test(a);
 }
 
+export const NOT_SET_UP = "Email isn't set up on this copy of the ERP.";
+export const TEST_ADDRESS = "Demo or test address: not sent.";
+
 export const resendSender: EmailSender = async (e) => {
-  if (!emailConfigured()) return { status: "SKIPPED", detail: "Email isn't set up on this copy of the ERP." };
+  if (!emailConfigured()) return { status: "SKIPPED", detail: NOT_SET_UP };
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -74,14 +78,35 @@ export async function sendLogged(db: DB, e: LoggedEmail): Promise<SendResult["st
     // Claim the email first (the unique key stops a second copy), then send.
     const [row] = await db.insert(emailLog).values({ ...base, status: "SENDING" }).onConflictDoNothing().returning({ id: emailLog.id });
     if (!row) return "DUPLICATE";
-    const r: SendResult = undeliverable(e.to) ? { status: "SKIPPED", detail: "Demo or test address: not sent." } : await currentSender()(e);
+    // No email service yet: say so (even for a test address), so the history shows what to set up.
+    const r: SendResult = !g.erpEmailSender && !emailConfigured() ? { status: "SKIPPED", detail: NOT_SET_UP } : undeliverable(e.to) ? { status: "SKIPPED", detail: TEST_ADDRESS } : await currentSender()(e);
     await db
       .update(emailLog)
       .set(r.status === "SENT" ? { status: "SENT", providerId: r.id } : { status: r.status, detail: r.detail })
       .where(eq(emailLog.id, row.id));
+    // An email about an enquiry that didn't go out is written in the enquiry's history, with the reason.
+    if (r.status !== "SENT" && e.leadId) {
+      await db
+        .insert(leadEvents)
+        .values({ leadId: e.leadId, type: "EMAIL", message: notSentLine(e.kind, e.to, r.detail), data: { kind: e.kind, status: r.status }, createdBy: "System" })
+        .catch(() => undefined);
+    }
     return r.status;
   } catch (err) {
     console.error("email", err instanceof Error ? err.message : err);
     return "FAILED";
   }
+}
+
+const KIND_LABEL: Record<string, string> = {
+  "website-ack": "Acknowledgement to the visitor",
+  "website-team": "New-enquiry email to the team",
+  "website-stage": "Stage email to the visitor",
+  "website-nudge": "No-update reminder to the team",
+};
+
+/** "Acknowledgement to the visitor not sent: email not set up (ravi@sampleseals.in)" */
+export function notSentLine(kind: string, to: string, detail: string): string {
+  const reason = detail === NOT_SET_UP ? "email not set up" : detail === TEST_ADDRESS ? "demo or test address" : "the email service didn't accept it";
+  return `${KIND_LABEL[kind] ?? "Email"} not sent: ${reason} (${to})`;
 }

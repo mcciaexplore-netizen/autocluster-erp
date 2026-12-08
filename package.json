@@ -16,6 +16,7 @@
     "db:reset": "tsx scripts/reset.ts",
     "db:backup": "tsx scripts/db-backup.ts",
     "website:import": "tsx scripts/website-import.ts",
+    "website:check": "tsx scripts/website-check.ts",
     "tickets:backfill": "tsx scripts/tickets-backfill.ts",
     "crm:seed": "tsx scripts/crm-seed.ts",
     "inv:verify": "tsx scripts/inv-verify.ts",

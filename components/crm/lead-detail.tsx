@@ -28,6 +28,7 @@ import {
   CalendarX,
   CheckCheck,
   Paperclip,
+  MailX,
   X,
 } from "lucide-react";
 import { timeLabel } from "@/lib/crm/time";
@@ -72,6 +73,7 @@ const EVENT_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   CONTACT_CALL: Phone,
   CONTACT_WHATSAPP: MessageCircle,
   CONTACT_EMAIL: Mail,
+  EMAIL: MailX,
   CONVERTED: UserPlus,
   QUOTATION: FileText,
   ACTIVITY_PLANNED: CalendarClock,

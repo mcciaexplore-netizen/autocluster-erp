@@ -145,7 +145,8 @@ describe.skipIf(skip)("Planning: a one-department person gets no other departmen
     const theirs = (await db.execute<{ id: string }>(sql`select id from job_bookings where machine_id = ${pair.b} and cancelled_at is null`)).rows.map((r) => r.id);
     const mine = (await db.execute<{ id: string }>(sql`
       select id from job_bookings where machine_id = ${pair.a} and cancelled_at is null
-        and start_at < ${new Date(at.getTime() + 7 * 86_400_000)} and end_at > ${new Date(`${pair.week}T00:00:00+05:30`)}`)).rows.map((r) => r.id);
+        and start_at < ${new Date(new Date(`${pair.week}T00:00:00+05:30`).getTime() + 7 * 86_400_000)} and end_at > ${new Date(`${pair.week}T00:00:00+05:30`)}`)).rows.map((r) => r.id);
+    // The page's week: Monday 00:00 to the next Monday 00:00, India time (as above).
     // What the machine page loads (the same call the page makes).
     const t = await d.getTimeline({ view: "week", date: pair.week, machine: pair.a });
     expect(t.bookings.length).toBeGreaterThan(0);
