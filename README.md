@@ -138,7 +138,7 @@ The website keeps its public pages, forms and booking calendar; every record liv
 
 ### Website enquiries (CRM)
 - A website enquiry becomes a CRM enquiry with source **Website**, the visitor's topic, their answers ("From the website" on the enquiry), attachments, the time they agreed to be contacted, and the page they came from. A GSTIN links the ERP customer with that GSTIN and adds the registered name and address. Its history says **Created via website**, and the Activity log shows it as done by "Website".
-- **Where it goes:** **Settings > Website** (permission "See where website enquiries go"; changing it needs "Change where website enquiries go"). Each topic has a department, a person it's assigned to, and an optional team inbox. It starts as the website's own map: prototype production PPF, rapid prototyping RPT, environmental testing ENV, rubber and polymer testing RPL, metrology MET, EV and battery testing **BAT** (the sixth department, Battery & Cell Testing); venue hire to the first Venue manager, training to the first Training coordinator, and careers, tenders and general enquiries to the first person in Marketing.
+- **Where it goes:** **Settings > Website** (permission "See where website enquiries go"; changing it needs "Change where website enquiries go"). Each topic has a department, a person it's assigned to, and an optional team inbox. It starts as the website's own map: prototype production PPF, rapid prototyping RPT, environmental testing ENV, rubber and polymer testing RPL, metrology MET, EV and battery testing **EV** (the sixth department, "EV - Battery & Cell Testing"); venue hire to the first Venue manager, training to the first Training coordinator, and careers, tenders and general enquiries to the first person in Marketing.
 - **HODs** (role "HOD", limited to their own departments) see and work only their departments' enquiries, and enquiries assigned to them. This uses the ERP's existing department limits.
 - **Emails** (Resend: `RESEND_API_KEY`, `EMAIL_FROM`; see `.env.example`):
   - to the visitor: the acknowledgement with the ERP enquiry number (on), and an email when the enquiry changes stage (off; Won reads "confirmed", Lost "closed"). Both are editable in Settings > Website.
@@ -158,12 +158,20 @@ The website keeps its public pages, forms and booking calendar; every record liv
 
 - **Home:** the card "New website enquiries today" opens the board with today's website enquiries.
 
+### Still needed before go-live
+
+- **Email:** a Resend API key and a verified sending domain (`RESEND_API_KEY`, `EMAIL_FROM`). Until then, emails show in the enquiry history as "not sent: email not set up".
+- **GST lookup:** a GST lookup key (`GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`). Until then the website asks visitors to type the company details.
+- **Team inboxes:** an address for each topic in **Settings > Website**, so the team gets new-enquiry and "no update" emails.
+
 ### Database changes for this module
 The local database uses `npm run db:push`. Neon databases (Preview, later live) get the checked, additive SQL in `db/manual/` (safe to run twice), applied in one transaction:
 
 ```zsh
 psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
 ```
+
+Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql` the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
 - **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
 
   ```zsh

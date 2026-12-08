@@ -72,7 +72,7 @@ CREATE INDEX IF NOT EXISTS "email_log_created_idx" ON "email_log" USING btree ("
 -- (the four new roles, Marketing, HOD, Venue manager and Training coordinator, are added by the app's
 -- default-role setup, db:seed or db:reset).
 INSERT INTO "departments" ("code", "name", "description", "sort_order")
-VALUES ('BAT', 'Battery & Cell Testing', 'EV battery packs, modules and cells: safety, performance and abuse tests', 6)
+VALUES ('EV', 'Battery & Cell Testing', 'EV battery packs, modules and cells: safety, performance and abuse tests', 6)
 ON CONFLICT ("code") DO NOTHING;
 INSERT INTO "role_permissions" ("role_id", "permission")
 SELECT r.id, p.permission FROM "roles" r

@@ -14,7 +14,7 @@ export const WEBSITE_SERVICES: Record<string, { label: string; dept: string | nu
   "environmental-testing": { label: "Environmental testing", dept: "ENV" },
   "rubber-polymer-testing": { label: "Rubber & polymer testing", dept: "RPL" },
   "metrology-cmm": { label: "Metrology & CMM", dept: "MET" },
-  "ev-battery-testing": { label: "EV & battery testing", dept: "BAT" },
+  "ev-battery-testing": { label: "EV & battery testing", dept: "EV" },
   "venue-hire": { label: "Venue hire", dept: null },
   training: { label: "Training programs", dept: null },
   careers: { label: "Careers", dept: null },

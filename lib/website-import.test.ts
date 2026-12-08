@@ -44,7 +44,7 @@ describe("website enquiries → ERP", () => {
     expect(m.createdAt.toISOString()).toBe("2026-11-20T09:15:00.000Z");
     expect(m.notes).toBe("Need UTM tests on 5 rubber samples.\n\nCompany address: MIDC Bhosari");
     expect(m.details).toEqual({ "Sample description": "EPDM gasket", "Sample count": "5", "NABL scope required": true, "Witness required": false, "Type of company": "MCCIA member" });
-    expect(mapWebsiteEnquiry({ ...enquiry, status: "quoted", serviceId: "ev-battery-testing", subject: "Cell cycling" }, NOW)).toMatchObject({ stage: { slot: "lastOpen" }, dept: "BAT", title: "Cell cycling" });
+    expect(mapWebsiteEnquiry({ ...enquiry, status: "quoted", serviceId: "ev-battery-testing", subject: "Cell cycling" }, NOW)).toMatchObject({ stage: { slot: "lastOpen" }, dept: "EV", title: "Cell cycling" });
     expect(mapWebsiteEnquiry({ ...enquiry, status: undefined, serviceId: "careers", company: "" }, NOW)).toMatchObject({ stage: { slot: "first" }, dept: null, companyName: "Rohan Kulkarni" });
   });
 

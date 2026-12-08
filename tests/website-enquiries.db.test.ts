@@ -83,14 +83,14 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     sent.length = 0;
   });
 
-  it("the routing map starts as the website's: departments (BAT for batteries), and people by role for the rest", async () => {
+  it("the routing map starts as the website's: departments (EV for batteries), and people by role for the rest", async () => {
     const venue = await personWithRole("Pooja Bhide", "Venue manager", "all");
     const marketing = await personWithRole("Kavita Rao", "Marketing", "all");
     await ensureWebsiteRoutes(db);
     const routes = await db.select().from(s.websiteRoutes);
     expect(routes).toHaveLength(11);
     const by = Object.fromEntries(routes.map((r) => [r.serviceId, r]));
-    expect([by["prototype-production"].deptCode, by["rapid-prototyping"].deptCode, by["environmental-testing"].deptCode, by["rubber-polymer-testing"].deptCode, by["metrology-cmm"].deptCode, by["ev-battery-testing"].deptCode]).toEqual(["PPF", "RPT", "ENV", "RPL", "MET", "BAT"]);
+    expect([by["prototype-production"].deptCode, by["rapid-prototyping"].deptCode, by["environmental-testing"].deptCode, by["rubber-polymer-testing"].deptCode, by["metrology-cmm"].deptCode, by["ev-battery-testing"].deptCode]).toEqual(["PPF", "RPT", "ENV", "RPL", "MET", "EV"]);
     expect(by["venue-hire"]).toMatchObject({ deptCode: null, assigneeId: venue.id });
     expect([by.careers.assigneeId, by.tenders.assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id]);
     expect(by.training.assigneeId).toBeNull(); // nobody holds Training coordinator yet

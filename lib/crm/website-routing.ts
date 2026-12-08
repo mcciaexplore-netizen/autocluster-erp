@@ -1,7 +1,7 @@
 /**
  * Website routing (Settings > Website): each website topic → a department, a default person and
  * an optional team inbox. Starts as the website's own map (WEBSITE-BACKOFFICE-MAP.md section 3),
- * with BAT for battery testing and people picked by role for topics without a department.
+ * with EV for battery testing and people picked by role for topics without a department.
  * Plain Node: used by the website API, the scheduled job, scripts and tests.
  */
 import { and, asc, eq, isNull, sql } from "drizzle-orm";

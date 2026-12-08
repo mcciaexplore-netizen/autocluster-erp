@@ -310,9 +310,10 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 ## 11. Decisions confirmed (2 Dec 2026)
 
 1. **Booking flow:** copy the website's self-service flow (pay later, pay part now, pay in full; takeover and automatic refunds). "Request → approval → payment link" is a Settings > Venues option, off by default. The approve / record-payment split applies when approval mode is on.
+   *Update 8 Dec 2026:* approval mode is built in full in Phase 5: an Admin approves a request (the payment link then goes out) or rejects it with a reason the visitor sees. The default stays "at booking" (approval off) until ACDRI confirms which they want.
 2. **Calendar:** whole days for now.
 3. **Visitor emails:** on by default: acknowledgement; payment received / booking confirmed; hold expiring (24 h before); hold expired; cancelled / refunded. The others exist but are off. Every template is editable.
-4. **Departments:** add **BAT – Battery & Cell Testing** as a sixth department. The rest are routed by assignee in the routing map: venue → Venue manager; training → Training coordinator; careers, tenders, general → Marketing.
+4. **Departments:** add **EV – Battery & Cell Testing** as a sixth department (first named BAT; renamed to EV on 8 Dec 2026). The rest are routed by assignee in the routing map: venue → Venue manager; training → Training coordinator; careers, tenders, general → Marketing.
 5. **Enquiry numbers:** the normal ERP number; imported enquiries keep their old `AC-…` reference too.
 6. **Booking references:** a readable number for staff, plus a separate random code in the visitor's link.
 7. **Email:** Resend, as the website. No SMS for now.

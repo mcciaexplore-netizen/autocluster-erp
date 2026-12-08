@@ -18,8 +18,8 @@ describe.skipIf(skip)("machines, blocked time and holidays (database)", () => {
     await freshDemoData(db);
   });
 
-  it("MET is a fifth department (BAT the sixth); machines get codes MC-01, MC-02 and can run services from any department", async () => {
-    expect((await db.select().from(s.departments)).map((d) => d.code)).toEqual(["RPT", "PPF", "ENV", "RPL", "MET", "BAT"]);
+  it("MET is a fifth department (EV the sixth); machines get codes MC-01, MC-02 and can run services from any department", async () => {
+    expect((await db.select().from(s.departments)).map((d) => d.code)).toEqual(["RPT", "PPF", "ENV", "RPL", "MET", "EV"]);
     const svcs = await db.select().from(s.services);
     const xenon = svcs.find((x) => x.name === "Xenon test chamber")!; // priced under RPL
     const a = await createMachine(db, { ...EMPTY_MACHINE_FORM, name: "Xenon Test Chamber", deptCode: "ENV", runsNonstop: true, nablAccredited: true, serviceIds: [xenon.id] });
