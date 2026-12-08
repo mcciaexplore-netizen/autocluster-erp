@@ -34,10 +34,13 @@ export default function SettingsPage() {
   );
 }
 
-/** Someone who may only see Settings > Website (e.g. Marketing) lands there from the Settings menu. */
+/** Someone who may only see Settings > Website or Venues (e.g. Marketing, Venue manager) lands there from the Settings menu. */
 async function WebsiteOnly({ children }: { children: React.ReactNode }) {
   const me = await signedInUser();
-  if (me && !can(me, "settings.edit") && !can(me, "users.manage") && can(me, "crm.routing.view")) redirect("/settings/website");
+  if (me && !can(me, "settings.edit") && !can(me, "users.manage")) {
+    if (can(me, "crm.routing.view")) redirect("/settings/website");
+    if (can(me, "venues.view")) redirect("/settings/venues");
+  }
   return children;
 }
 

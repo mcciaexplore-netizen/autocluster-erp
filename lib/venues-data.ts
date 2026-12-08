@@ -1,0 +1,136 @@
+/** Venues: what the calendar, the halls page and Settings > Venues show. */
+import "server-only";
+import { asc, eq } from "drizzle-orm";
+import { connection } from "next/server";
+import { db } from "@/db";
+import { settings, venueHalls } from "@/db/schema";
+import { venueDaysBetween } from "@/db/venue-writer";
+import { can } from "@/lib/auth/can";
+import { need } from "@/lib/auth/guard";
+import { todayInIndia } from "@/lib/tickets";
+import { fromPrice, isDate, monthGrid, priceForDate, weekOf, type DayStatus } from "@/lib/venues/rules";
+
+export type CalendarView = "month" | "week";
+
+const hallOut = (h: typeof venueHalls.$inferSelect) => ({
+  id: h.id,
+  slug: h.slug,
+  name: h.name,
+  capacity: h.capacity,
+  hallType: h.hallType,
+  pricingMode: h.pricingMode,
+  dayPricePaise: h.dayPricePaise,
+  setupDayPricePaise: h.setupDayPricePaise,
+  hourlyTiers: h.hourlyTiers,
+  showOnWebsite: h.showOnWebsite,
+  isActive: h.isActive,
+  rateNote: h.rateNote,
+});
+export type CalendarHall = ReturnType<typeof hallOut>;
+
+export interface CalendarCell {
+  status: DayStatus;
+  reason: string | null;
+  /** Lowest price that day (paise), and whether that date has its own price. */
+  fromPaise: number | null;
+  overridden: boolean;
+  dayPaise: number | null;
+  tiers: { hours: number; pricePaise: number }[];
+  priceNote: string | null;
+  updatedBy: string | null;
+}
+
+/**
+ * The Venues calendar. One hall: a month (whole weeks) or a week. All halls: a week, one row per hall.
+ * Only active halls are shown.
+ */
+export async function getVenueCalendar(opts: { hall?: string | null; view?: string | null; date?: string | null }) {
+  await connection();
+  const me = await need(["venues.view"]);
+  const today = todayInIndia();
+  const date = isDate(opts.date) ? opts.date : today;
+  const all = (await db.select().from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name))).filter((h) => h.isActive);
+  const one = opts.hall && opts.hall !== "all" ? all.find((h) => h.slug === opts.hall) : undefined;
+  const view: CalendarView = one && opts.view !== "week" ? "month" : "week";
+  const grid = view === "month" ? monthGrid(date) : null;
+  const days = grid ? grid.days : weekOf(date);
+  const halls = one ? [one] : all;
+  const rows = halls.length ? await venueDaysBetween(db, days[0], days[days.length - 1], halls.map((h) => h.id)) : [];
+  const byKey = new Map(rows.map((r) => [`${r.hallId}|${r.date}`, r]));
+  const cells: Record<string, CalendarCell> = {};
+  for (const h of halls) {
+    for (const d of days) {
+      const r = byKey.get(`${h.id}|${d}`);
+      const p = priceForDate(h, r);
+      cells[`${h.id}|${d}`] = {
+        status: (r?.status ?? "OPEN") as DayStatus,
+        reason: r?.reason ?? null,
+        fromPaise: fromPrice(h, r),
+        overridden: p.overridden,
+        dayPaise: p.dayPaise,
+        tiers: p.tiers,
+        priceNote: r?.priceNote ?? null,
+        updatedBy: r?.updatedBy ?? null,
+      };
+    }
+  }
+  return {
+    canEdit: can(me, "venues.availability"),
+    today,
+    date,
+    view,
+    hall: one ? hallOut(one) : null,
+    halls: halls.map(hallOut),
+    allHalls: all.map((h) => ({ slug: h.slug, name: h.name })),
+    days,
+    month: grid ? { first: grid.first, last: grid.last } : null,
+    cells,
+  };
+}
+export type VenueCalendar = Awaited<ReturnType<typeof getVenueCalendar>>;
+
+/** Venues > Halls: every hall, active or not. */
+export async function getVenueHalls() {
+  await connection();
+  const me = await need(["venues.view"]);
+  const rows = await db.select().from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name));
+  return {
+    canEdit: can(me, "venues.availability"),
+    halls: rows.map((h) => ({ ...hallOut(h), area: h.area, description: h.description, layouts: h.layouts, amenities: h.amenities, openFrom: h.openFrom, openTo: h.openTo, gstPct: Number(h.gstPct), securityDepositPaise: h.securityDepositPaise, pencilAllowed: h.pencilAllowed, sortOrder: h.sortOrder })),
+  };
+}
+export type VenueHalls = Awaited<ReturnType<typeof getVenueHalls>>;
+export type VenueHallRow = VenueHalls["halls"][number];
+
+/** "test mode" unless live Razorpay keys are set (keys live in env vars, never in Settings). */
+export function onlinePaymentsMode(): "not set up" | "test mode" | "live" {
+  const key = process.env.RAZORPAY_KEY_ID?.trim();
+  if (!key || !process.env.RAZORPAY_KEY_SECRET?.trim()) return "not set up";
+  return key.startsWith("rzp_live_") ? "live" : "test mode";
+}
+
+/** Settings > Venues. */
+export async function getVenueSettings() {
+  await connection();
+  const me = await need(["venues.view"]);
+  const [s] = await db.select().from(settings).where(eq(settings.id, 1));
+  return {
+    canEdit: can(me, "venues.settings"),
+    payments: onlinePaymentsMode(),
+    rules: {
+      venuePaymentMode: s.venuePaymentMode as "AT_BOOKING" | "AFTER_APPROVAL",
+      venuePencilHoldHours: s.venuePencilHoldHours,
+      venuePencilRemindHours: s.venuePencilRemindHours,
+      venueCheckoutHoldMinutes: s.venueCheckoutHoldMinutes,
+      venueDepositMinPct: s.venueDepositMinPct,
+      venueBalanceDueDays: s.venueBalanceDueDays,
+      venueApprovalPayDays: s.venueApprovalPayDays,
+      venueSecurityRefundDays: s.venueSecurityRefundDays,
+      venueEventReminderDays: s.venueEventReminderDays,
+      venueRefundSlabs: s.venueRefundSlabs,
+      venueTerms: s.venueTerms,
+      venueBookingPrefix: s.venueBookingPrefix,
+    },
+  };
+}
+export type VenueSettings = Awaited<ReturnType<typeof getVenueSettings>>;

@@ -173,7 +173,7 @@ async function main() {
         const area = `/${u.split("/")[1] ?? ""}`;
         // The friendly page is drawn in the browser when the refusal comes after streaming starts: look for Next's marker too.
         const refused = /You don(&#x27;|')t have access to/.test(body) || body.includes("NEXT_HTTP_ERROR_FALLBACK;403");
-        if (refused && area !== "/" && body.includes(`href="${area}"`) && !/\/(new|edit|import)(\/|$)|\/insights|^\/settings\/(users|roles|activity)(\/|$)/.test(u)) problems.push(`${st.name}: ${u} showed "no access" although their menu offers ${area}`);
+        if (refused && area !== "/" && body.includes(`href="${area}"`) && !/\/(new|edit|import)(\/|$)|\/insights|^\/settings\/(users|roles|activity|website|venues)(\/|$)/.test(u)) problems.push(`${st.name}: ${u} showed "no access" although their menu offers ${area}`);
         // PAGES_FORBID="acdri|auto ?cluster": words that must not appear anywhere in a page (its HTML and the data streamed with it).
         // (The dev server's debug info carries this project's folder path; production pages don't, so it is left out.)
         const hit = FORBID ? body.replaceAll(path.resolve(".."), "").match(FORBID) : null;

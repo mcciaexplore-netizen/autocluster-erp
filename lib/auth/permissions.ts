@@ -47,6 +47,10 @@ export const PERMISSIONS = {
   "inventory.reorder": { area: "Inventory", label: "Send orders to suppliers" },
   "inventory.items": { area: "Inventory", label: "Add and change items, categories and units" },
   "inventory.suppliers": { area: "Inventory", label: "Add and change suppliers" },
+  // Venues
+  "venues.view": { area: "Venues", label: "See the Venues calendar and halls" },
+  "venues.availability": { area: "Venues", label: "Set up halls and rates; block, hold or re-price dates" },
+  "venues.settings": { area: "Venues", label: "Change the booking rules (Settings > Venues)" },
   // Rate Card
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
@@ -90,19 +94,19 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices"],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
   },
   {
     name: "Planner",
@@ -122,13 +126,13 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
     description: "Website and other enquiries for all departments, and where website enquiries go.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "insights.crm"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "insights.crm"],
   },
   {
     name: "HOD",
@@ -138,9 +142,9 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
   {
     name: "Venue manager",
-    description: "Hall and venue bookings. Sees enquiries and works the ones about venues.",
+    description: "Hall and venue bookings: halls, rates and dates. Sees enquiries and works the ones about venues.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability"],
   },
   {
     name: "Training coordinator",

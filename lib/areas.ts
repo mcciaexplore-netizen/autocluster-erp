@@ -9,6 +9,7 @@ const AREAS: [RegExp, string][] = [
   [/^\/customers/, "Customers"],
   [/^\/settings\/activity/, "the Activity log"],
   [/^\/settings\/website/, "the website settings"],
+  [/^\/settings\/venues/, "the venue settings"],
   [/^\/settings\/(users|roles)/, "Users and roles"],
   [/^\/settings/, "Settings"],
   [/^\/crm\/enquiries\/new/, "adding enquiries"],
@@ -30,6 +31,8 @@ const AREAS: [RegExp, string][] = [
   [/^\/quotations\/[^/]+\/edit/, "changing quotations"],
   [/^\/quotations/, "Quotations"],
   [/^\/orders/, "Orders & Billing"],
+  [/^\/venues\/halls/, "Venues halls"],
+  [/^\/venues/, "Venues"],
   [/^\/rate-card/, "the Rate Card"],
 ];
 

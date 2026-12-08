@@ -326,6 +326,24 @@ export const settings = pgTable("settings", {
   websiteStageBody: text("website_stage_body").notNull().default(DEFAULT_WEBSITE_STAGE_BODY),
   websiteNudgeEnabled: boolean("website_nudge_enabled").notNull().default(true),
   websiteNudgeHours: integer("website_nudge_hours").notNull().default(48),
+  // Venues (Settings > Venues): the booking rules. Nothing about bookings is hard-coded.
+  /** "AT_BOOKING" (the website's self-service flow) or "AFTER_APPROVAL" (request, approval, then a payment link). */
+  venuePaymentMode: text("venue_payment_mode").notNull().default("AT_BOOKING"),
+  venuePencilHoldHours: integer("venue_pencil_hold_hours").notNull().default(48),
+  venuePencilRemindHours: integer("venue_pencil_remind_hours").notNull().default(24),
+  venueCheckoutHoldMinutes: integer("venue_checkout_hold_minutes").notNull().default(15),
+  venueDepositMinPct: integer("venue_deposit_min_pct").notNull().default(50),
+  venueBalanceDueDays: integer("venue_balance_due_days").notNull().default(7),
+  venueApprovalPayDays: integer("venue_approval_pay_days").notNull().default(3),
+  venueSecurityRefundDays: integer("venue_security_refund_days").notNull().default(7),
+  venueEventReminderDays: integer("venue_event_reminder_days").notNull().default(2),
+  /** Cancellation refunds: [{ minDays, pct }], most days first. The first row whose minDays fits applies. */
+  venueRefundSlabs: jsonb("venue_refund_slabs")
+    .$type<{ minDays: number; pct: number }[]>()
+    .notNull()
+    .default(sql`'[{"minDays":30,"pct":90},{"minDays":15,"pct":50},{"minDays":0,"pct":0}]'::jsonb`),
+  venueTerms: text("venue_terms").notNull().default(""),
+  venueBookingPrefix: text("venue_booking_prefix").notNull().default("VB"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`)
@@ -1463,4 +1481,78 @@ export const emailLog = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("email_log_dedupe_idx").on(t.dedupeKey), index("email_log_lead_idx").on(t.leadId), index("email_log_created_idx").on(t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Venues (hall & event bookings, from the website's back office)
+// ---------------------------------------------------------------------------
+
+/** A duration price for hourly halls, e.g. 4 hours for ₹10,000 (paise). */
+export type VenueTier = { hours: number; pricePaise: number };
+
+export const venueHalls = pgTable(
+  "venue_halls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The website's slug, e.g. "exhibition-centre". */
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    /** People; null when only a floor area is published (Exhibition Centre). */
+    capacity: integer("capacity"),
+    area: text("area"),
+    description: text("description"),
+    layouts: text("layouts").array().notNull().default(sql`'{}'::text[]`),
+    amenities: text("amenities").array().notNull().default(sql`'{}'::text[]`),
+    /** "exhibition": blocks and charges one set-up day before and after the event. Else "standard". */
+    hallType: text("hall_type").notNull().default("standard"),
+    /** "day" or "hourly". Hourly halls still take the whole date (one booking per hall per date). */
+    pricingMode: text("pricing_mode").notNull().default("day"),
+    /** Day-priced halls: the day rate (paise). Exhibition halls: the event-day rate. */
+    dayPricePaise: bigint("day_price_paise", { mode: "number" }),
+    /** Exhibition halls: the set-up day rate (paise). */
+    setupDayPricePaise: bigint("setup_day_price_paise", { mode: "number" }),
+    hourlyTiers: jsonb("hourly_tiers").$type<VenueTier[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Hourly halls: the earliest start and latest end, India time. */
+    openFrom: text("open_from").notNull().default("08:00"),
+    openTo: text("open_to").notNull().default("20:00"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
+    securityDepositPaise: bigint("security_deposit_paise", { mode: "number" }).notNull().default(0),
+    /** Pencil booking (pay later, or a deposit) allowed. The website allows it for the Exhibition Centre only. */
+    pencilAllowed: boolean("pencil_allowed").notNull().default(false),
+    showOnWebsite: boolean("show_on_website").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    /** Shown beside the rates, e.g. "Sample rates" in the demo. */
+    rateNote: text("rate_note"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("venue_halls_slug_idx").on(t.slug)],
+);
+
+/**
+ * One row per hall per date, only for dates that aren't plain "open at the usual price" (as the
+ * website's calendar). The unique (hall, date) row is the lock: a date can only be claimed once.
+ * status: OPEN (only a price override), BLOCKED, STAFF_HOLD; bookings (Phase 5) add HELD,
+ * PENCILLED and BOOKED.
+ */
+export const venueDays = pgTable(
+  "venue_days",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hallId: uuid("hall_id")
+      .notNull()
+      .references(() => venueHalls.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    status: text("status").notNull().default("OPEN"),
+    reason: text("reason"),
+    /** Day-priced halls: this date's day rate (paise); exhibition halls: the event-day rate. */
+    pricePaise: bigint("price_paise", { mode: "number" }),
+    /** Hourly halls: this date's tier prices. */
+    tierPrices: jsonb("tier_prices").$type<VenueTier[]>(),
+    priceNote: text("price_note"),
+    bookingId: uuid("booking_id"),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("venue_days_hall_date_idx").on(t.hallId, t.date), index("venue_days_date_idx").on(t.date)],
 );

@@ -133,7 +133,7 @@ The website keeps its public pages, forms and booking calendar; every record liv
 
 - **Connection settings (ERP):** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (the website has the same two as `ERP_API_KEY_ID` / `ERP_API_SECRET`, plus `ERP_API_URL`). GST lookup: `GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`.
 - **Which ERP the website talks to:** the website's **test copy** talks to the ERP **Preview** copy, reset with `DEMO_COMPANY=acdri`, so the live ERP demo stays generic. The **live website** connects later to a real ERP copy with demo mode off (`DEMO_MODE` not `true`); that copy isn't built yet.
-- **Endpoints so far:** `GET /ping` (connection check), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage), `POST /enquiries` (the contact form).
+- **Endpoints so far:** `GET /ping` (connection check), `GET /halls` (the halls the website shows, prices in paise), `GET /halls/{slug}/availability?from=&to=` (each date: available, blocked, held, pencilled or booked, with that date's price; up to 400 days), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage), `POST /enquiries` (the contact form).
 - **Preview copies:** a Preview copy is behind Vercel's own login, so the website's **test copy** also sends the header `x-vercel-protection-bypass` (website setting `ERP_VERCEL_BYPASS`; test copy only, never the live website). The website API (`/api/public/*`) and webhooks (`/api/webhooks/*`) are never behind the demo-password screen; each checks its own signature.
 
 ### Website enquiries (CRM)
@@ -158,6 +158,13 @@ The website keeps its public pages, forms and booking calendar; every record liv
 
 - **Home:** the card "New website enquiries today" opens the board with today's website enquiries.
 
+### Venues (halls)
+
+- **Venues** in the menu (permission "See the Venues calendar and halls") replaces the Venue Booking "Coming soon" page.
+- **Calendar:** one hall by month or week, or all halls by week. Each date is Free, Pencil, Paying now, Booked, Blocked or Staff hold, with its lowest price; a tag marks a date with its own price. People who may set up halls ("Set up halls and rates; block, hold or re-price dates": Admin, Manager, Venue manager) pick a date from today on to block it (with a reason), hold it for our own use, or give it its own price, optionally for every date up to a later one. A date a booking holds is never changed from the calendar. The website sees blocked dates and staff holds as unavailable.
+- **Halls** (Venues > Halls): name, web address name (the website's slug), capacity, size, layouts, amenities, kind (an exhibition hall also blocks and charges a set-up day before and after each event), priced by the day or by duration (hourly halls still take the whole date), GST, security deposit, pencil booking, "Show on website" and active. It starts with the website's six halls and its rate card; Meeting Room 1, Meeting Room 2 and Open Space start hidden from the website. Photos and long descriptions stay on the website.
+- **Settings > Venues** (changing it needs "Change the booking rules": Admin, Manager): when payment is taken (at booking, as the website does; or after approval), the paying window, pencil hold and its reminder, smallest deposit, balance due, security deposit refund, event reminder, cancellation refund rows (from 30 days before 90%, 15 days 50%, under that 0%), booking number prefix and terms. "Online payments" shows test mode or live from the Razorpay keys in the server settings.
+
 ### Still needed before go-live
 
 - **Email:** a Resend API key and a verified sending domain (`RESEND_API_KEY`, `EMAIL_FROM`). Until then, emails show in the enquiry history as "not sent: email not set up".
@@ -171,7 +178,7 @@ The local database uses `npm run db:push`. Neon databases (Preview, later live) 
 psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
 ```
 
-Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql` the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
+Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql` and `db/manual/2026-12-website-phase4.sql` (Venues) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
 - **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
 
   ```zsh

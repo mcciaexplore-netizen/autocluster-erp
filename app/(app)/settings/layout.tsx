@@ -6,7 +6,7 @@ export const instant = false;
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <AreaGate perm={["settings.edit", "users.manage", "crm.routing.view"]} area="Settings">
+    <AreaGate perm={["settings.edit", "users.manage", "crm.routing.view", "venues.view"]} area="Settings">
       <div className="mx-auto max-w-5xl">
         <SettingsTabs />
         {children}

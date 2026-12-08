@@ -333,3 +333,13 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **The team gets an email** for each new website enquiry (to the topic's team inbox and the assigned person) and the 48-hour reminder, as the website did.
 - **Stage emails** to the visitor are off by default (the website sent none). When switched on, Won reads "confirmed" and Lost reads "closed", so internal stage names don't reach visitors.
 - **The reminder** looks only at enquiries from the last 14 days that came through the website form (not imported history), and runs in the 15-minute job.
+
+## 13. Phase 4 choices (Venues setup)
+
+- **Halls:** all six of the website's bookable venues, same slugs and the signed rate card's prices. Meeting Room 1, Meeting Room 2 and Open Space start with "Show on website" off. The website keeps photos and long descriptions; the ERP keeps what booking needs (capacity, size, layouts, amenities, prices, GST, security deposit, pencil booking).
+- **One row per hall per date** (`venue_days`), as the website's `slots`: a date with no row is free at the usual price. The unique (hall, date) row is the lock bookings will use in Phase 5, so a date can only be taken once. Staff changes never overwrite a date a booking holds, even one taken at the same moment.
+- **Date prices:** day-priced halls get one price for the date (the event-day rate for the Exhibition Centre); hourly halls get a price per duration. Only durations that differ from the usual price are kept.
+- **Staff holds** show on the website as blocked, like the website's own blocked dates.
+- **Permissions:** `venues.view` (calendar and halls: Admin, Manager, Sales, Accounts, Viewer, Marketing, Venue manager), `venues.availability` (halls and dates: Admin, Manager, Venue manager), `venues.settings` (booking rules: Admin, Manager). `venues.bookings.approve` comes with Phase 5 and `venues.payments.record` with Phase 6.
+- **Settings > Venues** holds every booking rule from the website's `booking-policy.ts` and the prompt (nothing hard-coded). Payment "at booking" stays the default until ACDRI confirms.
+- **All halls** are shown a week at a time (a row per hall); one hall can be shown by month or week. Whole days only (D2).

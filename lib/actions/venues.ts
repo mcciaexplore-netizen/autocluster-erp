@@ -1,0 +1,77 @@
+"use server";
+
+import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { db } from "@/db";
+import { settings } from "@/db/schema";
+import { UserFacingError } from "@/db/quote-writer";
+import { saveHall, setVenueDays } from "@/db/venue-writer";
+import { logActivity } from "@/lib/activity";
+import { allow } from "@/lib/auth/guard";
+import { formatDate } from "@/lib/format";
+import { todayInIndia } from "@/lib/tickets";
+import { slabText, venueSettingsSchema, type DayControlInput, type HallInput, type VenueSettingsInput } from "@/lib/venues/rules";
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
+
+const fail = (e: unknown): { ok: false; message: string } => {
+  if (e instanceof UserFacingError) return { ok: false, message: e.message };
+  throw e;
+};
+
+/** Adds or changes a hall (venues.availability). */
+export async function saveHallAction(input: HallInput): Promise<Result<{ id: string }>> {
+  const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  try {
+    const r = await saveHall(db, input);
+    await logActivity({ area: "Venues", action: r.created ? "created" : "changed", summary: r.summary, entityType: "venue_hall", entityId: r.id });
+    revalidatePath("/venues", "layout");
+    return { ok: true, id: r.id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** A short list of dates for the log and messages: "12 Jan 2027", or "12 Jan 2027 to 15 Jan 2027 (4 dates)". */
+const datesText = (ds: string[]) => (ds.length === 1 ? formatDate(ds[0]) : `${formatDate(ds[0])} to ${formatDate(ds[ds.length - 1])} (${ds.length} dates)`);
+
+/** Blocks, holds, frees or re-prices dates of a hall (venues.availability). Dates a booking holds are left alone. */
+export async function setVenueDaysAction(input: DayControlInput): Promise<Result<{ changed: number; skipped: string[]; message: string }>> {
+  const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  try {
+    const r = await setVenueDays(db, input, g.me.name, todayInIndia());
+    if (r.changed.length) {
+      const what = input.status === "BLOCKED" ? "Blocked" : input.status === "STAFF_HOLD" ? "Put a staff hold on" : "Opened";
+      const price = input.pricePaise != null || input.tierPrices?.length ? " with a date price" : "";
+      const reason = input.status !== "OPEN" && input.reason ? ` (${input.reason.trim()})` : "";
+      await logActivity({ area: "Venues", action: input.status === "BLOCKED" ? "blocked" : input.status === "STAFF_HOLD" ? "held" : "changed", summary: `${what} ${r.hallName}: ${datesText(r.changed)}${price}${reason}`, entityType: "venue_hall", entityId: input.hallId });
+    }
+    revalidatePath("/venues");
+    const skipped = r.skipped.length ? ` ${r.skipped.length === 1 ? "One date has" : `${r.skipped.length} dates have`} a booking and ${r.skipped.length === 1 ? "was" : "were"} left as ${r.skipped.length === 1 ? "it was" : "they were"}: ${r.skipped.map(formatDate).join(", ")}.` : "";
+    const message = r.changed.length ? `Saved ${r.changed.length === 1 ? "1 date" : `${r.changed.length} dates`}.${skipped}` : skipped ? `Nothing changed.${skipped}` : "Nothing needed changing.";
+    return { ok: true, changed: r.changed.length, skipped: r.skipped, message };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Saves the booking rules (venues.settings). */
+export async function saveVenueSettingsAction(input: VenueSettingsInput): Promise<Result> {
+  const g = await allow("venues.settings");
+  if (!g.ok) return g;
+  const parsed = venueSettingsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Some details need a second look." };
+  const v = { ...parsed.data, venueRefundSlabs: [...parsed.data.venueRefundSlabs].sort((a, b) => b.minDays - a.minDays) };
+  await db.update(settings).set(v).where(eq(settings.id, 1));
+  await logActivity({
+    area: "Settings",
+    action: "changed",
+    summary: `Changed venue booking rules: payment ${v.venuePaymentMode === "AT_BOOKING" ? "at booking" : "after approval"}, pencil hold ${v.venuePencilHoldHours} h, deposit at least ${v.venueDepositMinPct}%, balance ${v.venueBalanceDueDays} days before; refunds ${slabText(v.venueRefundSlabs).join("; ")}`,
+    entityType: "settings",
+    entityId: null,
+  });
+  revalidatePath("/settings/venues");
+  return { ok: true };
+}

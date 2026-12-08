@@ -72,4 +72,9 @@ describe("default roles (section 3.1)", () => {
     expect(has("Marketing", "crm.routing.view") && has("Marketing", "crm.edit")).toBe(true);
     expect(has("HOD", "crm.edit") && !has("HOD", "crm.routing.view")).toBe(true);
   });
+  it("venues: the Venue manager sets up halls and dates; only Admin and Manager change the booking rules", () => {
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.availability")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager"]);
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.settings")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
+    expect(DEFAULT_ROLES.filter((r) => !has(r.name, "venues.view")).map((r) => r.name)).toEqual(["Planner", "Operator", "Store", "HOD", "Training coordinator"]);
+  });
 });
