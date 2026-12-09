@@ -232,4 +232,34 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect(taken.status).toBe(409);
     expect((await taken.json()).error).toContain("aren't free any more");
   });
+
+  it("the visitor downloads the confirmation PDF by code over a signed GET, only once the booking is paid", async () => {
+    setGateway(simulatedGateway());
+    const KEY = { keyId: "website-test", secret: "z".repeat(48) };
+    const { publicConfirmationPdf } = await import("@/lib/venues/public-bookings");
+    const { fail, file } = await import("@/lib/public-api/server");
+    const get = (code: string) => {
+      const path = `/api/public/v1/hall-bookings/${code}/confirmation`;
+      const headers = signedHeaders(KEY.keyId, KEY.secret, { method: "GET", path, timestamp: Math.floor(Date.now() / 1000), visitorIp: "10.9.0.2", idempotencyKey: `k${Math.random().toString(36).slice(2, 12)}`, body: "" });
+      return handlePublicRequest(db, { endpoint: "GET /hall-bookings/{code}/confirmation", limit: "read" }, async () => {
+        const r = await publicConfirmationPdf(db, code);
+        return r.ok ? file(r.pdf, r.name) : fail(r.status, r.message);
+      }, new Request(`http://erp.test${path}`, { headers }), { code }, new Date(), KEY);
+    };
+    const pencil = await publicCreateBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(90), eventEndDate: D(90), paymentChoice: "later" }), NOW);
+    expect(await publicBooking(db, pencil.code)).toMatchObject({ status: "PENCIL", hasConfirmation: false });
+    const early = await get(pencil.code);
+    expect(early.status).toBe(409);
+    expect((await early.json()).error).toContain("ready once the booking is paid");
+
+    const r = await publicCreateBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(91), eventEndDate: D(91), paymentChoice: "full", tierHours: 4, startTime: "10:00" }), NOW);
+    await publicSimulatePayment(db, r.code, r.payment!.orderId, NOW);
+    expect(await publicBooking(db, r.code)).toMatchObject({ status: "CONFIRMED", hasConfirmation: true });
+    const pdf = await get(r.code);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.headers.get("content-disposition")).toContain(`Confirmation-${r.bookingNo.replace(/[^A-Za-z0-9]+/g, "-")}.pdf`);
+    expect(new TextDecoder().decode((await pdf.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+    expect((await get("NOSUCHCODE")).status).toBe(404);
+  });
 });

@@ -11,6 +11,7 @@ import { confirmOnlinePayment, openBalanceOrder, openOrder, simulatedPaymentId, 
 import { BOOKING_STATUS, depositLimits, type BookingStatus, type WebsiteBookingInput } from "./booking-rules";
 import { gateway, simulatedSignature } from "./razorpay";
 import { slabText } from "./rules";
+import { bookingPdf, hasConfirmation } from "./booking-pdf";
 
 const CODE = /^[A-Z0-9]{6,20}$/;
 
@@ -139,9 +140,18 @@ export async function publicBooking(db: DB, code: string) {
     payments: payments.map((p) => ({ paidAt: (p.paidAt ?? p.createdAt).toISOString(), amountPaise: p.amountPaise, how: p.method === "ONLINE" ? "Online" : "Recorded by our team" })),
     refunds: refunds.map((r) => ({ amountPaise: r.amountPaise, status: r.status === "DONE" ? "done" : r.status === "FAILED" ? "in progress" : "in progress", doneAt: r.doneAt?.toISOString() ?? null })),
     canPay,
+    /** The visitor can download the booking confirmation (once it's paid: an advance or in full). */
+    hasConfirmation: hasConfirmation(status),
     /** Approved bookings may pay the smallest advance (or more) instead of everything. */
     minPaymentPaise: status === "APPROVED" ? Math.min(depositLimits(b.totalPaise, s.minPct).min, due) : due,
   };
+}
+
+/** GET /hall-bookings/{code}/confirmation: the booking confirmation PDF, the same one staff download. */
+export async function publicConfirmationPdf(db: DB, code: string) {
+  const row = await byCode(db, code);
+  if (!row) return { ok: false as const, status: 404, message: "We couldn't find a booking with that code." };
+  return bookingPdf(db, row.b.id, "confirmation");
 }
 
 /** POST /hall-bookings/{code}/payment-order: pays what's due (or, once approved, an advance). */

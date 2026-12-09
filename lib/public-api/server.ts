@@ -20,6 +20,8 @@ import { HEADER, MAX_SKEW_SECONDS, signatureMatches } from "./signing";
 export interface ApiResult {
   status: number;
   body: Record<string, unknown>;
+  /** A download (e.g. a PDF) instead of a JSON answer. */
+  file?: { bytes: Uint8Array; name: string; type: string };
 }
 
 export interface PublicContext<T> {
@@ -41,6 +43,7 @@ export interface PublicOptions<T> {
 }
 
 export const ok = (body: Record<string, unknown>, status = 200): ApiResult => ({ status, body });
+export const file = (bytes: Uint8Array, name: string, type = "application/pdf"): ApiResult => ({ status: 200, body: {}, file: { bytes, name, type } });
 export const fail = (status: number, error: string, extra: Record<string, unknown> = {}): ApiResult => ({ status, body: { error, ...extra } });
 
 /** The website's key, or null when this copy of the ERP isn't connected to a website. */
@@ -64,6 +67,12 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]): Record
 }
 
 function respond(r: ApiResult, headers: Record<string, string> = {}): Response {
+  if (r.file) {
+    return new Response(new Blob([r.file.bytes as BlobPart], { type: r.file.type }), {
+      status: r.status,
+      headers: { "Content-Type": r.file.type, "Content-Disposition": `attachment; filename="${r.file.name.replace(/"/g, "")}"`, "Cache-Control": "no-store", ...headers },
+    });
+  }
   return Response.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 

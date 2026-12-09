@@ -44,3 +44,6 @@ next-env.d.ts
 
 # database backups (may contain customer data)
 backups/
+
+# Local screenshots for review (never committed)
+/screenshots/

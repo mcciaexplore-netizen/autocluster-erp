@@ -163,6 +163,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/halls/[slug]/range:GET": "website API: signed requests only",
   "public/v1/hall-bookings:POST": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
   "public/v1/hall-bookings/[code]:GET": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]/confirmation:GET": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
   "public/v1/hall-bookings/[code]/payment-order:POST": "website API: signed requests only",
   "public/v1/hall-bookings/[code]/verify:POST": "website API: signed requests only",
   "public/v1/hall-bookings/[code]/simulate-payment:POST": "website API: signed requests only; demo copies only (tested in venue-bookings.db.test.ts)",

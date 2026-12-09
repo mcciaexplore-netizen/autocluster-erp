@@ -348,7 +348,7 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 
 - **One status list for both flows.** Paying now, Pencil, Requested, Approved (awaiting payment), Advance paid, Confirmed, Completed, and the closed ones (Declined, Cancelled, Expired, Released, Payment failed). The website's pencil, deposit and full-payment flow keeps its rules: pencils only on halls with pencil booking on, 48-hour hold, deposit at least 50%, balance due 7 days before, full payment takes over another visitor's pencil.
 - **The date lock** is the Phase 4 one-row-per-hall-per-date table plus a per-hall lock while a booking is made, so two bookings can never get the same date (tested with four at once).
-- **Website API (signed):** `GET /booking-rules`, `GET /halls/{slug}/range`, `POST /hall-bookings`, `GET /hall-bookings/{code}`, `POST /hall-bookings/{code}/payment-order`, `POST /hall-bookings/{code}/verify`, and `POST /hall-bookings/{code}/simulate-payment` (demo copies only: the "test payment" button). Money in paise. The visitor reaches a booking only by its code.
+- **Website API (signed):** `GET /booking-rules`, `GET /halls/{slug}/range`, `POST /hall-bookings`, `GET /hall-bookings/{code}`, `GET /hall-bookings/{code}/confirmation` (the confirmation PDF, once paid: an advance or in full), `POST /hall-bookings/{code}/payment-order`, `POST /hall-bookings/{code}/verify`, and `POST /hall-bookings/{code}/simulate-payment` (demo copies only: the "test payment" button). Money in paise. The visitor reaches a booking only by its code.
 - **Staff bookings** are held as a pencil until a date staff pick (end of that day); there is no "pay later" timer for them beyond that.
 - **Booking numbers** use the Settings > Venues prefix and the financial year, e.g. ACDRI/VB/2026-27/0001.
 - **Emails** to the visitor are editable in Settings > Venues > Emails. On by default (2 Dec decision): received, payment received, confirmed, expiring, expired, released, cancelled. "Send payment link" always sends.
@@ -387,3 +387,9 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Demo:** five published, one draft, one retired.
 - **Preview:** `db/manual/2026-12-website-phase9-openings.sql` applied (table and permission); no openings added there yet.
 - **Importing the website's old `job-openings.json`** (`npm run website:import`): active ones come in published, inactive ones retired; one with the same title already in the ERP is skipped, so running it twice adds nothing.
+
+## 19. Before the website test copy
+
+- **Booking confirmation for visitors:** once a booking is paid (an advance or in full), the website's booking page and its "booked" screen show **Download booking confirmation (PDF)**. The website fetches it from the ERP (`GET /hall-bookings/{code}/confirmation`), so visitors get exactly the PDF staff download from the booking panel (`lib/venues/booking-pdf.tsx`, shared by both).
+- **Changing booking dates:** the old website never let visitors change their dates (its manage page showed the booking and a pay button only), so nothing was restored. Left for later.
+- **Old website bookings and halls:** the old website kept them in files on the server, and on Vercel those lived in temporary storage that is wiped, so there is no real data to bring over. The importer still only counts them. Halls were set up in the ERP in Phase 4.
