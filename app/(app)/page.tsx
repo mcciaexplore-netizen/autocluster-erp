@@ -10,14 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getDashboardStats, listQuotations } from "@/lib/data";
-import { formatDate, money } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { getOrdersStats } from "@/lib/orders-data";
 import { getInvHomeStats } from "@/lib/inventory-data";
 import { getPlanningHomeStats } from "@/lib/planning-data";
 import { getVenueHomeStats } from "@/lib/venue-bookings-data";
 import { can } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
-import { formatINRShort } from "@/lib/pricing";
+import { formatINRShort, toPaise } from "@/lib/pricing";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -293,7 +293,7 @@ async function Stats() {
   const items = [
     { label: "Customers", value: s.customers.toLocaleString("en-IN"), icon: Users, href: "/customers" },
     { label: "Quotations this month", value: s.quotesThisMonth.toLocaleString("en-IN"), icon: FileText, href: "/quotations" },
-    ...(s.totalThisMonth != null ? [{ label: "Total quoted this month", value: money(s.totalThisMonth), icon: IndianRupee, href: "/quotations" }] : []),
+    ...(s.totalThisMonth != null ? [{ label: "Total quoted this month", value: formatINRShort(toPaise(s.totalThisMonth)), icon: IndianRupee, href: "/quotations" }] : []),
     { label: "Pending quotations", value: s.pending.toLocaleString("en-IN"), icon: Clock, href: "/quotations", hint: "Draft or sent, waiting for a reply" },
   ];
   // Three or four cards, always filling the row (no gap on the right).
@@ -491,7 +491,7 @@ async function RecentQuotations() {
                   {q.quoteNo} · {formatDate(q.quoteDate)}
                 </div>
               </div>
-              <div className="font-semibold tabular-nums text-primary">{money(q.grandTotal)}</div>
+              <div className="font-semibold tabular-nums text-primary">{q.grandTotal == null ? "Hidden" : formatINRShort(toPaise(q.grandTotal))}</div>
               <StatusChip status={q.status} />
             </Link>
           </li>
