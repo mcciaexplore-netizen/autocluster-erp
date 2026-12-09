@@ -1727,3 +1727,23 @@ export const venueBookingEvents = pgTable(
   },
   (t) => [index("venue_booking_events_booking_idx").on(t.bookingId, t.createdAt)],
 );
+
+// ---- Job openings (website /careers) -------------------------------------------------------------
+
+/** A job opening. The website's /careers page shows the published ones; applications arrive as "careers" enquiries in the CRM. */
+export const jobOpenings = pgTable("job_openings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  qualification: text("qualification").notNull().default(""),
+  experience: text("experience").notNull().default(""),
+  summary: text("summary").notNull().default(""),
+  /** Number of posts; null when not stated. */
+  vacancies: integer("vacancies"),
+  /** DRAFT (not on the website yet), PUBLISHED, RETIRED (kept for history, off the website). */
+  status: text("status").notNull().default("DRAFT"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  retiredAt: timestamp("retired_at", { withTimezone: true }),
+  updatedBy: text("updated_by"),
+  ...timestamps,
+});

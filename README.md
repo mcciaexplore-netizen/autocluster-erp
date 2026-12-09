@@ -178,6 +178,11 @@ The website keeps its public pages, forms and booking calendar; every record liv
 - **Venues > Insights:** how full each hall was (set-up and dismantling days count), money received and refunded per month, how bookings ended (website and staff), and how many pencil holds were paid.
 - **The website** (the `erp-connect` branch of the website repo) reads halls, dates and prices from here and sends enquiries, files and bookings here with signed calls; it keeps no data of its own. On a demo copy (no Razorpay keys) it shows a "test payment" step instead of Razorpay.
 
+### Job openings
+
+- **Settings > Job openings** ("Add, publish and retire job openings": Admin, Manager, Marketing): add a role as a draft or straight onto the website, change it, take it off the website, or retire it. Nothing is deleted.
+- **The website's Careers page** lists the published ones (signed `GET /api/public/v1/openings`). Applications still come through the careers form with the résumé, as "Careers" enquiries in the CRM; the page shows how many arrived.
+
 ### Still needed before go-live
 
 - **Email:** a Resend API key and a verified sending domain (`RESEND_API_KEY`, `EMAIL_FROM`). Until then, emails show in the enquiry history as "not sent: email not set up".
@@ -194,7 +199,7 @@ The local database uses `npm run db:push`. Neon databases (Preview, later live) 
 psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
 ```
 
-Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql`, `db/manual/2026-12-website-phase4.sql` (Venues) and `db/manual/2026-12-website-phase5.sql` (venue bookings and payments) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
+Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql`, `db/manual/2026-12-website-phase4.sql` (Venues) and `db/manual/2026-12-website-phase5.sql` (venue bookings and payments) and `db/manual/2026-12-website-phase9-openings.sql` (job openings) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
 - **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
 
   ```zsh

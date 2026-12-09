@@ -369,7 +369,7 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Paying later:** the manage page's pay button pays what is due; an approved booking may pay any amount from the smallest advance up.
 - **Attachments** go from the visitor's browser straight to the ERP's private storage with a 15-minute upload ticket (25 MB); the website server never handles the file.
 - **Test copy:** when the ERP runs without Razorpay keys (demo), the website asks "Pretend to pay?" and the ERP checks the pretend payment exactly like a real one. Real Razorpay checkout is untested until test keys are added.
-- **Not built:** the website's careers page still reads its old local list (job openings come with Phase 9); the GST lookup answers "not set up" until the ERP has a GST key.
+- **Not built:** the GST lookup answers "not set up" until the ERP has a GST key.
 
 ## 17. Phase 8 choices (home cards, insights, demo)
 
@@ -377,3 +377,13 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Venues > Insights:** days booked per hall out of the days chosen, money received (online and recorded) and refunded per month, bookings made by source and how they ended, pencil holds paid. Same date picker as the other Insights pages.
 - **Demo data:** 8 enquiries as the website form sends them (one per kind), through the real receiving code, routed to their departments, over the last 10 days.
 - **Demo fix:** on Wednesdays the auditorium's blocked day and its weekend-rate day fell on the same Saturday, which stopped the demo loading; the weekend rate now moves a week later then.
+
+## 18. Phase 9 choices (job openings only; training and certificates wait for ACDRI's new requirements)
+
+- **Same fields as the website** (title, qualification, experience, summary, number of posts) plus a state: draft, published (on /careers) or retired (kept, off the website). Nothing is deleted, as on the website.
+- **Who:** `openings.manage` for Admin, Manager and Marketing (the website gave it to Marketing). Under **Settings > Job openings**.
+- **Applications** stay as they were: the careers form with a résumé becomes a "Careers" enquiry in the CRM. There is no separate applications list; the page links to them.
+- **Website:** `/careers` reads `GET /openings`; if the ERP can't be reached the page shows no list but the application form still works. The website's last local store (and its staff roles and audit files) is gone.
+- **Demo:** five published, one draft, one retired.
+- **Preview:** `db/manual/2026-12-website-phase9-openings.sql` applied (table and permission); no openings added there yet.
+- **Importing the website's old `job-openings.json`** (`npm run website:import`): active ones come in published, inactive ones retired; one with the same title already in the ERP is skipped, so running it twice adds nothing.

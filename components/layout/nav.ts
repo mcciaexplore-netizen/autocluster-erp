@@ -16,7 +16,7 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
   { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
-  { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage", "crm.routing.view", "venues.view"] },
+  { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage"] },
 ];
 
 /** The menu for someone with these grants: only the areas they can view. */

@@ -26,6 +26,11 @@ describe.skipIf(skip)("website:import (database)", () => {
     expect(first.enquiries).toEqual({ added: 5, already: 0, fromCsv: 1, skippedRows: 0 });
     expect(first.attachments).toEqual({ added: 1, missing: 1, skippedNoStorage: 0 });
     expect(first.companies).toEqual({ added: 1, updated: 0, already: 0 });
+    // Job openings: the demo already has "VMC Operator"; an inactive one comes in retired.
+    expect(first.openings).toEqual({ added: 2, already: 1 });
+    const jobs = await db.select().from(s.jobOpenings);
+    expect(jobs.find((j) => j.title === "Lab Assistant — Environmental Lab")?.status).toBe("PUBLISHED");
+    expect(jobs.find((j) => j.title === "Accounts Assistant")?.status).toBe("RETIRED");
     expect(first.laterPhase).toEqual([{ file: "bookings.json", records: 2, when: "with Venues (phase 5)" }]);
     expect(importSummaryLines(first)[0]).toBe("Enquiries: 5 added, 0 already in the ERP (1 from the Google Form).");
 
@@ -58,6 +63,7 @@ describe.skipIf(skip)("website:import (database)", () => {
 
     const second = await run();
     expect(second.enquiries).toMatchObject({ added: 0, already: 5 });
+    expect(second.openings).toEqual({ added: 0, already: 3 });
     expect(second.companies).toEqual({ added: 0, updated: 0, already: 1 });
     expect(stored).toHaveLength(1);
     expect(await db.select().from(s.leads).where(inArray(s.leads.websiteRef, refs))).toHaveLength(4);

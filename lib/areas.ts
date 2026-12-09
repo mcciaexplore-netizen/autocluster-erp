@@ -10,6 +10,7 @@ const AREAS: [RegExp, string][] = [
   [/^\/settings\/activity/, "the Activity log"],
   [/^\/settings\/website/, "the website settings"],
   [/^\/settings\/venues/, "the venue settings"],
+  [/^\/settings\/openings/, "the job openings"],
   [/^\/settings\/(users|roles)/, "Users and roles"],
   [/^\/settings/, "Settings"],
   [/^\/crm\/enquiries\/new/, "adding enquiries"],

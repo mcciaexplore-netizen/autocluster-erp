@@ -13,6 +13,7 @@ const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/settings/activity", label: "Activity log", perm: "users.manage" },
   { href: "/settings/website", label: "Website", perm: "crm.routing.view" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
+  { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
 ];
 
 /** Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box. */

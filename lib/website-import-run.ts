@@ -4,16 +4,16 @@
  *
  * Reads the website's data folder (`.data`, with db/*.json and uploads/) and/or the old Google Form
  * export (CSV). Enquiries become CRM enquiries (source "Website", department by service, stage by
- * status, attachments uploaded to private storage); companies become saved GST details. Bookings,
- * halls and job openings are counted here and imported once Venues (phase 5) and Openings (phase 9)
- * exist.
+ * status, attachments uploaded to private storage); companies become saved GST details; job openings
+ * become ERP job openings (active ones published, the rest retired; one already there with the same
+ * title is skipped). Bookings and halls are counted here only.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db";
-import { crmLostReasons, crmSources, customers, departments, files, gstCompanies, leads } from "@/db/schema";
+import { crmLostReasons, crmSources, customers, departments, files, gstCompanies, jobOpenings, leads } from "@/db/schema";
 import { createLead, moveLead, stagesInOrder } from "@/db/lead-writer";
 import { saveGstCompany } from "@/lib/gst-lookup";
 import { safeFileName, type BlobEnv } from "@/lib/files";
@@ -37,8 +37,19 @@ export interface ImportSummary {
   enquiries: { added: number; already: number; fromCsv: number; skippedRows: number };
   attachments: { added: number; missing: number; skippedNoStorage: number };
   companies: { added: number; updated: number; already: number };
+  openings: { added: number; already: number };
   laterPhase: { file: string; records: number; when: string }[];
   problems: string[];
+}
+
+interface WebsiteOpening {
+  title?: string;
+  qualification?: string;
+  experience?: string;
+  summary?: string;
+  vacancies?: number | null;
+  active?: boolean;
+  createdAt?: string;
 }
 
 interface WebsiteUpload {
@@ -86,7 +97,6 @@ const LATER: [string, string][] = [
   ["bookings.json", "with Venues (phase 5)"],
   ["slots.json", "with Venues (phase 5)"],
   ["halls.json", "with Venues (phase 4)"],
-  ["job-openings.json", "with Openings (phase 9)"],
   ["routing-map.json", "not needed: the routing map is set up in the ERP (phase 3)"],
   ["staff-users.json", "not imported: staff sign in to the ERP with their own ERP accounts"],
   ["audit-log.json", "not imported: the website's history stays with its old data folder"],
@@ -106,6 +116,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
     enquiries: { added: 0, already: 0, fromCsv: 0, skippedRows: 0 },
     attachments: { added: 0, missing: 0, skippedNoStorage: 0 },
     companies: { added: 0, updated: 0, already: 0 },
+    openings: { added: 0, already: 0 },
     laterPhase: [],
     problems: [],
   };
@@ -114,6 +125,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
   let enquiries: WebsiteEnquiry[] = [];
   let uploads: WebsiteUpload[] = [];
   let companies: WebsiteCompany[] = [];
+  let openings: WebsiteOpening[] = [];
   let uploadsDir = "";
   if (o.folder) {
     const found = websiteFolders(o.folder);
@@ -123,6 +135,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
       enquiries = readJson<WebsiteEnquiry>(found.dbDir, "enquiries.json", s.problems);
       uploads = readJson<WebsiteUpload>(found.dbDir, "uploads.json", s.problems);
       companies = readJson<WebsiteCompany>(found.dbDir, "companies.json", s.problems);
+      openings = readJson<WebsiteOpening>(found.dbDir, "job-openings.json", s.problems);
       for (const [file, when] of LATER) {
         const n = readJson<unknown>(found.dbDir, file, s.problems).length;
         if (n) s.laterPhase.push({ file, records: n, when });
@@ -160,6 +173,37 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
     }
     if (had) s.companies.updated++;
     else s.companies.added++;
+  }
+
+  // ---- job openings (same title already in the ERP: skipped) ----
+  const have = new Set((await db.select({ title: jobOpenings.title }).from(jobOpenings)).map((r) => r.title.trim().toLowerCase()));
+  let order = (await db.select({ id: jobOpenings.id }).from(jobOpenings)).length;
+  for (const j of openings) {
+    const title = (j.title ?? "").trim().slice(0, 120);
+    if (title.length < 3) continue;
+    if (have.has(title.toLowerCase())) {
+      s.openings.already++;
+      continue;
+    }
+    have.add(title.toLowerCase());
+    s.openings.added++;
+    if (o.dryRun) continue;
+    const at = j.createdAt && !Number.isNaN(Date.parse(j.createdAt)) ? new Date(j.createdAt) : o.now;
+    const live = j.active !== false;
+    await db.insert(jobOpenings).values({
+      title,
+      qualification: (j.qualification ?? "").slice(0, 200),
+      experience: (j.experience ?? "").slice(0, 200),
+      summary: (j.summary ?? "").slice(0, 1500),
+      vacancies: Number.isInteger(j.vacancies) && (j.vacancies as number) > 0 ? j.vacancies : null,
+      status: live ? "PUBLISHED" : "RETIRED",
+      sortOrder: ++order,
+      publishedAt: at,
+      retiredAt: live ? null : o.now,
+      updatedBy: "Website import",
+      createdAt: at,
+      updatedAt: o.now,
+    });
   }
 
   // ---- enquiries → CRM ----
@@ -269,6 +313,7 @@ export function importSummaryLines(s: ImportSummary, dryRun = false): string[] {
     `Enquiries: ${s.enquiries.added} ${will}added, ${s.enquiries.already} already in the ERP${s.enquiries.fromCsv ? ` (${s.enquiries.fromCsv} from the Google Form${s.enquiries.skippedRows ? `, ${s.enquiries.skippedRows} empty rows skipped` : ""})` : ""}.`,
     `Attachments: ${s.attachments.added} ${will}stored${s.attachments.missing ? `, ${s.attachments.missing} not found in the uploads folder` : ""}${s.attachments.skippedNoStorage ? `, ${s.attachments.skippedNoStorage} skipped because file storage isn't set up` : ""}.`,
     `Company details (by GSTIN): ${s.companies.added} ${will}added, ${s.companies.updated} ${will}updated, ${s.companies.already} already up to date.`,
+    `Job openings: ${s.openings.added} ${will}added, ${s.openings.already} already in the ERP.`,
   ];
   for (const l of s.laterPhase) lines.push(`${l.file}: ${l.records} record${l.records === 1 ? "" : "s"}, ${l.when}.`);
   for (const p of s.problems) lines.push(`Note: ${p}`);

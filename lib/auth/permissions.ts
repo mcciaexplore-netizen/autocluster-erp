@@ -54,6 +54,8 @@ export const PERMISSIONS = {
   "venues.bookings": { area: "Venues", label: "Make phone and walk-in bookings; extend holds, cancel, mark completed, send payment links" },
   "venues.bookings.approve": { area: "Venues", label: "Approve or decline booking requests (not together with recording payments)" },
   "venues.payments.record": { area: "Venues", label: "Record venue payments and refunds (not together with approving bookings)" },
+
+  "openings.manage": { area: "Website", label: "Add, publish and retire job openings (the website's Careers page)" },
   // Rate Card
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
@@ -101,7 +103,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
   },
   {
     name: "Sales",
@@ -139,7 +141,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Marketing",
     description: "Website and other enquiries for all departments, and where website enquiries go.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "insights.crm"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm"],
   },
   {
     name: "HOD",
