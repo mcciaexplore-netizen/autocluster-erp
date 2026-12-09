@@ -55,6 +55,9 @@ export const PERMISSIONS = {
   // Money
   "money.sale_prices": { area: "Money", label: "See sale prices: rates, quotation and ticket values, kept after materials, earnings" },
   "money.stock_costs": { area: "Money", label: "See stock costs: purchase rates, average cost, stock value" },
+  // Payment Desk: what a person may do INSIDE their organisation is set by the organisation's own roles (lib/payadv/permissions.ts)
+  "payadv.access": { area: "Payment Desk", label: "Use the Payment Desk (the person must also belong to an organisation)" },
+  "payadv.platform": { area: "Payment Desk", label: "Create and manage Payment Desk organisations and their first administrators" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },

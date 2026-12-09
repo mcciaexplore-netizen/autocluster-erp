@@ -12,7 +12,9 @@ import { authEnabled, SESSION_COOKIE, verifySessionToken } from "@/lib/auth/demo
 import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
 
 /** Pages and endpoints that work before signing in. */
-const OPEN = ["/sign-in", "/api/auth", "/floor"];
+// /pd and /api/pd-token: the Payment Desk's emailed links (recommend a request, correct a sent-back one). They need no
+// sign-in: the secret token in the link is the key, and every page and route there checks it on the server.
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
