@@ -28,6 +28,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: "/payment-desk/staff", title: "Staff roster", description: "The people who submit requests, their departments and Recommending Authorities.", perm: "staff.manage", icon: "id" },
   { href: "/payment-desk/vendors", title: "Vendors", description: "Vendors and their bank accounts, and requests to add new vendors.", perm: "vendors.manage", icon: "store" },
   { href: "/payment-desk/admin/audit", title: "Audit log", description: "Who did what and when, for every request and every change here.", perm: "org.audit", icon: "history" },
+  { href: "/payment-desk/admin/emails", title: "Email previews", description: "The emails the Payment Desk sends or would send, with their links.", perm: "org.audit", icon: "history" },
 ];
 
 /** The sections a person with these permissions may open. */

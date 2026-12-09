@@ -13,7 +13,6 @@ import { db } from "@/db";
 import { listVisibleBankAccounts } from "@/db/payadv/vendor-writer";
 import { routeAllowPa } from "@/lib/payadv/context";
 
-export const runtime = "nodejs";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

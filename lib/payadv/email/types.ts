@@ -15,6 +15,12 @@ export type PaEmailAuditLink = { requestId: string } | { refundId: string } | { 
 
 export type SendOutcome = "sent" | "preview" | "failed";
 
+/** A rendered email: what is sent (live) or recorded and logged (preview). */
+export interface EmailMessage {
+  subject: string;
+  html: string;
+}
+
 export interface AuthorityApprovalEmailData {
   displayNo: string;
   /** "Payment Advice" for NEFT, "Cash Payment Voucher" for Cash (lib/payadv/document-identity.ts). */
@@ -153,3 +159,7 @@ export interface EmailAttachment {
   filename: string;
   content: Buffer;
 }
+
+/** Audit actions written by the email layer (pa_audit_log.action). */
+export const EMAIL_PREVIEW_ACTION = "EMAIL_PREVIEW";
+export const EMAIL_SEND_FAILED_ACTION = "EMAIL_SEND_FAILED";

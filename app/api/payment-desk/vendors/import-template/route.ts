@@ -2,7 +2,6 @@
 import { routeAllowPa } from "@/lib/payadv/context";
 import { vendorTemplate } from "@/lib/payadv/import/excel";
 
-export const runtime = "nodejs";
 
 export async function GET() {
   const gate = await routeAllowPa("vendors.manage");

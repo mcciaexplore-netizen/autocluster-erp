@@ -9,12 +9,16 @@ import { OrgSwitcher } from "./org-switcher";
 export function tabsFor(ctx: PaContext | null, platform: boolean): DeskTab[] {
   const tabs: DeskTab[] = [];
   if (ctx) {
-    if (paCan(ctx, ["submit.create", "view.own"])) tabs.push({ href: "/payment-desk", label: "My requests" });
-    if (paCan(ctx, "submit.create")) tabs.push({ href: "/payment-desk/new", label: "New request" });
+    // Same order as the original app's menus: submit, then my work, then the people who act, then Finance and its masters.
+    if (paCan(ctx, "submit.create")) tabs.push({ href: "/payment-desk", label: "New request" });
+    if (paCan(ctx, ["submit.create", "view.own"])) tabs.push({ href: "/payment-desk/requests", label: "My requests" });
+    if (paCan(ctx, "submit.create")) tabs.push({ href: "/payment-desk/refunds", label: "My refunds" });
     if (paCan(ctx, ["authority.act", "approval.act"])) tabs.push({ href: "/payment-desk/approvals", label: "Approvals" });
     if (paCan(ctx, ["view.branch", "view.department"])) tabs.push({ href: "/payment-desk/team", label: "Team" });
     if (paCan(ctx, "finance.view")) tabs.push({ href: "/payment-desk/finance", label: "Finance" });
-    if (paCan(ctx, "refunds.view")) tabs.push({ href: "/payment-desk/refunds", label: "Refunds" });
+    if (paCan(ctx, "finance.view")) tabs.push({ href: "/payment-desk/finance/reimbursements", label: "Reimbursements" });
+    if (paCan(ctx, "refunds.view")) tabs.push({ href: "/payment-desk/finance/refunds", label: "Refund requests" });
+    if (paCan(ctx, "vendors.manage")) tabs.push({ href: "/payment-desk/vendor-requests", label: "Vendor requests" });
     if (paCan(ctx, "vendors.manage")) tabs.push({ href: "/payment-desk/vendors", label: "Vendors" });
     if (paCan(ctx, "staff.manage")) tabs.push({ href: "/payment-desk/staff", label: "Staff" });
     if (paCan(ctx, ["org.settings", "org.users", "org.workflows", "org.audit"])) tabs.push({ href: "/payment-desk/admin", label: "Back office" });

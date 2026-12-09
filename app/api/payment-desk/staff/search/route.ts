@@ -17,7 +17,6 @@ import { paAuthorities, paBranches, paDepartments, paDesignations, paEmployeeAut
 import { routeAllowPa } from "@/lib/payadv/context";
 import { likeContains } from "@/lib/payadv/masters/paging";
 
-export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const gate = await routeAllowPa(["submit.create", "finance.view"]);
