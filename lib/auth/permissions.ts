@@ -73,6 +73,8 @@ export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 
 const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
 const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
+/** Every role may open the Payment Desk. What a person can do there is set by the organisation they belong to. */
+const PAYDESK_DOOR: Permission = "payadv.access";
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -89,37 +91,37 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", PAYDESK_DOOR],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", PAYDESK_DOOR],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", PAYDESK_DOOR],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", PAYDESK_DOOR],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", PAYDESK_DOOR],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", PAYDESK_DOOR],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", PAYDESK_DOOR] },
 ];

@@ -34,7 +34,7 @@ export function cleanOrgInput(v: OrgInput) {
   if (name.length < 2) throw new UserFacingError("Please enter the organisation's name.");
   if (name.length > 120) throw new UserFacingError("Keep the organisation's name under 120 characters.");
   const code = v.code.trim().toUpperCase();
-  if (!ORG_CODE_RE.test(code)) throw new UserFacingError("The short code must be 2 to 12 letters or digits, e.g. MCCIA. It becomes part of every number.");
+  if (!ORG_CODE_RE.test(code)) throw new UserFacingError("The short code must be 2 to 12 letters or digits, e.g. ACME. It becomes part of every number.");
   const email = clean(v.email);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserFacingError("The organisation's email doesn't look right.");
   const gstin = clean(v.gstin)?.toUpperCase() ?? null;
@@ -128,7 +128,8 @@ export async function attachMember(db: DB | Tx, orgId: string, appUserId: string
   if (!chosen.length) throw new UserFacingError("Please choose at least one role.");
   for (const r of chosen) {
     if (r.dashboardScope && !input.scopes?.[r.id]?.trim()) throw new UserFacingError(`Please choose the ${r.dashboardScope} for the role "${r.name}".`);
-    if (r.permissions.includes("authority.act") && !input.authorityId) throw new UserFacingError(`The role "${r.name}" needs the person to be linked to a Recommending Authority.`);
+    // The Organisation Administrator holds every permission, but is not an approver by being the administrator.
+    if (r.key !== "ORG_ADMIN" && r.permissions.includes("authority.act") && !input.authorityId) throw new UserFacingError(`The role "${r.name}" needs the person to be linked to a Recommending Authority.`);
   }
   const [member] = await db
     .insert(paOrgMembers)

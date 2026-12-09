@@ -79,7 +79,7 @@ export const DEFAULT_REQUEST_TYPE_LABELS: Record<PaRequestType, string> = {
   REFUND: "Third Party Refund",
 };
 
-/** Default number prefixes. `{org}` is replaced by the organisation code: MCCIA gives MCCIA/2026-27/0001 and CASH/MCCIA/2026-27/0001. */
+/** Default number prefixes. `{org}` is replaced by the organisation code: ACME gives ACME/2026-27/0001 and CASH/ACME/2026-27/0001. */
 export const DEFAULT_SERIAL_PREFIX: Record<PaRequestType, string> = {
   PAYMENT_ADVICE: "{org}",
   CASH_VOUCHER: "CASH/{org}",

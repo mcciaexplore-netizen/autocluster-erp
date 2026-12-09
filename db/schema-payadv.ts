@@ -8,7 +8,7 @@
  *
  * The request tables follow the original Payment Advice application column for column (so every
  * rule that was driven by a timestamp there is driven by the same timestamp here). What is
- * different: nothing is MCCIA-specific, branches / departments / authorities / numbering / document
+ * different: nothing is ACME-specific, branches / departments / authorities / numbering / document
  * rules / approval stages are rows an organisation edits in its back office.
  */
 import { sql } from "drizzle-orm";
@@ -27,7 +27,7 @@ const orgId = () => uuid("org_id").notNull().references(() => paOrganizations.id
 export const paOrganizations = pgTable("pa_organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  /** Short code used in numbers, e.g. "MCCIA" gives MCCIA/2026-27/0001. Unique across organisations. */
+  /** Short code used in numbers, e.g. "ACME" gives ACME/2026-27/0001. Unique across organisations. */
   code: text("code").notNull().unique(),
   address: text("address").notNull().default(""),
   email: text("email"),
@@ -197,7 +197,7 @@ export const paRequestTypes = pgTable(
     type: text("type").notNull(),
     label: text("label").notNull(),
     enabled: boolean("enabled").notNull().default(true),
-    /** Number prefix. The number is `<prefix>/<financial year>/<4 digits>`, e.g. CASH/MCCIA/2026-27/0001. */
+    /** Number prefix. The number is `<prefix>/<financial year>/<4 digits>`, e.g. CASH/ACME/2026-27/0001. */
     serialPrefix: text("serial_prefix").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
   },

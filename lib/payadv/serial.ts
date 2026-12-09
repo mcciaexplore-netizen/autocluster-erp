@@ -1,6 +1,6 @@
 /**
  * Payment Desk numbering (pure). A number is `<prefix>/<financial year>/<4 digits>`, for example
- * MCCIA/2026-27/0001 or CASH/MCCIA/2026-27/0001. The prefix is a setting of the organisation
+ * ACME/2026-27/0001 or CASH/ACME/2026-27/0001. The prefix is a setting of the organisation
  * (pa_request_types.serial_prefix); the sequence is gapless per organisation, financial year and
  * series (db/payadv/serial-writer.ts).
  */
@@ -20,7 +20,7 @@ export function financialYearFor(date: Date): string {
   return `${startYear}-${endYearShort}`;
 }
 
-/** The sequence is zero-padded to 4 digits; a 5-digit sequence is never truncated. e.g. ("CASH/MCCIA", "2026-27", 42) -> "CASH/MCCIA/2026-27/0042". */
+/** The sequence is zero-padded to 4 digits; a 5-digit sequence is never truncated. e.g. ("CASH/ACME", "2026-27", 42) -> "CASH/ACME/2026-27/0042". */
 export function formatSerialNo(prefix: string, financialYear: string, sequence: number): string {
   return formatQuoteNo(prefix, financialYear, sequence);
 }
@@ -42,7 +42,7 @@ export function serialSeriesFor(requestType: PaRequestType, paymentMode?: "NEFT"
   return paymentMode === "CASH" ? "CASH_VOUCHER" : "PAYMENT_ADVICE";
 }
 
-/** Expands the `{org}` placeholder of a default prefix with the organisation code, e.g. ("CASH/{org}", "MCCIA") -> "CASH/MCCIA". */
+/** Expands the `{org}` placeholder of a default prefix with the organisation code, e.g. ("CASH/{org}", "ACME") -> "CASH/ACME". */
 export function expandSerialPrefix(template: string, orgCode: string): string {
   return template.replace("{org}", orgCode);
 }
