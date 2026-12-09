@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { copyRoleAction, deleteRoleAction, saveRoleAction } from "@/lib/actions/users";
-import { ADMIN_LOCKED, ALL_PERMISSIONS, AREAS, isScoped, PERMISSIONS, type Permission } from "@/lib/auth/permissions";
+import { ADMIN_LOCKED, ALL_PERMISSIONS, AREAS, isScoped, PERMISSIONS, SPLIT_MESSAGE, SPLIT_PAIR, type Permission } from "@/lib/auth/permissions";
 
 export type RoleFormValues = { name: string; description: string; scopeOwnDepartments: boolean; permissions: string[] };
 
@@ -24,7 +24,12 @@ export function RoleForm({ id, initial, people }: { id: number | null; initial: 
   const isAdmin = id != null && initial.name === "Admin";
   const locked = (p: Permission) => isAdmin && ADMIN_LOCKED.includes(p);
   const has = (p: string) => v.permissions.includes(p);
-  const flip = (p: Permission, on: boolean) => setV((x) => ({ ...x, permissions: on ? [...x.permissions, p] : x.permissions.filter((y) => y !== p) }));
+  const flip = (p: Permission, on: boolean) => {
+    // Approving venue bookings and recording their payments are kept in separate roles.
+    const other = SPLIT_PAIR.find((x) => x !== p);
+    if (on && SPLIT_PAIR.includes(p) && other && v.permissions.includes(other)) return void toast.error(SPLIT_MESSAGE);
+    setV((x) => ({ ...x, permissions: on ? [...x.permissions, p] : x.permissions.filter((y) => y !== p) }));
+  };
   const anyScoped = ALL_PERMISSIONS.some((p) => isScoped(p) && has(p));
 
   const save = () =>

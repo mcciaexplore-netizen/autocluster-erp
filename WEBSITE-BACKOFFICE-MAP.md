@@ -353,3 +353,10 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Booking numbers** use the Settings > Venues prefix and the financial year, e.g. ACDRI/VB/2026-27/0001.
 - **Emails** to the visitor are editable in Settings > Venues > Emails. On by default (2 Dec decision): received, payment received, confirmed, expiring, expired, released, cancelled. "Send payment link" always sends.
 - **Not yet:** a downloadable confirmation PDF for the visitor on the website (staff can download and email it); changing a booking's dates (cancel and re-book for now).
+
+## 15. Phase 6 choices (venue payments)
+
+- **Razorpay webhook** at `/api/webhooks/razorpay` (events payment.captured, order.paid, payment.failed), checked by the webhook secret. It and the checkout's signed answer record a payment once, whichever arrives first. The amount and currency must match the order. Orders that aren't ours are acknowledged and ignored.
+- **Refunds:** online payments are refunded through Razorpay by the 15-minute job (each refund claimed first, so it's sent once). If Razorpay refuses, the refund waits for Accounts to pay it back by hand and record the reference. Offline payments are always refunded by hand.
+- **Approval and payment apart:** no role may hold both "Approve or decline venue bookings" and "Record venue payments" (the roles page refuses it); nobody records a payment on a booking they decided, or decides one they recorded a payment on.
+- **Without Razorpay keys:** a demo copy uses a simulated Razorpay (the website shows a "test payment" button); a real copy has online payments off and visitors pay later or call.

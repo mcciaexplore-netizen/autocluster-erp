@@ -164,6 +164,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/hall-bookings/[code]/payment-order:POST": "website API: signed requests only",
   "public/v1/hall-bookings/[code]/verify:POST": "website API: signed requests only",
   "public/v1/hall-bookings/[code]/simulate-payment:POST": "website API: signed requests only; demo copies only (tested in venue-bookings.db.test.ts)",
+  "webhooks/razorpay:POST": "Razorpay only, by webhook signature (tested in venue-payments.db.test.ts)",
   "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
 };
 
