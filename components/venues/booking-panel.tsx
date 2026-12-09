@@ -33,10 +33,33 @@ const EMAIL_STATUS: Record<string, string> = { SENT: "Sent", FAILED: "Failed", S
  * The booking side panel, on every Venues page: ?booking=<id> opens a booking, ?book=1 (with
  * optional bookHall and bookDate) opens the staff booking form.
  */
+/**
+ * True once the page has loaded and the browser is idle (React has taken over every part of the page
+ * by then). This panel sits in the Venues frame, which is ready before the page inside it; an open
+ * panel marks the rest of the page hidden from screen readers, and doing that before React has taken
+ * a part over makes React report a mismatch.
+ */
+function usePageSettled() {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 100));
+    const go = () => idle(() => !cancelled && setSettled(true));
+    if (document.readyState === "complete") go();
+    else window.addEventListener("load", go, { once: true });
+    return () => {
+      cancelled = true;
+      window.removeEventListener("load", go);
+    };
+  }, []);
+  return settled;
+}
+
 export function BookingPanel() {
   const { params, set } = useParamPatch();
-  const id = params.get("booking");
-  const book = params.get("book") === "1";
+  const loaded = usePageSettled();
+  const id = loaded ? params.get("booking") : null;
+  const book = loaded && params.get("book") === "1";
   return (
     <>
       <Sheet open={!!id} onOpenChange={(o) => !o && set({ booking: null })}>
