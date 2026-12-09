@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, Globe, Handshake, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
+import { CalendarClock, CalendarDays, Globe, Handshake, Hourglass, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import { TodaysActivities } from "@/components/crm/todays-activities";
 import { getCrmHomeStats, getCrmPickers, getTodaysActivities } from "@/lib/crm-data";
 import { AlertTriangle, ArrowRight, Clock, FileClock, FilePlus2, FileText, IndianRupee, Receipt, UserPlus, Users, Wallet } from "lucide-react";
@@ -14,6 +14,7 @@ import { formatDate, money } from "@/lib/format";
 import { getOrdersStats } from "@/lib/orders-data";
 import { getInvHomeStats } from "@/lib/inventory-data";
 import { getPlanningHomeStats } from "@/lib/planning-data";
+import { getVenueHomeStats } from "@/lib/venue-bookings-data";
 import { can } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
 import { formatINRShort } from "@/lib/pricing";
@@ -145,6 +146,24 @@ async function HomeBody() {
           </div>
           <Suspense fallback={<StatsSkeleton />}>
             <PlanningStats />
+          </Suspense>
+        </section>
+      ) : null}
+
+      {c("venues.view") ? (
+        <section className="mt-10" aria-labelledby="venues-heading">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 id="venues-heading" className="text-xl font-semibold">
+              Venues
+            </h2>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/venues/bookings">
+                Open bookings <ArrowRight aria-hidden />
+              </Link>
+            </Button>
+          </div>
+          <Suspense fallback={<StatsSkeleton />}>
+            <VenueStats />
           </Suspense>
         </section>
       ) : null}
@@ -344,6 +363,40 @@ async function PlanningStats() {
       hint: "Broken down, under maintenance or blocked right now",
       tone: s.notAvailable ? "text-amber-700" : "",
     },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {items.map(({ label, value, icon: Icon, href, hint, tone }) => (
+        <Link key={label} href={href} className="rounded-2xl" title={hint}>
+          <Card className="h-full transition hover:border-primary/30">
+            <CardContent className="flex flex-col gap-3">
+              <Icon className={`size-6 ${tone || "text-primary/70"}`} aria-hidden />
+              <div>
+                <div className={`text-2xl font-semibold tabular-nums md:text-3xl ${tone || "text-primary"}`}>{value.toLocaleString("en-IN")}</div>
+                <div className="text-sm text-muted-foreground">{label}</div>
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+async function VenueStats() {
+  const s = await getVenueHomeStats();
+  const items = [
+    {
+      label: "Holds ending today",
+      value: s.endingToday,
+      icon: Hourglass,
+      href: "/venues/bookings?show=ending-today",
+      hint: "Pencil holds and payment windows that run out today: the dates go back unless they pay or you extend them",
+      tone: s.endingToday ? "text-amber-700" : "",
+    },
+    { label: "Waiting for approval", value: s.awaitingApproval, icon: Inbox, href: "/venues/bookings?status=REQUESTED", hint: "Website requests to approve or decline", tone: s.awaitingApproval ? "text-sky-700" : "" },
+    { label: "Money to collect", value: s.toCollect, icon: Wallet, href: "/venues/bookings?show=to-collect", hint: "Pencils, approved bookings and advances with an amount still due", tone: "" },
+    { label: "Events this week", value: s.thisWeek, icon: CalendarDays, href: `/venues/bookings?status=open&from=${s.today}&to=${s.weekEnd}`, hint: "Bookings with an event day in the next 7 days", tone: "" },
   ];
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

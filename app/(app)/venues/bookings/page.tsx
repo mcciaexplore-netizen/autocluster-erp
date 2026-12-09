@@ -26,6 +26,6 @@ export default function VenueBookingsPage({ searchParams }: { searchParams: Sp }
 
 async function Bookings({ searchParams }: { searchParams: Sp }) {
   const sp = await searchParams;
-  const data = await getVenueBookings({ hall: one(sp.hall), status: one(sp.status), q: one(sp.q), from: one(sp.from), to: one(sp.to) });
+  const data = await getVenueBookings({ hall: one(sp.hall), status: one(sp.status), q: one(sp.q), from: one(sp.from), to: one(sp.to), show: one(sp.show) });
   return <BookingsView data={data} />;
 }

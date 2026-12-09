@@ -22,6 +22,7 @@ import { loadPlanningDemo } from "./demo-planning";
 import { ensureDefaultRoles } from "../db/role-writer";
 import { ensureAppUsersForTeam } from "../db/user-writer";
 import { loadVenueBookingsDemo, loadVenueDemo } from "./demo-venues";
+import { loadWebsiteEnquiriesDemo } from "./demo-website-enquiries";
 
 // Local development: read .env.local. When a database is passed in another way (e.g. --env-file for
 // Preview or live), don't mix in .env.local: its DEMO_MODE must not apply to another database.
@@ -336,6 +337,8 @@ export async function loadDemoData(db: DB | Tx, opts: { quiet?: boolean; orders?
   if (opts.crm) {
     console.log("Adding the CRM demo (team members and 12 enquiries)...");
     await loadCrmDemo(db, { links: true, log: (m) => console.log(m) });
+    console.log("Adding 8 enquiries from the website form...");
+    await loadWebsiteEnquiriesDemo(db, new Date(), (m) => console.log(m));
   }
   if (opts.inventory && opts.crm) await assignInventoryDoneBy(db);
 

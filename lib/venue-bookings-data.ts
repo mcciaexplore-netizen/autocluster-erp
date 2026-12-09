@@ -1,6 +1,6 @@
 /** Venue bookings: the board, the list, a booking's detail and the staff booking form. */
 import "server-only";
-import { and, asc, desc, eq, gte, ilike, inArray, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import type { DB } from "@/db/client";
@@ -10,7 +10,7 @@ import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need } from "@/lib/auth/guard";
 import { todayInIndia } from "@/lib/tickets";
-import { ACTIVE, BOOKING_STATUSES, depositLimits, type BookingStatus } from "@/lib/venues/booking-rules";
+import { ACTIVE, BOOKING_SHOWS, BOOKING_STATUSES, depositLimits, type BookingStatus } from "@/lib/venues/booking-rules";
 import { manageLink } from "@/lib/venues/notify";
 import { gateway, GATEWAY_LABEL } from "@/lib/venues/razorpay";
 import { addDaysTo, isDate } from "@/lib/venues/rules";
@@ -21,6 +21,41 @@ export interface BookingFilters {
   q?: string | null;
   from?: string | null;
   to?: string | null;
+  /** From the home cards: holds or payment windows ending today, or bookings with money still to collect. */
+  show?: string | null;
+}
+
+type Show = keyof typeof BOOKING_SHOWS;
+
+/** End of today, India time. */
+const endOfToday = (today: string) => new Date(`${addDaysTo(today, 1)}T00:00:00+05:30`);
+
+function showWhere(show: Show, today: string): SQL {
+  if (show === "ending-today") {
+    const end = endOfToday(today);
+    return or(
+      and(eq(venueBookings.status, "PENCIL"), lte(venueBookings.pencilExpiresAt, end)),
+      and(eq(venueBookings.status, "PAYING"), lte(venueBookings.holdExpiresAt, end)),
+      and(inArray(venueBookings.status, ["APPROVED", "ADVANCE_PAID"]), lte(venueBookings.payByAt, end)),
+    )!;
+  }
+  return and(inArray(venueBookings.status, ["PENCIL", "APPROVED", "ADVANCE_PAID"]), sql`${venueBookings.amountPaidPaise} < ${venueBookings.totalPaise}`)!;
+}
+
+/** The home page's Venues cards (each opens the board with the matching filter). */
+export async function getVenueHomeStats() {
+  await connection();
+  await need(["venues.view"]);
+  const today = todayInIndia();
+  const weekEnd = addDaysTo(today, 6);
+  const count = (w: SQL) => db.select({ n: sql<number>`count(*)::int` }).from(venueBookings).where(w).then((r) => r[0].n);
+  const [endingToday, awaitingApproval, toCollect, thisWeek] = await Promise.all([
+    count(showWhere("ending-today", today)),
+    count(eq(venueBookings.status, "REQUESTED")),
+    count(showWhere("to-collect", today)),
+    count(and(inArray(venueBookings.status, ACTIVE), lte(venueBookings.eventStart, weekEnd), gte(venueBookings.eventEnd, today))!),
+  ]);
+  return { today, weekEnd, endingToday, awaitingApproval, toCollect, thisWeek };
 }
 
 /** When a booking's hold or payment window ends, if it has one. */
@@ -51,7 +86,9 @@ export async function getVenueBookings(f: BookingFilters) {
     const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
     where.push(or(ilike(venueBookings.bookingNo, like), ilike(venueBookings.companyName, like), ilike(venueBookings.contactName, like), ilike(venueBookings.email, like), ilike(venueBookings.phone, like), ilike(venueBookings.eventName, like))!);
   }
-  if (!status && !from && !to && !q) {
+  const show = f.show && f.show in BOOKING_SHOWS ? (f.show as Show) : null;
+  if (show) where.push(showWhere(show, today));
+  if (!status && !from && !to && !q && !show) {
     const since = new Date(Date.now() - 60 * 86400_000);
     where.push(or(inArray(venueBookings.status, ACTIVE), gte(venueBookings.updatedAt, since), gte(venueBookings.eventEnd, addDaysTo(today, -60)))!);
   }
@@ -66,7 +103,7 @@ export async function getVenueBookings(f: BookingFilters) {
     today,
     canBook: can(me, "venues.bookings"),
     halls: halls.map((h) => ({ slug: h.slug, name: h.name, isActive: h.isActive })),
-    filters: { hall: hall?.slug ?? "", status: status ?? "", q: q ?? "", from: from ?? "", to: to ?? "" },
+    filters: { hall: hall?.slug ?? "", status: status ?? "", q: q ?? "", from: from ?? "", to: to ?? "", show: show ?? "" },
     bookings: rows.map(({ b, hallName, hallSlug }) => ({
       id: b.id,
       bookingNo: b.bookingNo,

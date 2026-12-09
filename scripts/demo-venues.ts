@@ -16,7 +16,9 @@ import type { DemoCompany } from "./demo-company";
 export async function loadVenueDemo(db: DB | Tx, company: DemoCompany, today = todayInIndia()) {
   await ensureVenueHalls(db, company === "acdri" ? "Rate card 1 Dec 2026 – 31 Mar 2027" : "Sample rates");
   const halls = new Map((await db.select({ id: venueHalls.id, slug: venueHalls.slug }).from(venueHalls)).map((h) => [h.slug, h.id]));
-  const saturday = addDaysTo(today, ((6 - weekday(today) + 7) % 7) + 7);
+  const nextSat = addDaysTo(today, ((6 - weekday(today) + 7) % 7) + 7);
+  // On a Wednesday that Saturday is the blocked day (today + 10): use the one after.
+  const saturday = nextSat === addDaysTo(today, 10) ? addDaysTo(nextSat, 7) : nextSat;
   await db.insert(venueDays).values([
     { hallId: halls.get("auditorium")!, date: addDaysTo(today, 10), status: "BLOCKED", reason: "AC servicing", updatedBy: "Demo" },
     { hallId: halls.get("training-seminar-hall")!, date: addDaysTo(today, 4), status: "STAFF_HOLD", reason: "Internal CAD/CAM training", updatedBy: "Demo" },

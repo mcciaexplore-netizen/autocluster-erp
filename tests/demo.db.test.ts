@@ -63,7 +63,9 @@ describe.skipIf(skip)("demo data (database)", () => {
   });
 
   it("CRM: 12 enquiries across every stage, all sources and priorities, the right activities", async () => {
-    const leads = await db.select({ l: s.leads, stage: s.crmStages.name, type: s.crmStages.type }).from(s.leads).innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId));
+    const all = await db.select({ l: s.leads, stage: s.crmStages.name, type: s.crmStages.type }).from(s.leads).innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId));
+    // The 8 website-form enquiries are checked in the next test.
+    const leads = all.filter((x) => !x.l.websiteTopic);
     expect(leads).toHaveLength(12);
     const by = (n: string) => leads.filter((x) => x.stage === n).length;
     expect({ n: by("New"), c: by("Contacted"), g: by("Negotiation"), w: by("Won"), l: by("Lost") }).toEqual({ n: 3, c: 3, g: 2, w: 2, l: 2 });
@@ -78,10 +80,23 @@ describe.skipIf(skip)("demo data (database)", () => {
     const d = planned.map((a) => daysBetween(today, a.dueDate));
     expect({ overdue: d.filter((x) => x < 0).length, today: d.filter((x) => x === 0).length, upcoming: d.filter((x) => x > 0).length }).toEqual({ overdue: 2, today: 2, upcoming: 3 });
     const withPlan = new Set(planned.map((a) => a.leadId));
+    const ours = new Set(leads.map((x) => x.l.id));
+    expect(planned.filter((a) => !ours.has(a.leadId))).toHaveLength(0); // website enquiries come in with no plan yet
     expect(leads.filter((x) => x.type === "OPEN" && !withPlan.has(x.l.id))).toHaveLength(2);
 
     const reasons = await db.select({ name: s.crmLostReasons.name }).from(s.leads).innerJoin(s.crmLostReasons, eq(s.crmLostReasons.id, s.leads.lostReasonId));
     expect(reasons.map((r) => r.name).sort()).toEqual(["No response", "Price too high"]);
+  });
+
+  it("CRM: 8 enquiries from the website form, one per kind, each routed and with its form fields", async () => {
+    const web = (await db.select({ l: s.leads, stage: s.crmStages.name }).from(s.leads).innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId))).filter((x) => x.l.websiteTopic);
+    expect(web).toHaveLength(8);
+    expect(new Set(web.map((x) => x.l.websiteTopic)).size).toBe(8);
+    expect(web.every((x) => x.stage === "New")).toBe(true);
+    const depts = await db.select().from(s.leadDepartments);
+    const env = web.find((x) => x.l.websiteTopic === "environmental-testing")!;
+    expect(depts.filter((d) => d.leadId === env.l.id).map((d) => d.deptCode)).toEqual(["ENV"]);
+    expect(JSON.stringify(env.l.websiteDetails)).toContain("IS 9000 Part 11");
   });
 
   it("CRM links: Won with Sahyadri's accepted quotation, Won converted to a new customer, Negotiation with a Sent quotation; values match the quotation before GST", async () => {

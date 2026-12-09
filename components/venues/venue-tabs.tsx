@@ -8,6 +8,7 @@ const TABS = [
   { href: "/venues", label: "Calendar" },
   { href: "/venues/bookings", label: "Bookings" },
   { href: "/venues/halls", label: "Halls" },
+  { href: "/venues/insights", label: "Insights" },
 ];
 
 /** The Venues section's tabs. On phones the strip scrolls inside its own box; the page never scrolls sideways. */

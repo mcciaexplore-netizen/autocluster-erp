@@ -360,3 +360,20 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Refunds:** online payments are refunded through Razorpay by the 15-minute job (each refund claimed first, so it's sent once). If Razorpay refuses, the refund waits for Accounts to pay it back by hand and record the reference. Offline payments are always refunded by hand.
 - **Approval and payment apart:** no role may hold both "Approve or decline venue bookings" and "Record venue payments" (the roles page refuses it); nobody records a payment on a booking they decided, or decides one they recorded a payment on.
 - **Without Razorpay keys:** a demo copy uses a simulated Razorpay (the website shows a "test payment" button); a real copy has online payments off and visitors pay later or call.
+
+## 16. Phase 7 choices (website `erp-connect`)
+
+- **The website keeps its own page addresses and form code**; only its server routes changed, each now a signed call to the ERP (`src/server/erp-client.ts`). Its signing file must behave exactly like `lib/public-api/signing.ts`; a website test checks a signature made by the ERP.
+- **Removed from the website:** the old staff console (`/staff` now redirects to the ERP sign-in), its local stores, the Razorpay webhook and order routes, the cron jobs and `vercel.json`, the staff seeding and Google Form import scripts. The ERP does all of that now.
+- **Statuses** the website shows: pending payment, pencil, requested, approved, advance paid, confirmed, completed, declined, cancelled, expired, released, payment did not complete.
+- **Paying later:** the manage page's pay button pays what is due; an approved booking may pay any amount from the smallest advance up.
+- **Attachments** go from the visitor's browser straight to the ERP's private storage with a 15-minute upload ticket (25 MB); the website server never handles the file.
+- **Test copy:** when the ERP runs without Razorpay keys (demo), the website asks "Pretend to pay?" and the ERP checks the pretend payment exactly like a real one. Real Razorpay checkout is untested until test keys are added.
+- **Not built:** the website's careers page still reads its old local list (job openings come with Phase 9); the GST lookup answers "not set up" until the ERP has a GST key.
+
+## 17. Phase 8 choices (home cards, insights, demo)
+
+- **Home page Venues cards** (anyone with `venues.view`): holds and payment windows ending today, requests waiting for approval, bookings with money still to collect (pencils, approved, advance paid), events in the next 7 days. Each opens the board already filtered.
+- **Venues > Insights:** days booked per hall out of the days chosen, money received (online and recorded) and refunded per month, bookings made by source and how they ended, pencil holds paid. Same date picker as the other Insights pages.
+- **Demo data:** 8 enquiries as the website form sends them (one per kind), through the real receiving code, routed to their departments, over the last 10 days.
+- **Demo fix:** on Wednesdays the auditorium's blocked day and its weekend-rate day fell on the same Saturday, which stopped the demo loading; the weekend rate now moves a week later then.

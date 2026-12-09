@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { BookingRow, VenueBookings } from "@/lib/venue-bookings-data";
-import { BOARD_COLUMNS, BOOKING_STATUS, BOOKING_STATUSES } from "@/lib/venues/booking-rules";
+import { BOARD_COLUMNS, BOOKING_SHOWS, BOOKING_STATUS, BOOKING_STATUSES } from "@/lib/venues/booking-rules";
 import { dateRange, rupees, StatusBadge, useParamPatch, when } from "./booking-bits";
 
 const ANY = "any";
@@ -26,7 +26,7 @@ export function BookingsView({ data }: { data: VenueBookings }) {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
-  const filtered = !!(data.filters.hall || data.filters.status || data.filters.q || data.filters.from || data.filters.to);
+  const filtered = !!(data.filters.hall || data.filters.status || data.filters.q || data.filters.from || data.filters.to || data.filters.show);
   const exportQs = new URLSearchParams(Object.entries(data.filters).filter(([, v]) => v)).toString();
   const open = (id: string) => set({ booking: id }, true);
 
@@ -85,12 +85,17 @@ export function BookingsView({ data }: { data: VenueBookings }) {
         <div className="w-[calc(50%-0.375rem)] sm:w-40">
           <Field label="Event to">{(p) => <Input {...p} type="date" value={data.filters.to} onChange={(e) => set({ to: e.target.value || null })} />}</Field>
         </div>
+        {data.filters.show ? (
+          <Button variant="secondary" onClick={() => set({ show: null })} title="Show all bookings again">
+            {BOOKING_SHOWS[data.filters.show as keyof typeof BOOKING_SHOWS]} <X aria-hidden />
+          </Button>
+        ) : null}
         {filtered ? (
           <Button
             variant="ghost"
             onClick={() => {
               setQ("");
-              set({ hall: null, status: null, q: null, from: null, to: null });
+              set({ hall: null, status: null, q: null, from: null, to: null, show: null });
             }}
           >
             <X aria-hidden /> Clear filters

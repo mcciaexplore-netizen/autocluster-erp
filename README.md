@@ -174,6 +174,9 @@ The website keeps its public pages, forms and booking calendar; every record liv
 - **Holds run out on their own:** every 15 minutes the paying windows, pencils and approvals that weren't paid in time are released (anything paid is refunded), and "hold expiring soon" goes out once. Event and balance reminders go out daily.
 - **Cancelling** shows the refund the policy gives (the slab's % of the hire charges, plus the security deposit in full); staff can change it, and the change and its reason are kept. Confirmation and receipt PDFs come from the booking.
 - **Settings > Venues > Emails:** the team inbox (gets a copy of each confirmed booking) and each visitor email's switch, subject and text.
+- **Home page:** for anyone who can see Venues, four cards (holds ending today, waiting for approval, money to collect, events this week), each opening the board with that filter.
+- **Venues > Insights:** how full each hall was (set-up and dismantling days count), money received and refunded per month, how bookings ended (website and staff), and how many pencil holds were paid.
+- **The website** (the `erp-connect` branch of the website repo) reads halls, dates and prices from here and sends enquiries, files and bookings here with signed calls; it keeps no data of its own. On a demo copy (no Razorpay keys) it shows a "test payment" step instead of Razorpay.
 
 ### Still needed before go-live
 
@@ -182,6 +185,7 @@ The website keeps its public pages, forms and booking calendar; every record liv
 - **Team inboxes:** an address for each topic in **Settings > Website**, so the team gets new-enquiry and "no update" emails, and the venue team inbox in **Settings > Venues > Emails**.
 - **Razorpay:** live keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`) and the webhook secret (`RAZORPAY_WEBHOOK_SECRET`), with the webhook pointed at `/api/webhooks/razorpay` (payment.captured, order.paid, payment.failed). Without keys, a real copy has online payments off.
 - **Website address:** `WEBSITE_URL` on the ERP, so booking emails link to the visitor's "manage booking" page.
+- **The website's key pair:** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` here, and the same values as `ERP_API_KEY_ID` and `ERP_API_SECRET` (with `ERP_API_URL`) on the website.
 
 ### Database changes for this module
 The local database uses `npm run db:push`. Neon databases (Preview, later live) get the checked, additive SQL in `db/manual/` (safe to run twice), applied in one transaction:

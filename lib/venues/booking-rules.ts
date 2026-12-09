@@ -26,6 +26,9 @@ export const BOOKING_STATUS: Record<BookingStatus, { label: string; help: string
 };
 
 /** Bookings that still hold their dates. */
+/** The board's extra filters, opened from the home page's Venues cards. */
+export const BOOKING_SHOWS = { "ending-today": "Holds and payment windows ending today", "to-collect": "Money still to collect" } as const;
+
 export const ACTIVE: BookingStatus[] = ["PAYING", "PENCIL", "REQUESTED", "APPROVED", "ADVANCE_PAID", "CONFIRMED"];
 export const isActive = (s: string) => (ACTIVE as string[]).includes(s);
 /** Bookings a visitor still owes money on. */
