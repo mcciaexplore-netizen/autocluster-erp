@@ -53,3 +53,8 @@ export async function appOrigin(): Promise<string> {
 export async function absoluteLink(path: string): Promise<string> {
   return `${await appOrigin()}${path}`;
 }
+
+/** Finance-side lists. */
+export const reimbursementsPath = "/payment-desk/finance/reimbursements";
+export const financeRefundsPath = "/payment-desk/finance/refunds";
+export const vendorRequestsPath = "/payment-desk/vendor-requests";
