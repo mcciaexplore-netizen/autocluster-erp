@@ -1,7 +1,7 @@
 "use client";
 
-import { CalendarPlus, Download, LayoutGrid, List, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Download, LayoutGrid, List, Search, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ export function BookingsView({ data }: { data: VenueBookings }) {
             Search bookings
           </label>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input id="booking-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Booking no., company, contact, event" className="pl-9" />
+          <Input id="booking-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search bookings" aria-label="Search bookings by booking no., company, contact or event" className="pl-9" />
         </div>
         <div className="w-[calc(50%-0.375rem)] sm:w-52">
           <Field label="Hall">
@@ -146,48 +146,94 @@ export function BookingsView({ data }: { data: VenueBookings }) {
 }
 
 function Board({ rows, onOpen }: { rows: BookingRow[]; onOpen: (id: string) => void }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    measure();
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [measure, rows]);
+  const scrollBy = (dir: 1 | -1) => scroller.current?.scrollBy({ left: dir * Math.round(scroller.current.clientWidth * 0.8), behavior: "smooth" });
+
   return (
-    <div className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
-      <div className="flex w-max gap-3">
-        {BOARD_COLUMNS.map((c) => {
-          const items = rows.filter((r) => c.statuses.includes(r.status));
-          return (
-            <section key={c.key} aria-label={c.title} className="flex w-72 shrink-0 flex-col gap-2 rounded-2xl bg-secondary/60 p-2">
-              <h2 className="flex items-center justify-between px-1.5 pt-1 text-sm font-semibold text-primary">
-                {c.title}
-                <span className="rounded-full bg-card px-2 text-xs font-medium text-muted-foreground">{items.length}</span>
-              </h2>
-              {items.map((r) => (
-                <Card key={r.id} r={r} onOpen={onOpen} />
-              ))}
-              {!items.length ? <p className="px-1.5 pb-2 text-sm text-muted-foreground">None</p> : null}
-            </section>
-          );
-        })}
+    <div className="relative">
+      <div ref={scroller} onScroll={measure} className="-mx-4 overflow-x-auto scroll-smooth px-4 pb-2 md:mx-0 md:px-0">
+        <div className="flex w-max gap-3">
+          {BOARD_COLUMNS.map((c) => {
+            const items = rows.filter((r) => c.statuses.includes(r.status));
+            return (
+              <section key={c.key} aria-label={c.title} className="flex w-64 shrink-0 flex-col gap-2 rounded-2xl bg-secondary/60 p-2">
+                <h2 className="flex items-center justify-between px-1.5 pt-1 text-sm font-semibold text-primary">
+                  {c.title}
+                  <span className="rounded-full bg-card px-2 text-xs font-medium text-muted-foreground">{items.length}</span>
+                </h2>
+                {items.map((r) => (
+                  <Card key={r.id} r={r} onOpen={onOpen} />
+                ))}
+                {!items.length ? <p className="px-1.5 pb-2 text-sm text-muted-foreground">None</p> : null}
+              </section>
+            );
+          })}
+        </div>
       </div>
+      {/* A soft fade and a scroll button on each side that has more columns. */}
+      {edges.left ? (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r md:w-12 from-background to-transparent" />
+          <Button type="button" variant="outline" size="icon" onClick={() => scrollBy(-1)} aria-label="Show earlier columns" className="absolute top-1/2 left-1 -translate-y-1/2 rounded-full shadow-md">
+            <ChevronLeft />
+          </Button>
+        </>
+      ) : null}
+      {edges.right ? (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l md:w-12 from-background to-transparent" />
+          <Button type="button" variant="outline" size="icon" onClick={() => scrollBy(1)} aria-label="Show more columns" className="absolute top-1/2 right-1 -translate-y-1/2 rounded-full shadow-md">
+            <ChevronRight />
+          </Button>
+        </>
+      ) : null}
     </div>
   );
 }
 
+const HOLD_WORDS: Partial<Record<BookingRow["status"], string>> = { PENCIL: "Pencil until", PAYING: "Paying online until", APPROVED: "Pay by", ADVANCE_PAID: "Balance by" };
+
 function Card({ r, onOpen }: { r: BookingRow; onOpen: (id: string) => void }) {
   const due = r.totalPaise - r.paidPaise;
+  const pct = r.totalPaise > 0 ? Math.floor((r.paidPaise / r.totalPaise) * 100) : 0;
   return (
     <button type="button" onClick={() => onOpen(r.id)} className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-      <span className="flex items-start justify-between gap-2">
-        <span className="font-medium text-primary">{r.companyName}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{r.bookingNo}</span>
+      <span className="line-clamp-2 font-medium text-primary" title={r.companyName}>
+        {r.companyName}
       </span>
+      <span className="-mt-0.5 text-xs text-muted-foreground tabular-nums">{r.bookingNo}</span>
       <span className="text-sm">{r.hallName}</span>
       <span className="text-sm text-muted-foreground">{dateRange(r.eventStart, r.eventEnd)}</span>
       <span className="truncate text-sm text-muted-foreground">{r.eventName}</span>
       <span className="mt-1 flex flex-wrap items-center gap-1.5">
         {r.status === "PAYING" || r.status === "PENCIL" ? <StatusBadge status={r.status} className="text-xs" /> : null}
-        <span className="text-sm">
-          {rupees(r.totalPaise)}
-          {due > 0 && r.paidPaise > 0 ? <span className="text-muted-foreground"> · {rupees(due)} due</span> : null}
-        </span>
+        <span className="text-sm tabular-nums">{rupees(r.totalPaise)}</span>
       </span>
-      {r.holdUntil ? <span className="text-xs text-amber-800 dark:text-amber-200">Until {when(r.holdUntil)}</span> : null}
+      {due > 0 && r.paidPaise > 0 ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {pct}% paid ({rupees(r.paidPaise)}), {rupees(due)} due
+        </span>
+      ) : null}
+      {r.holdUntil ? (
+        <span className="text-xs text-amber-800 dark:text-amber-200">
+          {HOLD_WORDS[r.status] ?? "Until"} {when(r.holdUntil)}
+        </span>
+      ) : null}
     </button>
   );
 }

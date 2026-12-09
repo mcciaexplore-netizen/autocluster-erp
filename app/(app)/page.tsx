@@ -34,6 +34,25 @@ export default function HomePage() {
 async function HomeBody() {
   const me = await signedInUser();
   const c = (p: Parameters<typeof can>[1]) => can(me, p);
+  // Venues come first for people whose main work is the halls (e.g. the Venue manager role).
+  const venuesFirst = c("venues.view") && !c("orders.view") && !c("planning.view") && !c("quotes.view");
+  const venues = (
+    <section className={venuesFirst ? "mb-10" : "mt-10"} aria-labelledby="venues-heading">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 id="venues-heading" className="text-xl font-semibold">
+          Venues
+        </h2>
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/venues/bookings">
+            Open bookings <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </div>
+      <Suspense fallback={<StatsSkeleton />}>
+        <VenueStats />
+      </Suspense>
+    </section>
+  );
   return (
     <>
       <div className="mb-8">
@@ -83,6 +102,8 @@ async function HomeBody() {
           ) : null}
         </div>
       ) : null}
+
+      {venuesFirst ? venues : null}
 
       {c("crm.view") ? (
         <section className="mb-10" aria-labelledby="crm-heading">
@@ -150,23 +171,7 @@ async function HomeBody() {
         </section>
       ) : null}
 
-      {c("venues.view") ? (
-        <section className="mt-10" aria-labelledby="venues-heading">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 id="venues-heading" className="text-xl font-semibold">
-              Venues
-            </h2>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/venues/bookings">
-                Open bookings <ArrowRight aria-hidden />
-              </Link>
-            </Button>
-          </div>
-          <Suspense fallback={<StatsSkeleton />}>
-            <VenueStats />
-          </Suspense>
-        </section>
-      ) : null}
+      {c("venues.view") && !venuesFirst ? venues : null}
 
       {c("inventory.view") ? (
         <section className="mt-10" aria-labelledby="inventory-heading">
@@ -291,10 +296,12 @@ async function Stats() {
     ...(s.totalThisMonth != null ? [{ label: "Total quoted this month", value: money(s.totalThisMonth), icon: IndianRupee, href: "/quotations" }] : []),
     { label: "Pending quotations", value: s.pending.toLocaleString("en-IN"), icon: Clock, href: "/quotations", hint: "Draft or sent, waiting for a reply" },
   ];
+  // Three or four cards, always filling the row (no gap on the right).
+  const three = items.length === 3;
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {items.map(({ label, value, icon: Icon, href, hint }) => (
-        <Link key={label} href={href} className="rounded-2xl" title={hint}>
+    <div className={three ? "grid grid-cols-2 gap-4 sm:grid-cols-3" : "grid grid-cols-2 gap-4 lg:grid-cols-4"}>
+      {items.map(({ label, value, icon: Icon, href, hint }, i) => (
+        <Link key={label} href={href} className={three && i === 2 ? "col-span-2 rounded-2xl sm:col-span-1" : "rounded-2xl"} title={hint}>
           <Card className="h-full transition hover:border-primary/30">
             <CardContent className="flex flex-col gap-3">
               <Icon className="size-6 text-primary/70" aria-hidden />
@@ -438,7 +445,7 @@ async function InventoryStats() {
     },
   ];
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4">
       {items.map(({ label, value, icon: Icon, href, hint, tone }) => (
         <Link key={label} href={href} className="rounded-2xl" title={hint}>
           <Card className="h-full transition hover:border-primary/30">

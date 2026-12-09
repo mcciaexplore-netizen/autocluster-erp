@@ -393,3 +393,12 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Booking confirmation for visitors:** once a booking is paid (an advance or in full), the website's booking page and its "booked" screen show **Download booking confirmation (PDF)**. The website fetches it from the ERP (`GET /hall-bookings/{code}/confirmation`), so visitors get exactly the PDF staff download from the booking panel (`lib/venues/booking-pdf.tsx`, shared by both).
 - **Changing booking dates:** the old website never let visitors change their dates (its manage page showed the booking and a pay button only), so nothing was restored. Left for later.
 - **Old website bookings and halls:** the old website kept them in files on the server, and on Vercel those lived in temporary storage that is wiped, so there is no real data to bring over. The importer still only counts them. Halls were set up in the ERP in Phase 4.
+
+## 20. Screenshot review fixes
+
+- **Website booking page:** the calendar and form show at once (no scroll-in animation there; the calendar starts open). If the ERP can't be reached when the page loads, a clear message with the phone number replaces the form; if free dates can't be loaded later, the form says so.
+- **Bookings board:** slightly narrower columns, a soft fade and a scroll button on each side that has more columns; on each card the booking number has its own line under the company name (names show at most 2 lines).
+- **Part-paid holds:** cards show the share paid and what is due, and the hold in words, e.g. "50% paid (₹11,44,600), ₹11,44,600 due" and "Pencil until 29 Jan 2027". This is on purpose: a visitor may pay part now and keep the pencil hold until it ends.
+- **Booking drawer:** "Cancel booking" moved to its own box at the bottom, away from Confirmation and Receipt.
+- **Home:** Venues comes first for people whose work is the halls (can see Venues but not orders, planning or quotations, e.g. the Venue manager). Rows of 2 or 3 cards fill the width.
+- **Bookings search:** placeholder "Search bookings".

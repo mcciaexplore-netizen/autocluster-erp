@@ -212,11 +212,6 @@ function Detail({ id }: { id: string }) {
               ) : null}
             </>
           ) : null}
-          {c.cancel ? (
-            <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => setDialog("cancel")}>
-              <Ban aria-hidden /> Cancel booking
-            </Button>
-          ) : null}
         </div>
         {c.decideBlocked ? <p className="text-sm text-muted-foreground">You recorded a payment on this booking, so someone else has to approve or decline it.</p> : null}
         {c.recordBlocked ? <p className="text-sm text-muted-foreground">You approved or declined this booking, so someone else records its payments (approval and payment are kept apart).</p> : null}
@@ -370,6 +365,17 @@ function Detail({ id }: { id: string }) {
             ))}
           </ol>
         </Section>
+
+        {/* Kept apart from the everyday buttons at the top, so it isn't clicked by mistake. */}
+        {c.cancel ? (
+          <section aria-label="Cancel this booking" className="mt-2 flex flex-col gap-2 rounded-xl border border-destructive/30 p-4">
+            <h3 className="text-sm font-semibold text-destructive">Cancel this booking</h3>
+            <p className="text-sm text-muted-foreground">The dates are freed. You&apos;ll see the refund, if any, before anything is cancelled.</p>
+            <Button variant="outline" className="self-start text-destructive" disabled={busy} onClick={() => setDialog("cancel")}>
+              <Ban aria-hidden /> Cancel booking
+            </Button>
+          </section>
+        ) : null}
       </div>
 
       {confirmDialog}
