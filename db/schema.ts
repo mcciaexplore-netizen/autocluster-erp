@@ -1260,6 +1260,8 @@ export const appUsers = pgTable("app_users", {
   pinHash: text("pin_hash"),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   /** Demo accounts ("Try it as..."): only exist when DEMO_MODE is true. */
+  /** Home "Today's activities": MINE (tasks assigned to them) or EVERYONE (for people who may switch). */
+  todayView: text("today_view").notNull().default("MINE"),
   isDemo: boolean("is_demo").notNull().default(false),
   deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
   lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),

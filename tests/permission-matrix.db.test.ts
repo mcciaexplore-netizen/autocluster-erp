@@ -64,7 +64,7 @@ const NEEDS: Record<string, Need[]> = {
   bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.edit"), restoreLeadsAction: p("crm.edit"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
   updateLeadAction: p("crm.edit"), addLeadNoteAction: p("crm.edit"), logLeadContactAction: p("crm.edit"), findDuplicatesAction: p("crm.view"), createTagAction: p("crm.edit"),
   planActivityAction: p("crm.edit"), markActivityDoneAction: p("crm.edit"), cancelActivityAction: p("crm.edit"), linkLeadToCustomerAction: p("crm.edit"),
-  setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
+  setTodayViewAction: p("crm.stages"), setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
   addStageAction: p("crm.stages"), reorderStagesAction: p("crm.stages"), moveStageAction: p("crm.stages"), deleteStageAction: p("crm.stages"),
   previewImportAction: p("crm.import"), importLeadsAction: p("crm.import"), problemRowsAction: p("crm.import"),
   // Settings lists (sources, lost reasons, tags, inventory lists)

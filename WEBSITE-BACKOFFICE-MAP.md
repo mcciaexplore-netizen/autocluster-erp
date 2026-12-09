@@ -402,3 +402,10 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 - **Booking drawer:** "Cancel booking" moved to its own box at the bottom, away from Confirmation and Receipt.
 - **Home:** Venues comes first for people whose work is the halls (can see Venues but not orders, planning or quotations, e.g. the Venue manager). Rows of 2 or 3 cards fill the width.
 - **Bookings search:** placeholder "Search bookings".
+
+## 21. Today's activities: mine or everyone's
+
+- **Default for everyone:** the home page's "Today's activities" and the Enquiries card's "Activities due today" and "overdue" numbers count only tasks assigned to the person.
+- **Switch:** people who may change the pipeline stages (Admin and Manager; any custom role given that permission) see a small "Mine / Everyone" switch above the list. "Everyone" is the earlier rule: every open task on the enquiries they may see. The numbers follow the same choice.
+- **Kept per person** in `app_users.today_view` (MINE by default). Preview: `db/manual/2026-12-today-view.sql` applied (all users start on Mine).
+- **Website (erp-connect):** required `*` and "(optional …)" hints sit on the label line; an unreachable ERP is one quiet server log line, never a browser error.

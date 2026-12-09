@@ -5,11 +5,13 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { moneyView, need } from "@/lib/auth/guard";
+import { can, type Grants } from "@/lib/auth/can";
 import { hideRupees } from "@/lib/money-text";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { ensureCrmDefaults } from "@/db/crm-defaults";
 import {
+  appUsers,
   crmActivities,
   crmLostReasons,
   crmSources,
@@ -395,6 +397,25 @@ export async function getCustomerLeads(customerId: string) {
   return rows.map((r) => ({ ...r, expectedValue: sale ? r.expectedValue : null }));
 }
 
+/**
+ * Whose tasks "Today's activities" (and the home page's due-today and overdue numbers) count:
+ * by default only the person's own. People who may change the pipeline stages (Admin, Manager)
+ * can switch to everyone's (every enquiry they may see); the choice is kept per person.
+ */
+async function todayViewOf(me: { id: string; grants: Grants }) {
+  const canSwitch = can(me, "crm.stages");
+  if (!canSwitch) return { canSwitch, everyone: false };
+  const [u] = await db.select({ v: appUsers.todayView }).from(appUsers).where(eq(appUsers.id, me.id));
+  return { canSwitch, everyone: u?.v === "EVERYONE" };
+}
+
+/** For the home page's "Mine / Everyone" switch. */
+export async function getTodayView() {
+  await connection();
+  const me = await need(["crm.view"]);
+  return todayViewOf(me);
+}
+
 /** The 4 CRM cards on the home page. Months and days are in India time. */
 export async function getCrmHomeStats() {
   await connection();
@@ -402,6 +423,8 @@ export async function getCrmHomeStats() {
   const sale = moneyView(me).sale;
   // An HOD's cards count only their departments' enquiries (and ones assigned to them).
   const inScope = leadScopeRaw(leadScopeOf(me), "l");
+  const view = await todayViewOf(me);
+  const mine = view.everyone ? sql`true` : sql`a.assigned_to = ${me.teamMemberId}`;
   const r = await db.execute<{ new_month: string; website_today: string; open_count: string; open_value: string; due_today: string; overdue: string; won_count: string; won_value: string }>(sql`
     with t as (select (now() at time zone 'Asia/Kolkata')::date as today),
     l as (select * from leads l where l.deleted_at is null and ${inScope})
@@ -412,8 +435,8 @@ export async function getCrmHomeStats() {
          where l.website_topic is not null and (l.created_at at time zone 'Asia/Kolkata')::date = (select today from t)) as website_today,
       (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_count,
       (select coalesce(sum(l.expected_value), 0) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_value,
-      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and a.due_date = (select today from t)) as due_today,
-      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and a.due_date < (select today from t)) as overdue,
+      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and ${mine} and a.due_date = (select today from t)) as due_today,
+      (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and ${mine} and a.due_date < (select today from t)) as overdue,
       (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'WON'
          and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_count,
       -- Won value: the accepted quotation amount before GST when there is one, otherwise the expected value.
@@ -439,11 +462,12 @@ export async function getCrmHomeStats() {
   };
 }
 
-/** Planned activities due today or overdue (not done), for "Today's activities" on the home page. */
+/** Planned activities due today or overdue (not done), for "Today's activities" on the home page: the person's own, or everyone's (see todayViewOf). */
 export async function getTodaysActivities() {
   await connection();
   const me = await need(["crm.view"]);
   const today = sql`(now() at time zone 'Asia/Kolkata')::date`;
+  const view = await todayViewOf(me);
   const rows = await db
     .select({
       id: crmActivities.id,
@@ -460,7 +484,7 @@ export async function getTodaysActivities() {
     .from(crmActivities)
     .innerJoin(leads, and(eq(leads.id, crmActivities.leadId), isNull(leads.deletedAt)))
     .leftJoin(teamMembers, eq(teamMembers.id, crmActivities.assignedTo))
-    .where(and(isNull(crmActivities.doneAt), sql`${crmActivities.dueDate} <= ${today}`, leadScopeWhere(leadScopeOf(me))))
+    .where(and(isNull(crmActivities.doneAt), sql`${crmActivities.dueDate} <= ${today}`, leadScopeWhere(leadScopeOf(me)), view.everyone ? undefined : eq(crmActivities.assignedTo, me.teamMemberId)))
     .orderBy(asc(crmActivities.dueDate), sql`${crmActivities.dueTime} asc nulls last`)
     .limit(30);
   return rows;

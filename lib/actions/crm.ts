@@ -2,7 +2,7 @@
 
 import { logActivity } from "@/lib/activity";
 import { eq } from "drizzle-orm";
-import { crmActivities, leads } from "@/db/schema";
+import { appUsers, crmActivities, leads } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -326,4 +326,14 @@ export async function linkLeadToCustomerAction(leadId: string, customerId: strin
     await inScope([id.parse(leadId)]);
     return linkLeadToCustomer(db, id.parse(leadId), id.parse(customerId));
   });
+}
+
+/** Home "Today's activities": only my tasks, or everyone's. Kept per person; only for people who may change the pipeline stages (Admin, Manager). */
+export async function setTodayViewAction(view: "MINE" | "EVERYONE"): Promise<{ ok: true } | { ok: false; message: string }> {
+  const g = await allow("crm.stages");
+  if (!g.ok) return g;
+  if (view !== "MINE" && view !== "EVERYONE") return { ok: false, message: "Choose Mine or Everyone." };
+  await db.update(appUsers).set({ todayView: view }).where(eq(appUsers.id, g.me.id));
+  revalidatePath("/");
+  return { ok: true };
 }

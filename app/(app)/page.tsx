@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CalendarClock, CalendarDays, Globe, Handshake, Hourglass, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import { TodaysActivities } from "@/components/crm/todays-activities";
-import { getCrmHomeStats, getCrmPickers, getTodaysActivities } from "@/lib/crm-data";
+import { getCrmHomeStats, getCrmPickers, getTodaysActivities, getTodayView } from "@/lib/crm-data";
 import { AlertTriangle, ArrowRight, Clock, FileClock, FilePlus2, FileText, IndianRupee, Receipt, UserPlus, Users, Wallet } from "lucide-react";
 import { StatusChip } from "@/components/common/badges";
 import { EmptyState } from "@/components/common/empty-state";
@@ -284,8 +284,8 @@ async function CrmStats() {
 }
 
 async function Today() {
-  const [items, pickers] = await Promise.all([getTodaysActivities(), getCrmPickers()]);
-  return <TodaysActivities items={items} team={pickers.team} />;
+  const [items, pickers, view] = await Promise.all([getTodaysActivities(), getCrmPickers(), getTodayView()]);
+  return <TodaysActivities items={items} team={pickers.team} view={view} />;
 }
 
 async function Stats() {
