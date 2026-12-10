@@ -1,0 +1,212 @@
+/* ERP1 integration: HR Studio's index.css, scoped under .hrs-root so ERP1's own pages are not affected. Rules unchanged apart from the scope
+   (:root/html/body/#root became .hrs-root) and the ERP1 look noted below. */
+.hrs-root {
+  /* ERP1 look: fonts and text sizes are ERP1's (Outfit, Tailwind's default sizes), so HR Studio's own font and size overrides are gone;
+     its blue, indigo and purple accents use ERP1's navy (the --primary colour) as a scale. */
+  --color-indigo-50: #EEF1F6;
+  --color-indigo-100: #E1E6EF;
+  --color-indigo-200: #C5CEDF;
+  --color-indigo-300: #98A6C0;
+  --color-indigo-400: #5F7194;
+  --color-indigo-500: #2E4568;
+  --color-indigo-600: #0B1F3A;
+  --color-indigo-700: #09192F;
+  --color-indigo-800: #071425;
+  --color-indigo-900: #050F1C;
+  --color-indigo-950: #030A12;
+  --color-blue-50: #EEF1F6;
+  --color-blue-100: #E1E6EF;
+  --color-blue-200: #C5CEDF;
+  --color-blue-300: #98A6C0;
+  --color-blue-400: #5F7194;
+  --color-blue-500: #2E4568;
+  --color-blue-600: #0B1F3A;
+  --color-blue-700: #09192F;
+  --color-blue-800: #071425;
+  --color-blue-900: #050F1C;
+  --color-blue-950: #030A12;
+  --color-purple-50: #EEF1F6;
+  --color-purple-100: #E1E6EF;
+  --color-purple-200: #C5CEDF;
+  --color-purple-300: #98A6C0;
+  --color-purple-400: #5F7194;
+  --color-purple-500: #2E4568;
+  --color-purple-600: #0B1F3A;
+  --color-purple-700: #09192F;
+  --color-purple-800: #071425;
+  --color-purple-900: #050F1C;
+  --color-purple-950: #030A12;
+}
+
+.hrs-root nav,
+.hrs-root button {
+  font-family: var(--font-sans);
+}
+
+@media print {
+  .hrs-root {
+    background-color: white !important;
+    color: black !important;
+  }
+
+  /* Force background colors, gradients, and images to print in Chrome, Safari, Firefox, Edge */
+  .hrs-root * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
+  /* Completely hide navigation, sidebar, headers, and designer settings during print */
+  .hrs-root aside,
+  .hrs-root header,
+  .hrs-root .print\:hidden,
+  .hrs-root [class*="print:hidden"] {
+    display: none !important;
+  }
+
+  /* Clean up outer layouts for print viewport */
+  .hrs-root {
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    height: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  /* Center the ID Card perfectly on the print page and slightly scale it for legibility */
+  .hrs-root #id-card-print-area {
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -50%) scale(1.4) !important;
+    transform-origin: center !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+/* 3D Card Flip utilities */
+.hrs-root .perspective {
+  perspective: 1000px;
+}
+
+.hrs-root .transform-style {
+  transform-style: preserve-3d;
+}
+
+.hrs-root .backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Shared accessible controls for account and saved-record workflows. */
+.hrs-root .account-panel {
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 2.2rem;
+  box-shadow: 0 15px 40px -10px rgba(11, 31, 58, 0.04);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.hrs-root .account-panel:hover {
+  transform: translateY(-5px);
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(11, 31, 58, 0.25);
+  box-shadow: 0 20px 40px rgba(11, 31, 58, 0.08);
+}
+.hrs-root.dark .account-panel, .dark .hrs-root .account-panel {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(226, 232, 240, 0.1);
+}
+.hrs-root.dark .account-panel:hover, .dark .hrs-root .account-panel:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+@media (max-width: 640px) {
+  .hrs-root .account-panel {
+    padding: 1.5rem;
+  }
+}
+.hrs-root .account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.hrs-root .account-field input,
+.hrs-root .account-field select,
+.hrs-root .account-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-weight: 400;
+  color: var(--ink);
+  background: #fff;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.hrs-root.dark .account-field input,
+.dark .hrs-root .account-field input,
+.hrs-root.dark .account-field select,
+.dark .hrs-root .account-field select,
+.hrs-root.dark .account-field textarea,
+.dark .hrs-root .account-field textarea {
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+  border-color: rgba(226, 232, 240, 0.1);
+}
+.hrs-root .account-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #003f8a 0%, #0056b3 100%);
+  color: white;
+  padding: 0.75rem 1.5rem;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  box-shadow: 0 4px 15px rgba(11, 31, 58, 0.15);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.hrs-root .account-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(11, 31, 58, 0.25);
+}
+.hrs-root button:disabled,
+.hrs-root fieldset:disabled {
+  opacity: 0.65;
+}
+.hrs-root button:disabled {
+  cursor: wait;
+}
+.hrs-root button,
+.hrs-root a,
+.hrs-root input,
+.hrs-root select,
+.hrs-root textarea {
+  scroll-margin-block: 24px;
+}
+.hrs-root button:focus-visible,
+.hrs-root a:focus-visible,
+.hrs-root input:focus-visible,
+.hrs-root select:focus-visible,
+.hrs-root textarea:focus-visible {
+  outline: none;
+  border-color: #003f8a;
+  box-shadow: 0 0 0 3px rgba(11, 31, 58, 0.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hrs-root *,
+  .hrs-root *::before,
+  .hrs-root *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    animation-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -47,3 +47,5 @@ backups/
 
 # Local screenshots for review (never committed)
 /screenshots/
+# HR Studio local SQLite database (DATABASE_PATH)
+/var/

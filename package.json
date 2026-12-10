@@ -21,7 +21,11 @@
     "crm:seed": "tsx scripts/crm-seed.ts",
     "inv:verify": "tsx scripts/inv-verify.ts",
     "jobs:backfill": "tsx scripts/jobs-backfill.ts",
-    "users:create-admin": "tsx scripts/users-create-admin.ts"
+    "users:create-admin": "tsx scripts/users-create-admin.ts",
+    "hrstudio:setup-database": "tsx scripts/hrstudio/setup-database.mts",
+    "hrstudio:demo-create": "tsx scripts/hrstudio/create-demo.mts",
+    "hrstudio:demo-populate": "tsx scripts/hrstudio/populate-demo.mts",
+    "test:hrstudio": "tsx --conditions=react-server --test tests/hrstudio/*.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -39,12 +43,17 @@
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
+    "express": "^4.22.3",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.75.0",
+    "motion": "^12.43.0",
     "next": "16.4.6",
     "next-themes": "^0.4.6",
     "nodemailer": "^9.1.1",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
+    "postgres": "^3.4.11",
     "qrcode": "1.5.4",
     "radix-ui": "^1.8.1",
     "react": "19.3.0",
@@ -59,7 +68,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.17",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/express": "^4.17.25",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
