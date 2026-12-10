@@ -5,46 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Audio Translation turns Hindi, English, Marathi, and mixed-language recordings into trustworthy Chamber documents." />
     <title>Audio Translation — Meeting documentation</title>
-    <link rel="icon" type="image/png" href="/audio-translation-app/mccia-logo.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Outfit:wght@400;500;600;700&display=swap" />
-    <link rel="stylesheet" href="/audio-translation-app/theme.css?v=1" />
-    <link rel="stylesheet" href="/audio-translation-app/styles.css?v=6" />
+    <link rel="stylesheet" href="/audio-translation-app/theme.css?v=2" />
+    <link rel="stylesheet" href="/audio-translation-app/styles.css?v=8" />
   </head>
   <body>
     <a class="skip-link" href="#workflow">Skip to document workflow</a>
-    <div class="grain" aria-hidden="true"></div>
-    <header class="topbar">
-      <a class="brand" href="/audio-translation" target="_top" aria-label="Audio Translation home">
-        <span class="mccia-logo" aria-hidden="true"><img src="/audio-translation-app/mccia-logo.png" alt="" /></span>
-        <span class="brand-label"><strong>Audio Translation</strong><small>Mahratta Chamber of Commerce, Industries and Agriculture</small></span>
-      </a>
-      <div class="topbar-meta">
-        <span class="workspace-label">Private workspace</span>
-        <div class="status" id="api-status"><span class="status-dot"></span><span>Checking setup…</span></div>
-        <button class="text-button" id="open-history" type="button">History</button>
-      </div>
-    </header>
 
     <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-main">
-          <p class="eyebrow"><span></span>MCCIA MEETING INTELLIGENCE</p>
-          <h1 id="hero-title">From conversation<br />to <em>clear action.</em></h1>
+      <header class="page-header">
+        <div class="page-title">
+          <h1 id="hero-title">Audio Translation</h1>
+          <p>Turn committee meetings, member discussions, workshops, policy interactions, and field visits into dependable documents.</p>
           <div class="language-row" aria-label="Supported languages">
-            <span>हिंदी</span><i></i><span>English</span><i></i><span>मराठी</span>
+            <span>हिंदी</span><span>English</span><span>मराठी</span>
           </div>
         </div>
-        <aside class="hero-aside">
-          <p class="hero-copy">Turn committee meetings, member discussions, workshops, policy interactions, and field visits into dependable documents.</p>
-          <dl class="hero-facts">
-            <div><dt>3</dt><dd>languages,<br />mixed naturally</dd></div>
-            <div><dt>90+</dt><dd>minute recordings,<br />processed in chunks</dd></div>
-            <div><dt>PDF</dt><dd>ready to share<br />and circulate</dd></div>
-          </dl>
-        </aside>
-      </section>
+        <div class="page-actions">
+          <div class="status" id="api-status"><span class="status-dot"></span><span>Checking setup…</span></div>
+          <button class="history-button" id="open-history" type="button">History</button>
+        </div>
+      </header>
+
+      <dl class="hero-facts" aria-label="At a glance">
+        <div><dt>3</dt><dd>languages, mixed naturally</dd></div>
+        <div><dt>90+</dt><dd>minute recordings, processed in chunks</dd></div>
+        <div><dt>PDF</dt><dd>ready to share and circulate</dd></div>
+      </dl>
 
       <section class="workspace" id="workflow" aria-label="Document workflow">
         <nav class="steps" aria-label="Progress">
@@ -162,9 +148,9 @@
 
         <div class="busy-overlay hidden" id="busy" role="status" aria-live="polite"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><strong id="busy-title">Listening carefully…</strong><span id="busy-detail">Keeping Hindi, English, and Marathi exactly as spoken.</span></div>
       </section>
-    </main>
 
-    <footer class="site-footer"><span>Audio Translation</span><p>Recordings and transcripts are processed only to create the requested document.</p></footer>
+      <footer class="site-footer"><p>Recordings and transcripts are processed only to create the requested document.</p></footer>
+    </main>
 
     <div class="modal-overlay hidden" id="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
       <div class="modal modal-wide">
