@@ -27,7 +27,7 @@ let current: CurrentUser | null = null;
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
 vi.mock("@/db", () => ({ db }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, updateTag: () => {}, unstable_cache: <T,>(fn: T) => fn, cacheLife: () => {}, cacheTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
 // ---- Section 3.1, written out ------------------------------------------------------------------
@@ -188,7 +188,20 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/hall-bookings/[code]/simulate-payment:POST": "website API: signed requests only; demo copies only (tested in venue-bookings.db.test.ts)",
   "webhooks/razorpay:POST": "Razorpay only, by webhook signature (tested in venue-payments.db.test.ts)",
   "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
+  "cron/approvals-cleanup-uploads:GET": "Vercel Cron only, by secret (isVercelCron)",
 };
+
+/**
+ * Module routes whose access is decided by the module's own roles, not by an ERP permission (the module's own tests
+ * cover them). The Payment Desk ones that only need the door permission are in ROUTE_NEEDS above.
+ */
+const MODULE_ROUTES: [RegExp, string][] = [
+  [/^payment-desk\//, "Payment Desk: the person's organisation role decides (routeAllowPa; tests/payadv-*.db.test.ts)"],
+  [/^pd-token\//, "Payment Desk emailed link: the secret token is the key (tests/payadv-approvals.db.test.ts)"],
+  [/^approvals\//, "Approval System: its own roles (lib/approvals/guard.ts route())"],
+  [/^hr\//, "HR Studio: its own sign-in and roles (lib/hrstudio)"],
+];
+const moduleExempt = (key: string) => MODULE_ROUTES.some(([re]) => re.test(key));
 
 // ---- Helpers ---------------------------------------------------------------------------------------
 const ROLES = Object.keys(ROLE_TABLE);
@@ -288,6 +301,7 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
         if (typeof fn !== "function") continue;
         const key = `${r}:${method}`;
         if (ROUTE_EXEMPT[key]) continue;
+        if (!ROUTE_NEEDS[key] && moduleExempt(key)) continue;
         const needs = key === "files/[id]:GET" ? fileNeeds : ROUTE_NEEDS[key];
         if (!needs) {
           unlisted.push(key);

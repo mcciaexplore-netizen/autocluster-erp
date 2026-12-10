@@ -11,10 +11,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/audio-translation/transcribe": ["./node_modules/ffmpeg-static/ffmpeg*"],
     "/api/audio-translation/pdf": ["./node_modules/pdfkit/js/data/**"],
+    // HR Studio: its Excel import reads this file at run time (a worker thread), and its database setup reads the schema file.
+    "/api/hr/[[...path]]": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql"],
   },
   partialPrefetching: true,
-  // HR Studio: its Excel import reads this file at run time (a worker thread), and its database setup reads the schema file.
-  outputFileTracingIncludes: { "/api/hr/[[...path]]": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql"] },
   // forbidden(): the friendly no-access page (app/(app)/forbidden.tsx) instead of an error.
   experimental: { authInterrupts: true },
   turbopack: {

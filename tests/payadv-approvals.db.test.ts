@@ -14,7 +14,7 @@
  * - e-mails are sent after commit with the right data and can never fail the step.
  */
 import ExcelJS from "exceljs";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   confirmAuthorityIdentity,
@@ -63,7 +63,7 @@ vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => shared.c
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1", host: "desk.example.test" }),
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1", host: "desk.example.test", "x-forwarded-proto": "http" }),
   cookies: async () => ({
     get: (n: string) => (shared.jar.has(n) ? { name: n, value: shared.jar.get(n)! } : undefined),
     set: (n: string, v: string) => void shared.jar.set(n, v),
@@ -780,6 +780,10 @@ describe.skipIf(skip)("Payment Desk authority flow and dashboards (database)", (
 
   // -------------------------------------------------------------------------------------------------
   describe("the Approvals page", () => {
+    // Each test here counts a whole queue, so start without the requests the earlier tests left waiting.
+    beforeEach(async () => {
+      await db.execute(sql`truncate ${pa.paRequests} cascade`);
+    });
     it("an authority sees only what is addressed to them in Pending, and their decisions in History, never another organisation's", async () => {
       const mine = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/PENDING/1" });
       const notMine = await insertRequest(A.org.id, authOther.id, { serialNo: "VIS/OTHERAUTH/1" });

@@ -7,6 +7,6 @@ import type { Metadata } from "next";
  */
 export const metadata: Metadata = { title: "Payment Desk", robots: { index: false, follow: false } };
 
-export default function PublicDeskLayout({ children }: LayoutProps<"/pd">) {
+export default function PublicDeskLayout({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto min-h-screen w-full max-w-5xl px-4 py-8 md:px-6">{children}</main>;
 }
