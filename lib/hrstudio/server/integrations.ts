@@ -5,13 +5,23 @@ import { HttpError } from './store';
 
 export interface Mail { recipient: string; subject: string; body: string; companyName: string }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+// ERPOne: without an SMTP server of its own, HR Studio sends through the ERP's Resend set-up (Resend's SMTP door:
+// RESEND_API_KEY as the password, the address in EMAIL_FROM as the sender).
+function smtpSettings() {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+    return { host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), user: process.env.SMTP_USER, pass: process.env.SMTP_PASS, from: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER };
+  const from = process.env.EMAIL_FROM?.match(/<([^>]+)>/)?.[1] ?? process.env.EMAIL_FROM?.trim();
+  if (process.env.RESEND_API_KEY && from) return { host: 'smtp.resend.com', port: 465, user: 'resend', pass: process.env.RESEND_API_KEY, from };
+  return undefined;
+}
 export function configuredMailer(): ((mail: Mail) => Promise<void>) | undefined {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return undefined;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const transport = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, secure: port === 465, requireTLS: port !== 465,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }, connectionTimeout: 10000, socketTimeout: 20000 });
+  const smtp = smtpSettings();
+  if (!smtp) return undefined;
+  const port = smtp.port;
+  const transport = nodemailer.createTransport({ host: smtp.host, port, secure: port === 465, requireTLS: port !== 465,
+    auth: { user: smtp.user, pass: smtp.pass }, connectionTimeout: 10000, socketTimeout: 20000 });
   return async mail => {
-    const result = await transport.sendMail({ from: { name: mail.companyName, address: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER! },
+    const result = await transport.sendMail({ from: { name: mail.companyName, address: smtp.from },
       to: mail.recipient, subject: mail.subject, text: mail.body,
       html: `<h2>${escapeHtml(mail.companyName)}</h2><h3>${escapeHtml(mail.subject)}</h3><div style="white-space:pre-wrap">${escapeHtml(mail.body)}</div>` });
     if (!result.accepted?.length) throw new Error('SMTP recipient not accepted');

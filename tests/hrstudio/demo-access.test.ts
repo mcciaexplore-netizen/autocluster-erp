@@ -138,7 +138,7 @@ test("demo sign-in is opt-in, scoped to provisioned accounts and preserves emplo
       assert.equal(response.status, 200);
       assert.equal(response.body.user.accessRole, role);
       assert.equal(response.body.user.demo, true);
-      assert.equal(response.body.company.slug, "mccia-demo");
+      assert.equal(response.body.company.slug, "demo-company");
       assert.ok(response.cookie);
       assert.equal(
         JSON.stringify(response.body).includes("password_hash"),
@@ -148,7 +148,7 @@ test("demo sign-in is opt-in, scoped to provisioned accounts and preserves emplo
       const state = await request("/state", undefined, response.cookie);
       assert.equal(state.status, 200);
       assert.equal(state.body.employees.length, role === "employee" ? 1 : 8);
-      assert.equal(state.body.company.slug, "mccia-demo");
+      assert.equal(state.body.company.slug, "demo-company");
     }
     const employeeState = (
       await request("/suite", undefined, sessions.employee)
@@ -191,7 +191,7 @@ test("ordinary accounts using the demo workspace name cannot opt into public dem
   try {
     await store.db
       .prepare("INSERT INTO organizations(id,slug,settings) VALUES(?,?,?)")
-      .run("ordinary", "mccia-demo", "{}");
+      .run("ordinary", "demo-company", "{}");
     await store.db
       .prepare(
         "INSERT INTO users(id,org_id,name,email,password_hash,role) VALUES(?,?,?,?,?,?)",
@@ -200,7 +200,7 @@ test("ordinary accounts using the demo workspace name cannot opt into public dem
         "ordinary-owner",
         "ordinary",
         "Ordinary owner",
-        "admin@mccia-demo.example",
+        "admin@demo-company.example",
         "unused",
         "owner",
       );

@@ -22,5 +22,5 @@ export function PrintedOn({ by }: { by: string }) {
     return () => window.removeEventListener("beforeprint", stamp);
   }, []);
   // The server and the browser render seconds apart; the time is only read on paper, after the beforeprint stamp.
-  return <p suppressHydrationWarning>Printed on {formatDateTime(at ?? new Date())} by {by} · MCCIA App Hub, Approval System</p>;
+  return <p suppressHydrationWarning>Printed on {formatDateTime(at ?? new Date())} by {by} · ERPOne, Approval System</p>;
 }

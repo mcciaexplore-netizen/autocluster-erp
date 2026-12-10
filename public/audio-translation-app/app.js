@@ -4,7 +4,7 @@ import { compressForUpload } from "./compress-audio.js";
 // ERP1 integration: the server routes live under /api/audio-translation (the original app used /api).
 const API_BASE = "/api/audio-translation";
 
-const HISTORY_STORAGE_KEY = "mccia_history";
+const HISTORY_STORAGE_KEY = "erpone_audio_history";
 const MAX_HISTORY_ENTRIES = 30;
 
 function loadHistoryEntries() {
@@ -106,7 +106,7 @@ function discardRecording({ preserveFile = false } = {}) {
   $(".recorder").classList.remove("is-recording");
   $("#record-button").classList.remove("hidden");
   $("#stop-button").classList.add("hidden");
-  if (!preserveFile && state.file?.name.startsWith("mccia-recording-")) {
+  if (!preserveFile && state.file?.name.startsWith("recording-")) {
     state.file = null;
     transcribeButton.disabled = true;
     uploadZone.classList.remove("has-file");
@@ -176,7 +176,7 @@ function finishRecording() {
   const type = recorder?.mimeType || "audio/webm";
   const blob = new Blob(state.recordingChunks, { type });
   const timestamp = new Date().toISOString().replaceAll(":", "-").replace(/\.\d{3}Z$/, "Z");
-  const file = new File([blob], `mccia-recording-${timestamp}.${recordingExtension(type)}`, { type });
+  const file = new File([blob], `recording-${timestamp}.${recordingExtension(type)}`, { type });
   chooseFile(file, elapsed / 1000);
 
   state.recordingUrl = URL.createObjectURL(blob);
@@ -479,7 +479,7 @@ function transcriptDownloadName(extension) {
     .replace(/\.[^.]+$/, "")
     .replace(/[^A-Za-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "") || "meeting";
-  return `mccia-${stem}-transcript.${extension}`;
+  return `meeting-${stem}-transcript.${extension}`;
 }
 
 function downloadBlob(blob, filename) {
@@ -499,9 +499,9 @@ function downloadTranscriptDoc() {
 
   const html = `<!doctype html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="en">
-<head><meta charset="utf-8"><title>MCCIA Meeting Transcript</title>
+<head><meta charset="utf-8"><title>Meeting Transcript</title>
 <style>body{font-family:"Nirmala UI","Arial Unicode MS",Arial,sans-serif;margin:48pt;color:#12202a}h1{font-size:22pt;margin:0 0 8pt}p.meta{color:#68777e;font-size:9pt;margin:0 0 24pt}pre{font-family:"Nirmala UI","Arial Unicode MS",Arial,sans-serif;font-size:10.5pt;line-height:1.6;white-space:pre-wrap;word-wrap:break-word}</style></head>
-<body><h1>MCCIA Meeting Transcript</h1><p class="meta">Timestamped transcript exported without summarisation or rewriting.</p><pre>${escapeHtml(transcript)}</pre></body></html>`;
+<body><h1>Meeting Transcript</h1><p class="meta">Timestamped transcript exported without summarisation or rewriting.</p><pre>${escapeHtml(transcript)}</pre></body></html>`;
 
   downloadBlob(new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" }), transcriptDownloadName("doc"));
   toast("Transcript downloaded as a Word file.");
@@ -519,7 +519,7 @@ async function downloadTranscriptPdf() {
     const response = await fetch(`${API_BASE}/pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ document: transcript, title: "MCCIA Meeting Transcript" }),
+      body: JSON.stringify({ document: transcript, title: "Meeting Transcript" }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
@@ -593,7 +593,7 @@ function saveToHistory({ content, variant, model, transcript }) {
   if (!content) return;
   const entry = {
     id: crypto.randomUUID(),
-    title: extractTitle(content, `MCCIA ${variant}`),
+    title: extractTitle(content, `Meeting ${variant}`),
     documentType: formValues().documentType,
     variant,
     outputLanguage: $("#output-language").value,
@@ -651,7 +651,7 @@ function openHistoryItem(id) {
     return;
   }
   state.baseDocument = entry.content;
-  state.baseDocumentMeta = `Generated with ${entry.model || "MCCIA"} · ${formatHistoryDate(entry.createdAt)}`;
+  state.baseDocumentMeta = `Generated with ${entry.model || "ERPOne"} · ${formatHistoryDate(entry.createdAt)}`;
   state.lastTranscript = entry.transcript || "";
   const label = entry.variant === "original" ? "Original document" : entry.title;
   showDocument(entry.content, label, state.baseDocumentMeta, entry.variant);
@@ -704,7 +704,7 @@ $("#download-button").addEventListener("click", () => {
   const blob = new Blob([state.document], { type: "text/markdown;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `mccia-${variant}-${new Date().toISOString().slice(0, 10)}.md`;
+  link.download = `meeting-${variant}-${new Date().toISOString().slice(0, 10)}.md`;
   link.click();
   URL.revokeObjectURL(link.href);
 });
@@ -719,7 +719,7 @@ $("#download-pdf-button").addEventListener("click", async () => {
     const response = await fetch(`${API_BASE}/pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ document: state.document, title: titleLine || `MCCIA ${type}` }),
+      body: JSON.stringify({ document: state.document, title: titleLine || `Meeting ${type}` }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
@@ -728,7 +728,7 @@ $("#download-pdf-button").addEventListener("click", async () => {
     const blob = await response.blob();
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `mccia-${variant}-${new Date().toISOString().slice(0, 10)}.pdf`;
+    link.download = `meeting-${variant}-${new Date().toISOString().slice(0, 10)}.pdf`;
     link.click();
     URL.revokeObjectURL(link.href);
     toast("PDF downloaded.");

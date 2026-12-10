@@ -23,7 +23,7 @@ So all screens open and show the original layout, but nothing can be saved, deci
 | Original (App Hub) | ERP1 |
 |---|---|
 | `src/app/approvals/**` | `app/(app)/approvals/**` (same URLs) |
-| `src/app/(hub)/administrator/approval-forms/**` | `app/(app)/approvals/admin/approval-forms/**` |
+| `src/app/(hub)/administrator/approval-forms/**` | `app/(app)/settings/approvals/approval-forms/**` |
 | `src/app/api/approvals/**` | `app/api/approvals/**` |
 | `src/components/approvals/**`, `ApprovalFormCards.tsx` | `components/approvals/**` |
 | hub shared components (Toast, Modal, BackLink, ConfirmDialog, Avatar, SlidingIndicator, SectionError, MobileMenu, AppCard) | `components/approvals/host/*` (module-local copies) |
@@ -41,7 +41,7 @@ ERP files changed: `components/layout/nav.ts` only (one "Approval System" menu e
    nobody holds them yet and `roleApprovers()` returns none (routing then says "no approver", as the original does for an empty role). Mapping these needs data.
 3. ERP has no organisation departments, branches or avatars: those lists are empty. The hub's "Administrator unlocked" password re-check has no ERP equivalent (treated as unlocked).
 4. **Admin set-up screens** were reached from the hub's Administrator menu. ERP has none, so approvals admins get sidebar entries for them ("Setup & Configuration", "Edit Approval Forms",
-   "Watching"). The per-person watching-rules editor, a section of the hub's Administrator > Users page, is a page of its own at `/approvals/admin/watching` (and `/[userId]`).
+   "Watching"). The per-person watching-rules editor, a section of the hub's Administrator > Users page, is a page of its own at `/settings/approvals/watching` (and `/[userId]`).
 5. **Next.js 16 (cacheComponents)**: no `dynamic = "force-dynamic"`; pages export `instant = false` and render their dynamic part inside `<Suspense>`; the route wrapper calls `connection()`.
    A `notFound()` raised after streaming starts answers HTTP 200 with the not-found screen (same trade-off as the Payment Desk).
 6. **Styling** is scoped to `.apr-root` through two plain CSS files; ERP's own styles and shared components are untouched.

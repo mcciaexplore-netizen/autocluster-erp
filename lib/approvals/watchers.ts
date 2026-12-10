@@ -114,7 +114,7 @@ const ruleText = (form: AprWatcherForm, categoryName: string | null) => `${WATCH
  */
 export async function addRule(userId: string, form: AprWatcherForm, categoryId: string | null, actor: ApprovalsUser): Promise<void> {
   const [person] = await getDirectoryUsers([userId]);
-  if (!person?.active) throw new ApprovalsError("That person is not an active hub user.", 422);
+  if (!person?.active) throw new ApprovalsError("That person is not an active ERPOne user.", 422);
   const category = formHasCategories(form) ? categoryId : null;
   let categoryName: string | null = null;
   if (category) {
@@ -135,8 +135,8 @@ export async function addRule(userId: string, form: AprWatcherForm, categoryId: 
 export async function addUserRule(userId: string, watchedUserId: string, actor: ApprovalsUser): Promise<void> {
   if (userId === watchedUserId) throw new ApprovalsError("Someone cannot watch their own requests: they see them already.", 422);
   const [person, watched] = await getDirectoryUsers([userId, watchedUserId]).then((rows) => [rows.find((r) => r.id === userId), rows.find((r) => r.id === watchedUserId)]);
-  if (!person?.active) throw new ApprovalsError("That person is not an active hub user.", 422);
-  if (!watched?.active) throw new ApprovalsError("Pick an active hub user to watch.", 422);
+  if (!person?.active) throw new ApprovalsError("That person is not an active ERPOne user.", 422);
+  if (!watched?.active) throw new ApprovalsError("Pick an active ERPOne user to watch.", 422);
   try {
     const added = await store.insertWatcher({ formType: null, userId, category: null, watchedUserId, addedById: actor.id });
     if (added.length) await recordAudit(actor, "watcher", added[0].id, "grant", `${person.name} now watches all approvals from ${watched.name}`, null, { userId, watchedUserId, watchedName: watched.name });

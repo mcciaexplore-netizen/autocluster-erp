@@ -1,14 +1,31 @@
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { AreaGate } from "@/components/auth/area-gate";
+import { SETTINGS_PERMS } from "@/components/layout/nav";
 import { SettingsTabs } from "@/components/users/settings-tabs";
+import { mayPa } from "@/lib/payadv/context";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
 
+/** The tabs, plus the Payment Desk tab for someone whose organisation role (not an ERP permission) lets them set it up. */
+async function Tabs() {
+  await connection();
+  const paSetup = !!(await mayPa(["org.settings", "org.users", "org.workflows", "org.audit"]));
+  return <SettingsTabs paSetup={paSetup} />;
+}
+
+/**
+ * Every Settings page checks its own permission too. payadv.access lets in a Payment Desk organisation administrator whose rights come
+ * from the organisation's own roles; the Payment Desk set-up pages check those roles.
+ */
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <AreaGate perm={["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage"]} area="Settings">
+    <AreaGate perm={[...SETTINGS_PERMS, "payadv.access"]} area="Settings">
       <div className="mx-auto max-w-5xl">
-        <SettingsTabs />
+        <Suspense fallback={<SettingsTabs />}>
+          <Tabs />
+        </Suspense>
         {children}
       </div>
     </AreaGate>

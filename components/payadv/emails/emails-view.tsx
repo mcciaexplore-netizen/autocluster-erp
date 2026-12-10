@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { EmailRow, OpenEmail } from "@/lib/payadv/data/emails";
 import { cn } from "@/lib/utils";
 
-const BASE = "/payment-desk/admin/emails";
+const BASE = "/settings/payment-desk/emails";
 
 /** What the person is looking at, in plain words. Wording of the note for preview mode is fixed (it is what testers look for). */
 export function ModeNote({ mode }: { mode: "preview" | "live" }) {

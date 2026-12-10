@@ -55433,7 +55433,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
 
   // public/audio-translation-app/app.js
   var API_BASE = "/api/audio-translation";
-  var HISTORY_STORAGE_KEY = "mccia_history";
+  var HISTORY_STORAGE_KEY = "erpone_audio_history";
   var MAX_HISTORY_ENTRIES = 30;
   function loadHistoryEntries() {
     try {
@@ -55524,7 +55524,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
     $(".recorder").classList.remove("is-recording");
     $("#record-button").classList.remove("hidden");
     $("#stop-button").classList.add("hidden");
-    if (!preserveFile && state.file?.name.startsWith("mccia-recording-")) {
+    if (!preserveFile && state.file?.name.startsWith("recording-")) {
       state.file = null;
       transcribeButton.disabled = true;
       uploadZone.classList.remove("has-file");
@@ -55586,7 +55586,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
     const type = recorder?.mimeType || "audio/webm";
     const blob = new Blob(state.recordingChunks, { type });
     const timestamp = (/* @__PURE__ */ new Date()).toISOString().replaceAll(":", "-").replace(/\.\d{3}Z$/, "Z");
-    const file = new File([blob], `mccia-recording-${timestamp}.${recordingExtension(type)}`, { type });
+    const file = new File([blob], `recording-${timestamp}.${recordingExtension(type)}`, { type });
     chooseFile(file, elapsed / 1e3);
     state.recordingUrl = URL.createObjectURL(blob);
     $("#recording-preview").src = state.recordingUrl;
@@ -55853,7 +55853,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
   function transcriptDownloadName(extension) {
     const sourceName = state.file?.name || state.transcription?.filename || "meeting";
     const stem = sourceName.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "meeting";
-    return `mccia-${stem}-transcript.${extension}`;
+    return `meeting-${stem}-transcript.${extension}`;
   }
   function downloadBlob(blob, filename) {
     const link = document.createElement("a");
@@ -55870,9 +55870,9 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
     }
     const html = `<!doctype html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="en">
-<head><meta charset="utf-8"><title>MCCIA Meeting Transcript</title>
+<head><meta charset="utf-8"><title>Meeting Transcript</title>
 <style>body{font-family:"Nirmala UI","Arial Unicode MS",Arial,sans-serif;margin:48pt;color:#12202a}h1{font-size:22pt;margin:0 0 8pt}p.meta{color:#68777e;font-size:9pt;margin:0 0 24pt}pre{font-family:"Nirmala UI","Arial Unicode MS",Arial,sans-serif;font-size:10.5pt;line-height:1.6;white-space:pre-wrap;word-wrap:break-word}</style></head>
-<body><h1>MCCIA Meeting Transcript</h1><p class="meta">Timestamped transcript exported without summarisation or rewriting.</p><pre>${escapeHtml(transcript)}</pre></body></html>`;
+<body><h1>Meeting Transcript</h1><p class="meta">Timestamped transcript exported without summarisation or rewriting.</p><pre>${escapeHtml(transcript)}</pre></body></html>`;
     downloadBlob(new Blob(["\uFEFF", html], { type: "application/msword;charset=utf-8" }), transcriptDownloadName("doc"));
     toast("Transcript downloaded as a Word file.");
   }
@@ -55887,7 +55887,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       const response = await fetch(`${API_BASE}/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ document: transcript, title: "MCCIA Meeting Transcript" })
+        body: JSON.stringify({ document: transcript, title: "Meeting Transcript" })
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -55949,7 +55949,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
     if (!content) return;
     const entry = {
       id: crypto.randomUUID(),
-      title: extractTitle(content, `MCCIA ${variant}`),
+      title: extractTitle(content, `Meeting ${variant}`),
       documentType: formValues().documentType,
       variant,
       outputLanguage: $("#output-language").value,
@@ -56003,7 +56003,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       return;
     }
     state.baseDocument = entry.content;
-    state.baseDocumentMeta = `Generated with ${entry.model || "MCCIA"} \xB7 ${formatHistoryDate(entry.createdAt)}`;
+    state.baseDocumentMeta = `Generated with ${entry.model || "ERPOne"} \xB7 ${formatHistoryDate(entry.createdAt)}`;
     state.lastTranscript = entry.transcript || "";
     const label = entry.variant === "original" ? "Original document" : entry.title;
     showDocument(entry.content, label, state.baseDocumentMeta, entry.variant);
@@ -56057,7 +56057,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
     const blob = new Blob([state.document], { type: "text/markdown;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `mccia-${variant}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.md`;
+    link.download = `meeting-${variant}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.md`;
     link.click();
     URL.revokeObjectURL(link.href);
   });
@@ -56071,7 +56071,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       const response = await fetch(`${API_BASE}/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ document: state.document, title: titleLine || `MCCIA ${type}` })
+        body: JSON.stringify({ document: state.document, title: titleLine || `Meeting ${type}` })
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -56080,7 +56080,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       const blob = await response.blob();
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `mccia-${variant}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.pdf`;
+      link.download = `meeting-${variant}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.pdf`;
       link.click();
       URL.revokeObjectURL(link.href);
       toast("PDF downloaded.");

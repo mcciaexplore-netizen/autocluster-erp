@@ -56,7 +56,7 @@ function Body({ types, departments, workflows, onClose }: { types: RequestTypeOp
       if (!r.ok) return void setServerError(r.message);
       toast.success("Workflow created. Add your approval levels below.");
       onClose();
-      router.push(`/payment-desk/admin/workflows/${r.data.id}`);
+      router.push(`/settings/payment-desk/workflows/${r.data.id}`);
     });
   };
 

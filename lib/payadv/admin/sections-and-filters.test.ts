@@ -10,7 +10,7 @@ describe("back office sections", () => {
     expect(new Set(ADMIN_SECTIONS.map((s) => s.href)).size).toBe(ADMIN_SECTIONS.length);
     for (const s of ADMIN_SECTIONS) {
       expect(ALL_PA_PERMISSIONS).toContain(s.perm);
-      expect(s.href).toMatch(/^\/payment-desk\//);
+      expect(s.href).toMatch(/^\/(settings\/)?payment-desk\//);
       expect(s.title.length).toBeGreaterThan(1);
     }
   });
@@ -24,11 +24,11 @@ describe("back office sections", () => {
 
   it("each back-office permission shows only its own sections", () => {
     const only = (perm: PaPermission) => sectionsFor((p) => p === perm).map((s) => s.href);
-    expect(only("org.audit")).toEqual(["/payment-desk/admin/audit"]);
-    expect(only("org.users")).toEqual(["/payment-desk/admin/members", "/payment-desk/admin/roles"]);
-    expect(only("org.workflows")).toEqual(["/payment-desk/admin/workflows"]);
-    expect(only("org.settings")).toContain("/payment-desk/admin/organisation");
-    expect(only("org.settings")).not.toContain("/payment-desk/admin/members");
+    expect(only("org.audit")).toEqual(["/settings/payment-desk/audit"]);
+    expect(only("org.users")).toEqual(["/settings/payment-desk/members", "/settings/payment-desk/roles"]);
+    expect(only("org.workflows")).toEqual(["/settings/payment-desk/workflows"]);
+    expect(only("org.settings")).toContain("/settings/payment-desk/organisation");
+    expect(only("org.settings")).not.toContain("/settings/payment-desk/members");
   });
 });
 

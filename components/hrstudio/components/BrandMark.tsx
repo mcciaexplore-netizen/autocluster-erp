@@ -1,12 +1,12 @@
 /* eslint-disable */
-/** The unmodified logo downloaded from MCCIA's official website. */
+/** The ERPOne mark. */
 export function BrandMark() {
   return (
     <div className="brand-mark">
       <div className="brand-logo">
         <img
-          src="/hrstudio/branding/mccia/logo.png"
-          alt="MCCIA"
+          src="/brand/erpone-mark.svg"
+          alt="ERPOne"
           width={268}
           height={73}
           className="brand-image"

@@ -7,7 +7,7 @@
  *  - EMAIL_MODE=live sends for real. ANYTHING else (unset included) is preview, the default and what
  *    localhost uses: the email is written to the server console AND recorded as an EMAIL_PREVIEW row in the
  *    organisation's audit log (details { kind, to, subject, html }, linked to the record), so a tester can read
- *    it and open its links on the back-office page /payment-desk/admin/emails. No network call is made.
+ *    it and open its links on the back-office page /settings/payment-desk/emails. No network call is made.
  *  - EMAIL_PROVIDER=resend uses Resend (RESEND_API_KEY, EMAIL_FROM); anything else uses Gmail SMTP through
  *    nodemailer (GMAIL_USER, GMAIL_APP_PASSWORD; Gmail only sends "from" the signed-in account).
  *  - EMAIL_TEST_OVERRIDE_RECIPIENT redirects every live email to one test inbox, with the subject prefixed
@@ -35,9 +35,13 @@ export type EmailProvider = "gmail" | "resend";
 
 export { isLiveMode };
 
-/** "gmail" (Gmail SMTP with an App Password) is the default; EMAIL_PROVIDER=resend switches to Resend. */
+/**
+ * EMAIL_PROVIDER=resend or =gmail chooses. ERPOne: when it is not set, Resend (the ERP's own email set-up) is used if
+ * RESEND_API_KEY is set, otherwise Gmail SMTP with an App Password (the original app's default).
+ */
 export function getProvider(): EmailProvider {
-  return process.env.EMAIL_PROVIDER === "resend" ? "resend" : "gmail";
+  if (process.env.EMAIL_PROVIDER === "resend" || process.env.EMAIL_PROVIDER === "gmail") return process.env.EMAIL_PROVIDER;
+  return process.env.RESEND_API_KEY ? "resend" : "gmail";
 }
 
 /** The plain sender address of the platform (no display name). Throws when it is not configured. */

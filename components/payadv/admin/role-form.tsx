@@ -39,7 +39,7 @@ export function RoleForm({ id, initial, isAdminRole = false, holders }: { id: st
       const r = await saveRoleAction(id, { name: v.name, description: v.description, permissions: v.permissions, dashboardScope: v.dashboardScope || null });
       if (!r.ok) return void toast.error(r.message);
       toast.success(id ? "Saved. It applies to everyone with this role on their next click." : `Role ${v.name.trim()} was created.`);
-      if (!id) router.push(`/payment-desk/admin/roles/${r.data.id}`);
+      if (!id) router.push(`/settings/payment-desk/roles/${r.data.id}`);
       else router.refresh();
     });
 
@@ -111,7 +111,7 @@ export function RoleForm({ id, initial, isAdminRole = false, holders }: { id: st
                 const r = await copyRoleAction(id);
                 if (!r.ok) return void toast.error(r.message);
                 toast.success(`Copied as ${r.data.name}.`);
-                router.push(`/payment-desk/admin/roles/${r.data.id}`);
+                router.push(`/settings/payment-desk/roles/${r.data.id}`);
               })
             }
           >
@@ -134,7 +134,7 @@ export function RoleForm({ id, initial, isAdminRole = false, holders }: { id: st
                 const r = await deleteRoleAction(id);
                 if (!r.ok) return void toast.error(r.message);
                 toast.success(`Deleted role ${r.data.name}.`);
-                router.push("/payment-desk/admin/roles");
+                router.push("/settings/payment-desk/roles");
               });
             }}
           >
@@ -149,7 +149,7 @@ export function RoleForm({ id, initial, isAdminRole = false, holders }: { id: st
             <ul className="flex flex-wrap gap-2">
               {holders.map((h) => (
                 <li key={h.memberId}>
-                  <Link href={`/payment-desk/admin/members/${h.memberId}`} className="inline-block rounded-full border bg-secondary px-3 py-1 text-sm font-medium hover:border-primary/40">
+                  <Link href={`/settings/payment-desk/members/${h.memberId}`} className="inline-block rounded-full border bg-secondary px-3 py-1 text-sm font-medium hover:border-primary/40">
                     {h.name}
                     {h.scopeValue ? ` · ${h.scopeValue}` : ""}
                     {h.isActive ? "" : " (switched off)"}

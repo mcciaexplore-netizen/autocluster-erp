@@ -20,15 +20,20 @@ const OPEN_PATHS = new Set(["/integrations/events"]);
 
 /** Demo site only: the HR Studio sample account for an ERP1 demo role, so "Switch role" in ERP1 switches HR Studio too. */
 function demoRoleFor(me: CurrentUser): HrRole {
-  const names = me.roles.map((r) => r.name);
-  return names.includes("Admin") ? "owner" : names.includes("Manager") ? "hr" : "employee";
+  return erpHrRole(me) ?? "employee";
+}
+
+/** ERPOne: the HR Studio access level the person's ERP permissions give (Settings > Roles): hr.setup -> owner, hr.manage -> HR. */
+function erpHrRole(me: CurrentUser): HrRole | null {
+  return can(me, "hr.setup") ? "owner" : can(me, "hr.manage") ? "hr" : null;
 }
 
 function identityOf(me: CurrentUser): ErpIdentity {
   return {
     name: me.name,
     email: me.email,
-    admin: can(me, "users.manage"),
+    admin: can(me, "hr.setup"),
+    erpRole: erpHrRole(me),
     demoRole: isDemoMode() ? demoRoleFor(me) : undefined,
     companyName: async () => (await getOrgName()).name,
   };
@@ -42,6 +47,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path?: 
   if (OPEN_PATHS.has(rest)) return runHrStudio(request, expressPath);
   const me = await getCurrentUser();
   if (!me) return Response.json({ error: "Please sign in again." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  if (!can(me, "hr.use") && !erpHrRole(me)) return Response.json({ error: "You don't have access to HR Studio. Ask your administrator." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   // A shared shop-floor tablet session is for Today's work only.
   if (me.floor) return Response.json({ error: "HR Studio is not available on this device." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   return runHrStudio(request, expressPath, identityOf(me));

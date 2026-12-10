@@ -92,7 +92,7 @@ export function WorkflowEditor({ workflow, typeLabel, options }: { workflow: Wor
       (r) => {
         if (r.outcome === "deleted") {
           toast.success(`Deleted "${r.name}".`);
-          router.push("/payment-desk/admin/workflows");
+          router.push("/settings/payment-desk/workflows");
         } else toast.success(`"${r.name}" is switched off. Requests that used it keep their steps.`);
       },
     );

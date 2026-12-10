@@ -115,6 +115,25 @@ test("one sign-in: other people come in with the account the owner made for them
   assert.match((await off.json()).error, /switched off/);
 });
 
+test("ERPOne: the HR permissions in Settings > Roles give the HR Studio access level (hr.manage -> HR), raising an account but never lowering it", async () => {
+  const owner = person();
+  cookieOf(await call("/api/auth/me", owner));
+  // hr.manage: an HR account is made on first visit, no owner step needed.
+  const manager = person({ name: "Mira Manager", email: "mira@bridge.example", admin: false, erpRole: "hr" });
+  const first = await call("/api/auth/me", manager);
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).user.accessRole, "hr");
+  // Only hr.use (erpRole null): still needs the account the owner made, as before.
+  const plain = await call("/api/auth/me", person({ name: "Pia Plain", email: "pia@bridge.example", admin: false, erpRole: null }));
+  assert.equal(plain.status, 403);
+  // An HR account whose person later gets hr.setup becomes the owner...
+  const raised = await call("/api/auth/me", person({ name: "Mira Manager", email: "mira@bridge.example", admin: true, erpRole: "owner" }));
+  assert.equal((await raised.json()).user.accessRole, "owner");
+  // ...and keeps it when hr.setup is taken away again (HR Studio's own setting decides lowering).
+  const kept = await call("/api/auth/me", manager);
+  assert.equal((await kept.json()).user.accessRole, "owner");
+});
+
 test("one sign-in on the demo site: the ERP1 demo role picks the HR Studio sample account", async () => {
   const { Store } = await import("../../lib/hrstudio/server/store");
   const { createDemoWorkspace } = await import("../../lib/hrstudio/server/demo");

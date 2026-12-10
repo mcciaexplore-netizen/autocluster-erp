@@ -52,7 +52,7 @@ function RoleChips({ roles }: { roles: MemberRow["roles"] }) {
 
 /** The organisation's people with their roles and whether their membership is on. */
 export function MembersList({ members, roles, selfMemberId, total }: { members: MemberRow[]; roles: { id: string; name: string }[]; selfMemberId: string; total: number }) {
-  const href = (m: MemberRow) => `/payment-desk/admin/members/${m.memberId}`;
+  const href = (m: MemberRow) => `/settings/payment-desk/members/${m.memberId}`;
   return (
     <>
       <Filters roles={roles} />

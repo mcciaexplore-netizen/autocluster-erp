@@ -27,7 +27,7 @@ export async function listRoleAssignments(): Promise<RoleRow[]> {
 
 export async function setRole(userId: string, role: "viewer" | "approvals_admin", granted: boolean, actor: ApprovalsUser): Promise<void> {
   const person = (await listUsers()).find((u) => u.id === userId);
-  if (!person) throw new ApprovalsError("That person is not an active user of the hub.", 404);
+  if (!person) throw new ApprovalsError("That person is not an active ERPOne user.", 404);
   const label = role === "viewer" ? "viewer" : "Approvals admin";
   if (granted) {
     await insertUserRole(userId, role, actor.id);

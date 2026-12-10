@@ -2,9 +2,13 @@ import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
 import { AudioLines, Building2, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
+/** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup"];
+
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
- * the rest are under "More" there. The sidebar shows all of them in this order.
+ * the rest are under "More" there. The sidebar shows all of them in this order. One entry per module, for daily work:
+ * each module's set-up screens are under Settings.
  */
 export const NAV: { href: string; label: string; short?: string; icon: LucideIcon; bar?: boolean; perms: Permission[] }[] = [
   { href: "/", label: "Home", icon: Home, bar: true, perms: [] },
@@ -17,13 +21,13 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
   { href: "/payment-desk", label: "Payment Desk", short: "Payments", icon: ReceiptText, perms: ["payadv.access", "payadv.platform"] },
-  // Approval System (ported from the MCCIA App Hub): the forms are for everyone who signs in, so no permission is needed to see the menu item;
-  // what a person sees inside is decided by the module's own roles (lib/approvals/host-adapter.ts).
-  { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: [] },
-  // HR Studio (copied from the MCCIA HR Studio): everyone signed in to ERP1 can open it; what they see inside is their HR Studio access (owner, HR or employee).
-  { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: [] },
+  // Approval System: every role has approvals.use (the forms); what a person may do inside is the module's role, given by the approvals.*
+  // permissions (lib/approvals/host-adapter.ts).
+  { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: ["approvals.use", "approvals.approve", "approvals.final", "approvals.view_all"] },
+  // HR Studio: every role has hr.use; the HR Studio access level (owner, HR, employee) follows hr.setup / hr.manage (lib/hrstudio/sso.ts).
+  { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: ["hr.use", "hr.manage", "hr.setup"] },
   { href: "/audio-translation", label: "Audio Translation", short: "Audio", icon: AudioLines, perms: ["audio.use"] },
-  { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage"] },
+  { href: "/settings", label: "Settings", icon: Settings, perms: SETTINGS_PERMS },
 ];
 
 /** The menu for someone with these grants: only the areas they can view. */

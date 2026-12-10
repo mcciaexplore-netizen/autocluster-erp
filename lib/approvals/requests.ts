@@ -307,7 +307,7 @@ const BUDGET_STEP = "Budget Approver";
 async function budgetApprover(approverUserId: string, actor: ApprovalsUser) {
   if (approverUserId === actor.id) throw new ApprovalsError("You cannot approve your own budget. Please pick someone else as the approver.");
   const [approver] = await getDirectoryUsers([approverUserId]);
-  if (!approver?.active) throw new ApprovalsError("Pick the approver from the list of people in the hub.");
+  if (!approver?.active) throw new ApprovalsError("Pick the approver from the list of people in ERPOne.");
   return approver;
 }
 

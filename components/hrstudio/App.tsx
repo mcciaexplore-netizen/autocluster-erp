@@ -61,13 +61,25 @@ const navigation = [
   { id: "emailhub", label: "Email", icon: Mail, staff: true },
   { id: "settings", label: "Settings & access", icon: Settings, staff: false },
 ];
-export default function App() {
+/**
+ * ERPOne: Settings > HR opens HR Studio on its set-up screens only (mode "setup"); the HR menu entry opens the daily work, where the
+ * owner no longer has "Settings & access" (it is in Settings > HR).
+ */
+const setupNavigation = [
+  { id: "settings", label: "Company & access", icon: Settings, staff: false },
+  { id: "configuration", label: "Configuration", icon: Layers, staff: true },
+  { id: "integrations", label: "Integrations", icon: Network, staff: true },
+  { id: "imports", label: "Import employees", icon: Users, staff: true },
+];
+const SETUP_SECTIONS = ["configuration", "integrations", "imports"];
+
+export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
   const [user, setUser] = useState<SessionUser | null>(null),
     [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [tab, setTab] = useState("dashboard");
+    [tab, setTab] = useState(mode === "setup" ? "settings" : "dashboard");
   const [dismissed, setDismissed] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("hrstudio-dismissed-notices") || "[]");
@@ -186,9 +198,10 @@ export default function App() {
       </div>
     );
   const staff = user.accessRole !== "employee",
-    allowed = navigation.filter(
+    allowed = (mode === "setup" ? setupNavigation : navigation).filter(
       (item) =>
         (staff || !item.staff) &&
+        (mode === "setup" || item.id !== "settings" || user.accessRole !== "owner") &&
         (item.id !== "profile" || (!staff && !!user.employeeId)) &&
         (!user.demo || item.id !== "emailhub") &&
         (!workspace.company.suite ||
@@ -235,7 +248,7 @@ export default function App() {
     ? "gate"
     : allowed.some((item) => item.id === tab)
       ? tab
-      : "dashboard";
+      : (allowed[0]?.id ?? "dashboard");
   const {
     employees,
     leaves,
@@ -282,7 +295,7 @@ export default function App() {
           Add your employee record, then link it in{" "}
           <button
             className="underline font-semibold"
-            onClick={() => setTab("settings")}
+            onClick={() => (mode === "work" && user.accessRole === "owner" ? window.location.assign("/settings/hr") : setTab("settings"))}
           >
             Settings
           </button>{" "}
@@ -366,6 +379,15 @@ export default function App() {
               workspace={workspace}
               onRefresh={refresh}
               initialSection="payroll"
+            />
+          )}
+          {SETUP_SECTIONS.includes(currentTab) && (
+            <SuiteView
+              key={currentTab}
+              user={user}
+              workspace={workspace}
+              onRefresh={refresh}
+              initialSection={currentTab}
             />
           )}
           {currentTab === "operations" && (

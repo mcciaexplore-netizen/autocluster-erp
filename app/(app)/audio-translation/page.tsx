@@ -6,7 +6,7 @@ export const instant = false;
 export const metadata: Metadata = { title: "Audio Translation" };
 
 /**
- * Audio Translation is the MCCIA Documentation Agent (same three steps: Intake, Review, Document; same buttons;
+ * Audio Translation is the Documentation Agent (same three steps: Intake, Review, Document; same buttons;
  * same server logic), shown in ERP1's own look: ERP fonts, colours, page title, buttons, inputs and cards (see
  * public/audio-translation-app/theme.css and styles.css). It runs in a frame because it is a complete screen of
  * its own with a pop-up, a full-card "working" overlay and messages that need a window of their own.

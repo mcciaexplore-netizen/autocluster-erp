@@ -151,7 +151,7 @@ export function AuthView({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         </div>
         <div className="auth-form-content">
           <div className="auth-heading">
-            <p className="eyebrow">MCCIA HR STUDIO</p>
+            <p className="eyebrow">ERPONE HR STUDIO</p>
             <h1>{register ? "Make room for your team." : "Welcome back."}</h1>
             <p>
               {register

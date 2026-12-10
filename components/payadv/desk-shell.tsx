@@ -21,7 +21,7 @@ export function tabsFor(ctx: PaContext | null, platform: boolean): DeskTab[] {
     if (paCan(ctx, "vendors.manage")) tabs.push({ href: "/payment-desk/vendor-requests", label: "Vendor requests" });
     if (paCan(ctx, "vendors.manage")) tabs.push({ href: "/payment-desk/vendors", label: "Vendors" });
     if (paCan(ctx, "staff.manage")) tabs.push({ href: "/payment-desk/staff", label: "Staff" });
-    if (paCan(ctx, ["org.settings", "org.users", "org.workflows", "org.audit"])) tabs.push({ href: "/payment-desk/admin", label: "Back office" });
+    if (paCan(ctx, ["org.settings", "org.users", "org.workflows", "org.audit"])) tabs.push({ href: "/settings/payment-desk", label: "Set-up" });
   }
   if (platform) tabs.push({ href: "/payment-desk/platform", label: "Organisations" });
   return tabs;

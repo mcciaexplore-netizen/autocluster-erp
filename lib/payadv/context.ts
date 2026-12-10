@@ -18,7 +18,7 @@ import { can } from "@/lib/auth/can";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { allow, routeAllow } from "@/lib/auth/guard";
 import { readOrgSettings, type OrgSettings } from "./org-settings";
-import { PA_PERMISSIONS, hasPaPermission, type PaPermission } from "./permissions";
+import { ERP_PA_GRANTS, PA_PERMISSIONS, hasPaPermission, type PaPermission } from "./permissions";
 
 export const ORG_COOKIE = "pa_org";
 
@@ -61,7 +61,9 @@ export const getPaContext = cache(async (): Promise<PaContext | null> => {
     .from(paMemberRoles)
     .innerJoin(paRoles, eq(paRoles.id, paMemberRoles.roleId))
     .where(and(eq(paMemberRoles.memberId, chosen.member.id), eq(paRoles.orgId, chosen.org.id)));
-  const perms = new Set(rows.flatMap((r) => r.permissions));
+  // The organisation's own roles, plus what the person's ERP roles give (Settings > Roles; ERP_PA_GRANTS).
+  const fromErp = (Object.keys(ERP_PA_GRANTS) as (keyof typeof ERP_PA_GRANTS)[]).filter((p) => can(user, p)).flatMap((p) => ERP_PA_GRANTS[p]);
+  const perms = new Set<string>([...rows.flatMap((r) => r.permissions), ...fromErp]);
   const scopes = {
     branches: rows.filter((r) => r.dashboardScope === "branch" && r.scopeValue).map((r) => r.scopeValue!),
     departments: rows.filter((r) => r.dashboardScope === "department" && r.scopeValue).map((r) => r.scopeValue!),

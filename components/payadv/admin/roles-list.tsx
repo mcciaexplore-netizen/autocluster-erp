@@ -13,7 +13,7 @@ export function RolesList({ roles }: { roles: OrgRoleRow[] }) {
       <ul className="flex flex-col gap-3 md:hidden">
         {roles.map((r) => (
           <li key={r.id}>
-            <Link href={`/payment-desk/admin/roles/${r.id}`} className="block rounded-2xl border bg-card p-4 hover:border-primary/40">
+            <Link href={`/settings/payment-desk/roles/${r.id}`} className="block rounded-2xl border bg-card p-4 hover:border-primary/40">
               <span className="flex items-center gap-2 font-semibold text-primary">
                 {r.name}
                 {r.isSystem ? <Lock className="size-4 text-muted-foreground" aria-label="Ready-made role that can't be removed" /> : null}
@@ -41,7 +41,7 @@ export function RolesList({ roles }: { roles: OrgRoleRow[] }) {
             {roles.map((r) => (
               <tr key={r.id} className="align-top hover:bg-secondary/40">
                 <td className="px-4 py-3">
-                  <Link href={`/payment-desk/admin/roles/${r.id}`} className="font-semibold text-primary hover:underline">
+                  <Link href={`/settings/payment-desk/roles/${r.id}`} className="font-semibold text-primary hover:underline">
                     {r.name}
                   </Link>
                   {r.isSystem ? (

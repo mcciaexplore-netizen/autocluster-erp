@@ -15,6 +15,15 @@ const nextConfig: NextConfig = {
     "/api/hr/[[...path]]": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql"],
   },
   partialPrefetching: true,
+  // Module set-up screens moved into Settings: old addresses (bookmarks, emailed links) still work.
+  async redirects() {
+    return [
+      { source: "/payment-desk/admin", destination: "/settings/payment-desk", permanent: false },
+      { source: "/payment-desk/admin/:path*", destination: "/settings/payment-desk/:path*", permanent: false },
+      { source: "/approvals/admin", destination: "/settings/approvals", permanent: false },
+      { source: "/approvals/admin/:path*", destination: "/settings/approvals/:path*", permanent: false },
+    ];
+  },
   // forbidden(): the friendly no-access page (app/(app)/forbidden.tsx) instead of an error.
   experimental: { authInterrupts: true },
   turbopack: {

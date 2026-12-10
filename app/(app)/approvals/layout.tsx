@@ -78,41 +78,7 @@ async function sidebarFor(user: ApprovalsUser): Promise<SideLink[]> {
         ]
       : []),
     ...(watching ? [{ label: "All Approvals", href: WATCHING_HREF, count: watchedCount }] : []),
-    // Approvals admins: bring old approval records in from another system (Setup & Configuration; opening it asks for the password again).
-    ...(hasRole(user, "approvals_admin") ? [{ label: "Historical Import", href: "/approvals/admin/import" }] : []),
-  ];
-}
-
-/**
- * ERP HOST DIFFERENCE (no original equivalent; it only adds links, sidebarFor above is unchanged). In the App Hub the Support Admin reached
- * the module's set-up screens from the hub's Administrator area (Approval Forms with its HR, Expenditure and Budget editors, and Watching on
- * each person's page in Users) and the manifest's "Setup & Configuration" group; ERP has no Administrator area, so for the approvals admin
- * (the Support Admin) they are listed here, after Historical Import. Delete this function and its one use below to take them out again.
- */
-function hostSetupLinks(user: ApprovalsUser): SideLink[] {
-  if (!hasRole(user, "approvals_admin")) return [];
-  return [
-    {
-      label: "Setup & Configuration", href: "/approvals/admin/settings",
-      children: [
-        { label: "Expense Types", href: "/approvals/admin/categories" },
-        { label: "HR Request Types", href: "/approvals/admin/hr-categories" },
-        { label: "Publication Types", href: "/approvals/admin/publications" },
-        { label: "Departments", href: "/approvals/admin/departments" },
-        { label: "User Permissions", href: "/approvals/admin/access" },
-        { label: "Notification Settings", href: "/approvals/admin/settings" },
-        { label: "Full Audit Log", href: "/approvals/admin/audit" },
-      ],
-    },
-    {
-      label: "Edit Approval Forms", href: "/approvals/admin/approval-forms",
-      children: [
-        { label: "HR Form", href: "/approvals/admin/approval-forms/hr" },
-        { label: "Expenditure Form", href: "/approvals/admin/approval-forms/expenditure" },
-        { label: "Budget Form", href: "/approvals/admin/approval-forms/budget" },
-      ],
-    },
-    { label: "Watching", href: "/approvals/admin/watching" },
+    // ERPOne: Historical Import and the other set-up screens are in Settings > Approvals, not in this daily-work menu.
   ];
 }
 
@@ -124,7 +90,7 @@ async function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
       <aside className="w-full shrink-0 lg:sticky lg:top-20 lg:w-72">
-        <MobileMenu label="Approval System menu"><ApprovalsSidebar links={[...links, ...hostSetupLinks(user)]} /></MobileMenu>
+        <MobileMenu label="Approval System menu"><ApprovalsSidebar links={links} /></MobileMenu>
       </aside>
       <div className="min-w-0 flex-1">
         <Suspense fallback={null}>

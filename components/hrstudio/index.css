@@ -163,7 +163,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: linear-gradient(135deg, #003f8a 0%, #0056b3 100%);
+  background: linear-gradient(135deg, #0B1F3A 0%, #2E4568 100%);
   color: white;
   padding: 0.75rem 1.5rem;
   border-radius: 10px;
@@ -196,7 +196,7 @@
 .hrs-root select:focus-visible,
 .hrs-root textarea:focus-visible {
   outline: none;
-  border-color: #003f8a;
+  border-color: #0B1F3A;
   box-shadow: 0 0 0 3px rgba(11, 31, 58, 0.1);
 }
 @media (prefers-reduced-motion: reduce) {

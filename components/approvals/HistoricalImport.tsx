@@ -137,8 +137,8 @@ export function HistoricalImport({ batches }: { batches: BatchRow[] }) {
               <p className="mt-2 text-xs text-subtle">Kept exactly as they are. Every record becomes a Historical ticket: Recommend and Pending ones are not sent to anyone.</p>
             </div>
             <div>
-              <h3 className="mb-2 text-sm font-bold">Requesters not linked to a hub user</h3>
-              {preview.unmatchedRequesters.length === 0 ? <p className="text-sm text-subtle">Every requester matches a hub user by email and name.</p> : (
+              <h3 className="mb-2 text-sm font-bold">Requesters not linked to an ERPOne user</h3>
+              {preview.unmatchedRequesters.length === 0 ? <p className="text-sm text-subtle">Every requester matches an ERPOne user by email and name.</p> : (
                 <ul className="space-y-2 text-sm" data-testid="hist-unmatched">
                   {preview.unmatchedRequesters.map((u) => (
                     <li key={`${u.email}|${u.name}`} className="border-b border-line pb-2">
@@ -156,7 +156,7 @@ export function HistoricalImport({ batches }: { batches: BatchRow[] }) {
             <h3 className="mb-2 text-sm font-bold">Categories</h3>
             <div className="table-wrap">
               <table data-testid="hist-categories">
-                <thead><tr><th>In {preview.systemLabel}</th><th>Records</th><th>Category ID there</th><th>In the hub</th></tr></thead>
+                <thead><tr><th>In {preview.systemLabel}</th><th>Records</th><th>Category ID there</th><th>In ERPOne</th></tr></thead>
                 <tbody>
                   {preview.categories.map((c) => {
                     const key = categoryKey(c.source);

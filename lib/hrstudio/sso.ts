@@ -30,8 +30,10 @@ export type HrRole = "owner" | "hr" | "employee";
 export interface ErpIdentity {
   name: string;
   email: string;
-  /** Can manage users in ERP1 (the Admin role). */
+  /** Can set up HR Studio in ERP1 (permission hr.setup): becomes the workspace owner. */
   admin: boolean;
+  /** ERPOne: the access level the person's ERP permissions give (hr.setup -> owner, hr.manage -> HR); null for an ordinary employee. */
+  erpRole?: HrRole | null;
   /** Set on the demo site: the HR Studio sample account that matches the person's ERP1 demo role. */
   demoRole?: HrRole;
   /** The company name, read only when the workspace has to be created. */
@@ -50,6 +52,7 @@ const SWITCHED_OFF = "Your HR Studio access has been switched off. Ask your admi
 const NOT_SET_UP = "HR Studio has not been set up for your company yet. Ask your administrator to open HR Studio first.";
 
 const lower = (value: string) => value.trim().toLowerCase();
+const RANK: Record<HrRole, number> = { employee: 0, hr: 1, owner: 2 };
 
 /** Reads one session cookie out of a Cookie header. */
 export function sessionToken(cookieHeader: string | null | undefined) {
@@ -156,17 +159,24 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
   }
   const orgId = String(org!.id);
 
+  // ERPOne: an account with the access level the person's ERP permissions give is made for them (owner or HR); anyone else needs the
+  // account the owner created. An existing account is raised to that level, never lowered (HR Studio's own setting can give more).
+  const erpRole: HrRole | null = identity.admin ? "owner" : (identity.erpRole ?? null);
   let account = await store.db.prepare("SELECT * FROM users WHERE org_id=? AND lower(email)=?").get(orgId, email);
+  if (account && erpRole && RANK[erpRole] > RANK[account.role as HrRole]) {
+    await store.db.prepare("UPDATE users SET role=? WHERE id=?").run(erpRole, account.id);
+    account = await store.db.prepare("SELECT * FROM users WHERE id=?").get(account.id);
+  }
   if (!account) {
-    if (!identity.admin) return { ok: false, status: 403, message: NO_ACCOUNT };
+    if (!erpRole) return { ok: false, status: 403, message: NO_ACCOUNT };
     const id = randomUUID();
-    const actor: Actor = { id, orgId, name: identity.name, email, accessRole: "owner", employeeId: null, mustChangePassword: false };
+    const actor: Actor = { id, orgId, name: identity.name, email, accessRole: erpRole, employeeId: null, mustChangePassword: false };
     try {
       await store.transaction(async () => {
         await store.db
           .prepare("INSERT INTO users(id,org_id,name,email,password_hash,role) VALUES(?,?,?,?,?,?)")
-          .run(id, orgId, identity.name, email, unusablePassword(), "owner");
-        await store.audit(actor, "Added administrator", id);
+          .run(id, orgId, identity.name, email, unusablePassword(), erpRole);
+        await store.audit(actor, erpRole === "owner" ? "Added administrator" : "Added HR account", id);
       });
     } catch (error) {
       if (!(await store.db.prepare("SELECT 1 FROM users WHERE org_id=? AND lower(email)=?").get(orgId, email))) throw error;

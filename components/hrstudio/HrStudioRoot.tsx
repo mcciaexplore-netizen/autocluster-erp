@@ -12,10 +12,11 @@ const App = dynamic(() => import("./App"), {
   loading: () => <Skeleton className="h-96 rounded-2xl" role="status" aria-label="Opening HR Studio" />,
 });
 
-export function HrStudioRoot() {
+/** mode "setup": Settings > HR, only HR Studio's set-up screens. */
+export function HrStudioRoot({ mode = "work" }: { mode?: "work" | "setup" }) {
   return (
     <div className="hrs-root">
-      <App />
+      <App mode={mode} />
     </div>
   );
 }

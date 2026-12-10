@@ -34,8 +34,8 @@ export default function IDCardView({
   const [cardTheme, setCardTheme] = useState<"modern-dark" | "clean-light" | "executive-gradient">("modern-dark");
   
   // Default to official branding logo with fallback
-  const [customLogo, setCustomLogo] = useState<string | null>("/hrstudio/branding/mccia/logo.png");
-  const [cardCompanyName, setCardCompanyName] = useState<string>(companyName || "MCCIA");
+  const [customLogo, setCustomLogo] = useState<string | null>("/brand/erpone-mark.svg");
+  const [cardCompanyName, setCardCompanyName] = useState<string>(companyName || "Your company");
   const [customPhotoOverrides, setCustomPhotoOverrides] = useState<{ [empId: string]: string }>({});
   const [exporting, setExporting] = useState(false);
 
@@ -332,11 +332,11 @@ export default function IDCardView({
                 <span className="text-[10px] uppercase font-mono text-slate-400 font-semibold">
                   Company Logo
                 </span>
-                {customLogo && customLogo !== "/hrstudio/branding/mccia/logo.png" && (
+                {customLogo && customLogo !== "/brand/erpone-mark.svg" && (
                   <button
-                    onClick={() => setCustomLogo("/hrstudio/branding/mccia/logo.png")}
+                    onClick={() => setCustomLogo("/brand/erpone-mark.svg")}
                     className="text-rose-500 hover:text-rose-600 p-0.5 rounded text-[10px] flex items-center gap-0.5 cursor-pointer"
-                    title="Reset to default MCCIA brand logo"
+                    title="Reset to the default logo"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>

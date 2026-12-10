@@ -18,7 +18,7 @@ const pagesOf = (roles: ApprovalsRole[], app: "hr" | "exp") =>
 
 describe("approvals/manifest: which hub card is the module, and who sees which menu item", () => {
   eq("card url: path, full address and trailing slash match", () => [isApprovalsUrl("/approvals"), isApprovalsUrl("https://hub.mccia.org/approvals"), isApprovalsUrl("https://hub.mccia.org/approvals/")], [true, true, true]);
-  eq("card url: other paths do not", () => [isApprovalsUrl("https://x.org/approvals/admin"), isApprovalsUrl("https://x.org/other"), isApprovalsUrl("/approvals-old")], [false, false, false]);
+  eq("card url: other paths do not", () => [isApprovalsUrl("https://x.org/settings/approvals"), isApprovalsUrl("https://x.org/other"), isApprovalsUrl("/approvals-old")], [false, false, false]);
   eq("card url: the entry pages of HR Approval and Expenditure Approval match when written without a domain, other approvals pages and other sites do not", () => [isApprovalsUrl("/approvals/hr/new"), isApprovalsUrl("/approvals/expenses/new"), isApprovalsUrl("https://x.org/approvals/hr/new"), isApprovalsUrl("/approvals/hr/all"), isApprovalsUrl("/approvals/hr/new/x")], [true, true, false, false, false]);
   eq("apps: which application raises each kind of request (HR and large expenditure: HR Approval; a small expense: Expenditure)", () => [appForType("hr"), appForType("expenditure_large"), appForType("expenditure_small")], ["hr", "hr", "exp"]);
   eq("menu: a form is for everyone", () => canSee({ label: "F", href: "/f", form: true }, ["requester"]), true);
@@ -46,7 +46,7 @@ describe("approvals/manifest: page headings", () => {
     "/approvals/hr/new", "/approvals/hr/all", "/approvals/expenditures/new", "/approvals/expenses/approved", "/approvals/budget/new", "/approvals/budget/all",
     "/approvals/review/hr/pending", "/approvals/review/expenditure/approved", "/approvals/review/budget/rejected",
     "/approvals/my-requests", "/approvals/my/approved", "/approvals/decided/approved", "/approvals/my-pending-approvals", "/approvals/my-approvals", "/approvals/watching/all",
-    "/approvals/timeline", "/approvals/inbox", "/approvals/admin/settings", "/approvals/requests/11111111-1111-4111-8111-111111111111", "/approvals/requests/x/edit", "/approvals/requests/x/revise",
+    "/approvals/timeline", "/approvals/inbox", "/settings/approvals/settings", "/approvals/requests/11111111-1111-4111-8111-111111111111", "/approvals/requests/x/edit", "/approvals/requests/x/revise",
   ].map((p) => { const h = pageHeading(p); return h ? `${h.title}${h.subtitle ? ` / ${h.subtitle}` : ""}` : null; }), [
     "HR Approval", "HR Approval", "Expenditure Approval", "Expenditure Approval", "Budget Approval", "Budget Approval",
     "HR Approval", "Expenditure Approval", "Budget Approval",

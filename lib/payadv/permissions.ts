@@ -64,6 +64,20 @@ export const DEFAULT_PA_ROLES: PaRoleTemplate[] = [
   { key: "EMPLOYEE", name: "Employee", description: "Submits requests and sees their own submissions.", permissions: ["submit.create", "view.own"], dashboardScope: null },
 ];
 
+const roleKeys = (key: string) => DEFAULT_PA_ROLES.find((r) => r.key === key)!.permissions;
+
+/**
+ * ERPOne: the ERP permissions (Settings > Roles) that give a member of an organisation the same rights as one of the organisation's
+ * own roles, so access to every module is given in one place. The person must still belong to the organisation; the organisation's
+ * own roles keep working beside these. Branch and department dashboards (one branch or department each), and the separate
+ * bank-transfer / cash Finance roles, stay organisation roles only.
+ */
+export const ERP_PA_GRANTS: Record<"payadv.authority" | "payadv.finance" | "payadv.setup", readonly PaPermission[]> = {
+  "payadv.authority": roleKeys("AUTHORITY"),
+  "payadv.finance": roleKeys("FINANCE_ALL"),
+  "payadv.setup": ["submit.create", "view.own", "org.settings", "org.users", "org.workflows", "org.audit", "staff.manage", "vendors.manage"],
+};
+
 /** The ERP1 role every Payment Desk person gets (it carries only `payadv.access`). */
 export const PAYDESK_ERP_ROLE = "Payment Desk";
 

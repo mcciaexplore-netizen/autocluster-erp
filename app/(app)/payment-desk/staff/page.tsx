@@ -60,15 +60,15 @@ async function Body({ searchParams }: { searchParams: Sp }) {
       {d.canManageStructure ? (
         <p className="text-sm text-muted-foreground">
           Departments, branches and designations are managed in the back office:{" "}
-          <Link href="/payment-desk/admin/departments" className="font-medium text-primary underline">
+          <Link href="/settings/payment-desk/departments" className="font-medium text-primary underline">
             Departments
           </Link>
           ,{" "}
-          <Link href="/payment-desk/admin/branches" className="font-medium text-primary underline">
+          <Link href="/settings/payment-desk/branches" className="font-medium text-primary underline">
             Branches
           </Link>
           ,{" "}
-          <Link href="/payment-desk/admin/designations" className="font-medium text-primary underline">
+          <Link href="/settings/payment-desk/designations" className="font-medium text-primary underline">
             Designations
           </Link>
           .

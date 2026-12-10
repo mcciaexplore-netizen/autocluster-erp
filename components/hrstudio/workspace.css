@@ -1,6 +1,6 @@
 /* ERP1 integration: HR Studio's workspace.css, scoped under .hrs-root so ERP1's own pages are not affected. Rules unchanged apart from the scope
    (:root/html/body/#root became .hrs-root), the colour and font variables just below, and the ERP1 look block at the end of the file. */
-/* MCCIA workspace design. Brand assets and the linked web fonts are self-hosted. */
+/* HR Studio workspace design, in ERPOne's colours. */
 .hrs-root {
   /* ERP1 look: HR Studio's own colours and fonts are replaced by ERP1's design tokens (app/globals.css). */
   --canvas: var(--background);
@@ -25,12 +25,12 @@
   --ink: #F8FAFC;
   --hr-muted: #475569;
   --line: rgba(226, 232, 240, 0.1);
-  --brand: #003F8A;
-  --brand-dark: #0056B3;
+  --brand: #0B1F3A;
+  --brand-dark: #2E4568;
   --brand-soft: rgba(11, 31, 58, 0.15);
   --green: #10B981;
   --green-soft: rgba(16, 185, 129, 0.15);
-  --focus: #0056B3;
+  --focus: #2E4568;
 }
 .hrs-root {
   margin: 0;
@@ -274,13 +274,13 @@
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .hrs-root .account-primary {
-  background: linear-gradient(135deg, #003F8A 0%, #0056B3 100%);
+  background: linear-gradient(135deg, #0B1F3A 0%, #2E4568 100%);
   color: #fff;
   border: none;
   box-shadow: 0 4px 15px rgba(11, 31, 58,0.15);
 }
 .hrs-root .account-primary:hover {
-  background: linear-gradient(135deg, #0056B3 0%, #003F8A 100%);
+  background: linear-gradient(135deg, #2E4568 0%, #0B1F3A 100%);
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(11, 31, 58,0.25);
 }

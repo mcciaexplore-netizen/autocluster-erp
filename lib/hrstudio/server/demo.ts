@@ -19,7 +19,7 @@ export async function createDemoWorkspace(store: Store) {
         .get(DEMO_SLUG)
     )
       throw new Error(
-        "The mccia-demo workspace already exists. No records or credentials were changed.",
+        "The demo-company workspace already exists. No records or credentials were changed.",
       );
     const actor: Actor = {
       id: randomUUID(),
@@ -31,14 +31,14 @@ export async function createDemoWorkspace(store: Store) {
       mustChangePassword: false,
     };
     const company = companySettings({
-      name: "MCCIA Demo — Fictional Company",
+      name: "Demo Company (fictional)",
       timezone: "Asia/Kolkata",
       departments: [
         "Management",
         "HR",
         "Operations",
         "Finance",
-        "Member Services",
+        "Customer Service",
       ],
       leaveTypes: ["Casual", "Sick", "Earned", "Unpaid"],
     });
@@ -132,16 +132,16 @@ export async function createDemoWorkspace(store: Store) {
       ["Neha Kulkarni", "HR", "HR Executive", 26000],
       ["Rohan Shah", "Operations", "Operations Coordinator", 24000],
       ["Meera Joshi", "Finance", "Accounts Executive", 30000],
-      ["Sameer Patil", "Member Services", "Member Relations Executive", 22000],
+      ["Sameer Patil", "Customer Service", "Customer Service Executive", 22000],
       ["Ananya Rao", "Operations", "Events Coordinator", 25000],
-      ["Kavya More", "Member Services", "Training Associate", 20000],
+      ["Kavya More", "Customer Service", "Training Associate", 20000],
       ["Ishaan Kale", "Operations", "Project Consultant", 32000],
     ] as const;
     const employees: any[] = [];
     for (const [index, [name, department, role, basic]] of profiles.entries()) {
       const employee = await add("employees", {
         name: `${name} (Demo)`,
-        email: index ? `employee${index + 1}@mccia-demo.example` : DEMO_EMAIL,
+        email: index ? `employee${index + 1}@demo-company.example` : DEMO_EMAIL,
         department,
         role,
         contact: "Fictional demo — no phone",
@@ -277,14 +277,14 @@ export async function createDemoWorkspace(store: Store) {
     ].entries()) {
       const job = await add("jobs", {
         title,
-        department: index ? "Operations" : "Member Services",
+        department: index ? "Operations" : "Customer Service",
         location: "Pune, Maharashtra",
         type: "Full-time",
       });
       for (const n of [1, 2]) {
         const candidate = await add("candidates", {
           name: `Demo Candidate ${index * 2 + n}`,
-          email: `candidate${index * 2 + n}@mccia-demo.example`,
+          email: `candidate${index * 2 + n}@demo-company.example`,
           jobId: job.id,
           resumeText:
             "Fictional candidate profile. Demonstrates interview scheduling and hiring-stage management. No real CV or personal information.",
@@ -324,7 +324,7 @@ export async function createDemoWorkspace(store: Store) {
       feedback: "Fictional review for exploring the performance workflow.",
     });
     const guide = Buffer.from(
-      "DEMO DOCUMENT\nThis is a fictional employee onboarding note for demonstration only. It is not an employment contract or an official MCCIA document.\n",
+      "DEMO DOCUMENT\nThis is a fictional employee onboarding note for demonstration only. It is not an employment contract or an official company document.\n",
     );
     await store.save(actor, "documents", {
       employeeId: employees[7].id,

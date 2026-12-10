@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { HrStudioRoot } from "@/components/hrstudio/HrStudioRoot";
 import { Skeleton } from "@/components/ui/skeleton";
+import { canAny } from "@/lib/auth/can";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 /** Reads who is signed in to ERP1, so it blocks on the server: no instant-navigation validation. */
@@ -19,6 +20,7 @@ async function Gate() {
   if (me.mustChangePassword) redirect("/change-password?next=%2Fhr");
   // A shared shop-floor tablet session is for Today's work only.
   if (me.floor) forbidden();
+  if (!canAny(me, ["hr.use", "hr.manage", "hr.setup"])) forbidden();
   return <HrStudioRoot />;
 }
 

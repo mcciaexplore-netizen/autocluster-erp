@@ -14,7 +14,7 @@ describe("quota-safe fallback document (from the original app)", () => {
       transcript,
       metadata: { filename: "member-meeting.m4a", durationLabel: "00:01:00", dominantLanguages: "English" },
     });
-    expect(document).toMatch(/MCCIA MEETING MINUTES/);
+    expect(document).toMatch(/MEETING MINUTES/);
     expect(document).toMatch(/Priya, Aarav/);
     expect(document).toMatch(/\[00:00:01\] Priya/);
     expect(document).toMatch(/tomorrow/);
@@ -25,11 +25,11 @@ describe("quota-safe fallback document (from the original app)", () => {
   it("quota fallback omits call setup chatter from agenda and open questions", () => {
     const document = createQuotaFallbackDocument({
       documentType: "minutes",
-      transcript: `[00:00:01] MCCIA: Can you hear us?\n[00:00:05] MCCIA: We need to review the customer data report.`,
+      transcript: `[00:00:01] Host: Can you hear us?\n[00:00:05] Host: We need to review the customer data report.`,
       metadata: { filename: "consultation.fireflies.json" },
     });
     expect(document).not.toMatch(/AGENDA \/ TOPICS DISCUSSED\n- \[00:00:01\]/);
-    expect(document).toMatch(/MCCIA Meeting — consultation/);
+    expect(document).toMatch(/Meeting — consultation/);
     expect(document).not.toMatch(/consultation\.fireflies/);
   });
 

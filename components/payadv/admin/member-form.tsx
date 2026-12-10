@@ -67,7 +67,7 @@ export function MemberForm({ options, initial, memberId, ownSignIn = true }: { o
         password={temp?.password ?? null}
         onClose={() => {
           setTemp(null);
-          router.push("/payment-desk/admin/members");
+          router.push("/settings/payment-desk/members");
         }}
       />
 
@@ -122,7 +122,7 @@ export function MemberForm({ options, initial, memberId, ownSignIn = true }: { o
                     {!scopeRows.length ? (
                       <p className="mt-1 text-sm text-amber-700">
                         There are no {r.dashboardScope === "branch" ? "branches" : "departments"} yet. Add one under{" "}
-                        <Link className="font-medium underline" href={`/payment-desk/admin/${r.dashboardScope === "branch" ? "branches" : "departments"}`}>
+                        <Link className="font-medium underline" href={`/settings/payment-desk/${r.dashboardScope === "branch" ? "branches" : "departments"}`}>
                           {r.dashboardScope === "branch" ? "Branches" : "Departments"}
                         </Link>{" "}
                         first.

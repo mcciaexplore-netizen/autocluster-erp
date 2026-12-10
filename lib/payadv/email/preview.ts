@@ -1,5 +1,5 @@
 /**
- * Helpers for showing a previewed email on the back-office page /payment-desk/admin/emails (pure).
+ * Helpers for showing a previewed email on the back-office page /settings/payment-desk/emails (pure).
  * A previewed email is stored exactly as it would have been sent, so its logo is a `cid:` reference that only
  * an email program can resolve. A browser cannot, so for the page the reference is pointed at the
  * organisation's logo address (or the image is left out when it has none): never a broken image.

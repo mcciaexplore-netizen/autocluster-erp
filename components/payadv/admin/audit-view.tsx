@@ -14,7 +14,7 @@ export interface AuditRowView {
   serial: string | null;
 }
 
-const BASE = "/payment-desk/admin/audit";
+const BASE = "/settings/payment-desk/audit";
 
 /** The organisation's audit log: a plain search form (works without scripts), newest first, paged. Read only. */
 export function AuditView({ rows, total, page, pages, actions, filters }: { rows: AuditRowView[]; total: number; page: number; pages: number; actions: string[]; filters: AuditFilters }) {

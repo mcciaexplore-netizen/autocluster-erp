@@ -42,16 +42,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isActivePerson = (u: { canSignIn: boolean; deactivatedAt: Date | null }) => u.canSignIn && u.deactivatedAt === null;
 
 /**
- * Module roles. requester: everyone who is signed in. approvals_admin: the ERP Admin (permission users.manage), or granted in the module;
- * viewer: granted, and implied for admins. approver and dg: ERP has no HR Admin / Expense Admin / Super Admin roles to take them from, so they
- * come only from what is granted in the module (none while no database is connected).
+ * Module roles. requester: everyone who is signed in. ERPOne: the other roles come from the person's ERP permissions (Settings > Roles):
+ * approvals.approve -> approver, approvals.final -> dg, approvals.view_all -> viewer, approvals.setup -> approvals_admin; and from what is
+ * granted in the module (none while no database is connected). viewer is implied for admins.
  * Runs on every request, so it never throws while the Approval System's store is not connected (the read then answers "no grants").
  */
-async function rolesFor(userId: string, isErpAdmin: boolean): Promise<ApprovalsRole[]> {
+export const ERP_APPROVALS_ROLES = { "approvals.approve": "approver", "approvals.final": "dg", "approvals.view_all": "viewer", "approvals.setup": "approvals_admin" } as const satisfies Record<string, ApprovalsRole>;
+
+async function rolesFor(userId: string, fromErp: ApprovalsRole[]): Promise<ApprovalsRole[]> {
   const granted = await listGrantedRoles(userId);
-  const roles = new Set<ApprovalsRole>(["requester"]);
+  const roles = new Set<ApprovalsRole>(["requester", ...fromErp]);
   for (const g of granted) if (isRole(g)) roles.add(g);
-  if (isErpAdmin) roles.add("approvals_admin");
   if (roles.has("approvals_admin")) roles.add("viewer");
   return [...roles];
 }
@@ -60,7 +61,8 @@ async function rolesFor(userId: string, isErpAdmin: boolean): Promise<ApprovalsR
 export const resolveAccess = cache(async (): Promise<Access> => {
   const host = await hostCurrentUser();
   if (!host) return { status: "anonymous" };
-  return { status: "ok", user: { id: host.id, name: host.name, email: host.email, roles: await rolesFor(host.id, can(host, "users.manage")), place: null } };
+  const fromErp = (Object.keys(ERP_APPROVALS_ROLES) as (keyof typeof ERP_APPROVALS_ROLES)[]).filter((p) => can(host, p)).map((p) => ERP_APPROVALS_ROLES[p]);
+  return { status: "ok", user: { id: host.id, name: host.name, email: host.email, roles: await rolesFor(host.id, fromErp), place: null } };
 });
 
 /** Whether the person is still on the temporary password they were emailed: they must choose their own before using the module. */

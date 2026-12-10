@@ -1,7 +1,7 @@
  
 import type { Store } from "./store";
-export const DEMO_SLUG = "mccia-demo";
-export const DEMO_EMAIL = "admin@mccia-demo.example";
+export const DEMO_SLUG = "demo-company";
+export const DEMO_EMAIL = "admin@demo-company.example";
 export const demoRoles = ["owner", "hr", "employee"] as const;
 /** Only trusted provisioning code can populate this allowlist, never an HTTP route. */
 export async function demoAccounts(store: Store) {

@@ -210,7 +210,7 @@ export function RequestDetailView({ d, submitter, viewerName }: { d: RequestDeta
   const page = (
     <div className="apr-printable min-w-0 space-y-8">
       <div className="apr-print-only apr-print-head">
-        <Image src="/mccia-logo.png" alt="MCCIA" width={134} height={36} loading="eager" className="h-10 w-auto" />
+        <Image src="/brand/erpone-mark.svg" alt="ERPOne" width={36} height={36} loading="eager" className="h-10 w-auto" />
         <h1>{b ? "Budget" : (d.requestNo ?? "Request")} · {b?.revisionNo ? `Budget revision (${versionLabel(b.revisionNo)})` : TYPE_LABEL[d.type]}{(d.hr?.categoryName ?? e?.categoryName ?? b?.details.eventName) ? ` — ${d.hr?.categoryName ?? e?.categoryName ?? b?.details.eventName}` : ""}</h1>
         <dl className="zdl">
           <Item label="Submitted by">{submitter.name}</Item>
@@ -311,7 +311,7 @@ export function RequestDetailView({ d, submitter, viewerName }: { d: RequestDeta
       {h && (
         <section aria-labelledby="req-hist-timeline">
           <h2 id="req-hist-timeline" className="mb-1">Historical approval timeline</h2>
-          <p className="mb-3 text-sm text-[var(--z-muted)]">From {h.systemLabel}, kept apart from the hub&apos;s own timeline.</p>
+          <p className="mb-3 text-sm text-[var(--z-muted)]">From {h.systemLabel}, kept apart from ERPOne&apos;s own timeline.</p>
           <HistoricalTimeline h={h} />
         </section>
       )}
@@ -339,7 +339,7 @@ export function RequestDetailView({ d, submitter, viewerName }: { d: RequestDeta
 
       {(!h || d.events.length > 0) && (
         <section aria-labelledby="req-timeline" className="apr-no-print">
-          <h2 id="req-timeline" className="mb-3">{h ? "Timeline in the hub" : "Timeline"}</h2>
+          <h2 id="req-timeline" className="mb-3">{h ? "Timeline in ERPOne" : "Timeline"}</h2>
           <Timeline events={d.events} />
         </section>
       )}

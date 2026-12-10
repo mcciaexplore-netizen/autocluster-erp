@@ -12,28 +12,35 @@ type Transport = ReturnType<typeof nodemailer.createTransport>;
 let transport: Transport | undefined;
 let warned = false;
 
-const configured = () => !!(process.env.SMTP_HOST?.trim() && process.env.SMTP_FROM?.trim());
+/**
+ * ERPOne: an SMTP server of its own when SMTP_HOST is set (sender SMTP_FROM, or SMTP_FROM_EMAIL as HR Studio names it);
+ * otherwise the ERP's Resend set-up through Resend's SMTP door (RESEND_API_KEY, sender EMAIL_FROM).
+ */
+function smtp() {
+  const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_FROM_EMAIL?.trim();
+  if (process.env.SMTP_HOST?.trim() && from)
+    return { host: process.env.SMTP_HOST.trim(), port: Number(process.env.SMTP_PORT) || 587, auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } : undefined, from };
+  if (process.env.RESEND_API_KEY && process.env.EMAIL_FROM?.trim())
+    return { host: "smtp.resend.com", port: 465, auth: { user: "resend", pass: process.env.RESEND_API_KEY }, from: process.env.EMAIL_FROM.trim() };
+  return undefined;
+}
+const configured = () => !!smtp();
 
 function getTransport(): Transport {
   if (!transport) {
-    const port = Number(process.env.SMTP_PORT) || 587;
-    transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST!.trim(),
-      port,
-      secure: port === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } : undefined,
-    });
+    const s = smtp()!;
+    transport = nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: s.auth });
   }
   return transport;
 }
 
 export async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
   if (!configured()) {
-    if (!warned) { warned = true; console.info("[approvals] SMTP is not configured (SMTP_HOST, SMTP_FROM), so emails are skipped."); }
+    if (!warned) { warned = true; console.info("[approvals] email is not set up (Resend: RESEND_API_KEY and EMAIL_FROM, or SMTP_HOST and SMTP_FROM), so emails are skipped."); }
     return false;
   }
   try {
-    await getTransport().sendMail({ from: process.env.SMTP_FROM!.trim(), to, subject, html });
+    await getTransport().sendMail({ from: smtp()!.from, to, subject, html });
     return true;
   } catch (e) {
     console.error("[approvals] could not send email", e instanceof Error ? e.message : e);

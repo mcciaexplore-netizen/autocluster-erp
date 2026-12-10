@@ -14,13 +14,21 @@ const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/settings/website", label: "Website", perm: "crm.routing.view" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
   { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
+  // One tab per module, holding its set-up screens.
+  { href: "/settings/payment-desk", label: "Payment Desk", perm: "payadv.setup" },
+  { href: "/settings/approvals", label: "Approvals", perm: "approvals.setup" },
+  { href: "/settings/hr", label: "HR", perm: "hr.setup" },
+  { href: "/settings/connections", label: "Connections", perm: "settings.edit" },
 ];
 
-/** Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box. */
-export function SettingsTabs() {
+/**
+ * Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box.
+ * `paSetup`: the person may set up their Payment Desk organisation through the organisation's own roles (not only payadv.setup).
+ */
+export function SettingsTabs({ paSetup = false }: { paSetup?: boolean }) {
   const pathname = usePathname();
   const can = useCan();
-  const tabs = TABS.filter((t) => can(t.perm));
+  const tabs = TABS.filter((t) => can(t.perm) || (paSetup && t.href === "/settings/payment-desk"));
   if (tabs.length < 2) return null;
   const active = (href: string) => (href === "/settings" ? pathname === "/settings" : pathname === href || pathname.startsWith(`${href}/`));
   return (

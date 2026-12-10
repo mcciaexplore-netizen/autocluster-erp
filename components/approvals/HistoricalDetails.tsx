@@ -16,7 +16,7 @@ export function HistoricalNotice({ h }: { h: HistoricalView }) {
         <b>Historical record from {h.systemLabel}</b> (ID {h.legacyId}, status there: <b>{h.sourceStatus || "not given"}</b>), imported on{" "}
         {formatDateTime(h.importedAt)} by {h.importedByName}.
       </p>
-      <p className="mt-1 text-sm">It is archived and read-only: it was never sent to an approver in the hub, nobody was notified, and nobody can approve, reject or change it here.</p>
+      <p className="mt-1 text-sm">It is archived and read-only: it was never sent to an approver in ERPOne, nobody was notified, and nobody can approve, reject or change it here.</p>
     </div>
   );
 }
@@ -63,7 +63,7 @@ export function HistoricalDetails({ h }: { h: HistoricalView }) {
           {h.requester.name}{h.requester.email ? ` · ${h.requester.email}` : ""}
           {h.form === "hr" && <span className="block text-sm text-[var(--z-muted)]">The person who raised the request in {h.systemLabel}. The source does not name the employee it was about.</span>}
         </Item>
-        <Item label="Requester in the hub">{h.requester.linkedName ? `Linked to ${h.requester.linkedName}` : <span>Not linked{h.requester.note ? <span className="block text-sm text-[var(--z-muted)]">{h.requester.note}</span> : null}</span>}</Item>
+        <Item label="Requester in ERPOne">{h.requester.linkedName ? `Linked to ${h.requester.linkedName}` : <span>Not linked{h.requester.note ? <span className="block text-sm text-[var(--z-muted)]">{h.requester.note}</span> : null}</span>}</Item>
         <Item label={`Category in ${h.systemLabel}`}>{h.category.name}{h.category.sourceId ? <span className="ml-2 font-mono text-xs text-[var(--z-muted)]">ID {h.category.sourceId}</span> : null}</Item>
         {h.category.hubName && h.category.hubName.trim() !== h.category.name.trim() && <Item label="Filed under (hub)">{h.category.hubName}</Item>}
         {h.sourceDates.map((f) => <Item key={f.label} label={`${f.label} (as written there)`}>{f.value}</Item>)}
@@ -80,7 +80,7 @@ export function HistoricalDetails({ h }: { h: HistoricalView }) {
               ? <span className="block text-sm" data-testid="historical-file-recovered">Recovered: the copy is under Attachments.</span>
               : <span className="block text-sm text-[var(--z-muted)]" data-testid="historical-file-missing">Not available: the export has the file&apos;s name only.</span>}
             {!a.attachmentId && h.canAttach && (
-              <Link href="/approvals/admin/import#hist-files" className="apr-link block text-sm" data-testid="recover-link">Attach a recovered copy (Historical Import)</Link>
+              <Link href="/settings/approvals/import#hist-files" className="apr-link block text-sm" data-testid="recover-link">Attach a recovered copy (Historical Import)</Link>
             )}
           </Item>
         ))}

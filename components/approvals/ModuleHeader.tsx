@@ -22,7 +22,7 @@ export function ModuleHeader({ unread }: { roles?: ApprovalsRole[]; unread: numb
   const back = edit ? { href: `/approvals/requests/${edit[1]}`, label: "Back to the request" }
     : revise ? { href: `/approvals/requests/${revise[1]}?app=hr`, label: "Back to the budget" }
     : pathname.startsWith("/approvals/requests/") ? { href: "/approvals", label: "Back", history: true }
-    : pathname.startsWith("/approvals/admin/") ? { href: "/approvals", label: "Back to Approval Forms" } // ERP host: no Administrator area; goes to the module's own page
+    : pathname.startsWith("/settings/approvals/") ? { href: "/approvals", label: "Back to Approval Forms" } // ERP host: no Administrator area; goes to the module's own page
     : { href: "/approvals", label: "Back to Approval Forms" };
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">

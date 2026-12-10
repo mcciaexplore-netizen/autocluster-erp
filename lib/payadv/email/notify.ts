@@ -6,7 +6,7 @@
  * Rules (as in the original): an email is a notification, never a gate. These functions never throw for a
  * failed send (they log it and write an EMAIL_SEND_FAILED audit row when a link is given), and they never
  * fail the workflow step that called them. Without EMAIL_MODE=live they only preview: the email is logged
- * and recorded as an EMAIL_PREVIEW audit row (read it at /payment-desk/admin/emails), nothing is sent.
+ * and recorded as an EMAIL_PREVIEW audit row (read it at /settings/payment-desk/emails), nothing is sent.
  *
  * Call them AFTER the transaction of the step has committed (the audit rows are written on their own
  * connection and refer to the record). Each answers "sent" | "preview" | "failed"; callers may ignore it.

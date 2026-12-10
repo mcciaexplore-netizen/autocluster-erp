@@ -47,7 +47,7 @@ export function WorkflowList({ data }: { data: WorkflowsPage }) {
               <ul className="flex flex-col gap-3">
                 {items.map((w) => (
                   <li key={w.id}>
-                    <Link href={`/payment-desk/admin/workflows/${w.id}`} className={cn("block rounded-2xl border bg-card p-4 transition hover:border-primary/40 hover:shadow-sm sm:p-5", !w.isActive && "bg-muted/40")}>
+                    <Link href={`/settings/payment-desk/workflows/${w.id}`} className={cn("block rounded-2xl border bg-card p-4 transition hover:border-primary/40 hover:shadow-sm sm:p-5", !w.isActive && "bg-muted/40")}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-lg font-semibold">{w.name}</span>

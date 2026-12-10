@@ -70,7 +70,20 @@ export const PERMISSIONS = {
   "money.stock_costs": { area: "Money", label: "See stock costs: purchase rates, average cost, stock value" },
   // Payment Desk: what a person may do INSIDE their organisation is set by the organisation's own roles (lib/payadv/permissions.ts)
   "payadv.access": { area: "Payment Desk", label: "Use the Payment Desk (the person must also belong to an organisation)" },
+  "payadv.authority": { area: "Payment Desk", label: "Recommend, send back or reject requests, as Recommending Authority or on an approval level" },
+  "payadv.finance": { area: "Payment Desk", label: "Finance: receive, verify and pay requests (bank transfer and cash), refunds, exports, vendors and staff" },
+  "payadv.setup": { area: "Payment Desk", label: "Set up the organisation: details, people, roles, workflows, lists and audit (Settings > Payment Desk)" },
   "payadv.platform": { area: "Payment Desk", label: "Create and manage Payment Desk organisations and their first administrators" },
+  // Approvals: what a person may do inside is the Approval System's own role; these give it from here (lib/approvals/host-adapter.ts)
+  "approvals.use": { area: "Approvals", label: "Fill in approval forms and follow their own requests" },
+  "approvals.approve": { area: "Approvals", label: "Decide approval requests (Approver)" },
+  "approvals.final": { area: "Approvals", label: "Give the final approval (Director General)" },
+  "approvals.view_all": { area: "Approvals", label: "See every approval request, without changing them" },
+  "approvals.setup": { area: "Approvals", label: "Set up approvals: forms, categories, departments, access, watching, imports (Settings > Approvals)" },
+  // HR Studio: the person's HR Studio access level (owner, HR, employee) follows these (lib/hrstudio/sso.ts)
+  "hr.use": { area: "HR", label: "Open HR Studio: their own profile, leave, attendance and requests" },
+  "hr.manage": { area: "HR", label: "Run HR: employees, leave, attendance, payroll, documents, recruitment" },
+  "hr.setup": { area: "HR", label: "Set up HR Studio: company details, departments, leave types, team access (Settings > HR)" },
   // Audio Translation
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
   // Admin
@@ -96,6 +109,11 @@ const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights
 const PAYDESK_DOOR: Permission = "payadv.access";
 /** Every role may open Audio Translation. An Admin can untick it for a role under Settings > Roles. */
 const AUDIO_DOOR: Permission = "audio.use";
+/** Every role may fill in approval forms and open HR Studio (their own profile and requests). */
+const APPROVALS_DOOR: Permission = "approvals.use";
+const HR_DOOR: Permission = "hr.use";
+/** The doors to the four modules every role opens. */
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -112,62 +130,62 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.approve", "hr.manage"],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.finance"],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...MODULE_DOORS],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...MODULE_DOORS],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", ...MODULE_DOORS],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", PAYDESK_DOOR, AUDIO_DOOR] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
     description: "Website and other enquiries for all departments, and where website enquiries go.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...MODULE_DOORS],
   },
   {
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...MODULE_DOORS],
   },
   {
     name: "Venue manager",
     description: "Hall and venue bookings: halls, rates and dates. Sees enquiries and works the ones about venues.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...MODULE_DOORS],
   },
   {
     name: "Training coordinator",
     description: "Training programmes and certificates. Sees enquiries and works the ones about training.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", PAYDESK_DOOR, AUDIO_DOOR],
+    permissions: ["crm.view", "crm.edit", "customers.view", ...MODULE_DOORS],
   },
 ];

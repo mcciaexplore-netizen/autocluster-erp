@@ -1,5 +1,5 @@
 /**
- * The "Email previews" back-office page (/payment-desk/admin/emails). NOT part of the original Payment Advice
+ * The "Email previews" back-office page (/settings/payment-desk/emails). NOT part of the original Payment Advice
  * app: a dev / testing aid added by the lead. Without a mail server (localhost, EMAIL_MODE not "live") every
  * email is recorded as an EMAIL_PREVIEW row of the audit log instead of being sent; this lists them so a
  * tester can read what would have gone out and open its links (the emailed authority link, the edit link).

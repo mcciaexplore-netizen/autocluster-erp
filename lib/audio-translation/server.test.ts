@@ -165,11 +165,11 @@ describe("POST /generate", () => {
   });
 
   it("sends the original prompts to Groq and returns the document", async () => {
-    upstreamReply = () => groqText("  # MCCIA MEETING MINUTES\n\nDecision: send the proposal.  ");
+    upstreamReply = () => groqText("  # MEETING MINUTES\n\nDecision: send the proposal.  ");
     const s = await load();
     const res = await s.generateResponse(post(minutes));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ document: "# MCCIA MEETING MINUTES\n\nDecision: send the proposal.", model: "llama-3.3-70b-versatile", provider: "Groq", processingMode: "direct" });
+    expect(await res.json()).toEqual({ document: "# MEETING MINUTES\n\nDecision: send the proposal.", model: "llama-3.3-70b-versatile", provider: "Groq", processingMode: "direct" });
     expect(upstream).toHaveLength(1);
     expect(upstream[0].url).toBe("https://api.groq.com/openai/v1/chat/completions");
     expect(upstream[0].headers.authorization).toBe("Bearer test-groq-key");
@@ -216,9 +216,9 @@ describe("POST /generate", () => {
     const res = await s.generateResponse(post({ ...minutes, transcript: "[00:00:01] Priya: We need to share the revised proposal with the member companies by tomorrow." }));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ model: "timestamped extractive mode", provider: "MCCIA quota-safe fallback", processingMode: "quota-fallback" });
-    expect(body.warning).toBe("The AI rate limit was reached, so MCCIA created a timestamp-grounded extractive document without inventing content.");
-    expect(body.document).toMatch(/MCCIA MEETING MINUTES/);
+    expect(body).toMatchObject({ model: "timestamped extractive mode", provider: "ERPOne quota-safe fallback", processingMode: "quota-fallback" });
+    expect(body.warning).toBe("The AI rate limit was reached, so ERPOne created a timestamp-grounded extractive document without inventing content.");
+    expect(body.document).toMatch(/MEETING MINUTES/);
     expect(body.document).toMatch(/\[00:00:01\] Priya/);
     expect(upstream).toHaveLength(4); // tried four times before giving up
   });
@@ -298,7 +298,7 @@ describe("POST /pdf", () => {
 
   it("returns a PDF download named after the title, with the Hindi and Marathi text in it", async () => {
     const s = await load({});
-    const res = await s.pdfResponse(post({ document: "MCCIA MEETING MINUTES\n\nबैठक आणि English\n\n| # | Action |\n| --- | --- |\n| 1 | निमंत्रण पाठवा |", title: "Meeting: Pune / Q3" }));
+    const res = await s.pdfResponse(post({ document: "MEETING MINUTES\n\nबैठक आणि English\n\n| # | Action |\n| --- | --- |\n| 1 | निमंत्रण पाठवा |", title: "Meeting: Pune / Q3" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="meeting-pune-q3.pdf"');
@@ -309,10 +309,10 @@ describe("POST /pdf", () => {
     expect(bytes.length).toBeGreaterThan(10_000);
   });
 
-  it("uses MCCIA Document as the default title", async () => {
+  it("uses Meeting Document as the default title", async () => {
     const s = await load({});
     const res = await s.pdfResponse(post({ document: "Hello" }));
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="mccia-document.pdf"');
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="meeting-document.pdf"');
   });
 });
 
@@ -381,7 +381,7 @@ function wav(seconds: number, rate = 8000): Buffer {
   return Buffer.concat([head, data]);
 }
 const storageEnv = () => ({ ...BASE_ENV, SUPABASE_URL: storageUrl, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" });
-const leftoverTempDirs = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("mccia-groq-"));
+const leftoverTempDirs = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("erpone-groq-"));
 
 describe("POST /uploads/storage-token", () => {
   it("says so when storage is not set up", async () => {
@@ -443,7 +443,7 @@ describe("POST /transcribe", () => {
     expect(form.get("response_format")).toBe("verbose_json");
     expect(form.get("timestamp_granularities[]")).toBe("segment");
     expect(form.get("temperature")).toBe("0");
-    expect(form.get("prompt")).toBe("This is an MCCIA meeting. Preserve Hindi and Marathi in Devanagari and English words in English. Transcribe faithfully; do not translate or summarize.");
+    expect(form.get("prompt")).toBe("This is a business meeting. Preserve Hindi and Marathi in Devanagari and English words in English. Transcribe faithfully; do not translate or summarize.");
     const file = form.get("file") as File;
     expect(file.name).toBe("chunk-000.mp3");
     expect(file.type).toBe("audio/mpeg");

@@ -18,7 +18,7 @@ export function HistoricalFiles({ files }: { files: FileReference[] }) {
       </p>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Ticket</th><th>ID there</th><th>Requester there</th><th>File named there</th><th>In the hub</th></tr></thead>
+          <thead><tr><th>Ticket</th><th>ID there</th><th>Requester there</th><th>File named there</th><th>In ERPOne</th></tr></thead>
           <tbody>
             {files.map((f) => (
               <tr key={`${f.requestId}-${f.name}`} data-testid="hist-file-row" data-legacy-id={f.legacyId}>
