@@ -36,21 +36,23 @@ const INSIGHTS: Permission[] = ["insights.crm", "insights.orders", "insights.pla
 const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing", "orders.payments", "orders.cancel"];
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
+// Every role may open the Payment Desk; inside it, the person's organisation role decides (tests/payadv-*.db.test.ts).
+const PAYDESK: Permission[] = ["payadv.access"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
-  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
-  Viewer: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK],
+  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK],
+  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...PAYDESK],
+  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK],
+  Viewer: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK],
   // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
-  Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm"],
-  HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view"],
-  "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve"],
-  "Training coordinator": ["crm.view", "crm.edit", "customers.view"],
+  Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...PAYDESK],
+  HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK],
+  "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK],
+  "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -145,6 +147,13 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "venues/bookings/export:GET": p("venues.view"),
   // Who may see a document depends on its kind (filled in with real files below).
   "files/[id]:GET": [],
+  // Payment Desk: ERP1 only decides who may open the module. What a person may do inside an organisation is
+  // checked per organisation (tests/payadv-*.db.test.ts). Someone with no organisation gets 404, never data.
+  "payment-desk/staff/search:GET": p("payadv.access"),
+  "payment-desk/vendors/search:GET": p("payadv.access"),
+  "payment-desk/vendors/[id]/bank-accounts:GET": p("payadv.access"),
+  "payment-desk/staff/import-template:GET": p("payadv.access"),
+  "payment-desk/vendors/import-template:GET": p("payadv.access"),
 };
 const ROUTE_EXEMPT: Record<string, string> = {
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
