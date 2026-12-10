@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Audio Translation's browser files are the original app copied as they are (including its built bundle).
+    "public/audio-translation-app/**",
   ]),
 ]);
 

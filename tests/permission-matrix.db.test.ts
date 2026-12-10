@@ -36,15 +36,18 @@ const INSIGHTS: Permission[] = ["insights.crm", "insights.orders", "insights.pla
 const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing", "orders.payments", "orders.cancel"];
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
+// Audio Translation (the meeting-documentation tool) is open to every default role, so every role
+// has this one permission. An admin can untick it per role under Settings > Roles.
+const AUDIO: Permission = "audio.use";
 const ROLE_TABLE: Record<string, Permission[]> = {
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
-  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
-  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs", AUDIO],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", AUDIO],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", AUDIO],
+  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", AUDIO],
+  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", AUDIO],
+  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", AUDIO],
+  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs", AUDIO],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -125,6 +128,13 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),
+  "audio-translation/health:GET": p("audio.use"),
+  "audio-translation/uploads/storage-token:POST": p("audio.use"),
+  "audio-translation/transcribe:POST": p("audio.use"),
+  "audio-translation/import/fireflies:POST": p("audio.use"),
+  "audio-translation/generate:POST": p("audio.use"),
+  "audio-translation/document/followup:POST": p("audio.use"),
+  "audio-translation/pdf:POST": p("audio.use"),
   // Who may see a document depends on its kind (filled in with real files below).
   "files/[id]:GET": [],
 };
