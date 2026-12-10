@@ -11,8 +11,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, SESSION_COOKIE, verifySessionToken } from "@/lib/auth/demo-gate";
 import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
 
-/** Pages and endpoints that work before signing in. */
-const OPEN = ["/sign-in", "/api/auth", "/floor"];
+/**
+ * Pages and endpoints that work before signing in. /api/hr/integrations/events is HR Studio's endpoint for attendance and signature devices:
+ * it has no ERP cookie and the original protects it with its own scoped, revocable keys.
+ */
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/api/hr/integrations/events"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

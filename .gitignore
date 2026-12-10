@@ -44,3 +44,6 @@ next-env.d.ts
 
 # database backups (may contain customer data)
 backups/
+
+# HR Studio local SQLite database (DATABASE_PATH)
+/var/
