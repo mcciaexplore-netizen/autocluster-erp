@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { Building2, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, Building2, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -22,6 +22,7 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: [] },
   // HR Studio (copied from the MCCIA HR Studio): everyone signed in to ERP1 can open it; what they see inside is their HR Studio access (owner, HR or employee).
   { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: [] },
+  { href: "/audio-translation", label: "Audio Translation", short: "Audio", icon: AudioLines, perms: ["audio.use"] },
   { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage"] },
 ];
 

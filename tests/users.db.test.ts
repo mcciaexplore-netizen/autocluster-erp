@@ -35,7 +35,7 @@ describe.skipIf(skip)("users and sign-in (database)", () => {
     const ids = await ensureDefaultRoles(db);
     expect(Object.keys(ids).sort()).toEqual(DEFAULT_ROLES.map((r) => r.name).sort());
     const op = await db.select().from(s.rolePermissions).where(eq(s.rolePermissions.roleId, ids.Operator));
-    expect(op.map((p) => p.permission).sort()).toEqual(["inventory.use_own_jobs", "payadv.access", "planning.operate", "planning.view"]);
+    expect(op.map((p) => p.permission).sort()).toEqual(["audio.use", "inventory.use_own_jobs", "payadv.access", "planning.operate", "planning.view"]);
   });
 
   it("an existing team member can be given sign-in; the password is stored only as a hash", async () => {

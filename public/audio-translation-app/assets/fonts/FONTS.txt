@@ -1,0 +1,10 @@
+Fonts used by Audio Translation
+
+Outfit (text) and DM Serif Display (page titles)
+  The same font files ERP1 itself serves to every page (via next/font), copied here so this screen,
+  which runs in its own frame, uses exactly the same fonts and loads nothing from outside.
+  Licence: SIL Open Font License 1.1.
+
+Hind (Hindi and Marathi letters, Devanagari)
+  Used for the Devanagari text, which Outfit and DM Serif Display have no letters for.
+  Licence: SIL Open Font License 1.1 (see OFL.txt).

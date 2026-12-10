@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Audio Translation turns Hindi, English, Marathi, and mixed-language recordings into trustworthy Chamber documents." />
+    <title>Audio Translation — Meeting documentation</title>
+    <link rel="stylesheet" href="/audio-translation-app/theme.css?v=2" />
+    <link rel="stylesheet" href="/audio-translation-app/styles.css?v=8" />
+  </head>
+  <body>
+    <a class="skip-link" href="#workflow">Skip to document workflow</a>
+
+    <main>
+      <header class="page-header">
+        <div class="page-title">
+          <h1 id="hero-title">Audio Translation</h1>
+          <p>Turn committee meetings, member discussions, workshops, policy interactions, and field visits into dependable documents.</p>
+          <div class="language-row" aria-label="Supported languages">
+            <span>हिंदी</span><span>English</span><span>मराठी</span>
+          </div>
+        </div>
+        <div class="page-actions">
+          <div class="status" id="api-status"><span class="status-dot"></span><span>Checking setup…</span></div>
+          <button class="history-button" id="open-history" type="button">History</button>
+        </div>
+      </header>
+
+      <dl class="hero-facts" aria-label="At a glance">
+        <div><dt>3</dt><dd>languages, mixed naturally</dd></div>
+        <div><dt>90+</dt><dd>minute recordings, processed in chunks</dd></div>
+        <div><dt>PDF</dt><dd>ready to share and circulate</dd></div>
+      </dl>
+
+      <section class="workspace" id="workflow" aria-label="Document workflow">
+        <nav class="steps" aria-label="Progress">
+          <button class="step active" data-step="1"><span>01</span> Intake</button>
+          <button class="step" data-step="2" disabled><span>02</span> Review</button>
+          <button class="step" data-step="3" disabled><span>03</span> Document</button>
+        </nav>
+
+        <div class="panel active" id="step-1">
+          <div class="panel-heading">
+            <div><span class="kicker">STEP 01</span><h2>What should I create?</h2></div>
+            <p>Choose the MCCIA output, then add your recording. Groq Whisper handles long multilingual audio in secure chunks.</p>
+          </div>
+
+          <div class="section-label"><span>01</span><strong>Choose the output</strong><small>Select the document you need after the meeting.</small></div>
+          <div class="document-types" role="radiogroup" aria-label="Document type">
+            <label class="type-card selected"><input type="radio" name="document-type" value="minutes" checked /><span class="type-icon">M</span><strong>MCCIA minutes</strong><small>Committee, decisions, owners & deadlines</small></label>
+            <label class="type-card"><input type="radio" name="document-type" value="report" /><span class="type-icon">R</span><strong>MCCIA report</strong><small>Policy, event, visit & stakeholder reports</small></label>
+            <label class="type-card"><input type="radio" name="document-type" value="summary" /><span class="type-icon">S</span><strong>Leadership brief</strong><small>A faithful brief for members and leadership</small></label>
+            <label class="type-card"><input type="radio" name="document-type" value="template" /><span class="type-icon">T</span><strong>Fill a template</strong><small>Keep your structure and formatting</small></label>
+          </div>
+
+          <div class="form-grid">
+            <label class="field"><span>Document language</span><select id="output-language"><option>English</option><option>Hindi</option><option>Marathi</option></select></label>
+            <label class="field"><span>Extra instructions <em>optional</em></span><input id="custom-instructions" type="text" placeholder="e.g. Highlight committee actions and member follow-ups" maxlength="4000" /></label>
+          </div>
+
+          <div class="template-area hidden" id="template-area">
+            <label class="field"><span>Paste your template</span><textarea id="template" rows="8" placeholder="Paste headings, tables, and placeholders here…"></textarea></label>
+            <fieldset class="blank-policy"><legend>If a section was not discussed</legend><label><input type="radio" name="blank-policy" value="not-discussed" checked /> Write “Not discussed in recording”</label><label><input type="radio" name="blank-policy" value="blank" /> Leave it blank</label></fieldset>
+          </div>
+
+          <div class="section-label source-label"><span>02</span><strong>Add the meeting source</strong><small>Record now, upload a file, or bring in a Fireflies meeting.</small></div>
+          <section class="recorder" aria-label="Record audio">
+            <div class="recorder-copy">
+              <span class="recorder-icon" aria-hidden="true"></span>
+              <div><strong>Record in this browser</strong><span>Capture a committee meeting, workshop, interaction, or field note.</span></div>
+            </div>
+            <div class="recorder-controls">
+              <span class="recording-time" id="recording-time" aria-live="polite">00:00</span>
+              <button class="record-button" id="record-button" type="button"><i></i><span>Start recording</span></button>
+              <button class="stop-button hidden" id="stop-button" type="button"><span></span>Stop</button>
+            </div>
+            <div class="recording-result hidden" id="recording-result">
+              <audio id="recording-preview" controls preload="metadata"></audio>
+              <button class="discard-button" id="discard-recording" type="button">Discard recording</button>
+            </div>
+          </section>
+
+          <div class="or-divider"><span>or upload audio / video</span></div>
+
+          <label class="upload-zone" id="upload-zone">
+            <input id="audio-file" type="file" accept="audio/*,video/*,.mp3,.mpeg,.mpga,.m4a,.wav,.webm,.ogg,.flac,.aac,.aiff,.opus,.mp4,.mov,.mkv" />
+            <span class="upload-glyph" aria-hidden="true">↑</span>
+            <strong id="upload-title">Drop an audio or video recording here</strong>
+            <span id="upload-detail">Choose MP3, M4A, WAV, WebM, OGG, FLAC, MP4, MOV, or MKV</span>
+          </label>
+
+          <div class="or-divider"><span>or import from Fireflies</span></div>
+          <section class="fireflies-import" aria-label="Import a Fireflies meeting transcript">
+            <label class="field"><span>Fireflies meeting link</span><input id="fireflies-url" type="url" placeholder="https://app.fireflies.ai/view/Meeting-Title::meeting-id" /></label>
+            <button class="secondary" id="fireflies-import-button" type="button">Import transcript <span>→</span></button>
+            <small id="fireflies-help">Uses the transcript and speaker names already available in Fireflies.</small>
+          </section>
+
+          <div class="actions"><label class="switch"><input id="skip-review" type="checkbox" /><span></span> “Just do it” — skip transcript review</label><button class="primary" id="transcribe-button" disabled>Transcribe recording <span>→</span></button></div>
+        </div>
+
+        <div class="panel" id="step-2">
+          <div class="panel-heading">
+            <div><span class="kicker">STEP 02</span><h2>Quick transcript check</h2></div>
+            <p>Correct names, speakers, or terms here. Everything in the document will be grounded in this transcript.</p>
+          </div>
+          <div class="metadata" id="metadata"></div>
+          <label class="field transcript-field"><span>Timestamped transcript</span><textarea id="transcript" spellcheck="false"></textarea></label>
+          <div class="speaker-map" id="speaker-map"></div>
+          <section class="transcript-export" aria-labelledby="transcript-export-title">
+            <div>
+              <span class="kicker">TRANSCRIPT FILE</span>
+              <h3 id="transcript-export-title">Download the script as-is</h3>
+              <p>Exports this timestamped transcript exactly as shown—no minutes, report, summary, or AI rewriting.</p>
+            </div>
+            <div class="transcript-export-actions">
+              <button class="secondary" id="download-transcript-doc" type="button">Download Word <span>.doc</span></button>
+              <button class="primary" id="download-transcript-pdf" type="button">Download PDF <span>↓</span></button>
+            </div>
+          </section>
+          <div class="actions right"><button class="secondary" data-back="1">← Back</button><button class="primary" id="generate-button">Generate document <span>→</span></button></div>
+        </div>
+
+        <div class="panel" id="step-3">
+          <div class="panel-heading document-heading">
+            <div><span class="kicker">STEP 03</span><h2>Your document is ready</h2></div>
+            <p>Review the result, create another version, or download a circulation-ready file.</p>
+          </div>
+          <div class="document-toolbar">
+            <div class="document-provenance"><span class="variant-label" id="variant-label">Original document</span><span id="document-model"></span></div>
+            <div><button class="text-button hidden" id="restore-original">View original</button><button class="text-button" id="copy-button">Copy</button><button class="text-button" id="download-button">Download .md</button><button class="text-button strong" id="download-pdf-button">Download PDF</button></div>
+          </div>
+          <article class="document-output" id="document-output"></article>
+          <section class="document-tools" aria-labelledby="document-tools-title">
+            <div class="tools-heading"><div><span class="kicker">DOCUMENT TOOLS</span><h3 id="document-tools-title">Make the next version</h3></div><p>The original stays saved while you prepare a translated copy, leadership brief, or attendee email.</p></div>
+            <div class="tool-grid">
+              <button class="tool-card" data-followup="translate"><span class="tool-mark">अ</span><span><strong>Translate document</strong><small>Hindi, Marathi, or English</small></span><i>→</i></button>
+              <button class="tool-card" data-followup="executive"><span class="tool-mark">1P</span><span><strong>Executive version</strong><small>A concise one-page leadership brief</small></span><i>→</i></button>
+              <button class="tool-card" data-followup="email"><span class="tool-mark">@</span><span><strong>Email to attendees</strong><small>Subject, decisions, and action items</small></span><i>→</i></button>
+            </div>
+            <div class="translation-options hidden" id="translation-options">
+              <label class="field"><span>Translate the complete document into</span><select id="translation-language"><option>Hindi</option><option>Marathi</option><option>English</option></select></label>
+              <button class="primary" id="translate-confirm">Create translated copy <span>→</span></button>
+            </div>
+          </section>
+          <div class="actions"><button class="secondary" id="new-recording">＋ New recording</button></div>
+        </div>
+
+        <div class="busy-overlay hidden" id="busy" role="status" aria-live="polite"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><strong id="busy-title">Listening carefully…</strong><span id="busy-detail">Keeping Hindi, English, and Marathi exactly as spoken.</span></div>
+      </section>
+
+      <footer class="site-footer"><p>Recordings and transcripts are processed only to create the requested document.</p></footer>
+    </main>
+
+    <div class="modal-overlay hidden" id="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+      <div class="modal modal-wide">
+        <button class="modal-close" id="history-modal-close" type="button" aria-label="Close">×</button>
+        <h2 class="modal-title" id="history-modal-title">Saved documents</h2>
+        <p class="modal-subtitle">Documents you generate are saved here automatically, on this device.</p>
+        <div class="history-list" id="history-list"></div>
+        <p class="history-empty hidden" id="history-empty">No saved documents yet. Generate one and it will appear here.</p>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="alert"></div>
+    <script src="/audio-translation-app/app.bundle.js?v=25" defer></script>
+  </body>
+</html>
