@@ -108,6 +108,25 @@ export function postgresConnection(env: NodeJS.ProcessEnv = process.env) {
       "DATABASE_URL must be a valid PostgreSQL connection string.",
     );
   }
+  // ERPOne: on a developer's own computer HR Studio may use the same local PostgreSQL as the ERP, so its hrstudio schema is tried
+  // locally before it goes to Neon: only under `next dev` or with HRSTUDIO_LOCAL_DB=1 (the set-up script), never in production.
+  // No TLS there; the user name defaults to the computer's.
+  const localAllowed = env.NODE_ENV !== "production" && (env.NODE_ENV === "development" || env.HRSTUDIO_LOCAL_DB === "1");
+  if (localAllowed && /^(localhost|127\.0\.0\.1)$/.test(url.hostname) && database && !url.hash)
+    return {
+      host: url.hostname,
+      port: Number(url.port || 5432),
+      username: username || env.USER || "postgres",
+      password,
+      database,
+      ssl: false as const,
+      prepare: false,
+      max: 1,
+      connect_timeout: 15,
+      idle_timeout: 20,
+      max_lifetime: 300,
+      onnotice: () => {},
+    };
   if (
     !["postgres:", "postgresql:"].includes(url.protocol) ||
     !username ||

@@ -4,6 +4,7 @@
  * To wipe and reload, use: npm run db:reset
  */
 import { setUpDemoUsers } from "../db/demo-users";
+import { loadModuleDemos } from "./demo-modules";
 import { createAuth } from "../lib/auth/better-auth";
 import { isDemoMode, NOT_DEMO_MESSAGE } from "../lib/auth/demo-mode";
 import { isConnectionDrop } from "../db/client";
@@ -45,6 +46,8 @@ async function main() {
     }
     console.log("Adding the demo users...");
     await setUpDemoUsers(db, createAuth(db), { now: new Date(), log: (m) => console.log(m) });
+    console.log("Adding the Payment Desk and HR Studio demos...");
+    await loadModuleDemos(db, process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || "", (m) => console.log(m));
     const up = await uploadStagedFiles((m) => console.log(m));
     if (!up.skipped) console.log(`Uploaded ${up.uploaded} sample PDF(s).${up.failed.length ? ` ${up.failed.length} could not be uploaded.` : ""}`);
     console.log("Done.");

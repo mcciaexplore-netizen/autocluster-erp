@@ -23,7 +23,7 @@ test("Cloud config uses a private verified TLS connection and disables prepared 
   assert.equal(config.password, "p@ss:word");
   assert.equal(config.port, 6543);
   assert.equal(config.prepare, false);
-  assert.equal(config.ssl.rejectUnauthorized, true);
+  assert.equal((config.ssl as { rejectUnauthorized: boolean }).rejectUnauthorized, true);
   assert.equal(config.max, 1);
   assert.equal(
     postgresSQL(
