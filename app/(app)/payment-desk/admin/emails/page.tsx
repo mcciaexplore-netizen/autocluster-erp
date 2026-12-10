@@ -9,7 +9,7 @@ import { getEmailsPage } from "@/lib/payadv/data/emails";
 /**
  * A dev / testing aid added by the lead (not in the original Payment Advice app): the emails the Payment Desk
  * would have sent, kept as audit rows while EMAIL_MODE is not "live", so a tester can read them and open the
- * emailed links without a mail server. Needs the "see the audit log" permission; shows only this organisation's emails.
+ * emailed links without a mail server. Needs the organisation settings permission; shows only this organisation's emails.
  */
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */

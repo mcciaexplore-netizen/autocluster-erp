@@ -5,7 +5,7 @@
  * tester can read what would have gone out and open its links (the emailed authority link, the edit link).
  * Failed live sends (EMAIL_SEND_FAILED) are listed too.
  *
- * Needs the organisation permission "org.audit", and only ever reads rows of the person's own organisation:
+ * Needs the organisation permission "org.settings", and only ever reads rows of the person's own organisation:
  * an id from the address bar that belongs to another organisation simply shows nothing.
  */
 import "server-only";
@@ -52,7 +52,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The recent previewed and failed emails of this organisation, newest first, and (when `openId` names one of them) one email to read. */
 export async function getEmailsPage(openId?: string | null) {
   await connection();
-  const ctx = await needPa("org.audit");
+  const ctx = await needPa("org.settings");
   const orgId = ctx.org.id;
 
   // One text field of the row's JSON details (the keys are fixed words of this file, never user input).

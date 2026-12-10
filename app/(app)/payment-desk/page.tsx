@@ -62,18 +62,18 @@ async function Body() {
   return (
     <section>
       <div className="mb-5 text-center">
-        <h2 className="font-heading text-2xl text-primary">What would you like to submit?</h2>
+        <h2 className="text-xl font-semibold text-primary">What would you like to submit?</h2>
         <p className="mt-1 text-sm text-muted-foreground">Choose the document that matches your payment request.</p>
       </div>
       {cards.length ? (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {cards.map((t) => {
             const c = CARDS[t.type];
             return (
               <li key={t.type} className="flex">
                 <Link href={c.href} className={cn("group flex w-full flex-col rounded-xl border bg-card p-4 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 active:scale-[0.99]", c.border)}>
                   <span className={cn("mb-3 block h-1.5 w-12 rounded-full transition-all duration-200 group-hover:w-16", c.bar)} />
-                  <h3 className="truncate font-heading text-lg text-primary">{t.label}</h3>
+                  <h3 className="truncate text-lg font-semibold text-primary">{t.label}</h3>
                   <p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground" title={c.description}>{c.description}</p>
                   <span className="mt-auto pt-3 text-sm font-medium text-primary">Open form →</span>
                 </Link>
