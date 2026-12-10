@@ -1,0 +1,432 @@
+/*
+ * Approval System theme for ERP. PLAIN CSS only (no Tailwind directives, no @theme, no @apply): the App Hub's design tokens and the hub-only
+ * classes the Approval System's screens use, written out by hand and scoped to .apr-root, so ERP's own look is untouched everywhere else.
+ * The module layout wraps everything in <div className="apr-root ..."> and imports this file and approvals.css.
+ *
+ * Order of this file, which mirrors how the hub's globals.css was layered (so a Tailwind utility still beats a component class, exactly as there):
+ *   1. the hub's tokens as variables on .apr-root (the hub's `:root` block and the values of its `@theme inline`)
+ *   2. @layer base        what the hub's base layer gave the page (heading colour, outlines, the page fade)
+ *   3. @layer components  the hub's component classes: .btn*, .input, .badge*, .alert*, .table-wrap, .glass, .skeleton, .icon-tile ...
+ *   4. unlayered          the hub's unlayered rules (headings, motion, phone and touch rules), which beat utilities as they do in the hub
+ *   5. @layer utilities   the utilities that exist only in the hub's theme (text-ink, bg-alt, rounded-pill, shadow-card ...) and the ones that collide
+ *                         with ERP's shadcn names (text-muted, text-primary, bg-card, border-line, rounded-sm/md/lg ...), generated for every token
+ *                         the screens use, each with its hover/focus/group-hover/sm/lg variants. Specificity .apr-root .x beats ERP's .x.
+ * The hub's dark mode (html.hub-dark) is not carried over: ERP has no hub theme switch.
+ */
+/* The layer order Tailwind itself emits for ERP (so it is the same whichever stylesheet is read first). */
+@layer properties, theme, base, components, utilities;
+
+/* ------------------------------------------------------------------ 1. tokens */
+.apr-root {
+  --c-primary: #2a6b7c;
+  --c-primary-2: #348095;
+  --c-green: #10b981;
+  --c-green-text: #059669;
+  --c-red: #ef4444;
+  --c-purple: #8b5cf6;
+  --c-text: #0f172a;
+  --c-muted: #475569;
+  --c-subtle: #64748b;
+  --c-alt: #f8fafc;
+  --c-row-hover: #f0f5f6;
+  --c-row-open: #f4f8f8;
+  --c-amber-tint: #fef3c7;
+  --c-amber-text: #b45309;
+  --c-on-solid: #ffffff;
+  --c-green-solid: #047857;
+  --c-green-solid-hover: #065f46;
+  --c-red-solid: #dc2626;
+  --c-red-solid-hover: #b91c1c;
+  --c-dark: #060913;
+  --c-white: #ffffff;
+  --c-card: rgba(255, 255, 255, 0.7);
+  --c-card-hover: rgba(255, 255, 255, 0.95);
+  --c-border: rgba(226, 232, 240, 0.85);
+  --c-border-hover: rgba(42, 107, 124, 0.3);
+  --c-blue-tint: rgba(42, 107, 124, 0.08);
+  --c-blue-tint-border: rgba(42, 107, 124, 0.16);
+  --c-nav-active: #dbebf0;
+  --c-green-tint: rgba(16, 185, 129, 0.07);
+  --c-green-tint-border: rgba(16, 185, 129, 0.14);
+  --c-red-tint: rgba(239, 68, 68, 0.07);
+  --c-red-tint-border: rgba(239, 68, 68, 0.16);
+  --c-purple-tint: rgba(139, 92, 246, 0.07);
+  --c-purple-tint-border: rgba(139, 92, 246, 0.16);
+  --c-overlay: rgba(15, 23, 42, 0.4);
+  --c-canvas: #ffffff;
+  --grad-primary: linear-gradient(135deg, #2a6b7c 0%, #348095 100%);
+  --grad-page: #ffffff;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* the hub's own values for the four names ERP's shadcn theme also defines (background, foreground, border, ring) */
+  --apr-background: oklch(1 0 0);
+  --apr-foreground: oklch(0.145 0 0);
+  --apr-border: oklch(0.922 0 0);
+  --apr-ring: oklch(0.708 0 0);
+
+  /* the hub's radii (ERP's differ: sm/md/lg are rewritten below; xl and up use the same formulas, so only --radius itself is set) */
+  --radius: 0.625rem;
+  --radius-sm: 6px;
+  --radius-btn: 10px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 99px;
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --shadow-card: 0 6px 24px rgba(15, 23, 42, 0.08);
+  --shadow-card-hover: 0 14px 34px rgba(15, 23, 42, 0.13);
+  --shadow-btn: 0 4px 14px rgba(42, 107, 124, 0.22);
+  --shadow-btn-hover: 0 8px 22px rgba(42, 107, 124, 0.3);
+  --shadow-ring: 0 0 0 3px rgba(42, 107, 124, 0.14);
+
+  --animate-rise: apr-rise 0.6s var(--ease) both;
+  --animate-shimmer: apr-shimmer 1.4s linear infinite;
+  --animate-pop: apr-pop 0.25s var(--ease) both;
+
+  /* what the hub's <body> gave the page */
+  color: var(--c-text);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes apr-rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes apr-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes apr-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+/* ------------------------------------------------------------------ 2. base */
+@layer base {
+  /* ERP's base layer paints headings navy; the hub's headings take the page's text colour. */
+  .apr-root h1, .apr-root h2, .apr-root h3, .apr-root h4 { color: inherit; }
+  /* The hub's `* { border-border outline-ring/50 }`: its own greys, not ERP's blue ring, and the browser's own focus outline (ERP draws a 3px blue one). */
+  .apr-root *, .apr-root ::before, .apr-root ::after { border-color: var(--apr-border); outline-color: color-mix(in oklab, var(--apr-ring) 50%, transparent); }
+  .apr-root :focus-visible { outline: auto 1px color-mix(in oklab, var(--apr-ring) 50%, transparent); outline-offset: 0; }
+  /* Every page fades in when it opens: the layout marks where its pages go (.page-slot). Opacity only. */
+  .apr-root .page-slot > * { animation: apr-page-fade 0.2s ease backwards; }
+}
+@keyframes apr-page-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ------------------------------------------------------------------ 3. components (the hub's @layer components) */
+@layer components {
+  .apr-root .glass {
+    background: var(--c-white);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    transition: all 0.3s var(--ease);
+  }
+  .apr-root .glass-hover:hover {
+    transform: translateY(-4px);
+    border-color: var(--c-border-hover);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  /* An application card's coloured corner and its icon: six pastel palettes, picked from the application so it always keeps its own. */
+  .apr-root .tile-0 { --tile-a: #a98be8; --tile-b: #dccdf7; --tile-ink: #8b5cf6; }
+  .apr-root .tile-1 { --tile-a: #7fd3ac; --tile-b: #d2f4e2; --tile-ink: #2f9c72; }
+  .apr-root .tile-2 { --tile-a: #67aee0; --tile-b: #bfe0f6; --tile-ink: #348ccf; }
+  .apr-root .tile-3 { --tile-a: #e4806a; --tile-b: #f3bdb0; --tile-ink: #d4533a; }
+  .apr-root .tile-4 { --tile-a: #98a3ee; --tile-b: #d0d6f9; --tile-ink: #5f6bdc; }
+  .apr-root .tile-5 { --tile-a: #e4b562; --tile-b: #f6deb0; --tile-ink: #c9922a; }
+  .apr-root .label-xs {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--c-subtle);
+  }
+  .apr-root .big-number {
+    font-family: inherit; font-weight: 800;
+    font-size: clamp(2.2rem, 4vw, 2.8rem); color: var(--c-primary); line-height: 1.1;
+  }
+  .apr-root .big-number-green { color: var(--c-green-text); }
+
+  .apr-root .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    padding: 0.75rem 1.5rem; font-size: 0.85rem; font-weight: 600;
+    border-radius: var(--radius-btn); cursor: pointer;
+    /* The press (and the lift) is quick, 100ms; colours and shadows ease in as before. */
+    transition: all 0.3s var(--ease), transform 0.1s ease-out; border: 1px solid transparent;
+  }
+  .apr-root .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important; }
+  .apr-root .btn-sm { padding: 0.45rem 0.9rem; font-size: 0.78rem; }
+  /* Buttons look raised: a top-to-bottom gradient, a light edge on top and a soft shadow under them; they lift on hover and press in on click. */
+  .apr-root .btn-primary {
+    background: linear-gradient(180deg, #3a8ba0 0%, #2a6b7c 55%, #235c6b 100%); color: #ffffff;
+    border-color: #215867; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(42, 107, 124, 0.3);
+  }
+  .apr-root .btn-primary:hover:not(:disabled) { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(42, 107, 124, 0.38); }
+  .apr-root .btn-ghost {
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); border-color: var(--c-border);
+    color: var(--c-muted); box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+  .apr-root .btn-ghost:hover:not(:disabled) { border-color: var(--c-primary); color: var(--c-primary); transform: translateY(-2px); box-shadow: inset 0 1px 0 #fff, 0 6px 14px rgba(15, 23, 42, 0.12); }
+  .apr-root .btn-danger {
+    background: linear-gradient(180deg, #fff5f5 0%, #fde2e2 100%); border-color: var(--c-red-tint-border); color: var(--c-red);
+    box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(239, 68, 68, 0.12);
+  }
+  .apr-root .btn-danger:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--c-red); box-shadow: inset 0 1px 0 #fff, 0 6px 14px rgba(239, 68, 68, 0.2); }
+  .apr-root .btn:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+
+  .apr-root .input {
+    width: 100%; background: var(--c-white); border: 1px solid var(--c-border);
+    border-radius: var(--radius-md); padding: 0.65rem 0.9rem; font-size: 0.9rem;
+    color: var(--c-text); transition: all 0.2s var(--ease); outline: none;
+  }
+  .apr-root .input:focus { border-color: var(--c-primary); box-shadow: var(--shadow-ring); }
+
+  .apr-root .badge {
+    display: inline-flex; align-items: center; gap: 0.3rem; border-radius: var(--radius-pill);
+    padding: 0.2rem 0.65rem; font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; border: 1px solid var(--c-blue-tint-border);
+    background: var(--c-blue-tint); color: var(--c-primary);
+  }
+  .apr-root .badge-green { background: var(--c-green-tint); border-color: var(--c-green-tint-border); color: var(--c-green-text); }
+  .apr-root .badge-red { background: var(--c-red-tint); border-color: var(--c-red-tint-border); color: var(--c-red); }
+  .apr-root .badge-purple { background: var(--c-purple-tint); border-color: var(--c-purple-tint-border); color: var(--c-purple); }
+  .apr-root .badge-neutral { background: var(--c-alt); border-color: var(--c-border); color: var(--c-subtle); }
+
+  .apr-root .chip {
+    background: var(--c-white); border: 1px solid var(--c-border); border-radius: var(--radius-sm);
+    padding: 0.25rem 0.6rem; font-size: 0.72rem; transition: all 0.2s var(--ease);
+  }
+  .apr-root .chip:hover { background: var(--c-blue-tint); border-color: var(--c-blue-tint-border); }
+
+  .apr-root .table-wrap {
+    background: var(--c-card); border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg); overflow-x: auto;
+  }
+  .apr-root .table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .apr-root .table-wrap th {
+    background: var(--c-alt); color: var(--c-subtle); text-align: left; padding: 0.7rem 1rem;
+    font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap;
+  }
+  .apr-root .table-wrap td { padding: 0.7rem 1rem; border-top: 1px solid var(--c-border); }
+  .apr-root .table-wrap tbody tr:hover { background: rgba(42, 107, 124, 0.04); }
+
+  .apr-root .icon-tile {
+    width: 44px; height: 44px; border-radius: var(--radius-btn); display: grid; place-items: center;
+    background: var(--c-blue-tint); border: 1px solid var(--c-blue-tint-border); color: var(--c-primary);
+    transition: transform 0.3s var(--ease); flex: none;
+  }
+  .apr-root .group:hover .icon-tile { transform: scale(1.1) rotate(5deg); }
+
+  .apr-root .alert {
+    display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.9rem 1.1rem;
+    border-radius: var(--radius-md); font-size: 0.88rem;
+    background: var(--c-blue-tint); border: 1px solid var(--c-blue-tint-border); color: var(--c-primary);
+  }
+  .apr-root .alert-green { background: var(--c-green-tint); border-color: var(--c-green-tint-border); color: var(--c-green-text); }
+  .apr-root .alert-red { background: var(--c-red-tint); border-color: var(--c-red-tint-border); color: var(--c-red); }
+
+  .apr-root .skeleton {
+    border-radius: var(--radius-md);
+    background: linear-gradient(90deg, var(--c-alt) 25%, var(--c-border) 37%, var(--c-alt) 63%);
+    background-size: 400% 100%; animation: var(--animate-shimmer);
+  }
+}
+
+/* ------------------------------------------------------------------ 4. unlayered (these beat utilities, as in the hub) */
+/* Headings: the hub's unlayered h1-h4 rule (it uses the page font, so the family is inherited). */
+.apr-root h1, .apr-root h2, .apr-root h3, .apr-root h4 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.apr-root h1 { letter-spacing: -0.03em; font-weight: 800; }
+
+/* Switched off for people who asked for less motion (the hub's rule, scoped). */
+@media (prefers-reduced-motion: reduce) {
+  .apr-root *, .apr-root *::before, .apr-root *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Motion (CSS only). "backwards", not "forwards": a transform left on the page after the animation would make it the box that fixed dialogs are placed in. */
+@keyframes apr-page-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.apr-root .page-enter { animation: apr-page-enter 0.25s ease-out backwards; }
+
+.apr-root .card-lift { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.apr-root .card-lift:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1); }
+
+.apr-root .btn-press { transition: transform 0.1s ease; }
+.apr-root .btn-press:active { transform: scale(0.97); }
+
+/* Toasts rise in from the bottom right and sink away when dismissed. */
+@keyframes apr-toast-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes apr-toast-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(20px); }
+}
+.apr-root .toast-in { animation: apr-toast-in 0.25s ease-out both; }
+.apr-root .toast-out { animation: apr-toast-out 0.2s ease-in both; }
+
+/* Dialogs: the backdrop fades, the box rises a little and fades in; the reverse when closed by the person. */
+@keyframes apr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes apr-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes apr-dialog-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes apr-dialog-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(8px); }
+}
+.apr-root .backdrop-in { animation: apr-fade-in 0.2s ease-out both; }
+.apr-root .backdrop-out { animation: apr-fade-out 0.2s ease-in both; }
+.apr-root .dialog-in { animation: apr-dialog-in 0.2s ease-out both; }
+.apr-root .dialog-out { animation: apr-dialog-out 0.2s ease-in both; }
+
+/* The sidebar's marker for the page open slides between lines (host/SlidingIndicator.tsx). Until it is measured, the line's own left border shows it. */
+.apr-root .nav-indicator { transition: transform 0.2s ease-out, height 0.2s ease-out, opacity 0.15s ease-out; }
+.apr-root nav[data-indicator-ready] a[aria-current="page"] { border-left-color: transparent; }
+
+/* Phones and touch screens: iPhones zoom into any text box under 16px, so on small screens every box uses 16px; on touch screens a button is at least 44px tall. */
+@media (max-width: 640px) {
+  .apr-root .input, .apr-root input, .apr-root select, .apr-root textarea { font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .apr-root .btn, .apr-root .btn-sm { min-height: 44px; }
+}
+
+/* ------------------------------------------------------------------ 5. utilities that exist only in the hub's theme, or collide with ERP's names */
+@layer utilities {
+  .apr-root .\!bg-red-tint { background-color: var(--c-red-tint) !important; }
+  .apr-root .\!border-red-tint-line { border-color: var(--c-red-tint-border) !important; }
+  .apr-root .\!rounded-md { border-radius: 10px !important; }
+  .apr-root .\!text-brand-red { color: var(--c-red) !important; }
+  .apr-root .animate-pop { animation: var(--animate-pop); }
+  .apr-root .animate-rise { animation: var(--animate-rise); }
+  .apr-root .animate-shimmer { animation: var(--animate-shimmer); }
+  .apr-root .bg-alt { background-color: var(--c-alt); }
+  .apr-root .bg-background { background-color: var(--apr-background); }
+  .apr-root .bg-blue-tint { background-color: var(--c-blue-tint); }
+  .apr-root .bg-blue-tint-line { background-color: var(--c-blue-tint-border); }
+  .apr-root .bg-border { background-color: var(--apr-border); }
+  .apr-root .bg-brand-green { background-color: var(--c-green); }
+  .apr-root .bg-brand-green-text { background-color: var(--c-green-text); }
+  .apr-root .bg-brand-purple { background-color: var(--c-purple); }
+  .apr-root .bg-brand-red { background-color: var(--c-red); }
+  .apr-root .bg-canvas { background-color: var(--c-canvas); }
+  .apr-root .bg-card { background-color: var(--c-card); }
+  .apr-root .bg-card-hover { background-color: var(--c-card-hover); }
+  .apr-root .bg-dark { background-color: var(--c-dark); }
+  .apr-root .bg-foreground { background-color: var(--apr-foreground); }
+  .apr-root .bg-green-tint { background-color: var(--c-green-tint); }
+  .apr-root .bg-green-tint-line { background-color: var(--c-green-tint-border); }
+  .apr-root .bg-ink { background-color: var(--c-text); }
+  .apr-root .bg-line { background-color: var(--c-border); }
+  .apr-root .bg-line-hover { background-color: var(--c-border-hover); }
+  .apr-root .bg-muted { background-color: var(--c-muted); }
+  .apr-root .bg-nav-active { background-color: var(--c-nav-active); }
+  .apr-root .bg-overlay { background-color: var(--c-overlay); }
+  .apr-root .bg-primary { background-color: var(--c-primary); }
+  .apr-root .bg-primary-2 { background-color: var(--c-primary-2); }
+  .apr-root .bg-purple-tint { background-color: var(--c-purple-tint); }
+  .apr-root .bg-purple-tint-line { background-color: var(--c-purple-tint-border); }
+  .apr-root .bg-red-tint { background-color: var(--c-red-tint); }
+  .apr-root .bg-red-tint-line { background-color: var(--c-red-tint-border); }
+  .apr-root .bg-ring { background-color: var(--apr-ring); }
+  .apr-root .bg-subtle { background-color: var(--c-subtle); }
+  .apr-root .border-alt { border-color: var(--c-alt); }
+  .apr-root .border-background { border-color: var(--apr-background); }
+  .apr-root .border-blue-tint { border-color: var(--c-blue-tint); }
+  .apr-root .border-blue-tint-line { border-color: var(--c-blue-tint-border); }
+  .apr-root .border-border { border-color: var(--apr-border); }
+  .apr-root .border-brand-green { border-color: var(--c-green); }
+  .apr-root .border-brand-green-text { border-color: var(--c-green-text); }
+  .apr-root .border-brand-purple { border-color: var(--c-purple); }
+  .apr-root .border-brand-red { border-color: var(--c-red); }
+  .apr-root .border-canvas { border-color: var(--c-canvas); }
+  .apr-root .border-card { border-color: var(--c-card); }
+  .apr-root .border-card-hover { border-color: var(--c-card-hover); }
+  .apr-root .border-dark { border-color: var(--c-dark); }
+  .apr-root .border-foreground { border-color: var(--apr-foreground); }
+  .apr-root .border-green-tint { border-color: var(--c-green-tint); }
+  .apr-root .border-green-tint-line { border-color: var(--c-green-tint-border); }
+  .apr-root .border-ink { border-color: var(--c-text); }
+  .apr-root .border-line { border-color: var(--c-border); }
+  .apr-root .border-line-hover { border-color: var(--c-border-hover); }
+  .apr-root .border-muted { border-color: var(--c-muted); }
+  .apr-root .border-nav-active { border-color: var(--c-nav-active); }
+  .apr-root .border-overlay { border-color: var(--c-overlay); }
+  .apr-root .border-primary { border-color: var(--c-primary); }
+  .apr-root .border-primary-2 { border-color: var(--c-primary-2); }
+  .apr-root .border-purple-tint { border-color: var(--c-purple-tint); }
+  .apr-root .border-purple-tint-line { border-color: var(--c-purple-tint-border); }
+  .apr-root .border-red-tint { border-color: var(--c-red-tint); }
+  .apr-root .border-red-tint-line { border-color: var(--c-red-tint-border); }
+  .apr-root .border-ring { border-color: var(--apr-ring); }
+  .apr-root .border-subtle { border-color: var(--c-subtle); }
+  .apr-root .divide-line > :not(:last-child) { border-color: var(--c-border); }
+  .apr-root .font-heading { font-family: inherit; }
+  .apr-root .rounded-b-btn { border-bottom-right-radius: 10px; border-bottom-left-radius: 10px; }
+  .apr-root .rounded-b-lg { border-bottom-right-radius: 14px; border-bottom-left-radius: 14px; }
+  .apr-root .rounded-b-md { border-bottom-right-radius: 10px; border-bottom-left-radius: 10px; }
+  .apr-root .rounded-b-pill { border-bottom-right-radius: 99px; border-bottom-left-radius: 99px; }
+  .apr-root .rounded-b-sm { border-bottom-right-radius: 6px; border-bottom-left-radius: 6px; }
+  .apr-root .rounded-btn { border-radius: 10px; }
+  .apr-root .rounded-l-btn { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+  .apr-root .rounded-l-lg { border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+  .apr-root .rounded-l-md { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+  .apr-root .rounded-l-pill { border-top-left-radius: 99px; border-bottom-left-radius: 99px; }
+  .apr-root .rounded-l-sm { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+  .apr-root .rounded-lg { border-radius: 14px; }
+  .apr-root .rounded-md { border-radius: 10px; }
+  .apr-root .rounded-pill { border-radius: 99px; }
+  .apr-root .rounded-r-btn { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+  .apr-root .rounded-r-lg { border-top-right-radius: 14px; border-bottom-right-radius: 14px; }
+  .apr-root .rounded-r-md { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+  .apr-root .rounded-r-pill { border-top-right-radius: 99px; border-bottom-right-radius: 99px; }
+  .apr-root .rounded-r-sm { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+  .apr-root .rounded-sm { border-radius: 6px; }
+  .apr-root .rounded-t-btn { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+  .apr-root .rounded-t-lg { border-top-left-radius: 14px; border-top-right-radius: 14px; }
+  .apr-root .rounded-t-md { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+  .apr-root .rounded-t-pill { border-top-left-radius: 99px; border-top-right-radius: 99px; }
+  .apr-root .rounded-t-sm { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+  .apr-root .shadow-btn { --tw-shadow: var(--shadow-btn); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .apr-root .shadow-btn-hover { --tw-shadow: var(--shadow-btn-hover); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .apr-root .shadow-card { --tw-shadow: var(--shadow-card); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .apr-root .shadow-card-hover { --tw-shadow: var(--shadow-card-hover); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .apr-root .shadow-ring { --tw-shadow: var(--shadow-ring); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .apr-root .text-alt { color: var(--c-alt); }
+  .apr-root .text-background { color: var(--apr-background); }
+  .apr-root .text-blue-tint { color: var(--c-blue-tint); }
+  .apr-root .text-blue-tint-line { color: var(--c-blue-tint-border); }
+  .apr-root .text-border { color: var(--apr-border); }
+  .apr-root .text-brand-green { color: var(--c-green); }
+  .apr-root .text-brand-green-text { color: var(--c-green-text); }
+  .apr-root .text-brand-purple { color: var(--c-purple); }
+  .apr-root .text-brand-red { color: var(--c-red); }
+  .apr-root .text-canvas { color: var(--c-canvas); }
+  .apr-root .text-card { color: var(--c-card); }
+  .apr-root .text-card-hover { color: var(--c-card-hover); }
+  .apr-root .text-dark { color: var(--c-dark); }
+  .apr-root .text-foreground { color: var(--apr-foreground); }
+  .apr-root .text-green-tint { color: var(--c-green-tint); }
+  .apr-root .text-green-tint-line { color: var(--c-green-tint-border); }
+  .apr-root .text-ink { color: var(--c-text); }
+  .apr-root .text-line { color: var(--c-border); }
+  .apr-root .text-line-hover { color: var(--c-border-hover); }
+  .apr-root .text-muted { color: var(--c-muted); }
+  .apr-root .text-nav-active { color: var(--c-nav-active); }
+  .apr-root .text-overlay { color: var(--c-overlay); }
+  .apr-root .text-primary { color: var(--c-primary); }
+  .apr-root .text-primary-2 { color: var(--c-primary-2); }
+  .apr-root .text-purple-tint { color: var(--c-purple-tint); }
+  .apr-root .text-purple-tint-line { color: var(--c-purple-tint-border); }
+  .apr-root .text-red-tint { color: var(--c-red-tint); }
+  .apr-root .text-red-tint-line { color: var(--c-red-tint-border); }
+  .apr-root .text-ring { color: var(--apr-ring); }
+  .apr-root .text-subtle { color: var(--c-subtle); }
+  .apr-root .hover\:bg-alt:hover { background-color: var(--c-alt); }
+  .apr-root .hover\:bg-blue-tint:hover { background-color: var(--c-blue-tint); }
+  .apr-root .hover\:border-primary:hover { border-color: var(--c-primary); }
+  .apr-root .hover\:text-primary:hover { color: var(--c-primary); }
+}
