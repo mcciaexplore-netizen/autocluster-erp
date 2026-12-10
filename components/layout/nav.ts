@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { CalendarClock, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, type LucideIcon } from "lucide-react";
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -16,6 +16,9 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
   { href: "/payment-desk", label: "Payment Desk", short: "Payments", icon: ReceiptText, perms: ["payadv.access", "payadv.platform"] },
+  // Approval System (ported from the MCCIA App Hub): the forms are for everyone who signs in, so no permission is needed to see the menu item;
+  // what a person sees inside is decided by the module's own roles (lib/approvals/host-adapter.ts).
+  { href: "/approvals", label: "Approval System", short: "Approvals", icon: ClipboardCheck, perms: [] },
   { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage"] },
 ];
 
