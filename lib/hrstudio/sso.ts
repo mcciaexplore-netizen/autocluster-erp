@@ -9,11 +9,10 @@
  * Which HR Studio account (and so which access level) a person gets:
  *  - Demo site (DEMO_MODE=true) and the HR Studio sample workspace exists: the sample account for their ERP1 demo role
  *    (Admin -> Administrator, Manager -> HR Manager, everyone else -> Employee), so "Switch role" in ERP1 switches HR Studio too.
- *  - Otherwise, in the company workspace (slug WORKSPACE_SLUG):
- *      an ERP1 Admin (can manage users) -> the workspace owner. The workspace is created the first time an Admin opens HR Studio.
- *      anyone else -> the HR Studio account the owner created for them (same email) under "Settings & access" (HR or Employee access).
- *      No such account: not allowed in yet; the message tells them to ask the administrator.
- *    An account the owner switched off stays switched off.
+ *  - Otherwise, in the company workspace (slug WORKSPACE_SLUG), the person's ERP permissions decide the level, both ways:
+ *      hr.setup -> owner, hr.manage -> HR, anyone else with HR access -> employee. The workspace is created the first time someone with
+ *      hr.setup opens HR Studio; each person's account is made the first time they come in, and kept at their ERP level.
+ *    An account switched off (in HR, or because the person was deactivated in ERPOne) stays switched off.
  *
  * The person is matched by email, which HR Studio already uses to tie an account to an employee record. An account that has no
  * employee record yet is linked to the one with the same email as soon as it exists.
@@ -36,6 +35,8 @@ export interface ErpIdentity {
   erpRole?: HrRole | null;
   /** Set on the demo site: the HR Studio sample account that matches the person's ERP1 demo role. */
   demoRole?: HrRole;
+  /** ERPOne: the ERP's people and departments, for HR Studio's directory (lib/hrstudio/erp-people.ts). */
+  directory?: () => Promise<import("./erp-people").ErpDirectory>;
   /** The company name, read only when the workspace has to be created. */
   companyName: () => Promise<string>;
 }
@@ -47,12 +48,10 @@ export type SsoResult =
   | { ok: true; /** A new session cookie value, when the browser did not already hold a valid one for this person. */ token: string | null }
   | { ok: false; status: number; message: string };
 
-const NO_ACCOUNT = "You do not have an HR Studio account yet. Ask your administrator to create one for you in HR Studio under Settings & access.";
 const SWITCHED_OFF = "Your HR Studio access has been switched off. Ask your administrator.";
 const NOT_SET_UP = "HR Studio has not been set up for your company yet. Ask your administrator to open HR Studio first.";
 
 const lower = (value: string) => value.trim().toLowerCase();
-const RANK: Record<HrRole, number> = { employee: 0, hr: 1, owner: 2 };
 
 /** Reads one session cookie out of a Cookie header. */
 export function sessionToken(cookieHeader: string | null | undefined) {
@@ -142,8 +141,13 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
     // No sample workspace on this server: the person is handled like any company user below.
   }
 
-  // 2. The browser already holds a session for this person's account.
-  if (have && have.slug === WORKSPACE_SLUG && lower(String(have.email)) === email) return { ok: true, token: null };
+  // 2. The browser already holds a session for this person's account: keep its level in step with their ERP permissions
+  //    (a permission removed in Settings > Roles lowers it on their very next HR request).
+  if (have && have.slug === WORKSPACE_SLUG && lower(String(have.email)) === email) {
+    const level: HrRole = identity.admin ? "owner" : (identity.erpRole ?? "employee");
+    if (have.role !== level) await store.db.prepare("UPDATE users SET role=? WHERE id=?").run(level, have.id);
+    return { ok: true, token: null };
+  }
 
   // 3. Find (or, for an Admin, create) the company workspace and the person's account in it.
   let org = await store.db.prepare("SELECT id FROM organizations WHERE slug=?").get(WORKSPACE_SLUG);
@@ -159,16 +163,15 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
   }
   const orgId = String(org!.id);
 
-  // ERPOne: an account with the access level the person's ERP permissions give is made for them (owner or HR); anyone else needs the
-  // account the owner created. An existing account is raised to that level, never lowered (HR Studio's own setting can give more).
-  const erpRole: HrRole | null = identity.admin ? "owner" : (identity.erpRole ?? null);
+  // ERPOne: the person's ERP permissions decide their HR Studio level, both ways (Settings > Roles): hr.setup -> owner,
+  // hr.manage -> HR, otherwise employee. Their account is made the first time they come in, and raised or lowered to match.
+  const erpRole: HrRole = identity.admin ? "owner" : (identity.erpRole ?? "employee");
   let account = await store.db.prepare("SELECT * FROM users WHERE org_id=? AND lower(email)=?").get(orgId, email);
-  if (account && erpRole && RANK[erpRole] > RANK[account.role as HrRole]) {
+  if (account && account.role !== erpRole) {
     await store.db.prepare("UPDATE users SET role=? WHERE id=?").run(erpRole, account.id);
     account = await store.db.prepare("SELECT * FROM users WHERE id=?").get(account.id);
   }
   if (!account) {
-    if (!erpRole) return { ok: false, status: 403, message: NO_ACCOUNT };
     const id = randomUUID();
     const actor: Actor = { id, orgId, name: identity.name, email, accessRole: erpRole, employeeId: null, mustChangePassword: false };
     try {
@@ -176,7 +179,7 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
         await store.db
           .prepare("INSERT INTO users(id,org_id,name,email,password_hash,role) VALUES(?,?,?,?,?,?)")
           .run(id, orgId, identity.name, email, unusablePassword(), erpRole);
-        await store.audit(actor, erpRole === "owner" ? "Added administrator" : "Added HR account", id);
+        await store.audit(actor, erpRole === "owner" ? "Added administrator" : erpRole === "hr" ? "Added HR account" : "Added employee account", id);
       });
     } catch (error) {
       if (!(await store.db.prepare("SELECT 1 FROM users WHERE org_id=? AND lower(email)=?").get(orgId, email))) throw error;

@@ -23,6 +23,7 @@ import { openCloudStore } from "./server/cloud-store";
 import { configuredMailer } from "./server/integrations";
 import { Store } from "./server/store";
 import { ensureHrSession, sessionCookie, sessionToken, type ErpIdentity } from "./sso";
+import { syncErpDirectory, type ErpDirectory, type SyncResult } from "./erp-people";
 
 type ExpressApp = ReturnType<typeof createApp>;
 interface HrRuntime {
@@ -65,6 +66,37 @@ function hrApp(): Promise<HrRuntime> {
     globalForHr.__hrStudioRuntime = undefined;
     throw error;
   }));
+}
+
+const SYNC_EVERY_MS = 60 * 1000;
+const globalForSync = globalThis as unknown as { __hrDirectorySyncedAt?: number };
+
+async function syncDue(store: Store, load: () => Promise<ErpDirectory>) {
+  const now = Date.now();
+  if (globalForSync.__hrDirectorySyncedAt && now - globalForSync.__hrDirectorySyncedAt < SYNC_EVERY_MS) return;
+  globalForSync.__hrDirectorySyncedAt = now;
+  try {
+    await syncErpDirectory(store, await load());
+  } catch (error) {
+    globalForSync.__hrDirectorySyncedAt = undefined;
+    console.error("HR Studio: could not bring in the ERP's people", error);
+  }
+}
+
+/**
+ * ERPOne: brings the ERP's people and departments into HR Studio now (after a person or department is saved in Settings).
+ * Does nothing when HR Studio's database or company workspace isn't set up yet.
+ */
+export async function syncHrDirectoryNow(load: () => Promise<ErpDirectory>): Promise<SyncResult | null> {
+  try {
+    const { store } = await hrApp();
+    const result = await syncErpDirectory(store, await load());
+    globalForSync.__hrDirectorySyncedAt = Date.now();
+    return result;
+  } catch (error) {
+    console.error("HR Studio: could not bring in the ERP's people", error);
+    return null;
+  }
 }
 
 /**
@@ -161,6 +193,9 @@ export async function runHrStudio(request: Request, expressPath: string, identit
       cookieHeader = [...others, `hrstudio_session=${newSession}`].join("; ");
     }
   }
+
+  // ERPOne: keep HR Studio's directory in step with the ERP's people and departments (at most once a minute per server).
+  if (identity?.directory && !identity.demoRole) await syncDue(store, identity.directory);
 
   const url = new URL(request.url);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

@@ -67,17 +67,16 @@ test("one sign-in: HR Studio's own sign-in, registration and password endpoints 
   }
 });
 
-test("one sign-in: other people come in with the account the owner made for them, at the access the owner chose", async () => {
+test("one sign-in: other people come in at the level their ERP permissions give, linked to their employee record", async () => {
   const owner = person();
   const ownerCookie = cookieOf(await call("/api/auth/me", owner));
 
-  // Nobody has made them an account yet.
-  const hr = person({ name: "Hari HR", email: "Hari@bridge.example", admin: false });
-  const none = await call("/api/auth/me", hr);
-  assert.equal(none.status, 403);
-  assert.match((await none.json()).error, /do not have an HR Studio account/);
+  // Only HR access in ERPOne (no hr.manage / hr.setup): an employee account is made on the first visit.
+  const plain = await call("/api/auth/me", person({ name: "Hari HR", email: "Hari@bridge.example", admin: false }));
+  assert.equal(plain.status, 200);
+  assert.equal((await plain.json()).user.accessRole, "employee");
 
-  // The owner adds the employee to the directory and creates an HR account for them, as in the original.
+  // The owner adds the employee to the directory, as in the original.
   const added = await call("/api/records/employees", owner, {
     method: "POST",
     body: JSON.stringify({
@@ -87,10 +86,9 @@ test("one sign-in: other people come in with the account the owner made for them
   }, ownerCookie);
   assert.equal(added.status, 201);
   const employee = await added.json();
-  const made = await call("/api/users", owner, { method: "POST", body: JSON.stringify({ employeeId: employee.id, accessRole: "hr" }) }, ownerCookie);
-  assert.equal(made.status, 201);
 
-  // The temporary password is not needed any more: the ERP1 sign-in (same email, any letter case) opens it.
+  // With hr.manage in ERPOne, the same person (any letter case) comes in as HR, linked to that record.
+  const hr = person({ name: "Hari HR", email: "Hari@bridge.example", admin: false, erpRole: "hr" });
   const opened = await call("/api/auth/me", hr);
   assert.equal(opened.status, 200);
   const hrCookie = cookieOf(opened);
@@ -115,23 +113,24 @@ test("one sign-in: other people come in with the account the owner made for them
   assert.match((await off.json()).error, /switched off/);
 });
 
-test("ERPOne: the HR permissions in Settings > Roles give the HR Studio access level (hr.manage -> HR), raising an account but never lowering it", async () => {
+test("ERPOne: the HR permissions in Settings > Roles decide the HR Studio level both ways", async () => {
   const owner = person();
   cookieOf(await call("/api/auth/me", owner));
   // hr.manage: an HR account is made on first visit, no owner step needed.
   const manager = person({ name: "Mira Manager", email: "mira@bridge.example", admin: false, erpRole: "hr" });
   const first = await call("/api/auth/me", manager);
   assert.equal(first.status, 200);
+  const cookie = cookieOf(first);
   assert.equal((await first.json()).user.accessRole, "hr");
-  // Only hr.use (erpRole null): still needs the account the owner made, as before.
-  const plain = await call("/api/auth/me", person({ name: "Pia Plain", email: "pia@bridge.example", admin: false, erpRole: null }));
-  assert.equal(plain.status, 403);
-  // An HR account whose person later gets hr.setup becomes the owner...
-  const raised = await call("/api/auth/me", person({ name: "Mira Manager", email: "mira@bridge.example", admin: true, erpRole: "owner" }));
+  // Given hr.setup: becomes an owner...
+  const raised = await call("/api/auth/me", person({ name: "Mira Manager", email: "mira@bridge.example", admin: true, erpRole: "owner" }), {}, cookie);
   assert.equal((await raised.json()).user.accessRole, "owner");
-  // ...and keeps it when hr.setup is taken away again (HR Studio's own setting decides lowering).
-  const kept = await call("/api/auth/me", manager);
-  assert.equal((await kept.json()).user.accessRole, "owner");
+  // ...and drops back when it is taken away, on the very next request with the same browser session.
+  const lowered = await call("/api/auth/me", manager, {}, cookie);
+  assert.equal((await lowered.json()).user.accessRole, "hr");
+  // hr.manage taken away too: an ordinary employee.
+  const employee = await call("/api/auth/me", person({ name: "Mira Manager", email: "mira@bridge.example", admin: false, erpRole: null }), {}, cookie);
+  assert.equal((await employee.json()).user.accessRole, "employee");
 });
 
 test("one sign-in on the demo site: the ERP1 demo role picks the HR Studio sample account", async () => {
