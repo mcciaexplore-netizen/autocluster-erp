@@ -1285,14 +1285,14 @@ ${newlined}
 
   // node_modules/@vercel/blob/node_modules/jose/dist/browser/runtime/asn1.js
   function getElement(seq) {
-    const result = [];
+    const result2 = [];
     let next = 0;
     while (next < seq.length) {
       const nextPart = parseElement(seq.subarray(next));
-      result.push(nextPart);
+      result2.push(nextPart);
       next += nextPart.byteLength;
     }
-    return result;
+    return result2;
   }
   function parseElement(bytes3) {
     let position = 0;
@@ -2030,27 +2030,27 @@ ${newlined}
       throw new JWEInvalid("Failed to base64url decode the ciphertext");
     }
     const plaintext = await decrypt_default(enc, cek, ciphertext, iv, tag2, additionalData);
-    const result = { plaintext };
+    const result2 = { plaintext };
     if (jwe.protected !== void 0) {
-      result.protectedHeader = parsedProt;
+      result2.protectedHeader = parsedProt;
     }
     if (jwe.aad !== void 0) {
       try {
-        result.additionalAuthenticatedData = decode(jwe.aad);
+        result2.additionalAuthenticatedData = decode(jwe.aad);
       } catch {
         throw new JWEInvalid("Failed to base64url decode the aad");
       }
     }
     if (jwe.unprotected !== void 0) {
-      result.sharedUnprotectedHeader = jwe.unprotected;
+      result2.sharedUnprotectedHeader = jwe.unprotected;
     }
     if (jwe.header !== void 0) {
-      result.unprotectedHeader = jwe.header;
+      result2.unprotectedHeader = jwe.header;
     }
     if (resolvedKey) {
-      return { ...result, key };
+      return { ...result2, key };
     }
-    return result;
+    return result2;
   }
   var init_decrypt2 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jwe/flattened/decrypt.js"() {
@@ -2086,11 +2086,11 @@ ${newlined}
       tag: tag2 || void 0,
       encrypted_key: encryptedKey || void 0
     }, key, options);
-    const result = { plaintext: decrypted.plaintext, protectedHeader: decrypted.protectedHeader };
+    const result2 = { plaintext: decrypted.plaintext, protectedHeader: decrypted.protectedHeader };
     if (typeof key === "function") {
-      return { ...result, key: decrypted.key };
+      return { ...result2, key: decrypted.key };
     }
-    return result;
+    return result2;
   }
   var init_decrypt3 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jwe/compact/decrypt.js"() {
@@ -2786,17 +2786,17 @@ ${newlined}
     } else {
       payload = jws.payload;
     }
-    const result = { payload };
+    const result2 = { payload };
     if (jws.protected !== void 0) {
-      result.protectedHeader = parsedProt;
+      result2.protectedHeader = parsedProt;
     }
     if (jws.header !== void 0) {
-      result.unprotectedHeader = jws.header;
+      result2.unprotectedHeader = jws.header;
     }
     if (resolvedKey) {
-      return { ...result, key };
+      return { ...result2, key };
     }
-    return result;
+    return result2;
   }
   var init_verify2 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jws/flattened/verify.js"() {
@@ -2827,11 +2827,11 @@ ${newlined}
       throw new JWSInvalid("Invalid Compact JWS");
     }
     const verified = await flattenedVerify({ payload, protected: protectedHeader, signature }, key, options);
-    const result = { payload: verified.payload, protectedHeader: verified.protectedHeader };
+    const result2 = { payload: verified.payload, protectedHeader: verified.protectedHeader };
     if (typeof key === "function") {
-      return { ...result, key: verified.key };
+      return { ...result2, key: verified.key };
     }
-    return result;
+    return result2;
   }
   var init_verify3 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jws/compact/verify.js"() {
@@ -3053,11 +3053,11 @@ ${newlined}
       throw new JWTInvalid("JWTs MUST NOT use unencoded payload");
     }
     const payload = jwt_claims_set_default(verified.protectedHeader, verified.payload, options);
-    const result = { payload, protectedHeader: verified.protectedHeader };
+    const result2 = { payload, protectedHeader: verified.protectedHeader };
     if (typeof key === "function") {
-      return { ...result, key: verified.key };
+      return { ...result2, key: verified.key };
     }
-    return result;
+    return result2;
   }
   var init_verify5 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jwt/verify.js"() {
@@ -3081,11 +3081,11 @@ ${newlined}
     if (protectedHeader.aud !== void 0 && JSON.stringify(protectedHeader.aud) !== JSON.stringify(payload.aud)) {
       throw new JWTClaimValidationFailed('replicated "aud" claim header parameter mismatch', payload, "aud", "mismatch");
     }
-    const result = { payload, protectedHeader };
+    const result2 = { payload, protectedHeader };
     if (typeof key === "function") {
-      return { ...result, key: decrypted.key };
+      return { ...result2, key: decrypted.key };
     }
-    return result;
+    return result2;
   }
   var init_decrypt5 = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/jwt/decrypt.js"() {
@@ -3958,11 +3958,11 @@ ${newlined}
       if (typeof protectedB64u !== "string" || !protectedB64u) {
         throw new Error();
       }
-      const result = JSON.parse(decoder.decode(decode2(protectedB64u)));
-      if (!isObject(result)) {
+      const result2 = JSON.parse(decoder.decode(decode2(protectedB64u)));
+      if (!isObject(result2)) {
         throw new Error();
       }
-      return result;
+      return result2;
     } catch {
       throw new TypeError("Invalid Token or Protected Header formatting");
     }
@@ -3992,15 +3992,15 @@ ${newlined}
     } catch {
       throw new JWTInvalid("Failed to base64url decode the payload");
     }
-    let result;
+    let result2;
     try {
-      result = JSON.parse(decoder.decode(decoded));
+      result2 = JSON.parse(decoder.decode(decoded));
     } catch {
       throw new JWTInvalid("Failed to parse the decoded payload as JSON");
     }
-    if (!isObject(result))
+    if (!isObject(result2))
       throw new JWTInvalid("Invalid JWT Claims Set");
-    return result;
+    return result2;
   }
   var init_decode_jwt = __esm({
     "node_modules/@vercel/blob/node_modules/jose/dist/browser/util/decode_jwt.js"() {
@@ -4320,31 +4320,31 @@ ${newlined}
             "Expected ownerId or audience to be provided when projectId is '*'."
           );
         }
-        const result = await (0, import_jose.jwtVerify)(token, VERCEL_OIDC_JWKS, {
+        const result2 = await (0, import_jose.jwtVerify)(token, VERCEL_OIDC_JWKS, {
           ...verifyOptions,
           algorithms: algorithms ?? DEFAULT_ALGORITHMS
         });
-        validateIssuer(result.payload.iss);
+        validateIssuer(result2.payload.iss);
         validateClaim({
-          actual: result.payload.project_id,
+          actual: result2.payload.project_id,
           claim: "project_id",
           env: "VERCEL_PROJECT_ID",
           expected: projectId,
           option: "projectId"
         });
         validateClaim({
-          actual: result.payload.environment,
+          actual: result2.payload.environment,
           claim: "environment",
           env: "VERCEL_TARGET_ENV or VERCEL_ENV",
           expected: environment,
           option: "environment"
         });
         validateOptionalClaim({
-          actual: result.payload.owner_id,
+          actual: result2.payload.owner_id,
           claim: "owner_id",
           expected: ownerId
         });
-        return result;
+        return result2;
       }
       function hasAudienceVerification(audience) {
         return Array.isArray(audience) ? audience.length > 0 : audience !== void 0;
@@ -5879,7 +5879,7 @@ ${newlined}
           "Body must be a string, buffer or stream. You sent a plain JavaScript object, double check what you're trying to upload."
         );
       }
-      const result = await uploadPart({
+      const result2 = await uploadPart({
         uploadId: options.uploadId,
         key: options.key,
         pathname,
@@ -5888,7 +5888,7 @@ ${newlined}
         options
       });
       return {
-        etag: result.etag,
+        etag: result2.etag,
         partNumber: options.partNumber
       };
     };
@@ -6176,7 +6176,7 @@ ${newlined}
               "Body must be a string, buffer or stream. You sent a plain JavaScript object, double check what you're trying to upload."
             );
           }
-          const result = await uploadPart({
+          const result2 = await uploadPart({
             uploadId: createMultipartUploadResponse.uploadId,
             key: createMultipartUploadResponse.key,
             pathname,
@@ -6185,7 +6185,7 @@ ${newlined}
             options
           });
           return {
-            etag: result.etag,
+            etag: result2.etag,
             partNumber
           };
         },
@@ -6512,6 +6512,142 @@ ${newlined}
     }
   }
 
+  // lib/storage/s3-plan.ts
+  var S3_TICKET_PREFIX = "s3:";
+  function decodeS3Ticket(clientToken) {
+    if (typeof clientToken !== "string" || !clientToken.startsWith(S3_TICKET_PREFIX)) return null;
+    try {
+      const t = JSON.parse(clientToken.slice(S3_TICKET_PREFIX.length));
+      return t && t.v === 1 ? t : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // lib/storage/client.ts
+  async function requestTicket(pathname, options, s3File) {
+    const url2 = new URL(options.handleUploadUrl, typeof location !== "undefined" ? location.href : void 0).href;
+    const payload = { pathname, clientPayload: options.clientPayload ?? null, multipart: options.multipart ?? false };
+    if (s3File) payload.s3File = s3File;
+    const res = await fetch(url2, {
+      method: "POST",
+      body: JSON.stringify({ type: "blob.generate-client-token", payload }),
+      headers: { "content-type": "application/json", ...options.headers },
+      signal: options.abortSignal
+    });
+    if (!res.ok) throw new Error(s3File ? "The upload could not be authorised. Please try again." : "Vercel Blob: Failed to  retrieve the client token");
+    try {
+      const { clientToken } = await res.json();
+      if (typeof clientToken !== "string") throw new Error();
+      return clientToken;
+    } catch {
+      throw new Error(s3File ? "The upload could not be authorised. Please try again." : "Vercel Blob: Failed to retrieve the client token");
+    }
+  }
+  async function upload2(pathname, body, options) {
+    const token = await requestTicket(pathname, options);
+    const ticket = decodeS3Ticket(token);
+    if (!ticket) {
+      const { handleUploadUrl: _url, clientPayload: _payload, headers: _headers, ...putOptions } = options;
+      void _url;
+      void _payload;
+      void _headers;
+      return put(pathname, body, { ...putOptions, token });
+    }
+    if (ticket.step !== "describe") throw new Error("Unexpected upload ticket.");
+    const file = await asBlob(body);
+    const second = decodeS3Ticket(await requestTicket(pathname, options, { size: file.size, contentType: options.contentType || file.type || "" }));
+    if (second?.step === "put") return putWhole(file, second, options);
+    if (second?.step === "multipart") return putParts(file, second, options);
+    throw new Error("Unexpected upload ticket.");
+  }
+  async function asBlob(body) {
+    if (body instanceof Blob) return body;
+    if (typeof body === "string" || body instanceof ArrayBuffer || body instanceof Uint8Array) return new Blob([body]);
+    if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) return new Response(body).blob();
+    throw new Error("This kind of file body can't be uploaded from the browser.");
+  }
+  function send(method, url2, body, headers, signal, onProgress) {
+    if (typeof XMLHttpRequest === "undefined") {
+      return fetch(url2, { method, body, headers, signal }).then(async (r) => ({ status: r.status, etag: r.headers.get("etag"), text: await r.text() }));
+    }
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, url2);
+      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+      if (onProgress) xhr.upload.onprogress = (e) => onProgress(e.loaded);
+      xhr.onload = () => resolve({ status: xhr.status, etag: xhr.getResponseHeader("etag"), text: xhr.responseText });
+      xhr.onerror = () => reject(new Error("The upload was interrupted. Please check the connection and try again."));
+      xhr.onabort = () => reject(new DOMException("The upload was cancelled.", "AbortError"));
+      if (signal) {
+        if (signal.aborted) return xhr.abort();
+        signal.addEventListener("abort", () => xhr.abort(), { once: true });
+      }
+      xhr.send(body);
+    });
+  }
+  function refused(status, text) {
+    if (status === 412) return new Error("A file with this name is already stored. Please rename the file and try again.");
+    if (status === 403 && /expired/i.test(text)) return new Error("The upload link expired. Please try again.");
+    return new Error(`Storage refused the upload (${status}). Please try again.`);
+  }
+  function progress(options, loaded, total) {
+    options.onUploadProgress?.({ loaded, total, percentage: total ? Math.round(loaded / total * 1e4) / 100 : 100 });
+  }
+  function result(t, etag) {
+    const name = t.pathname.slice(t.pathname.lastIndexOf("/") + 1).replace(/"/g, "");
+    return { url: t.url, downloadUrl: t.url, pathname: t.pathname, contentType: t.contentType, contentDisposition: `attachment; filename="${name}"`, etag };
+  }
+  async function putWhole(file, t, options) {
+    const r = await send("PUT", t.uploadUrl, file, t.headers, options.abortSignal, (n) => progress(options, n, file.size));
+    if (r.status < 200 || r.status >= 300) throw refused(r.status, r.text);
+    progress(options, file.size, file.size);
+    return result(t, r.etag ?? "");
+  }
+  var xmlEscape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  async function putParts(file, t, options) {
+    const etags = new Array(t.partUrls.length);
+    const loaded = new Array(t.partUrls.length).fill(0);
+    const report = () => progress(options, Math.min(file.size, loaded.reduce((a, b) => a + b, 0)), file.size);
+    let next = 0;
+    const worker = async () => {
+      while (next < t.partUrls.length) {
+        const i = next++;
+        const part = file.slice(i * t.partSize, Math.min(file.size, (i + 1) * t.partSize));
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const r = await send("PUT", t.partUrls[i], part, {}, options.abortSignal, (n) => {
+              loaded[i] = n;
+              report();
+            });
+            if (r.status < 200 || r.status >= 300) throw refused(r.status, r.text);
+            if (!r.etag) throw new Error("Storage did not return the part's ETag (the bucket's CORS rules must expose the ETag header).");
+            etags[i] = r.etag;
+            loaded[i] = part.size;
+            report();
+            break;
+          } catch (e) {
+            if (attempt >= 3 || options.abortSignal?.aborted || e.name === "AbortError") throw e;
+            loaded[i] = 0;
+            await new Promise((r) => setTimeout(r, 500 * attempt));
+          }
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, t.partUrls.length) }, worker));
+      const xml = `<CompleteMultipartUpload>${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(e)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
+      const done = await send("POST", t.completeUrl, xml, t.completeHeaders, options.abortSignal);
+      if (done.status < 200 || done.status >= 300 || /<Error>/.test(done.text)) throw refused(done.status >= 300 ? done.status : 500, done.text);
+      progress(options, file.size, file.size);
+      return result(t, done.text.match(/<ETag>([^<]*)<\/ETag>/)?.[1]?.replace(/&quot;/g, '"') ?? "");
+    } catch (e) {
+      await fetch(t.abortUrl, { method: "DELETE" }).catch(() => {
+      });
+      throw e;
+    }
+  }
+
   // node_modules/mediabunny/dist/modules/src/misc.js
   function assert(x) {
     if (!x) {
@@ -6588,13 +6724,13 @@ ${newlined}
     ];
   };
   var multiplyMatrices = (a, b) => {
-    const result = new Array(9);
+    const result2 = new Array(9);
     for (let i = 0; i < 3; i++) {
       for (let j = 0; j < 3; j++) {
-        result[3 * i + j] = a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j];
+        result2[3 * i + j] = a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j];
       }
     }
-    return result;
+    return result2;
   };
   var composeRotationAndFlip = (rotation1, flip1, rotation2, flip2) => {
     return {
@@ -6619,8 +6755,8 @@ ${newlined}
     if (leadingZeroBits >= 32) {
       throw new Error("Invalid exponential-Golomb code.");
     }
-    const result = 2 ** leadingZeroBits - 1 + bitstream.readBits(leadingZeroBits);
-    return result;
+    const result2 = 2 ** leadingZeroBits - 1 + bitstream.readBits(leadingZeroBits);
+    return result2;
   };
   var writeExpGolomb = (bitstream, value) => {
     const codeNum = value + 1;
@@ -6787,11 +6923,11 @@ ${newlined}
           units.push(65533);
         }
       }
-      let result = "";
+      let result2 = "";
       for (let i = 0; i < units.length; i += 8192) {
-        result += String.fromCharCode(...units.slice(i, i + 8192));
+        result2 += String.fromCharCode(...units.slice(i, i + 8192));
       }
-      return result;
+      return result2;
     }
   };
   var textDecoder = /* @__PURE__ */ new TextDecoder2();
@@ -7237,37 +7373,37 @@ ${newlined}
         basePath = basePath.slice(0, queryIndex);
       }
     }
-    let result;
+    let result2;
     if (relativePath.startsWith("/")) {
       const protocolIndex2 = basePath.indexOf("://");
       if (protocolIndex2 === -1) {
-        result = relativePath;
+        result2 = relativePath;
       } else {
         const pathStart = basePath.indexOf("/", protocolIndex2 + 3);
         if (pathStart === -1) {
-          result = basePath + relativePath;
+          result2 = basePath + relativePath;
         } else {
-          result = basePath.slice(0, pathStart) + relativePath;
+          result2 = basePath.slice(0, pathStart) + relativePath;
         }
       }
     } else {
       const lastSlash = basePath.lastIndexOf("/");
       if (lastSlash === -1) {
-        result = relativePath;
+        result2 = relativePath;
       } else {
-        result = basePath.slice(0, lastSlash + 1) + relativePath;
+        result2 = basePath.slice(0, lastSlash + 1) + relativePath;
       }
     }
     let prefix = "";
-    const protocolIndex = result.indexOf("://");
+    const protocolIndex = result2.indexOf("://");
     if (protocolIndex !== -1) {
-      const pathStart = result.indexOf("/", protocolIndex + 3);
+      const pathStart = result2.indexOf("/", protocolIndex + 3);
       if (pathStart !== -1) {
-        prefix = result.slice(0, pathStart);
-        result = result.slice(pathStart);
+        prefix = result2.slice(0, pathStart);
+        result2 = result2.slice(pathStart);
       }
     }
-    const segments = result.split("/");
+    const segments = result2.split("/");
     const normalized = [];
     for (const segment of segments) {
       if (segment === "..") {
@@ -7624,12 +7760,12 @@ ${newlined}
       if (n === 1) {
         return this.readBit();
       }
-      let result = 0;
+      let result2 = 0;
       for (let i = 0; i < n; i++) {
-        result <<= 1;
-        result |= this.readBit();
+        result2 <<= 1;
+        result2 |= this.readBit();
       }
-      return result;
+      return result2;
     }
     writeBits(n, value) {
       const end = this.pos + n;
@@ -7921,52 +8057,52 @@ ${newlined}
     return byte & 31;
   };
   var removeEmulationPreventionBytes = (data) => {
-    const result = new Uint8Array(data.length);
+    const result2 = new Uint8Array(data.length);
     const len = data.length;
     let resultLength = 0;
     for (let i = 0; i < len; i++) {
       if (i + 2 < len && data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 3) {
-        result[resultLength++] = 0;
-        result[resultLength++] = 0;
+        result2[resultLength++] = 0;
+        result2[resultLength++] = 0;
         i += 2;
       } else {
-        result[resultLength++] = data[i];
+        result2[resultLength++] = data[i];
       }
     }
-    return result.subarray(0, resultLength);
+    return result2.subarray(0, resultLength);
   };
   var addEmulationPreventionBytes = (data) => {
-    const result = [];
+    const result2 = [];
     let zeroCount = 0;
     for (const byte of data) {
       if (zeroCount === 2 && byte <= 3) {
-        result.push(3);
+        result2.push(3);
         zeroCount = 0;
       }
-      result.push(byte);
+      result2.push(byte);
       zeroCount = byte === 0 ? zeroCount + 1 : 0;
     }
-    return new Uint8Array(result);
+    return new Uint8Array(result2);
   };
   var ANNEX_B_START_CODE = new Uint8Array([0, 0, 0, 1]);
   var concatNalUnitsInAnnexB = (nalUnits) => {
     const totalLength = nalUnits.reduce((a, b) => a + ANNEX_B_START_CODE.byteLength + b.byteLength, 0);
-    const result = new Uint8Array(totalLength);
+    const result2 = new Uint8Array(totalLength);
     let offset = 0;
     for (const nalUnit of nalUnits) {
-      result.set(ANNEX_B_START_CODE, offset);
+      result2.set(ANNEX_B_START_CODE, offset);
       offset += ANNEX_B_START_CODE.byteLength;
-      result.set(nalUnit, offset);
+      result2.set(nalUnit, offset);
       offset += nalUnit.byteLength;
     }
-    return result;
+    return result2;
   };
   var concatNalUnitsInLengthPrefixed = (nalUnits, lengthSize) => {
     const totalLength = nalUnits.reduce((a, b) => a + lengthSize + b.byteLength, 0);
-    const result = new Uint8Array(totalLength);
+    const result2 = new Uint8Array(totalLength);
     let offset = 0;
     for (const nalUnit of nalUnits) {
-      const dataView = new DataView(result.buffer, result.byteOffset, result.byteLength);
+      const dataView = new DataView(result2.buffer, result2.byteOffset, result2.byteLength);
       switch (lengthSize) {
         case 1:
           dataView.setUint8(offset, nalUnit.byteLength);
@@ -7982,10 +8118,10 @@ ${newlined}
           break;
       }
       offset += lengthSize;
-      result.set(nalUnit, offset);
+      result2.set(nalUnit, offset);
       offset += nalUnit.byteLength;
     }
-    return result;
+    return result2;
   };
   var concatAvcNalUnits = (nalUnits, decoderConfig) => {
     if (decoderConfig.description) {
@@ -12020,16 +12156,16 @@ ${newlined}
     return readI32Be(slice) / 1073741824;
   };
   var readIsomVariableInteger = (slice) => {
-    let result = 0;
+    let result2 = 0;
     for (let i = 0; i < 4; i++) {
-      result <<= 7;
+      result2 <<= 7;
       const nextByte = readU8(slice);
-      result |= nextByte & 127;
+      result2 |= nextByte & 127;
       if ((nextByte & 128) === 0) {
         break;
       }
     }
-    return result;
+    return result2;
   };
   var readEsDescriptor = (slice) => {
     const tag2 = readU8(slice);
@@ -18378,13 +18514,13 @@ ${newlined}
         const posBeforeRead = slice.filePos;
         const word = readU32Be(slice);
         const remainingBytes = reader.fileSize !== null ? reader.fileSize - currentPos : null;
-        const result = readMp3FrameHeader(word, remainingBytes);
-        if (result.header && (!ref || // This condition helps us recover malformed streams
+        const result2 = readMp3FrameHeader(word, remainingBytes);
+        if (result2.header && (!ref || // This condition helps us recover malformed streams
         // https://stackoverflow.com/a/20884944
-        result.header.sampleRate === ref.sampleRate && result.header.mpegVersionId === ref.mpegVersionId && result.header.layer === ref.layer && getMp3ChannelCount(result.header.channel) === getMp3ChannelCount(ref.channel))) {
-          return { header: result.header, startPos: currentPos };
+        result2.header.sampleRate === ref.sampleRate && result2.header.mpegVersionId === ref.mpegVersionId && result2.header.layer === ref.layer && getMp3ChannelCount(result2.header.channel) === getMp3ChannelCount(ref.channel))) {
+          return { header: result2.header, startPos: currentPos };
         }
-        slice.filePos = posBeforeRead + result.bytesAdvanced;
+        slice.filePos = posBeforeRead + result2.bytesAdvanced;
         currentPos = slice.filePos;
       }
     }
@@ -18442,15 +18578,15 @@ ${newlined}
           this.lastLoadedPos = slice2.filePos + id3V2Header.size;
         }
       }
-      const result = await readNextMp3FrameHeader(this.reader, this.lastLoadedPos, this.reader.fileSize, this.firstFrameHeader);
-      if (!result) {
+      const result2 = await readNextMp3FrameHeader(this.reader, this.lastLoadedPos, this.reader.fileSize, this.firstFrameHeader);
+      if (!result2) {
         this.lastSampleLoaded = true;
         return;
       }
-      const header = result.header;
-      this.lastLoadedPos = result.startPos + header.totalSize - 1;
+      const header = result2.header;
+      this.lastLoadedPos = result2.startPos + header.totalSize - 1;
       const xingOffset = getXingOffset(header.mpegVersionId, header.channel);
-      let slice = this.reader.requestSlice(result.startPos + xingOffset, 4);
+      let slice = this.reader.requestSlice(result2.startPos + xingOffset, 4);
       if (isThenable(slice))
         slice = await slice;
       if (slice) {
@@ -18459,10 +18595,10 @@ ${newlined}
         if (isXing) {
           if (!this.xingFrameHeader) {
             this.xingFrameHeader = header;
-            this.xingFrameHeaderPos = result.startPos;
+            this.xingFrameHeaderPos = result2.startPos;
           }
           if (!this.xingData) {
-            let xingDataSlice = this.reader.requestSlice(result.startPos + xingOffset + 4, 12);
+            let xingDataSlice = this.reader.requestSlice(result2.startPos + xingOffset + 4, 12);
             if (isThenable(xingDataSlice))
               xingDataSlice = await xingDataSlice;
             if (xingDataSlice) {
@@ -18480,13 +18616,13 @@ ${newlined}
       }
       if (!this.firstFrameHeader) {
         this.firstFrameHeader = header;
-        this.firstFrameHeaderPos = result.startPos;
+        this.firstFrameHeaderPos = result2.startPos;
       }
       const sampleDuration = header.audioSamplesInFrame / this.firstFrameHeader.sampleRate;
       const sample = {
         timestamp: this.nextTimestampInSamples / this.firstFrameHeader.sampleRate,
         duration: sampleDuration,
-        dataStart: result.startPos,
+        dataStart: result2.startPos,
         dataSize: header.totalSize
       };
       this.loadedSamples.push(sample);
@@ -21325,12 +21461,12 @@ ${newlined}
                   elementaryStream.info.sampleRate = aacFrequencyTable[header.samplingFrequencyIndex];
                 } else if (elementaryStream.info.codec === "mp3") {
                   const word = readU32Be(FileSlice.tempFromBytes(context.suppliedPacket.data));
-                  const result = readMp3FrameHeader(word, context.suppliedPacket.data.byteLength);
-                  if (!result.header) {
+                  const result2 = readMp3FrameHeader(word, context.suppliedPacket.data.byteLength);
+                  if (!result2.header) {
                     throw new Error("Invalid MP3 audio stream; could not read frame header from first packet.");
                   }
-                  elementaryStream.info.numberOfChannels = getMp3ChannelCount(result.header.channel);
-                  elementaryStream.info.sampleRate = result.header.sampleRate;
+                  elementaryStream.info.numberOfChannels = getMp3ChannelCount(result2.header.channel);
+                  elementaryStream.info.sampleRate = result2.header.sampleRate;
                 } else if (elementaryStream.info.codec === "ac3") {
                   const frameInfo = parseAc3SyncFrame(context.suppliedPacket.data);
                   if (!frameInfo) {
@@ -21720,26 +21856,26 @@ ${newlined}
       assert(pesPacket);
       const context = new PacketReadingContext(this.elementaryStream, pesPacket);
       const buffer = new PacketBuffer(this, context);
-      const result = await buffer.readNext();
-      if (!result) {
+      const result2 = await buffer.readNext();
+      if (!result2) {
         return null;
       }
-      const packet = this.createEncodedPacket(result.packet, result.duration, options);
+      const packet = this.createEncodedPacket(result2.packet, result2.duration, options);
       this.packetBuffers.set(packet, buffer);
-      this.packetSectionStarts.set(packet, result.packet.sectionStartPos);
+      this.packetSectionStarts.set(packet, result2.packet.sectionStartPos);
       return packet;
     }
     async getNextPacket(packet, options) {
       let buffer = this.packetBuffers.get(packet);
       if (buffer) {
-        const result = await buffer.readNext();
-        if (!result) {
+        const result2 = await buffer.readNext();
+        if (!result2) {
           return null;
         }
         this.packetBuffers.delete(packet);
-        const newPacket = this.createEncodedPacket(result.packet, result.duration, options);
+        const newPacket = this.createEncodedPacket(result2.packet, result2.duration, options);
         this.packetBuffers.set(newPacket, buffer);
-        this.packetSectionStarts.set(newPacket, result.packet.sectionStartPos);
+        this.packetSectionStarts.set(newPacket, result2.packet.sectionStartPos);
         return newPacket;
       }
       const sectionStartPos = this.packetSectionStarts.get(packet);
@@ -21755,14 +21891,14 @@ ${newlined}
       buffer = new PacketBuffer(this, context);
       const targetSequenceNumber = packet.sequenceNumber;
       while (true) {
-        const result = await buffer.readNext();
-        if (!result) {
+        const result2 = await buffer.readNext();
+        if (!result2) {
           return null;
         }
-        if (result.packet.sequenceNumber > targetSequenceNumber) {
-          const newPacket = this.createEncodedPacket(result.packet, result.duration, options);
+        if (result2.packet.sequenceNumber > targetSequenceNumber) {
+          const newPacket = this.createEncodedPacket(result2.packet, result2.duration, options);
           this.packetBuffers.set(newPacket, buffer);
-          this.packetSectionStarts.set(newPacket, result.packet.sectionStartPos);
+          this.packetSectionStarts.set(newPacket, result2.packet.sectionStartPos);
           return newPacket;
         }
       }
@@ -21844,12 +21980,12 @@ ${newlined}
               const mid = Math.floor((low + high) / 2);
               const chunkStartPos = floorToMultiple(mid * seekChunkSize, demuxer.packetStride) + firstPesPacketHeader.sectionStartPos;
               const chunkEndPos = chunkStartPos + seekChunkSize;
-              const result2 = await findFirstPesPacketHeaderInChunk(chunkStartPos, chunkEndPos, false);
-              if (!result2) {
+              const result3 = await findFirstPesPacketHeaderInChunk(chunkStartPos, chunkEndPos, false);
+              if (!result3) {
                 high = mid - 1;
                 continue;
               }
-              if (result2.pesPacketHeader.pts <= searchPts) {
+              if (result3.pesPacketHeader.pts <= searchPts) {
                 startChunkIndex = mid;
                 low = mid + 1;
               } else {
@@ -21860,8 +21996,8 @@ ${newlined}
         }
         scanStartPos = floorToMultiple(startChunkIndex * seekChunkSize, demuxer.packetStride) + firstPesPacketHeader.sectionStartPos;
       }
-      const result = await findFirstPesPacketHeaderInChunk(scanStartPos, reader.fileSize ?? Infinity, false);
-      let currentPesHeader = result?.pesPacketHeader ?? null;
+      const result2 = await findFirstPesPacketHeaderInChunk(scanStartPos, reader.fileSize ?? Infinity, false);
+      let currentPesHeader = result2?.pesPacketHeader ?? null;
       if (!currentPesHeader) {
         currentPesHeader = firstPesPacketHeader;
       }
@@ -21891,11 +22027,11 @@ ${newlined}
         const lastDuration = targetIndex === 0 ? 0 : targetPacket.pts - buffer.presentationOrderPackets[targetIndex - 1].pts;
         buffer.decodeOrderPackets.splice(0, buffer.decodeOrderPackets.indexOf(targetPacket));
         buffer.lastDuration = lastDuration;
-        const result2 = await buffer.readNext();
-        assert(result2);
-        const packet = this.createEncodedPacket(result2.packet, result2.duration, options);
+        const result3 = await buffer.readNext();
+        assert(result3);
+        const packet = this.createEncodedPacket(result3.packet, result3.duration, options);
         this.packetBuffers.set(packet, buffer);
-        this.packetSectionStarts.set(packet, result2.packet.sectionStartPos);
+        this.packetSectionStarts.set(packet, result3.packet.sectionStartPos);
         return packet;
       };
       if (!keyframesOnly || this.allPacketsAreKeyPackets()) {
@@ -21960,9 +22096,9 @@ ${newlined}
             pesHeader = firstPesPacketHeader;
             pesHeaderSection = firstSection;
           } else {
-            const result2 = await findFirstPesPacketHeaderInChunk(currentChunkStartPos, nextChunkStartPos ?? reader.fileSize ?? Infinity, readSectionsInFull);
-            pesHeader = result2?.pesPacketHeader ?? null;
-            pesHeaderSection = result2?.section ?? null;
+            const result3 = await findFirstPesPacketHeaderInChunk(currentChunkStartPos, nextChunkStartPos ?? reader.fileSize ?? Infinity, readSectionsInFull);
+            pesHeader = result3?.pesPacketHeader ?? null;
+            pesHeaderSection = result3?.section ?? null;
           }
           let passedSearchPts = false;
           let lookaheadCount = 0;
@@ -22222,21 +22358,21 @@ ${newlined}
       if (relativeEndOffset <= currentPesPacket.data.byteLength) {
         return currentPesPacket.data.subarray(relativeStartOffset, relativeEndOffset);
       }
-      const result = new Uint8Array(length);
-      result.set(currentPesPacket.data.subarray(relativeStartOffset));
+      const result2 = new Uint8Array(length);
+      result2.set(currentPesPacket.data.subarray(relativeStartOffset));
       let offset = currentPesPacket.data.byteLength - relativeStartOffset;
       while (true) {
         this.advanceCurrentPacket();
         const currentPesPacket2 = this.getCurrentPesPacket();
         const relativeEndOffset2 = length - offset;
         if (relativeEndOffset2 <= currentPesPacket2.data.byteLength) {
-          result.set(currentPesPacket2.data.subarray(0, relativeEndOffset2), offset);
+          result2.set(currentPesPacket2.data.subarray(0, relativeEndOffset2), offset);
           break;
         }
-        result.set(currentPesPacket2.data, offset);
+        result2.set(currentPesPacket2.data, offset);
         offset += currentPesPacket2.data.byteLength;
       }
-      return result;
+      return result2;
     }
     readU8() {
       let currentPesPacket = this.getCurrentPesPacket();
@@ -22447,13 +22583,13 @@ ${newlined}
               }
               const headerBytes = this.readBytes(MP3_FRAME_HEADER_SIZE);
               const word = toDataView(headerBytes).getUint32(0);
-              const result = readMp3FrameHeader(word, null);
-              if (result.header) {
+              const result2 = readMp3FrameHeader(word, null);
+              if (result2.header) {
                 this.seekTo(possibleHeaderStartPos);
-                let remaining3 = this.ensureBuffered(result.header.totalSize);
+                let remaining3 = this.ensureBuffered(result2.header.totalSize);
                 if (isThenable(remaining3))
                   remaining3 = await remaining3;
-                const duration = result.header.audioSamplesInFrame * TIMESCALE / elementaryStream.info.sampleRate;
+                const duration = result2.header.audioSamplesInFrame * TIMESCALE / elementaryStream.info.sampleRate;
                 return this.supplyPacket(remaining3, Math.round(duration));
               } else {
                 this.seekTo(possibleHeaderStartPos + 1);
@@ -23313,11 +23449,11 @@ ${newlined}
       if (this._disposed) {
         throw new InputDisposedError();
       }
-      const result = await this.getSizeOrNull();
-      if (result === null) {
+      const result2 = await this.getSizeOrNull();
+      if (result2 === null) {
         throw new Error("Cannot determine the size of an unsized source.");
       }
-      return result;
+      return result2;
     }
     /**
      * Returns a new {@link RangedSource} that maps data onto this source using the given offset and length. If a length
@@ -23419,19 +23555,19 @@ ${newlined}
     }
     /** @internal */
     _resolveRequest(request2) {
-      const result = this.requestHandler(request2);
-      const handle = (result2) => {
-        if (!(result2 instanceof Source || result2 instanceof SourceRef)) {
+      const result2 = this.requestHandler(request2);
+      const handle = (result3) => {
+        if (!(result3 instanceof Source || result3 instanceof SourceRef)) {
           throw new TypeError("requestHandler must return or resolve to a Source or SourceRef.");
         }
-        const ref = result2 instanceof Source ? result2.ref() : result2;
+        const ref = result3 instanceof Source ? result3.ref() : result3;
         ref.source._usedForHls ||= this._usedForHls;
         return ref;
       };
-      if (isThenable(result)) {
-        return result.then(handle);
+      if (isThenable(result2)) {
+        return result2.then(handle);
       } else {
-        return handle(result);
+        return handle(result2);
       }
     }
   };
@@ -23448,17 +23584,17 @@ ${newlined}
     _read(start, end, minReadPosition, maxReadPosition) {
       if (!this._root) {
         if (!this._rootRequest) {
-          const result = this._resolveRequest({ path: this.rootPath, isRoot: true });
-          const handle = (result2) => {
-            const ref = result2 instanceof Source ? result2.ref() : result2;
+          const result2 = this._resolveRequest({ path: this.rootPath, isRoot: true });
+          const handle = (result3) => {
+            const ref = result3 instanceof Source ? result3.ref() : result3;
             this._root = ref;
             this._rootRequest = null;
             return ref;
           };
-          if (isThenable(result)) {
-            this._rootRequest = result.then(handle);
+          if (isThenable(result2)) {
+            this._rootRequest = result2.then(handle);
           } else {
-            handle(result);
+            handle(result2);
             assert(this._root);
           }
         }
@@ -23812,19 +23948,19 @@ ${newlined}
       const outerStart = Math.max(prefetchRange.start, minReadPosition);
       const outerEnd = Math.min(prefetchRange.end, this.fileSize ?? Infinity, maxReadPosition);
       assert(outerStart <= innerStart && innerEnd <= outerEnd);
-      let result = null;
+      let result2 = null;
       const innerCacheStartIndex = binarySearchLessOrEqual(this.cache, innerStart, (x) => x.start);
       const innerStartEntry = innerCacheStartIndex !== -1 ? this.cache[innerCacheStartIndex] : null;
       if (innerStartEntry && innerStartEntry.start <= innerStart && innerEnd <= innerStartEntry.end) {
         innerStartEntry.age = this.nextAge++;
-        result = {
+        result2 = {
           bytes: innerStartEntry.bytes,
           view: innerStartEntry.view,
           offset: innerStartEntry.start
         };
       }
       const outerCacheStartIndex = binarySearchLessOrEqual(this.cache, outerStart, (x) => x.start);
-      const bytes3 = result ? null : new Uint8Array(innerEnd - innerStart);
+      const bytes3 = result2 ? null : new Uint8Array(innerEnd - innerStart);
       let contiguousBytesWriteEnd = 0;
       let lastEnd = outerStart;
       const outerHoles = [];
@@ -23864,15 +24000,15 @@ ${newlined}
         outerHoles.push({ start: outerStart, end: outerEnd });
       }
       if (bytes3 && contiguousBytesWriteEnd >= bytes3.length) {
-        result = {
+        result2 = {
           bytes: bytes3,
           view: toDataView(bytes3),
           offset: innerStart
         };
       }
       if (outerHoles.length === 0) {
-        assert(result);
-        return result;
+        assert(result2);
+        return result2;
       }
       const { promise, resolve, reject } = promiseWithResolvers();
       const innerHoles = [];
@@ -23943,9 +24079,9 @@ ${newlined}
           }
         }
       }
-      if (!result) {
+      if (!result2) {
         assert(bytes3);
-        result = promise.then((bytes4) => bytes4 && {
+        result2 = promise.then((bytes4) => bytes4 && {
           bytes: bytes4,
           view: toDataView(bytes4),
           offset: innerStart
@@ -23962,7 +24098,7 @@ ${newlined}
           }
         });
       }
-      return result;
+      return result2;
     }
     checkHoleAgainstWorker(worker, hole, pendingSlices) {
       const gapTolerance = 2 ** 17;
@@ -23985,8 +24121,8 @@ ${newlined}
       let wasTrueOnce = false;
       for (let i = 0; i < this.queuedReads.length; i++) {
         const queuedRead = this.queuedReads[i];
-        const result = this.checkHoleAgainstWorker(worker, queuedRead.hole, queuedRead.pendingSlices);
-        if (result) {
+        const result2 = this.checkHoleAgainstWorker(worker, queuedRead.hole, queuedRead.pendingSlices);
+        if (result2) {
           this.queuedReads.splice(i, 1);
           i--;
           wasTrueOnce = true;
@@ -24302,18 +24438,18 @@ ${newlined}
       if (this._length !== null && end > this._length) {
         return null;
       }
-      const result = this._baseSource._read(this._offset + start, this._offset + end, this._offset + minReadPosition, this._offset + maxReadPosition);
-      const processResult = (result2) => {
-        if (!result2) {
+      const result2 = this._baseSource._read(this._offset + start, this._offset + end, this._offset + minReadPosition, this._offset + maxReadPosition);
+      const processResult = (result3) => {
+        if (!result3) {
           return null;
         }
-        result2.offset -= this._offset;
-        return result2;
+        result3.offset -= this._offset;
+        return result3;
       };
-      if (isThenable(result)) {
-        return result.then(processResult);
+      if (isThenable(result2)) {
+        return result2.then(processResult);
       } else {
-        return processResult(result);
+        return processResult(result2);
       }
     }
     /** @internal */
@@ -24366,8 +24502,8 @@ ${newlined}
           try {
             if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
             if (r.dispose) {
-              var result = r.dispose.call(r.value);
-              if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) {
+              var result2 = r.dispose.call(r.value);
+              if (r.async) return s |= 2, Promise.resolve(result2).then(next, function(e) {
                 fail(e);
                 return next();
               });
@@ -24417,11 +24553,11 @@ ${newlined}
     }
     getRemainingWaitTimeMs() {
       const elapsed = performance.now() - this.lastSegmentUpdateTime;
-      const result = Math.max(0, 1e3 * this.refreshInterval - elapsed);
-      if (result <= 50) {
+      const result2 = Math.max(0, 1e3 * this.refreshInterval - elapsed);
+      if (result2 <= 50) {
         return 0;
       }
-      return result;
+      return result2;
     }
     /**
      * Reads and parses the segment info from the playlist file. When called more than one, it updates the existing
@@ -25013,7 +25149,7 @@ ${newlined}
         }
         this.masterPlaylistVariables = variables;
         const internalTracksByVariant = await Promise.all(variantStreams.map(async (variantStream, i) => {
-          const result = [];
+          const result2 = [];
           const codecsList = variantStream.attributes.get("codecs");
           let codecStrings;
           if (codecsList) {
@@ -25103,7 +25239,7 @@ ${newlined}
                     height = Number(match[2]);
                   }
                 }
-                result.push({
+                result2.push({
                   id: -1,
                   demuxer: this,
                   backingTrack: null,
@@ -25141,7 +25277,7 @@ ${newlined}
                       height = Number(match[2]);
                     }
                   }
-                  result.push({
+                  result2.push({
                     id: -1,
                     demuxer: this,
                     backingTrack: null,
@@ -25174,7 +25310,7 @@ ${newlined}
               if (audioGroupId2 === null) {
                 const channels = variantStream.attributes.get("channels");
                 const parsedChannels = channels !== null ? Number(channels.split("/")[0]) : null;
-                result.push({
+                result2.push({
                   id: -1,
                   demuxer: this,
                   backingTrack: null,
@@ -25203,7 +25339,7 @@ ${newlined}
                   }
                   const channels = mediaTag.attributes.get("channels") ?? variantStream.attributes.get("channels");
                   const parsedChannels = channels !== null ? Number(channels.split("/")[0]) : null;
-                  result.push({
+                  result2.push({
                     id: -1,
                     demuxer: this,
                     backingTrack: null,
@@ -25228,7 +25364,7 @@ ${newlined}
               }
             }
           }
-          return result;
+          return result2;
         }));
         const internalTracks = [];
         const addInternalTrack = (track) => {
@@ -26118,8 +26254,8 @@ ${newlined}
           try {
             if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
             if (r.dispose) {
-              var result = r.dispose.call(r.value);
-              if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) {
+              var result2 = r.dispose.call(r.value);
+              if (r.async) return s |= 2, Promise.resolve(result2).then(next, function(e) {
                 fail(e);
                 return next();
               });
@@ -26646,9 +26782,9 @@ ${newlined}
             throw new Error("For this sample, converting from a non-RGB to an RGB format requires VideoFrame to be defined.");
           }
           const tempFrame = this.toVideoFrame();
-          const result = await tempFrame.copyTo(destination, options);
+          const result2 = await tempFrame.copyTo(destination, options);
           tempFrame.close();
-          return result;
+          return result2;
         }
       }
       const combinedLayout = ParseVideoFrameCopyToOptions(this, options);
@@ -26660,13 +26796,13 @@ ${newlined}
       const planeConfigs = getPlaneConfigs(this.format);
       let dataPlanes;
       if (this._data instanceof VideoSampleResource) {
-        let result = this._data.getDataPlanes();
-        if (isThenable(result))
-          result = await result;
-        if (!Array.isArray(result) || result.some((x) => !(x.data instanceof Uint8Array) || !Number.isInteger(x.stride) || x.stride < 0)) {
+        let result2 = this._data.getDataPlanes();
+        if (isThenable(result2))
+          result2 = await result2;
+        if (!Array.isArray(result2) || result2.some((x) => !(x.data instanceof Uint8Array) || !Number.isInteger(x.stride) || x.stride < 0)) {
           throw new TypeError('getDataPlanes() must return an array of objects with a Uint8Array "data" property and a non-negative integer "stride" property.');
         }
-        dataPlanes = result;
+        dataPlanes = result2;
       } else if (this._data instanceof Uint8Array) {
         assert(this._layout);
         assert(this._layout.length === planeConfigs.length);
@@ -27114,11 +27250,11 @@ ${newlined}
         alpha: options.alpha ?? "keep"
       };
       for (const transformer of registeredVideoSampleTransformers) {
-        let result = transformer(this, description);
-        if (isThenable(result))
-          result = await result;
-        if (result !== null) {
-          return result;
+        let result2 = transformer(this, description);
+        if (isThenable(result2))
+          result2 = await result2;
+        if (result2 !== null) {
+          return result2;
         }
       }
       const { canvas, context, isNew } = getTransformationCanvas(description.width, description.height);
@@ -27737,15 +27873,15 @@ ${newlined}
       let uint8Data;
       if (this._data instanceof AudioSampleResource) {
         const getDataPlaneValidated = (index) => {
-          const result = this._data.getDataPlane(index);
-          if (!(result instanceof Uint8Array)) {
+          const result2 = this._data.getDataPlane(index);
+          if (!(result2 instanceof Uint8Array)) {
             throw new TypeError("getDataPlane() must return a Uint8Array.");
           }
           const expectedSize = numFrames * srcBytesPerSample * (srcIsPlanar ? 1 : numChannels);
-          if (result.byteLength !== expectedSize) {
-            throw new TypeError(`Data plane ${index} has invalid size. Expected exactly ${expectedSize} bytes, got ${result.byteLength} bytes.`);
+          if (result2.byteLength !== expectedSize) {
+            throw new TypeError(`Data plane ${index} has invalid size. Expected exactly ${expectedSize} bytes, got ${result2.byteLength} bytes.`);
           }
-          return result;
+          return result2;
         };
         if (srcIsPlanar) {
           if (destIsPlanar) {
@@ -28050,7 +28186,7 @@ ${newlined}
       const maxFramesPerChunk = Math.floor(MAX_FLOAT_COUNT / numberOfChannels);
       let currentRelativeFrame = 0;
       let remainingFrames = totalFrames;
-      const result = [];
+      const result2 = [];
       while (remainingFrames > 0) {
         const framesToCopy = Math.min(maxFramesPerChunk, remainingFrames);
         const chunkData = new Float32Array(numberOfChannels * framesToCopy);
@@ -28065,11 +28201,11 @@ ${newlined}
           timestamp: timestamp + currentRelativeFrame / sampleRate,
           data: chunkData
         });
-        result.push(audioSample);
+        result2.push(audioSample);
         currentRelativeFrame += framesToCopy;
         remainingFrames -= framesToCopy;
       }
-      return result;
+      return result2;
     }
   };
   var getBytesPerSample = (format) => {
@@ -29836,22 +29972,22 @@ ${newlined}
     async mergeAlpha(color, alpha) {
       const resolver = promiseWithResolvers();
       this.mergeAlphaPromises.push(resolver.promise);
-      const result = { sample: null };
-      this.finalSamples.push(result);
+      const result2 = { sample: null };
+      this.finalSamples.push(result2);
       try {
         if (!alpha) {
-          result.sample = new VideoSample(color);
+          result2.sample = new VideoSample(color);
         } else {
           assert(this.merger);
           const finalFrame = await this.merger.merge(color, alpha);
-          result.sample = new VideoSample(finalFrame);
+          result2.sample = new VideoSample(finalFrame);
         }
         while (this.finalSamples.length > 0 && this.finalSamples[0].sample !== null) {
           const next = this.finalSamples.shift();
           this.sampleHandler(next.sample);
         }
       } catch (error) {
-        removeItem(this.finalSamples, result);
+        removeItem(this.finalSamples, result2);
         this.onError(error);
       } finally {
         removeItem(this.mergeAlphaPromises, resolver.promise);
@@ -30745,8 +30881,8 @@ ${newlined}
      */
     async computeDuration(options) {
       const lastPacket = await this._backing.getPacket(Infinity, { metadataOnly: true, ...options });
-      const result = (lastPacket?.timestamp ?? 0) + (lastPacket?.duration ?? 0);
-      return roundToDivisor(result, await this.getTimeResolution());
+      const result2 = (lastPacket?.timestamp ?? 0) + (lastPacket?.duration ?? 0);
+      return roundToDivisor(result2, await this.getTimeResolution());
     }
     /**
      * Gets the duration (end timestamp) in seconds of this track from metadata stored in the file. This value may be
@@ -30901,17 +31037,17 @@ ${newlined}
       throw new TypeError("predicate, when provided, must be a function.");
     }
     return predicate ? (track) => {
-      const handle = (result2) => {
-        if (typeof result2 !== "boolean") {
+      const handle = (result3) => {
+        if (typeof result3 !== "boolean") {
           throw new TypeError("predicate must return or resolve to a boolean value.");
         }
-        return result2;
+        return result3;
       };
-      const result = predicate(track);
-      if (isThenable(result)) {
-        return result.then(handle);
+      const result2 = predicate(track);
+      if (isThenable(result2)) {
+        return result2.then(handle);
       }
-      return handle(result);
+      return handle(result2);
     } : void 0;
   };
   var InputVideoTrack = class extends InputTrack {
@@ -31366,11 +31502,11 @@ ${newlined}
           }
           return bool;
         };
-        const result = query.filter(track);
-        if (isThenable(result)) {
-          return result.then(handle);
+        const result2 = query.filter(track);
+        if (isThenable(result2)) {
+          return result2.then(handle);
         } else {
-          return handle(result);
+          return handle(result2);
         }
       } : void 0,
       sortBy: query.sortBy ? (track) => {
@@ -31380,11 +31516,11 @@ ${newlined}
           }
           return value;
         };
-        const result = query.sortBy(track);
-        if (isThenable(result)) {
-          return result.then(handle);
+        const result2 = query.sortBy(track);
+        if (isThenable(result2)) {
+          return result2.then(handle);
         } else {
-          return handle(result);
+          return handle(result2);
         }
       } : void 0
     };
@@ -31798,8 +31934,8 @@ ${newlined}
         return 0;
       }
       const firstPackets = await Promise.all(filtered.map((x) => x._backing.getFirstPacket({ metadataOnly: true })));
-      const result = Math.min(...firstPackets.map((x) => x?.timestamp ?? Infinity));
-      return result === Infinity ? 0 : result;
+      const result2 = Math.min(...firstPackets.map((x) => x?.timestamp ?? Infinity));
+      return result2 === Infinity ? 0 : result2;
     }
     /**
      * Computes the duration of the input file, in seconds. More precisely, returns the largest end timestamp among
@@ -32012,19 +32148,19 @@ ${newlined}
         return new FileSlice(buffer, toDataView(buffer), 0, start, start);
       }
       const end = start + length;
-      const result = this.source._read(start, end, DEFAULT_MIN_READ_POSITION, DEFAULT_MAX_READ_POSITION);
-      if (isThenable(result)) {
-        return result.then((x) => {
+      const result2 = this.source._read(start, end, DEFAULT_MIN_READ_POSITION, DEFAULT_MAX_READ_POSITION);
+      if (isThenable(result2)) {
+        return result2.then((x) => {
           if (!x) {
             return null;
           }
           return new FileSlice(x.bytes, x.view, x.offset, start, end);
         });
       } else {
-        if (!result) {
+        if (!result2) {
           return null;
         }
-        return new FileSlice(result.bytes, result.view, result.offset, start, end);
+        return new FileSlice(result2.bytes, result2.view, result2.offset, start, end);
       }
     }
     requestSliceRange(start, minLength, maxLength) {
@@ -33084,15 +33220,15 @@ ${newlined}
         const headerSize = this.measureBoxHeader(box2);
         return headerSize + box2.contents.byteLength;
       } else {
-        let result = this.measureBoxHeader(box2);
+        let result2 = this.measureBoxHeader(box2);
         if (box2.contents)
-          result += box2.contents.byteLength;
+          result2 += box2.contents.byteLength;
         if (box2.children) {
           for (const child of box2.children)
             if (child)
-              result += this.measureBox(child);
+              result2 += this.measureBox(child);
         }
-        return result;
+        return result2;
       }
     }
   };
@@ -34863,13 +34999,13 @@ ${newlined}
         throw new Error("Internal error: Can't get tracked writes since nothing was tracked.");
       }
       const slice = this.trackedWrites.subarray(0, this.trackedEnd - this.trackedStart);
-      const result = {
+      const result2 = {
         data: slice,
         start: this.trackedStart,
         end: this.trackedEnd
       };
       this.trackedWrites = null;
-      return result;
+      return result2;
     }
   };
 
@@ -37364,8 +37500,8 @@ ${cue.notes ?? ""}`;
           try {
             if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
             if (r.dispose) {
-              var result = r.dispose.call(r.value);
-              if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) {
+              var result2 = r.dispose.call(r.value);
+              if (r.async) return s |= 2, Promise.resolve(result2).then(next, function(e) {
                 fail(e);
                 return next();
               });
@@ -39352,17 +39488,17 @@ ${cue.notes ?? ""}`;
     /** @internal */
     _getTargetValidated(request2) {
       assert(this._target instanceof PathedTarget);
-      const result = this._target.getTarget(request2);
-      const handleResult = (result2) => {
-        if (!(result2 instanceof Target)) {
+      const result2 = this._target.getTarget(request2);
+      const handleResult = (result3) => {
+        if (!(result3 instanceof Target)) {
           throw new TypeError("getTarget must return a Target.");
         }
-        return result2;
+        return result3;
       };
-      if (isThenable(result)) {
-        return result.then(handleResult);
+      if (isThenable(result2)) {
+        return result2.then(handleResult);
       } else {
-        return handleResult(result);
+        return handleResult(result2);
       }
     }
     /** @internal */
@@ -39418,7 +39554,7 @@ ${cue.notes ?? ""}`;
         isRoot: true,
         mimeType: this.format.mimeType
       };
-      const result = this._getTargetValidated(request2);
+      const result2 = this._getTargetValidated(request2);
       const handleResult = (target) => {
         if (this.state === "canceled") {
           void target._close();
@@ -39429,10 +39565,10 @@ ${cue.notes ?? ""}`;
         this._rootTarget = target;
         return target;
       };
-      if (isThenable(result)) {
-        return this._rootTargetPromise = result.then(handleResult);
+      if (isThenable(result2)) {
+        return this._rootTargetPromise = result2.then(handleResult);
       } else {
-        return handleResult(result);
+        return handleResult(result2);
       }
     }
     /** @internal */
@@ -39750,8 +39886,8 @@ ${cue.notes ?? ""}`;
           try {
             if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
             if (r.dispose) {
-              var result = r.dispose.call(r.value);
-              if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) {
+              var result2 = r.dispose.call(r.value);
+              if (r.async) return s |= 2, Promise.resolve(result2).then(next, function(e) {
                 fail(e);
                 return next();
               });
@@ -40178,9 +40314,9 @@ ${cue.notes ?? ""}`;
         const inputTags = await this.input.getMetadataTags();
         let outputTags;
         if (this._options.tags) {
-          const result = typeof this._options.tags === "function" ? await this._options.tags(inputTags) : this._options.tags;
-          validateMetadataTags(result);
-          outputTags = result;
+          const result2 = typeof this._options.tags === "function" ? await this._options.tags(inputTags) : this._options.tags;
+          validateMetadataTags(result2);
+          outputTags = result2;
         } else {
           outputTags = inputTags;
         }
@@ -41136,7 +41272,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
         showWarnings: false
       });
       if (!conversion.isValid) return file;
-      if (onProgress) conversion.onProgress = (progress) => onProgress(progress);
+      if (onProgress) conversion.onProgress = (progress2) => onProgress(progress2);
       await conversion.execute();
       const buffer = output.target.buffer;
       if (!buffer || buffer.byteLength >= file.size) return file;
@@ -41421,15 +41557,15 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       throw new Error("File storage isn't set up yet. Please ask the person who set up the app.");
     }
     setBusy(true, "Compressing audio\u2026", "Shrinking the file so it uploads faster.");
-    const file = await compressForUpload(original, durationSeconds, (progress) => {
-      setBusy(true, "Compressing audio\u2026", `${Math.round(progress * 100)}% \u2014 shrinking the file so it uploads faster.`);
+    const file = await compressForUpload(original, durationSeconds, (progress2) => {
+      setBusy(true, "Compressing audio\u2026", `${Math.round(progress2 * 100)}% \u2014 shrinking the file so it uploads faster.`);
     });
     setBusy(true, "Uploading securely\u2026", "Sending directly to private storage.");
     const safeName = (file.name || "recording.webm").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+/, "").slice(-120) || "recording.webm";
     const id = crypto.randomUUID && crypto.randomUUID() || String(Date.now());
     let blob;
     try {
-      blob = await upload(`${state.storageFolder}/${id}-${safeName}`, file, {
+      blob = await upload2(`${state.storageFolder}/${id}-${safeName}`, file, {
         access: "private",
         handleUploadUrl: `${API_BASE}/uploads/storage-token`,
         contentType: file.type || "application/octet-stream",
@@ -41839,10 +41975,10 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
       const duration = 1800;
       const start = performance.now();
       const step = (now) => {
-        const progress = Math.min(1, (now - start) / duration);
-        const eased = 1 - (1 - progress) ** 3;
+        const progress2 = Math.min(1, (now - start) / duration);
+        const eased = 1 - (1 - progress2) ** 3;
         element.textContent = `${Math.round(target * eased).toLocaleString("en-IN")}${suffix}`;
-        if (progress < 1) requestAnimationFrame(step);
+        if (progress2 < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     };

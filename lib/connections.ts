@@ -44,11 +44,12 @@ export const CONNECTIONS: Connection[] = [
   },
   {
     key: "blob",
-    name: "File storage (Vercel Blob, private)",
-    purpose: "Uploaded files: purchase orders, invoices, photos, Payment Desk attachments, and Audio Translation recordings (deleted right after transcription).",
+    name: "File storage (Vercel Blob or Amazon S3, private)",
+    purpose:
+      "Uploaded files: purchase orders, invoices, photos, Payment Desk attachments, and Audio Translation recordings (deleted right after transcription). Vercel Blob by default; Amazon S3 with STORAGE_PROVIDER=s3 (then S3_BUCKET is needed instead of BLOB_READ_WRITE_TOKEN).",
     modules: ["Orders & Billing", "Inventory", "Venues", "Payment Desk", "Audio Translation"],
     needs: ["BLOB_READ_WRITE_TOKEN"],
-    extras: ["BLOB_STORE_ID", "BLOB_FOLDER", "STORAGE_PROVIDER", "APP_ENV"],
+    extras: ["BLOB_STORE_ID", "BLOB_FOLDER", "STORAGE_PROVIDER", "APP_ENV", "S3_BUCKET", "S3_REGION"],
     without: "Uploads are refused with a plain message.",
   },
   {
@@ -175,8 +176,15 @@ export interface ConnectionRow extends Connection {
 
 const isSet = (env: Record<string, string | undefined>, name: string) => !!env[name]?.trim();
 
+/** File storage needs S3_BUCKET instead of the Blob token when STORAGE_PROVIDER=s3 (AWS credentials come from the role). */
+function forProvider(c: Connection, env: Record<string, string | undefined>): Connection {
+  if (c.key !== "blob" || (env.STORAGE_PROVIDER ?? "").trim().toLowerCase() !== "s3") return c;
+  return { ...c, needs: ["S3_BUCKET"], extras: (c.extras ?? []).filter((n) => n !== "S3_BUCKET") };
+}
+
 export function connectionRows(env: Record<string, string | undefined> = process.env): ConnectionRow[] {
-  return CONNECTIONS.map((c) => {
+  return CONNECTIONS.map((row) => {
+    const c = forProvider(row, env);
     const missing = c.needs.filter((n) => !isSet(env, n));
     const status: ConnectionStatus = c.needs.length === 0 ? "OPTIONAL" : missing.length === 0 ? "CONNECTED" : c.optional ? "OPTIONAL" : "NOT_SET_UP";
     return { ...c, status, missing, extrasSet: (c.extras ?? []).filter((n) => isSet(env, n)) };
