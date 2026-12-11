@@ -2,8 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appUsers } from "@/db/schema";
+import { appUsers, branches, departments, rolePermissions, userDepartments, userRoles } from "@/db/schema";
 import { can } from "@/lib/auth/can";
+import { syncSharedListsSoon } from "@/lib/shared-lists/after-change";
 import { getCurrentUser as hostCurrentUser } from "@/lib/auth/current-user";
 import { ALL_ROLES, type ApprovalsRole } from "./approvals.manifest";
 import { listGrantedRoles } from "./store/roles-audit";
@@ -16,11 +17,11 @@ import { listGrantedRoles } from "./store/roles-audit";
  * change to the module's rules:
  *  - Session: ERP's getCurrentUser (lib/auth/current-user.ts). Its `id` is app_users.id.
  *  - People: ERP's app_users table, read only. A person is active when they can sign in and are not deactivated.
- *  - approvals_admin (the original's Support Admin, the hub's head_admin): ERP's permission users.manage (the ERP Admin).
- *  - approver and dg (the original's HR Admin / Expense Admin / Super Admin hub roles): ERP has no such roles, so nobody gets them from
- *    the host; only roles granted inside the module (store) count. roleApprovers() says nobody holds them, so routing reports "no
- *    approver", exactly as the original does when a role is empty. `place` is always null.
- *  - Departments and branches: ERP has no organisation departments or branches master, so there is nothing to list or look up.
+ *  - Module roles come from ERP permissions (Settings > Roles): approvals.hr_approve (the hub's HR Admin) and approvals.spend_approve (the
+ *    hub's Expense Admin) -> approver, approvals.final (the hub's Super Admin, the Director General) -> dg, approvals.view_all -> viewer,
+ *    approvals.setup (the hub's Support Admin) -> approvals_admin. roleApprovers() names the first active holder of each, for the default
+ *    approval levels; Settings > Approvals > Approval levels can set other levels (lib/approvals/levels.ts).
+ *  - Branches: the ERP's shared list (Settings > Lists). Departments: the module's own list mirrors the ERP's, so the host adds none.
  *  - Avatars: ERP people have no profile photo address.
  *  - administratorUnlocked: the hub's password re-check for Administrator has no ERP equivalent, so it is always unlocked.
  */
@@ -43,11 +44,16 @@ const isActivePerson = (u: { canSignIn: boolean; deactivatedAt: Date | null }) =
 
 /**
  * Module roles. requester: everyone who is signed in. ERPOne: the other roles come from the person's ERP permissions (Settings > Roles):
- * approvals.approve -> approver, approvals.final -> dg, approvals.view_all -> viewer, approvals.setup -> approvals_admin; and from what is
- * granted in the module (none while no database is connected). viewer is implied for admins.
- * Runs on every request, so it never throws while the Approval System's store is not connected (the read then answers "no grants").
+ * approvals.hr_approve and approvals.spend_approve -> approver, approvals.final -> dg, approvals.view_all -> viewer, approvals.setup ->
+ * approvals_admin; and from what is granted in the module. viewer is implied for admins.
  */
-export const ERP_APPROVALS_ROLES = { "approvals.approve": "approver", "approvals.final": "dg", "approvals.view_all": "viewer", "approvals.setup": "approvals_admin" } as const satisfies Record<string, ApprovalsRole>;
+export const ERP_APPROVALS_ROLES = {
+  "approvals.hr_approve": "approver",
+  "approvals.spend_approve": "approver",
+  "approvals.final": "dg",
+  "approvals.view_all": "viewer",
+  "approvals.setup": "approvals_admin",
+} as const satisfies Record<string, ApprovalsRole>;
 
 async function rolesFor(userId: string, fromErp: ApprovalsRole[]): Promise<ApprovalsRole[]> {
   const granted = await listGrantedRoles(userId);
@@ -61,8 +67,10 @@ async function rolesFor(userId: string, fromErp: ApprovalsRole[]): Promise<Appro
 export const resolveAccess = cache(async (): Promise<Access> => {
   const host = await hostCurrentUser();
   if (!host) return { status: "anonymous" };
+  syncSharedListsSoon(); // ERPOne shared lists: departments and branches follow Settings > Lists (at most once a minute, after the response)
   const fromErp = (Object.keys(ERP_APPROVALS_ROLES) as (keyof typeof ERP_APPROVALS_ROLES)[]).filter((p) => can(host, p)).map((p) => ERP_APPROVALS_ROLES[p]);
-  return { status: "ok", user: { id: host.id, name: host.name, email: host.email, roles: await rolesFor(host.id, fromErp), place: null } };
+  const place = can(host, "approvals.hr_approve") ? "hr" : can(host, "approvals.spend_approve") ? "expenditure" : null;
+  return { status: "ok", user: { id: host.id, name: host.name, email: host.email, roles: await rolesFor(host.id, [...new Set(fromErp)]), place } };
 });
 
 /** Whether the person is still on the temporary password they were emailed: they must choose their own before using the module. */
@@ -112,43 +120,66 @@ export async function getDirectoryUsersByEmail(emails: string[]): Promise<Direct
   return rows.map((u) => ({ id: u.id, name: u.name, email: (u.email ?? "").toLowerCase(), headAdmin: false, active: isActivePerson(u) }));
 }
 
-/** ERP has no organisation departments master: the Budget form's host Department list is empty (the module's own Departments still show). */
+/** The module's own Departments list mirrors the ERP's (Settings > Lists), so the host adds none beside it. */
 export async function listDepartments(): Promise<{ id: string; name: string }[]> {
   return [];
 }
 
-/** ERP has no branches master: the Branch list of an Administrative expense has no host branches to offer. */
+/** The ERP's branches (Settings > Lists), switched-on ones, in order: the Branch list of an Administrative expense. */
 export async function listBranches(): Promise<{ id: string; name: string }[]> {
-  return [];
+  return db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.isActive, true)).orderBy(asc(branches.sortOrder), asc(branches.name));
 }
 
-/** One host branch by id (null: ERP has no branches master). */
+/** One ERP branch by id. */
 export async function branchById(id: string): Promise<{ id: string; name: string; active: boolean } | null> {
-  void id;
-  return null;
+  if (!UUID.test(id)) return null;
+  const [row] = await db.select({ id: branches.id, name: branches.name, active: branches.isActive }).from(branches).where(eq(branches.id, id));
+  return row ?? null;
 }
 
-/** One host department by id (null: ERP has no organisation departments master). */
+/** The host adds no departments beside the module's own list (which mirrors the ERP's). */
 export async function departmentById(id: string): Promise<{ id: string; name: string; active: boolean } | null> {
   void id;
   return null;
 }
 
-/** Who submitted a request, for its printed page: their name and their department (null: ERP has no organisation department to name). */
+/** Who submitted a request, for its printed page: their name and their first ERP department (null when they work across all of them). */
 export async function submitterOf(userId: string): Promise<{ name: string; department: string | null } | null> {
   if (!UUID.test(userId)) return null;
-  const [row] = await db.select({ name: appUsers.fullName }).from(appUsers).where(eq(appUsers.id, userId));
-  return row ? { name: row.name, department: null } : null;
+  const [row] = await db.select({ name: appUsers.fullName, all: appUsers.allDepartments }).from(appUsers).where(eq(appUsers.id, userId));
+  if (!row) return null;
+  if (row.all) return { name: row.name, department: null };
+  const [d] = await db
+    .select({ name: departments.name })
+    .from(userDepartments)
+    .innerJoin(departments, eq(departments.code, userDepartments.deptCode))
+    .where(eq(userDepartments.userId, userId))
+    .orderBy(asc(departments.sortOrder))
+    .limit(1);
+  return { name: row.name, department: d?.name ?? null };
+}
+
+/** Active people whose roles give them this permission, by name. */
+export async function holdersOf(permission: string): Promise<DirectoryUser[]> {
+  const rows = await db
+    .selectDistinct({ id: appUsers.id, name: appUsers.fullName, email: appUsers.email })
+    .from(appUsers)
+    .innerJoin(userRoles, eq(userRoles.userId, appUsers.id))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+    .where(and(eq(rolePermissions.permission, permission), eq(appUsers.canSignIn, true), isNull(appUsers.deactivatedAt)))
+    .orderBy(asc(appUsers.fullName));
+  return rows.map((u) => ({ id: u.id, name: u.name, email: u.email ?? "", headAdmin: false, active: true }));
 }
 
 export const hasRole = (user: Pick<ApprovalsUser, "roles"> | null | undefined, role: ApprovalsRole) => !!user && user.roles.includes(role);
 export const hasAnyRole = (user: Pick<ApprovalsUser, "roles"> | null | undefined, roles: readonly ApprovalsRole[]) => !!user && roles.some((r) => user.roles.includes(r));
 
 /**
- * Who approves, from the roles in the host (one person each): the first approver of HR requests, the first approver of expenses and the
- * Director General. ERP has none of the three hub roles (HR Admin, Expense Admin, Super Admin), so nobody holds them: all three come back
- * as null, and routing then reports "no approver" exactly as the original does when a role is empty.
+ * Who approves by default, from ERP permissions (one person each, the first by name): the first approver of HR requests (HR approver),
+ * of spending (Spending approver) and the final approver (the original's Director General). Someone with nobody holding a permission
+ * gets null, and routing then reports "no approver" exactly as the original does when a role is empty.
  */
 export async function roleApprovers(): Promise<{ hr: DirectoryUser | null; expense: DirectoryUser | null; superAdmin: DirectoryUser | null }> {
-  return { hr: null, expense: null, superAdmin: null };
+  const [hr, expense, superAdmin] = await Promise.all([holdersOf("approvals.hr_approve"), holdersOf("approvals.spend_approve"), holdersOf("approvals.final")]);
+  return { hr: hr[0] ?? null, expense: expense[0] ?? null, superAdmin: superAdmin[0] ?? null };
 }

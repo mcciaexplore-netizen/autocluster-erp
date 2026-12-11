@@ -2,18 +2,22 @@ import "server-only";
 import type {
   AprApprovalEvent, AprAttachment, AprExpenditureDetails, AprHrDetails, AprRequest, AprRequestStatus, AprRequestStep, BudgetDetails,
 } from "../types";
-import { notConnectedRead } from "./not-connected";
-import type { RequestVisibility } from "./request-reads";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import {
+  aprApprovalEvents, aprAttachments, aprBranches, aprCategories, aprExpenditureDetails, aprHrCategories, aprHrDetails, aprPublications,
+  aprPublicationTypes, aprRequestSteps, aprRequests, db,
+} from "./db";
+import { visibilitySql, type RequestVisibility } from "./request-reads";
 
 /**
  * Store: one request and what hangs off it (its details, steps, history, files, budget versions). These are the reads of
  * lib/approvals/request-queries.ts behind the detail page, the budget history, the attachment download and the correction form.
- * NOT CONNECTED: every read answers "nothing stored" (null, no rows), so getRequestDetail answers null and the pages answer 404.
+ * Each function runs the original App Hub query quoted in its `@original` block against the apr_* tables (./db).
  *
  * Who may see a request is the same rule as in ./request-reads.ts: where a function takes a {@link RequestVisibility}, the request is
- * returned only when the rule lets that person see it (the SQL is quoted on RequestVisibility), otherwise it is as if it did not exist.
+ * returned only when the rule lets that person see it (the SQL is quoted on RequestVisibility and built by visibilitySql), otherwise it is as if it did not exist.
  *
- * The `@original` quotes are the App Hub's Drizzle code verbatim (comments only: nothing here imports it); `*\/` inside a quote stands for the
+ * The `@original` quotes are the App Hub's Drizzle code verbatim; `*\/` inside a quote stands for the
  * end of a block comment of the original, which cannot be written inside a comment.
  */
 
@@ -31,8 +35,8 @@ import type { RequestVisibility } from "./request-reads";
  * ```
  */
 export async function requestVisibleTo(requestId: string, visibility: RequestVisibility): Promise<boolean> {
-  void [requestId, visibility];
-  return notConnectedRead<boolean>("request-detail.requestVisibleTo", false);
+  const [row] = await db.select({ id: aprRequests.id }).from(aprRequests).where(and(eq(aprRequests.id, requestId), visibilitySql(visibility))).limit(1);
+  return !!row;
 }
 
 /**
@@ -47,8 +51,8 @@ export async function requestVisibleTo(requestId: string, visibility: RequestVis
  * ```
  */
 export async function selectVisibleRequest(requestId: string, visibility: RequestVisibility): Promise<AprRequest | null> {
-  void [requestId, visibility];
-  return notConnectedRead<AprRequest | null>("request-detail.selectVisibleRequest", null);
+  const [req] = await db.select().from(aprRequests).where(and(eq(aprRequests.id, requestId), visibilitySql(visibility)));
+  return req ?? null;
 }
 
 /* ------------------------------------------------------------------ what hangs off one request */
@@ -64,8 +68,12 @@ export async function selectVisibleRequest(requestId: string, visibility: Reques
  * ```
  */
 export async function selectHrDetailWithCategory(requestId: string): Promise<{ d: AprHrDetails; categoryName: string } | null> {
-  void requestId;
-  return notConnectedRead<{ d: AprHrDetails; categoryName: string } | null>("request-detail.selectHrDetailWithCategory", null);
+  const [row] = await db
+    .select({ d: aprHrDetails, categoryName: aprHrCategories.name })
+    .from(aprHrDetails)
+    .innerJoin(aprHrCategories, eq(aprHrCategories.id, aprHrDetails.hrCategoryId))
+    .where(eq(aprHrDetails.requestId, requestId));
+  return row ?? null;
 }
 
 /**
@@ -82,8 +90,13 @@ export async function selectHrDetailWithCategory(requestId: string): Promise<{ d
  * ```
  */
 export async function selectExpenditureDetailWithCategory(requestId: string): Promise<{ d: AprExpenditureDetails; categoryName: string; branchName: string | null } | null> {
-  void requestId;
-  return notConnectedRead<{ d: AprExpenditureDetails; categoryName: string; branchName: string | null } | null>("request-detail.selectExpenditureDetailWithCategory", null);
+  const [row] = await db
+    .select({ d: aprExpenditureDetails, categoryName: aprCategories.name, branchName: aprBranches.name })
+    .from(aprExpenditureDetails)
+    .innerJoin(aprCategories, eq(aprCategories.id, aprExpenditureDetails.categoryId))
+    .leftJoin(aprBranches, eq(aprBranches.id, aprExpenditureDetails.branchId))
+    .where(eq(aprExpenditureDetails.requestId, requestId));
+  return row ?? null;
 }
 
 /**
@@ -96,8 +109,8 @@ export async function selectExpenditureDetailWithCategory(requestId: string): Pr
  * ```
  */
 export async function selectPublicationTypeName(publicationTypeId: string): Promise<string | null> {
-  void publicationTypeId;
-  return notConnectedRead<string | null>("request-detail.selectPublicationTypeName", null);
+  const [row] = await db.select({ name: aprPublicationTypes.name }).from(aprPublicationTypes).where(eq(aprPublicationTypes.id, publicationTypeId));
+  return row?.name ?? null;
 }
 
 /**
@@ -109,8 +122,8 @@ export async function selectPublicationTypeName(publicationTypeId: string): Prom
  * ```
  */
 export async function selectPublicationName(publicationId: string): Promise<string | null> {
-  void publicationId;
-  return notConnectedRead<string | null>("request-detail.selectPublicationName", null);
+  const [row] = await db.select({ name: aprPublications.name }).from(aprPublications).where(eq(aprPublications.id, publicationId));
+  return row?.name ?? null;
 }
 
 /**
@@ -122,8 +135,7 @@ export async function selectPublicationName(publicationId: string): Promise<stri
  * ```
  */
 export async function selectRequestSteps(requestId: string): Promise<AprRequestStep[]> {
-  void requestId;
-  return notConnectedRead<AprRequestStep[]>("request-detail.selectRequestSteps", []);
+  return db.select().from(aprRequestSteps).where(eq(aprRequestSteps.requestId, requestId)).orderBy(asc(aprRequestSteps.stepNo));
 }
 
 /**
@@ -135,8 +147,7 @@ export async function selectRequestSteps(requestId: string): Promise<AprRequestS
  * ```
  */
 export async function selectRequestEvents(requestId: string): Promise<AprApprovalEvent[]> {
-  void requestId;
-  return notConnectedRead<AprApprovalEvent[]>("request-detail.selectRequestEvents", []);
+  return db.select().from(aprApprovalEvents).where(eq(aprApprovalEvents.requestId, requestId)).orderBy(asc(aprApprovalEvents.createdAt), asc(aprApprovalEvents.id));
 }
 
 /**
@@ -149,8 +160,7 @@ export async function selectRequestEvents(requestId: string): Promise<AprApprova
  * ```
  */
 export async function selectRequestAttachments(requestId: string): Promise<AprAttachment[]> {
-  void requestId;
-  return notConnectedRead<AprAttachment[]>("request-detail.selectRequestAttachments", []);
+  return db.select().from(aprAttachments).where(eq(aprAttachments.requestId, requestId)).orderBy(asc(aprAttachments.uploadedAt));
 }
 
 /**
@@ -168,11 +178,14 @@ export async function selectRequestAttachments(requestId: string): Promise<AprAt
  * ```
  */
 export async function selectAttachmentById(attachmentId: string): Promise<AprAttachment | null> {
-  void attachmentId;
-  return notConnectedRead<AprAttachment | null>("request-detail.selectAttachmentById", null);
+  const [a] = await db.select().from(aprAttachments).where(eq(aprAttachments.id, attachmentId));
+  return a ?? null;
 }
 
 /* ------------------------------------------------------------------ a budget and its revisions */
+
+/** A budget's chain: the original (`originalId`) and every revision of it (the original's `chain`). */
+const budgetChain = (originalId: string) => sql`(${aprRequests.id} = ${originalId} or ${aprRequests.parentRequestId} = ${originalId})`;
 
 /** One version of a budget (the original or a revision) as the history query gives it. */
 export type BudgetVersionRead = {
@@ -211,8 +224,14 @@ export type BudgetVersionRead = {
  * ```
  */
 export async function selectBudgetVersions(originalId: string): Promise<BudgetVersionRead[]> {
-  void originalId;
-  return notConnectedRead<BudgetVersionRead[]>("request-detail.selectBudgetVersions", []);
+  return db
+    .select({
+      id: aprRequests.id, requestNo: aprRequests.requestNo, revisionNo: aprRequests.revisionNo, amountPaise: aprRequests.amountPaise, status: aprRequests.status,
+      requestedAt: aprRequests.requestedAt, decidedAt: aprRequests.decidedAt, details: aprRequests.budgetDetails, requesterUserId: aprRequests.requesterUserId,
+    })
+    .from(aprRequests)
+    .where(and(budgetChain(originalId), ne(aprRequests.status, "draft")))
+    .orderBy(sql`coalesce(${aprRequests.revisionNo}, 0)`);
 }
 
 /**
@@ -227,8 +246,7 @@ export async function selectBudgetVersions(originalId: string): Promise<BudgetVe
  * ```
  */
 export async function selectVisibleBudgetChainIds(originalId: string, visibility: RequestVisibility): Promise<{ id: string }[]> {
-  void [originalId, visibility];
-  return notConnectedRead<{ id: string }[]>("request-detail.selectVisibleBudgetChainIds", []);
+  return db.select({ id: aprRequests.id }).from(aprRequests).where(and(budgetChain(originalId), visibilitySql(visibility)));
 }
 
 /**
@@ -243,8 +261,11 @@ export async function selectVisibleBudgetChainIds(originalId: string, visibility
  * ```
  */
 export async function selectStepApproverNames(requestIds: string[]): Promise<{ requestId: string; approverName: string }[]> {
-  void requestIds;
-  return notConnectedRead<{ requestId: string; approverName: string }[]>("request-detail.selectStepApproverNames", []);
+  if (!requestIds.length) return [];
+  return db
+    .select({ requestId: aprRequestSteps.requestId, approverName: aprRequestSteps.approverName })
+    .from(aprRequestSteps)
+    .where(inArray(aprRequestSteps.requestId, requestIds));
 }
 
 /* ------------------------------------------------------------------ the correction form of a returned request */
@@ -261,8 +282,11 @@ export async function selectStepApproverNames(requestIds: string[]): Promise<{ r
  * ```
  */
 export async function selectReturnedRequestOf(requestId: string, userId: string): Promise<AprRequest | null> {
-  void [requestId, userId];
-  return notConnectedRead<AprRequest | null>("request-detail.selectReturnedRequestOf", null);
+  const [req] = await db
+    .select()
+    .from(aprRequests)
+    .where(and(eq(aprRequests.id, requestId), eq(aprRequests.requesterUserId, userId), eq(aprRequests.status, "returned")));
+  return req ?? null;
 }
 
 /**
@@ -274,8 +298,8 @@ export async function selectReturnedRequestOf(requestId: string, userId: string)
  * ```
  */
 export async function selectHrDetails(requestId: string): Promise<AprHrDetails | null> {
-  void requestId;
-  return notConnectedRead<AprHrDetails | null>("request-detail.selectHrDetails", null);
+  const [row] = await db.select().from(aprHrDetails).where(eq(aprHrDetails.requestId, requestId));
+  return row ?? null;
 }
 
 /**
@@ -287,8 +311,8 @@ export async function selectHrDetails(requestId: string): Promise<AprHrDetails |
  * ```
  */
 export async function selectExpenditureDetails(requestId: string): Promise<AprExpenditureDetails | null> {
-  void requestId;
-  return notConnectedRead<AprExpenditureDetails | null>("request-detail.selectExpenditureDetails", null);
+  const [row] = await db.select().from(aprExpenditureDetails).where(eq(aprExpenditureDetails.requestId, requestId));
+  return row ?? null;
 }
 
 /**
@@ -300,6 +324,6 @@ export async function selectExpenditureDetails(requestId: string): Promise<AprEx
  * ```
  */
 export async function selectRequestStepAt(requestId: string, stepNo: number): Promise<AprRequestStep | null> {
-  void [requestId, stepNo];
-  return notConnectedRead<AprRequestStep | null>("request-detail.selectRequestStepAt", null);
+  const [row] = await db.select().from(aprRequestSteps).where(and(eq(aprRequestSteps.requestId, requestId), eq(aprRequestSteps.stepNo, stepNo)));
+  return row ?? null;
 }

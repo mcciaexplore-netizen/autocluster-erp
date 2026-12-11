@@ -1,10 +1,11 @@
 import "server-only";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { AprWatcher, AprWatcherForm } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { aprCategories, aprWatchers, db } from "./db";
 
 /**
  * Store: the watching rules (apr_watchers): which approval types (and expense categories) a person watches, and whose requests they watch.
- * NOT CONNECTED: reads answer "nobody watches anything", writes are refused. Used by lib/approvals/watchers.ts.
+ * Used by lib/approvals/watchers.ts.
  *
  * The original reads can fail with Postgres 42P01 / 42703 (table or column missing, migrations 0042/0043/0047 not run) and the service
  * code handles that (notMigrated); that handling is kept in the service.
@@ -22,8 +23,10 @@ export type WatchRuleRecord = { form: AprWatcherForm | null; categoryId: string 
  * ```
  */
 export async function listWatchRules(userId: string): Promise<WatchRuleRecord[]> {
-  void userId;
-  return notConnectedRead("watchers.listWatchRules", []);
+  return db
+    .select({ form: aprWatchers.formType, categoryId: aprWatchers.category, watchedUserId: aprWatchers.watchedUserId })
+    .from(aprWatchers)
+    .where(eq(aprWatchers.userId, userId));
 }
 
 /**
@@ -36,8 +39,7 @@ export async function listWatchRules(userId: string): Promise<WatchRuleRecord[]>
  * ```
  */
 export async function listWatchRulesByType(userId: string): Promise<{ form: AprWatcherForm | null; categoryId: string | null }[]> {
-  void userId;
-  return notConnectedRead("watchers.listWatchRulesByType", []);
+  return db.select({ form: aprWatchers.formType, categoryId: aprWatchers.category }).from(aprWatchers).where(eq(aprWatchers.userId, userId));
 }
 
 /**
@@ -49,8 +51,7 @@ export async function listWatchRulesByType(userId: string): Promise<{ form: AprW
  * ```
  */
 export async function listWatchersOfForm(form: AprWatcherForm): Promise<{ userId: string; categoryId: string | null }[]> {
-  void form;
-  return notConnectedRead("watchers.listWatchersOfForm", []);
+  return db.select({ userId: aprWatchers.userId, categoryId: aprWatchers.category }).from(aprWatchers).where(eq(aprWatchers.formType, form));
 }
 
 /**
@@ -62,8 +63,7 @@ export async function listWatchersOfForm(form: AprWatcherForm): Promise<{ userId
  * ```
  */
 export async function listWatchersOfRequester(requesterId: string): Promise<{ userId: string }[]> {
-  void requesterId;
-  return notConnectedRead("watchers.listWatchersOfRequester", []);
+  return db.select({ userId: aprWatchers.userId }).from(aprWatchers).where(eq(aprWatchers.watchedUserId, requesterId));
 }
 
 /**
@@ -76,8 +76,11 @@ export async function listWatchersOfRequester(requesterId: string): Promise<{ us
  * ```
  */
 export async function listRuleRowsOf(userId: string): Promise<{ id: string; form: AprWatcherForm | null; categoryId: string | null }[]> {
-  void userId;
-  return notConnectedRead("watchers.listRuleRowsOf", []);
+  return db
+    .select({ id: aprWatchers.id, form: aprWatchers.formType, categoryId: aprWatchers.category })
+    .from(aprWatchers)
+    .where(eq(aprWatchers.userId, userId))
+    .orderBy(asc(aprWatchers.createdAt));
 }
 
 /**
@@ -89,8 +92,7 @@ export async function listRuleRowsOf(userId: string): Promise<{ id: string; form
  * ```
  */
 export async function listCategoryNames(ids: string[]): Promise<{ id: string; name: string }[]> {
-  void ids;
-  return notConnectedRead("watchers.listCategoryNames", []);
+  return db.select({ id: aprCategories.id, name: aprCategories.name }).from(aprCategories).where(inArray(aprCategories.id, ids));
 }
 
 /**
@@ -102,8 +104,11 @@ export async function listCategoryNames(ids: string[]): Promise<{ id: string; na
  * ```
  */
 export async function listUserRuleRowsOf(userId: string): Promise<{ id: string; watchedUserId: string | null }[]> {
-  void userId;
-  return notConnectedRead("watchers.listUserRuleRowsOf", []);
+  return db
+    .select({ id: aprWatchers.id, watchedUserId: aprWatchers.watchedUserId })
+    .from(aprWatchers)
+    .where(and(eq(aprWatchers.userId, userId), isNotNull(aprWatchers.watchedUserId)))
+    .orderBy(asc(aprWatchers.createdAt));
 }
 
 /**
@@ -115,7 +120,7 @@ export async function listUserRuleRowsOf(userId: string): Promise<{ id: string; 
  * ```
  */
 export async function listActiveCategoryNames(): Promise<{ id: string; name: string }[]> {
-  return notConnectedRead("watchers.listActiveCategoryNames", []);
+  return db.select({ id: aprCategories.id, name: aprCategories.name }).from(aprCategories).where(eq(aprCategories.active, true)).orderBy(asc(aprCategories.name));
 }
 
 /**
@@ -127,8 +132,8 @@ export async function listActiveCategoryNames(): Promise<{ id: string; name: str
  * ```
  */
 export async function getCategoryNameAndActive(categoryId: string): Promise<{ name: string; active: boolean } | null> {
-  void categoryId;
-  return notConnectedRead("watchers.getCategoryNameAndActive", null);
+  const [c] = await db.select({ name: aprCategories.name, active: aprCategories.active }).from(aprCategories).where(eq(aprCategories.id, categoryId));
+  return c ?? null;
 }
 
 /**
@@ -140,8 +145,8 @@ export async function getCategoryNameAndActive(categoryId: string): Promise<{ na
  * ```
  */
 export async function getCategoryName(categoryId: string): Promise<string | null> {
-  void categoryId;
-  return notConnectedRead("watchers.getCategoryName", null);
+  const [c] = await db.select({ name: aprCategories.name }).from(aprCategories).where(eq(aprCategories.id, categoryId));
+  return c?.name ?? null;
 }
 
 /**
@@ -159,8 +164,11 @@ export async function getCategoryName(categoryId: string): Promise<string | null
 export async function insertWatcher(
   row: { formType: AprWatcherForm | null; userId: string; category: string | null; watchedUserId?: string | null; addedById: string },
 ): Promise<{ id: string }[]> {
-  void row;
-  return notConnectedWrite("watchers.insertWatcher");
+  return db
+    .insert(aprWatchers)
+    .values({ formType: row.formType, userId: row.userId, category: row.category, watchedUserId: row.watchedUserId, addedById: row.addedById })
+    .onConflictDoNothing()
+    .returning({ id: aprWatchers.id });
 }
 
 /**
@@ -172,7 +180,5 @@ export async function insertWatcher(
  * ```
  */
 export async function deleteWatcher(id: string, userId: string): Promise<AprWatcher[]> {
-  void id;
-  void userId;
-  return notConnectedWrite("watchers.deleteWatcher");
+  return db.delete(aprWatchers).where(and(eq(aprWatchers.id, id), eq(aprWatchers.userId, userId))).returning();
 }

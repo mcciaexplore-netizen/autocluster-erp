@@ -76,8 +76,9 @@ export const PERMISSIONS = {
   "payadv.platform": { area: "Payment Desk", label: "Create and manage Payment Desk organisations and their first administrators" },
   // Approvals: what a person may do inside is the Approval System's own role; these give it from here (lib/approvals/host-adapter.ts)
   "approvals.use": { area: "Approvals", label: "Fill in approval forms and follow their own requests" },
-  "approvals.approve": { area: "Approvals", label: "Decide approval requests (Approver)" },
-  "approvals.final": { area: "Approvals", label: "Give the final approval (Director General)" },
+  "approvals.hr_approve": { area: "Approvals", label: "HR approver: decide HR requests (the levels are set in Settings > Approvals)" },
+  "approvals.spend_approve": { area: "Approvals", label: "Spending approver: decide spending and budget requests (the levels are set in Settings > Approvals)" },
+  "approvals.final": { area: "Approvals", label: "Final approver: give the last approval, and set the spending budgets" },
   "approvals.view_all": { area: "Approvals", label: "See every approval request, without changing them" },
   "approvals.setup": { area: "Approvals", label: "Set up approvals: forms, categories, departments, access, watching, imports (Settings > Approvals)" },
   // HR Studio: the person's HR Studio access level (owner, HR, employee) follows these (lib/hrstudio/sso.ts)
@@ -130,7 +131,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.approve", "hr.manage"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage"],
   },
   {
     name: "Sales",

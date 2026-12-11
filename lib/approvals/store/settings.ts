@@ -1,11 +1,10 @@
 import "server-only";
 import type { AprSetting } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { aprSettings, db } from "./db";
 
 /**
- * Store: the module's settings (table `apr_settings` in the original App Hub: one row per key, the value kept as text).
- * Used by lib/approvals/settings.ts. Every function is NOT CONNECTED (see not-connected.ts): reads answer "nothing stored", which makes
- * getSettings() return the defaults (as the original does until an admin saves a value); writes are refused with a 503.
+ * Store: the module's settings (table `apr_settings`: one row per key, the value kept as text).
+ * Used by lib/approvals/settings.ts. A key with no row takes its default (as the original does until an admin saves a value).
  */
 
 /**
@@ -17,7 +16,7 @@ import { notConnectedRead, notConnectedWrite } from "./not-connected";
  * ```
  */
 export async function listSettings(): Promise<AprSetting[]> {
-  return notConnectedRead<AprSetting[]>("settings.listSettings", []);
+  return db.select().from(aprSettings);
 }
 
 /**
@@ -32,7 +31,5 @@ export async function listSettings(): Promise<AprSetting[]> {
  * ```
  */
 export async function upsertSetting(key: string, value: string): Promise<void> {
-  void key;
-  void value;
-  return notConnectedWrite("settings.upsertSetting");
+  await db.insert(aprSettings).values({ key, value }).onConflictDoUpdate({ target: aprSettings.key, set: { value, updatedAt: new Date() } });
 }

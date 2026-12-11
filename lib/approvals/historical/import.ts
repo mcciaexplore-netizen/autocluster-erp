@@ -21,7 +21,7 @@ import { UNLINKED_REQUESTER_ID, adapterByKey, categoryKey, readSource, sameName,
  * next free number of that year's counter, so it can never collide with a live request. A record without a date (some HR records) gets no
  * financial year and is numbered in its own series, HR-UNDATED-0001, ...: no year is made up for it.
  *
- * Every database statement of the original goes through lib/approvals/store/historical.ts (not connected in ERP1).
+ * Every database statement of the original goes through lib/approvals/store/historical.ts (ERPOne's database, apr_* tables).
  */
 
 /** The number series of records with no date of request: HR-UNDATED-0001. */

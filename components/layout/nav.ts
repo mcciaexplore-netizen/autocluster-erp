@@ -23,7 +23,7 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/payment-desk", label: "Payment Desk", short: "Payments", icon: ReceiptText, perms: ["payadv.access", "payadv.platform"] },
   // Approval System: every role has approvals.use (the forms); what a person may do inside is the module's role, given by the approvals.*
   // permissions (lib/approvals/host-adapter.ts).
-  { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: ["approvals.use", "approvals.approve", "approvals.final", "approvals.view_all"] },
+  { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: ["approvals.use", "approvals.hr_approve", "approvals.spend_approve", "approvals.final", "approvals.view_all"] },
   // HR Studio: every role has hr.use; the HR Studio access level (owner, HR, employee) follows hr.setup / hr.manage (lib/hrstudio/sso.ts).
   { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: ["hr.use", "hr.manage", "hr.setup"] },
   { href: "/audio-translation", label: "Audio Translation", short: "Audio", icon: AudioLines, perms: ["audio.use"] },

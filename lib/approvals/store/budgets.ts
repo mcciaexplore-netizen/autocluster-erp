@@ -1,10 +1,11 @@
 import "server-only";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { AprRequest, BudgetDetails } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { aprApprovalEvents, aprAttachments, aprFiles, aprNotifications, aprRequests, aprSettings, db } from "./db";
 
 /**
  * Store: deleting a budget with all its versions, and the list of retired Budget IDs (kept in apr_settings under one key, as a JSON list).
- * NOT CONNECTED: reads answer "nothing stored", writes are refused. Used by lib/approvals/budget-delete.ts.
+ * Reads and writes apr_requests, apr_settings and the rows that hang off a request. Used by lib/approvals/budget-delete.ts.
  */
 
 /** A budget's version (the original or one revision) as the delete needs it. */
@@ -19,8 +20,8 @@ export type BudgetVersionRow = { id: string; revisionNo: number | null; requestN
  * ```
  */
 export async function readRetiredBudgetsValue(key: string): Promise<string | null> {
-  void key;
-  return notConnectedRead("budgets.readRetiredBudgetsValue", null);
+  const [row] = await db.select({ value: aprSettings.value }).from(aprSettings).where(eq(aprSettings.key, key));
+  return row?.value ?? null;
 }
 
 /**
@@ -36,9 +37,10 @@ export async function readRetiredBudgetsValue(key: string): Promise<string | nul
  * ```
  */
 export async function appendRetiredBudgetValue(key: string, entryJson: string): Promise<void> {
-  void key;
-  void entryJson;
-  return notConnectedWrite("budgets.appendRetiredBudgetValue");
+  await db
+    .insert(aprSettings)
+    .values({ key, value: entryJson })
+    .onConflictDoUpdate({ target: aprSettings.key, set: { value: sql`(apr_settings.value::jsonb || excluded.value::jsonb)::text`, updatedAt: new Date() } });
 }
 
 /**
@@ -50,8 +52,8 @@ export async function appendRetiredBudgetValue(key: string, entryJson: string): 
  * ```
  */
 export async function getRequestRow(requestId: string): Promise<AprRequest | null> {
-  void requestId;
-  return notConnectedRead("budgets.getRequestRow", null);
+  const [asked] = await db.select().from(aprRequests).where(eq(aprRequests.id, requestId));
+  return asked ?? null;
 }
 
 /**
@@ -66,8 +68,10 @@ export async function getRequestRow(requestId: string): Promise<AprRequest | nul
  * ```
  */
 export async function listBudgetVersions(originalId: string): Promise<BudgetVersionRow[]> {
-  void originalId;
-  return notConnectedRead("budgets.listBudgetVersions", []);
+  return db
+    .select({ id: aprRequests.id, revisionNo: aprRequests.revisionNo, requestNo: aprRequests.requestNo, amountPaise: aprRequests.amountPaise, details: aprRequests.budgetDetails })
+    .from(aprRequests)
+    .where(sql`${aprRequests.id} = ${originalId} or ${aprRequests.parentRequestId} = ${originalId}`);
 }
 
 /**
@@ -79,8 +83,7 @@ export async function listBudgetVersions(originalId: string): Promise<BudgetVers
  * ```
  */
 export async function listAttachmentStorageKeys(requestIds: string[]): Promise<{ key: string }[]> {
-  void requestIds;
-  return notConnectedRead("budgets.listAttachmentStorageKeys", []);
+  return db.select({ key: aprAttachments.storageKey }).from(aprAttachments).where(inArray(aprAttachments.requestId, requestIds));
 }
 
 /**
@@ -92,8 +95,7 @@ export async function listAttachmentStorageKeys(requestIds: string[]): Promise<{
  * ```
  */
 export async function deleteApprovalEventsOf(requestIds: string[]): Promise<void> {
-  void requestIds;
-  return notConnectedWrite("budgets.deleteApprovalEventsOf");
+  await db.delete(aprApprovalEvents).where(inArray(aprApprovalEvents.requestId, requestIds));
 }
 
 /**
@@ -105,8 +107,7 @@ export async function deleteApprovalEventsOf(requestIds: string[]): Promise<void
  * ```
  */
 export async function deleteNotificationsOf(requestIds: string[]): Promise<void> {
-  void requestIds;
-  return notConnectedWrite("budgets.deleteNotificationsOf");
+  await db.delete(aprNotifications).where(inArray(aprNotifications.requestId, requestIds));
 }
 
 /**
@@ -118,8 +119,7 @@ export async function deleteNotificationsOf(requestIds: string[]): Promise<void>
  * ```
  */
 export async function deleteRequestRows(requestIds: string[]): Promise<void> {
-  void requestIds;
-  return notConnectedWrite("budgets.deleteRequestRows");
+  await db.delete(aprRequests).where(inArray(aprRequests.id, requestIds));
 }
 
 /**
@@ -131,6 +131,5 @@ export async function deleteRequestRows(requestIds: string[]): Promise<void> {
  * ```
  */
 export async function deleteFileRecords(fileIds: string[]): Promise<void> {
-  void fileIds;
-  return notConnectedWrite("budgets.deleteFileRecords");
+  await db.delete(aprFiles).where(inArray(aprFiles.id, fileIds));
 }

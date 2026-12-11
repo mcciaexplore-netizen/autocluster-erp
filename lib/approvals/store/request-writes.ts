@@ -3,14 +3,18 @@ import type {
   AprAttachment, AprAttachmentSlot, AprBranch, AprCategory, AprEventAction, AprHrCategory, AprPublication, AprRequest, AprRequestStatus,
   AprRequestStep, AprRequestType, BudgetDetails, CustomValue,
 } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  aprApprovalEvents, aprAttachments, aprBranches, aprCategories, aprCounters, aprExpenditureDetails, aprHrCategories, aprHrDetails, aprPublications,
+  aprRequests, aprRequestSteps, db,
+} from "./db";
 
 /**
  * Store: everything lib/approvals/requests.ts reads and writes (tables `apr_requests`, `apr_request_steps`, `apr_hr_details`,
  * `apr_expenditure_details`, `apr_attachments`, `apr_approval_events`, `apr_counters`, plus the masters it checks a form against).
- * NOT CONNECTED (see not-connected.ts): reads answer "nothing stored", writes are refused with a 503.
+ * Each function runs the original App Hub query (its @original block) against the ERP database (./db).
  *
- * Two rules of the original flows that the database implementation must keep:
+ * Two rules of the original flows that this implementation keeps:
  *  - The database driver of the App Hub has no multi-statement transactions. Each flow is ordered to be safe on its own: a new request is
  *    written as a "draft" nobody can see and flips to "pending" in its last write; a decision is claimed by one conditional update on
  *    the approver's step (only the first of two simultaneous clicks gets a row back). The conditional updates below return the rows they
@@ -125,8 +129,8 @@ export type RequestViewState = { status: AprRequestStatus; approver: string | nu
  * ```
  */
 export async function getHrCategory(id: string): Promise<AprHrCategory | null> {
-  void id;
-  return notConnectedRead("request-writes.getHrCategory", null);
+  const [category] = await db.select().from(aprHrCategories).where(eq(aprHrCategories.id, id));
+  return category ?? null;
 }
 
 /**
@@ -138,8 +142,8 @@ export async function getHrCategory(id: string): Promise<AprHrCategory | null> {
  * ```
  */
 export async function getCategory(id: string): Promise<AprCategory | null> {
-  void id;
-  return notConnectedRead("request-writes.getCategory", null);
+  const [category] = await db.select().from(aprCategories).where(eq(aprCategories.id, id));
+  return category ?? null;
 }
 
 /**
@@ -151,8 +155,8 @@ export async function getCategory(id: string): Promise<AprCategory | null> {
  * ```
  */
 export async function getBranch(id: string): Promise<AprBranch | null> {
-  void id;
-  return notConnectedRead("request-writes.getBranch", null);
+  const [branch] = await db.select().from(aprBranches).where(eq(aprBranches.id, id));
+  return branch ?? null;
 }
 
 /**
@@ -164,8 +168,8 @@ export async function getBranch(id: string): Promise<AprBranch | null> {
  * ```
  */
 export async function getPublication(id: string): Promise<AprPublication | null> {
-  void id;
-  return notConnectedRead("request-writes.getPublication", null);
+  const [pub] = await db.select().from(aprPublications).where(eq(aprPublications.id, id));
+  return pub ?? null;
 }
 
 /* ---------------------------------------------------------------- numbering */
@@ -185,8 +189,12 @@ export async function getPublication(id: string): Promise<AprPublication | null>
  * ```
  */
 export async function nextCounterValue(key: string): Promise<number> {
-  void key;
-  return notConnectedWrite("request-writes.nextCounterValue");
+  const [row] = await db
+    .insert(aprCounters)
+    .values({ key, lastValue: 1 })
+    .onConflictDoUpdate({ target: aprCounters.key, set: { lastValue: sql`${aprCounters.lastValue} + 1` } })
+    .returning({ n: aprCounters.lastValue });
+  return row?.n ?? 1;
 }
 
 /* ---------------------------------------------------------------- creating a request (createRequest) */
@@ -209,8 +217,8 @@ export async function nextCounterValue(key: string): Promise<number> {
  * ```
  */
 export async function insertDraftRequest(values: NewDraftRequest): Promise<{ id: string }> {
-  void values;
-  return notConnectedWrite("request-writes.insertDraftRequest");
+  const [draft] = await db.insert(aprRequests).values(values).returning({ id: aprRequests.id });
+  return draft;
 }
 
 /**
@@ -222,9 +230,7 @@ export async function insertDraftRequest(values: NewDraftRequest): Promise<{ id:
  * ```
  */
 export async function insertHrDetails(requestId: string, values: HrDetailsValues): Promise<void> {
-  void requestId;
-  void values;
-  return notConnectedWrite("request-writes.insertHrDetails");
+  await db.insert(aprHrDetails).values({ requestId, ...values });
 }
 
 /**
@@ -236,9 +242,7 @@ export async function insertHrDetails(requestId: string, values: HrDetailsValues
  * ```
  */
 export async function insertExpenditureDetails(requestId: string, values: ExpenditureDetailsValues): Promise<void> {
-  void requestId;
-  void values;
-  return notConnectedWrite("request-writes.insertExpenditureDetails");
+  await db.insert(aprExpenditureDetails).values({ requestId, ...values });
 }
 
 /**
@@ -253,8 +257,8 @@ export async function insertExpenditureDetails(requestId: string, values: Expend
  * ```
  */
 export async function insertRequestSteps(rows: NewRequestStep[]): Promise<void> {
-  void rows;
-  return notConnectedWrite("request-writes.insertRequestSteps");
+  if (!rows.length) return;
+  await db.insert(aprRequestSteps).values(rows);
 }
 
 /**
@@ -269,8 +273,8 @@ export async function insertRequestSteps(rows: NewRequestStep[]): Promise<void> 
  * ```
  */
 export async function insertAttachments(rows: NewAttachment[]): Promise<void> {
-  void rows;
-  return notConnectedWrite("request-writes.insertAttachments");
+  if (!rows.length) return;
+  await db.insert(aprAttachments).values(rows);
 }
 
 /**
@@ -290,9 +294,11 @@ export async function flipDraftToPending(
   requestId: string,
   set: { requestNo: string | null; currentApproverUserId: string; updatedAt: Date },
 ): Promise<{ id: string }[]> {
-  void requestId;
-  void set;
-  return notConnectedWrite("request-writes.flipDraftToPending");
+  return db
+    .update(aprRequests)
+    .set({ status: "pending", requestNo: set.requestNo, currentStep: 1, currentApproverUserId: set.currentApproverUserId, updatedAt: set.updatedAt })
+    .where(and(eq(aprRequests.id, requestId), eq(aprRequests.status, "draft")))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -304,8 +310,7 @@ export async function flipDraftToPending(
  * ```
  */
 export async function deleteDraftRequest(requestId: string): Promise<void> {
-  void requestId;
-  return notConnectedWrite("request-writes.deleteDraftRequest");
+  await db.delete(aprRequests).where(and(eq(aprRequests.id, requestId), eq(aprRequests.status, "draft")));
 }
 
 /**
@@ -317,8 +322,8 @@ export async function deleteDraftRequest(requestId: string): Promise<void> {
  * ```
  */
 export async function getExpenditureCategoryId(requestId: string): Promise<string | null> {
-  void requestId;
-  return notConnectedRead("request-writes.getExpenditureCategoryId", null);
+  const [row] = await db.select({ c: aprExpenditureDetails.categoryId }).from(aprExpenditureDetails).where(eq(aprExpenditureDetails.requestId, requestId));
+  return row?.c ?? null;
 }
 
 /* ---------------------------------------------------------------- history */
@@ -332,8 +337,7 @@ export async function getExpenditureCategoryId(requestId: string): Promise<strin
  * ```
  */
 export async function insertApprovalEvent(e: NewApprovalEvent): Promise<void> {
-  void e;
-  return notConnectedWrite("request-writes.insertApprovalEvent");
+  await db.insert(aprApprovalEvents).values(e);
 }
 
 /**
@@ -349,10 +353,19 @@ export async function insertApprovalEvent(e: NewApprovalEvent): Promise<void> {
  * ```
  */
 export async function findViewedEvent(requestId: string, actorUserId: string, stepNo: number): Promise<{ id: number } | null> {
-  void requestId;
-  void actorUserId;
-  void stepNo;
-  return notConnectedRead("request-writes.findViewedEvent", null);
+  const [seen] = await db
+    .select({ id: aprApprovalEvents.id })
+    .from(aprApprovalEvents)
+    .where(
+      and(
+        eq(aprApprovalEvents.requestId, requestId),
+        eq(aprApprovalEvents.action, "viewed"),
+        eq(aprApprovalEvents.actorUserId, actorUserId),
+        eq(aprApprovalEvents.stepNo, stepNo),
+      ),
+    )
+    .limit(1);
+  return seen ?? null;
 }
 
 /* ---------------------------------------------------------------- reading a request */
@@ -366,8 +379,8 @@ export async function findViewedEvent(requestId: string, actorUserId: string, st
  * ```
  */
 export async function getRequest(requestId: string): Promise<AprRequest | null> {
-  void requestId;
-  return notConnectedRead("request-writes.getRequest", null);
+  const [req] = await db.select().from(aprRequests).where(eq(aprRequests.id, requestId));
+  return req ?? null;
 }
 
 /**
@@ -380,9 +393,8 @@ export async function getRequest(requestId: string): Promise<AprRequest | null> 
  * ```
  */
 export async function getStep(requestId: string, stepNo: number): Promise<AprRequestStep | null> {
-  void requestId;
-  void stepNo;
-  return notConnectedRead("request-writes.getStep", null);
+  const [step] = await db.select().from(aprRequestSteps).where(and(eq(aprRequestSteps.requestId, requestId), eq(aprRequestSteps.stepNo, stepNo)));
+  return step ?? null;
 }
 
 /**
@@ -394,8 +406,7 @@ export async function getStep(requestId: string, stepNo: number): Promise<AprReq
  * ```
  */
 export async function listAttachments(requestId: string): Promise<AprAttachment[]> {
-  void requestId;
-  return notConnectedRead<AprAttachment[]>("request-writes.listAttachments", []);
+  return db.select().from(aprAttachments).where(eq(aprAttachments.requestId, requestId));
 }
 
 /**
@@ -407,8 +418,11 @@ export async function listAttachments(requestId: string): Promise<AprAttachment[
  * ```
  */
 export async function getRequestViewState(requestId: string): Promise<RequestViewState | null> {
-  void requestId;
-  return notConnectedRead("request-writes.getRequestViewState", null);
+  const [req] = await db
+    .select({ status: aprRequests.status, approver: aprRequests.currentApproverUserId, step: aprRequests.currentStep })
+    .from(aprRequests)
+    .where(eq(aprRequests.id, requestId));
+  return req ?? null;
 }
 
 /* ---------------------------------------------------------------- budgets: revisions and the Budget ID */
@@ -425,8 +439,17 @@ export async function getRequestViewState(requestId: string): Promise<RequestVie
  * ```
  */
 export async function listBudgetVersions(originalId: string): Promise<BudgetVersionRow[]> {
-  void originalId;
-  return notConnectedRead<BudgetVersionRow[]>("request-writes.listBudgetVersions", []);
+  return db
+    .select({
+      id: aprRequests.id,
+      revisionNo: aprRequests.revisionNo,
+      status: aprRequests.status,
+      details: aprRequests.budgetDetails,
+      requestNo: aprRequests.requestNo,
+      approverUserId: aprRequests.currentApproverUserId,
+    })
+    .from(aprRequests)
+    .where(and(sql`${aprRequests.id} = ${originalId} or ${aprRequests.parentRequestId} = ${originalId}`, sql`${aprRequests.status} <> 'draft'`));
 }
 
 /**
@@ -444,10 +467,11 @@ export async function listBudgetVersions(originalId: string): Promise<BudgetVers
  * ```
  */
 export async function withdrawReplacedRevision(requestId: string, by: number, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void by;
-  void now;
-  return notConnectedWrite("request-writes.withdrawReplacedRevision");
+  return db
+    .update(aprRequests)
+    .set({ status: "withdrawn", decidedAt: now, decisionComment: `Replaced by Rev ${by}`, currentApproverUserId: null, updatedAt: now })
+    .where(and(eq(aprRequests.id, requestId), inArray(aprRequests.status, ["pending", "returned"])))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -459,8 +483,11 @@ export async function withdrawReplacedRevision(requestId: string, by: number, no
  * ```
  */
 export async function skipOpenStepsOfReplacedRevision(requestId: string): Promise<{ id: string }[]> {
-  void requestId;
-  return notConnectedWrite("request-writes.skipOpenStepsOfReplacedRevision");
+  return db
+    .update(aprRequestSteps)
+    .set({ status: "skipped" })
+    .where(and(eq(aprRequestSteps.requestId, requestId), inArray(aprRequestSteps.status, ["pending", "waiting"])))
+    .returning({ id: aprRequestSteps.id });
 }
 
 /**
@@ -472,11 +499,10 @@ export async function skipOpenStepsOfReplacedRevision(requestId: string): Promis
  * ```
  */
 export async function putBackReplacedRevision(requestId: string, status: AprRequestStatus, approverUserId: string | null, updatedAt: Date): Promise<void> {
-  void requestId;
-  void status;
-  void approverUserId;
-  void updatedAt;
-  return notConnectedWrite("request-writes.putBackReplacedRevision");
+  await db
+    .update(aprRequests)
+    .set({ status, decidedAt: null, decisionComment: null, currentApproverUserId: approverUserId, updatedAt })
+    .where(eq(aprRequests.id, requestId));
 }
 
 /**
@@ -488,8 +514,8 @@ export async function putBackReplacedRevision(requestId: string, status: AprRequ
  * ```
  */
 export async function setStepsPending(stepIds: string[]): Promise<void> {
-  void stepIds;
-  return notConnectedWrite("request-writes.setStepsPending");
+  if (!stepIds.length) return;
+  await db.update(aprRequestSteps).set({ status: "pending" }).where(inArray(aprRequestSteps.id, stepIds));
 }
 
 /**
@@ -502,8 +528,10 @@ export async function setStepsPending(stepIds: string[]): Promise<void> {
  * ```
  */
 export async function listGivenBudgetNos(likePattern: string): Promise<{ no: string | null }[]> {
-  void likePattern;
-  return notConnectedRead<{ no: string | null }[]>("request-writes.listGivenBudgetNos", []);
+  return db
+    .select({ no: aprRequests.requestNo })
+    .from(aprRequests)
+    .where(and(eq(aprRequests.type, "budget"), sql`${aprRequests.parentRequestId} is null`, sql`${aprRequests.requestNo} like ${likePattern}`));
 }
 
 /**
@@ -517,9 +545,11 @@ export async function listGivenBudgetNos(likePattern: string): Promise<{ no: str
  * ```
  */
 export async function setBudgetRequestNoIfUnset(originalId: string, no: string): Promise<{ id: string }[]> {
-  void originalId;
-  void no;
-  return notConnectedWrite("request-writes.setBudgetRequestNoIfUnset");
+  return db
+    .update(aprRequests)
+    .set({ requestNo: no })
+    .where(and(eq(aprRequests.id, originalId), sql`${aprRequests.requestNo} is null`))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -532,8 +562,8 @@ export async function setBudgetRequestNoIfUnset(originalId: string, no: string):
  * ```
  */
 export async function getRequestNo(requestId: string): Promise<string | null> {
-  void requestId;
-  return notConnectedRead("request-writes.getRequestNo", null);
+  const [row] = await db.select({ no: aprRequests.requestNo }).from(aprRequests).where(eq(aprRequests.id, requestId));
+  return row?.no ?? null;
 }
 
 /**
@@ -548,12 +578,18 @@ export async function getRequestNo(requestId: string): Promise<string | null> {
  * ```
  */
 export async function giveRevisionsTheirNumbers(originalId: string, base: string): Promise<void> {
-  void originalId;
-  void base;
-  return notConnectedWrite("request-writes.giveRevisionsTheirNumbers");
+  await db
+    .update(aprRequests)
+    .set({ requestNo: sql`${base} || '-R' || ${aprRequests.revisionNo}` })
+    .where(and(eq(aprRequests.parentRequestId, originalId), sql`${aprRequests.requestNo} is null`, sql`${aprRequests.revisionNo} is not null`));
 }
 
 /* ---------------------------------------------------------------- deciding (decideRequest) */
+
+/** The original's `stillPending`: the request is still pending at that step (not withdrawn or moved on in the meantime). */
+function stillPending(requestId: string, stepNo: number) {
+  return and(eq(aprRequests.id, requestId), eq(aprRequests.status, "pending"), eq(aprRequests.currentStep, stepNo));
+}
 
 /**
  * THE CLAIM: moves the approver's step out of "pending" with their decision. Only the step still "pending" is changed, so only the first
@@ -569,11 +605,11 @@ export async function giveRevisionsTheirNumbers(originalId: string, base: string
  * ```
  */
 export async function claimStepDecision(stepId: string, decision: "approved" | "rejected" | "returned", comment: string | null, decidedAt: Date): Promise<{ id: string }[]> {
-  void stepId;
-  void decision;
-  void comment;
-  void decidedAt;
-  return notConnectedWrite("request-writes.claimStepDecision");
+  return db
+    .update(aprRequestSteps)
+    .set({ status: decision, comment, decidedAt })
+    .where(and(eq(aprRequestSteps.id, stepId), eq(aprRequestSteps.status, "pending")))
+    .returning({ id: aprRequestSteps.id });
 }
 
 /**
@@ -585,9 +621,7 @@ export async function claimStepDecision(stepId: string, decision: "approved" | "
  * ```
  */
 export async function revertStepClaim(stepId: string, status: "pending" | "skipped"): Promise<void> {
-  void stepId;
-  void status;
-  return notConnectedWrite("request-writes.revertStepClaim");
+  await db.update(aprRequestSteps).set({ status, comment: null, decidedAt: null }).where(eq(aprRequestSteps.id, stepId));
 }
 
 /**
@@ -601,11 +635,11 @@ export async function revertStepClaim(stepId: string, status: "pending" | "skipp
  * ```
  */
 export async function markRequestRejected(requestId: string, stepNo: number, comment: string | null, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void stepNo;
-  void comment;
-  void now;
-  return notConnectedWrite("request-writes.markRequestRejected");
+  return db
+    .update(aprRequests)
+    .set({ status: "rejected", decidedAt: now, decisionComment: comment, currentApproverUserId: null, updatedAt: now })
+    .where(stillPending(requestId, stepNo))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -617,8 +651,11 @@ export async function markRequestRejected(requestId: string, stepNo: number, com
  * ```
  */
 export async function skipWaitingSteps(requestId: string): Promise<{ id: string }[]> {
-  void requestId;
-  return notConnectedWrite("request-writes.skipWaitingSteps");
+  return db
+    .update(aprRequestSteps)
+    .set({ status: "skipped" })
+    .where(and(eq(aprRequestSteps.requestId, requestId), eq(aprRequestSteps.status, "waiting")))
+    .returning({ id: aprRequestSteps.id });
 }
 
 /**
@@ -630,8 +667,8 @@ export async function skipWaitingSteps(requestId: string): Promise<{ id: string 
  * ```
  */
 export async function setStepsWaiting(stepIds: string[]): Promise<void> {
-  void stepIds;
-  return notConnectedWrite("request-writes.setStepsWaiting");
+  if (!stepIds.length) return;
+  await db.update(aprRequestSteps).set({ status: "waiting" }).where(inArray(aprRequestSteps.id, stepIds));
 }
 
 /**
@@ -644,10 +681,7 @@ export async function setStepsWaiting(stepIds: string[]): Promise<void> {
  * ```
  */
 export async function markRequestReturned(requestId: string, stepNo: number, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void stepNo;
-  void now;
-  return notConnectedWrite("request-writes.markRequestReturned");
+  return db.update(aprRequests).set({ status: "returned", updatedAt: now }).where(stillPending(requestId, stepNo)).returning({ id: aprRequests.id });
 }
 
 /**
@@ -659,8 +693,7 @@ export async function markRequestReturned(requestId: string, stepNo: number, now
  * ```
  */
 export async function markRequestPending(requestId: string): Promise<void> {
-  void requestId;
-  return notConnectedWrite("request-writes.markRequestPending");
+  await db.update(aprRequests).set({ status: "pending" }).where(eq(aprRequests.id, requestId));
 }
 
 /**
@@ -673,11 +706,11 @@ export async function markRequestPending(requestId: string): Promise<void> {
  * ```
  */
 export async function moveRequestToStep(requestId: string, fromStepNo: number, next: { stepNo: number; approverUserId: string }, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void fromStepNo;
-  void next;
-  void now;
-  return notConnectedWrite("request-writes.moveRequestToStep");
+  return db
+    .update(aprRequests)
+    .set({ currentStep: next.stepNo, currentApproverUserId: next.approverUserId, updatedAt: now })
+    .where(stillPending(requestId, fromStepNo))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -689,10 +722,7 @@ export async function moveRequestToStep(requestId: string, fromStepNo: number, n
  * ```
  */
 export async function moveRequestBackToStep(requestId: string, stepNo: number, approverUserId: string): Promise<void> {
-  void requestId;
-  void stepNo;
-  void approverUserId;
-  return notConnectedWrite("request-writes.moveRequestBackToStep");
+  await db.update(aprRequests).set({ currentStep: stepNo, currentApproverUserId: approverUserId }).where(eq(aprRequests.id, requestId));
 }
 
 /**
@@ -704,9 +734,10 @@ export async function moveRequestBackToStep(requestId: string, stepNo: number, a
  * ```
  */
 export async function activateStep(stepId: string, now: Date): Promise<void> {
-  void stepId;
-  void now;
-  return notConnectedWrite("request-writes.activateStep");
+  await db
+    .update(aprRequestSteps)
+    .set({ status: "pending", assignedAt: now })
+    .where(and(eq(aprRequestSteps.id, stepId), eq(aprRequestSteps.status, "waiting")));
 }
 
 /**
@@ -720,11 +751,11 @@ export async function activateStep(stepId: string, now: Date): Promise<void> {
  * ```
  */
 export async function markRequestApproved(requestId: string, stepNo: number, comment: string | null, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void stepNo;
-  void comment;
-  void now;
-  return notConnectedWrite("request-writes.markRequestApproved");
+  return db
+    .update(aprRequests)
+    .set({ status: "approved", decidedAt: now, decisionComment: comment, currentApproverUserId: null, updatedAt: now })
+    .where(stillPending(requestId, stepNo))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -736,9 +767,10 @@ export async function markRequestApproved(requestId: string, stepNo: number, com
  * ```
  */
 export async function reopenDecidedRequest(requestId: string, approverUserId: string): Promise<void> {
-  void requestId;
-  void approverUserId;
-  return notConnectedWrite("request-writes.reopenDecidedRequest");
+  await db
+    .update(aprRequests)
+    .set({ status: "pending", decidedAt: null, decisionComment: null, currentApproverUserId: approverUserId })
+    .where(eq(aprRequests.id, requestId));
 }
 
 /* ---------------------------------------------------------------- correcting and resubmitting (resubmitRequest) */
@@ -752,9 +784,7 @@ export async function reopenDecidedRequest(requestId: string, approverUserId: st
  * ```
  */
 export async function updateHrDetails(requestId: string, values: HrDetailsValues): Promise<void> {
-  void requestId;
-  void values;
-  return notConnectedWrite("request-writes.updateHrDetails");
+  await db.update(aprHrDetails).set(values).where(eq(aprHrDetails.requestId, requestId));
 }
 
 /**
@@ -766,9 +796,7 @@ export async function updateHrDetails(requestId: string, values: HrDetailsValues
  * ```
  */
 export async function updateExpenditureDetails(requestId: string, values: ExpenditureDetailsValues): Promise<void> {
-  void requestId;
-  void values;
-  return notConnectedWrite("request-writes.updateExpenditureDetails");
+  await db.update(aprExpenditureDetails).set(values).where(eq(aprExpenditureDetails.requestId, requestId));
 }
 
 /**
@@ -780,8 +808,8 @@ export async function updateExpenditureDetails(requestId: string, values: Expend
  * ```
  */
 export async function deleteAttachments(ids: string[]): Promise<void> {
-  void ids;
-  return notConnectedWrite("request-writes.deleteAttachments");
+  if (!ids.length) return;
+  await db.delete(aprAttachments).where(inArray(aprAttachments.id, ids));
 }
 
 /**
@@ -796,9 +824,17 @@ export async function updateReturnedRequest(
   requestId: string,
   set: { requesterName: string; requesterEmail: string; amountPaise: number | null; customValues: CustomValue[]; updatedAt: Date },
 ): Promise<void> {
-  void requestId;
-  void set;
-  return notConnectedWrite("request-writes.updateReturnedRequest");
+  await db
+    .update(aprRequests)
+    .set({
+      requesterName: set.requesterName,
+      requesterEmail: set.requesterEmail,
+      amountPaise: set.amountPaise,
+      overBudget: false,
+      customValues: set.customValues,
+      updatedAt: set.updatedAt,
+    })
+    .where(and(eq(aprRequests.id, requestId), eq(aprRequests.status, "returned")));
 }
 
 /**
@@ -815,10 +851,11 @@ export async function updateReturnedRequest(
  * ```
  */
 export async function flipReturnedToPending(requestId: string, stepNo: number, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void stepNo;
-  void now;
-  return notConnectedWrite("request-writes.flipReturnedToPending");
+  return db
+    .update(aprRequests)
+    .set({ status: "pending", decisionComment: null, updatedAt: now })
+    .where(and(eq(aprRequests.id, requestId), eq(aprRequests.status, "returned"), eq(aprRequests.currentStep, stepNo)))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -835,9 +872,11 @@ export async function flipReturnedToPending(requestId: string, stepNo: number, n
  * ```
  */
 export async function resumeReturnedStep(stepId: string, now: Date): Promise<{ id: string }[]> {
-  void stepId;
-  void now;
-  return notConnectedWrite("request-writes.resumeReturnedStep");
+  return db
+    .update(aprRequestSteps)
+    .set({ status: "pending", comment: null, decidedAt: null, assignedAt: now })
+    .where(and(eq(aprRequestSteps.id, stepId), eq(aprRequestSteps.status, "returned")))
+    .returning({ id: aprRequestSteps.id });
 }
 
 /**
@@ -849,8 +888,7 @@ export async function resumeReturnedStep(stepId: string, now: Date): Promise<{ i
  * ```
  */
 export async function markRequestReturnedAgain(requestId: string): Promise<void> {
-  void requestId;
-  return notConnectedWrite("request-writes.markRequestReturnedAgain");
+  await db.update(aprRequests).set({ status: "returned" }).where(eq(aprRequests.id, requestId));
 }
 
 /* ---------------------------------------------------------------- withdrawing (withdrawRequest) */
@@ -868,9 +906,11 @@ export async function markRequestReturnedAgain(requestId: string): Promise<void>
  * ```
  */
 export async function withdrawOpenRequest(requestId: string, now: Date): Promise<{ id: string }[]> {
-  void requestId;
-  void now;
-  return notConnectedWrite("request-writes.withdrawOpenRequest");
+  return db
+    .update(aprRequests)
+    .set({ status: "withdrawn", decidedAt: now, currentApproverUserId: null, updatedAt: now })
+    .where(and(eq(aprRequests.id, requestId), inArray(aprRequests.status, ["pending", "returned"])))
+    .returning({ id: aprRequests.id });
 }
 
 /**
@@ -882,6 +922,8 @@ export async function withdrawOpenRequest(requestId: string, now: Date): Promise
  * ```
  */
 export async function skipOpenStepsOfWithdrawnRequest(requestId: string): Promise<void> {
-  void requestId;
-  return notConnectedWrite("request-writes.skipOpenStepsOfWithdrawnRequest");
+  await db
+    .update(aprRequestSteps)
+    .set({ status: "skipped" })
+    .where(and(eq(aprRequestSteps.requestId, requestId), inArray(aprRequestSteps.status, ["pending", "waiting", "returned"])));
 }

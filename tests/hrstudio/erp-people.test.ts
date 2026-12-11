@@ -1,4 +1,3 @@
-/* eslint-disable */
 // ERPOne addition: the ERP's people and departments are HR Studio's directory (lib/hrstudio/erp-people.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";

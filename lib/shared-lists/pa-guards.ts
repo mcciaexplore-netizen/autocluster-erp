@@ -10,7 +10,9 @@ import { appUsers } from "../../db/schema";
 import { paBranches, paDepartments, paDesignations, paEmployees } from "../../db/schema-payadv";
 import type { StaffInput, StructureInput, StructureKind } from "../payadv/masters/validation";
 
-export const LISTS_MESSAGE = "Departments, branches and designations are the ERP's own lists. Add, rename or switch them off in Settings > Lists.";
+import { LISTS_MESSAGE } from "./messages";
+
+export { LISTS_MESSAGE };
 export const PEOPLE_MESSAGE = "This person is an ERP user: change their name, email, department, branch, designation or access in Settings > Users.";
 
 const tableOf = (kind: StructureKind) => (kind === "department" ? paDepartments : kind === "branch" ? paBranches : paDesignations) as unknown as typeof paDepartments;

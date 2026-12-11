@@ -1,16 +1,16 @@
 import "server-only";
+import { and, desc, eq } from "drizzle-orm";
 import type { AprAdminAudit, AprUserRole } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { aprAdminAudit, aprUserRoles, db } from "./db";
 
 /**
  * Store: the module roles granted inside the Approval System (table `apr_user_roles`: viewer and approvals_admin) and the admin audit log
  * (table `apr_admin_audit`: every admin change to masters, rules, roles and settings). Used by host-adapter.ts, roles.ts and audit.ts.
- * Every function is NOT CONNECTED (see not-connected.ts): reads answer "nothing stored", writes are refused with a 503.
  */
 
 /**
  * The module roles granted to one person (role names such as "viewer" or "approvals_admin"). host-adapter.ts keeps the ones it recognises.
- * Runs on every request (resolveAccess), so while not connected it must answer [] and never throw.
+ * Runs on every request (resolveAccess).
  *
  * @original lib/approvals/host-adapter.ts, rolesFor():
  * ```ts
@@ -18,8 +18,8 @@ import { notConnectedRead, notConnectedWrite } from "./not-connected";
  * ```
  */
 export async function listGrantedRoles(userId: string): Promise<string[]> {
-  void userId;
-  return notConnectedRead<string[]>("roles-audit.listGrantedRoles", []);
+  const granted = await db.select({ role: aprUserRoles.role }).from(aprUserRoles).where(eq(aprUserRoles.userId, userId));
+  return granted.map((g) => g.role);
 }
 
 /**
@@ -31,7 +31,7 @@ export async function listGrantedRoles(userId: string): Promise<string[]> {
  * ```
  */
 export async function listUserRoles(): Promise<AprUserRole[]> {
-  return notConnectedRead<AprUserRole[]>("roles-audit.listUserRoles", []);
+  return db.select().from(aprUserRoles);
 }
 
 /**
@@ -43,10 +43,7 @@ export async function listUserRoles(): Promise<AprUserRole[]> {
  * ```
  */
 export async function insertUserRole(userId: string, role: "viewer" | "approvals_admin", grantedById: string): Promise<void> {
-  void userId;
-  void role;
-  void grantedById;
-  return notConnectedWrite("roles-audit.insertUserRole");
+  await db.insert(aprUserRoles).values({ userId, role, grantedById }).onConflictDoNothing();
 }
 
 /**
@@ -58,9 +55,7 @@ export async function insertUserRole(userId: string, role: "viewer" | "approvals
  * ```
  */
 export async function deleteUserRole(userId: string, role: "viewer" | "approvals_admin"): Promise<void> {
-  void userId;
-  void role;
-  return notConnectedWrite("roles-audit.deleteUserRole");
+  await db.delete(aprUserRoles).where(and(eq(aprUserRoles.userId, userId), eq(aprUserRoles.role, role)));
 }
 
 /**
@@ -72,8 +67,7 @@ export async function deleteUserRole(userId: string, role: "viewer" | "approvals
  * ```
  */
 export async function listAdminAudit(limit: number): Promise<AprAdminAudit[]> {
-  void limit;
-  return notConnectedRead<AprAdminAudit[]>("roles-audit.listAdminAudit", []);
+  return db.select().from(aprAdminAudit).orderBy(desc(aprAdminAudit.createdAt)).limit(limit);
 }
 
 /** What recordAudit saves: one row of the admin audit log (`id` and `createdAt` are generated). `before` and `after` are JSON, or null. */
@@ -100,6 +94,8 @@ export type AdminAuditInput = {
  * ```
  */
 export async function insertAdminAudit(entry: AdminAuditInput): Promise<void> {
-  void entry;
-  return notConnectedWrite("roles-audit.insertAdminAudit");
+  await db.insert(aprAdminAudit).values({
+    actorUserId: entry.actorUserId, actorName: entry.actorName, entity: entry.entity, entityId: entry.entityId, action: entry.action, summary: entry.summary,
+    before: entry.before === undefined ? null : entry.before, after: entry.after === undefined ? null : entry.after,
+  });
 }

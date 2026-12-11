@@ -1,10 +1,10 @@
 import "server-only";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { and, count, eq, gt, lt } from "drizzle-orm";
+import { aprRateLimits, db } from "./db";
 
 /**
- * Store: the rate-limit counter (table `apr_rate_limits` in the original App Hub: one row per hit, per bucket and person). It is a table
+ * Store: the rate-limit counter (table `apr_rate_limits`: one row per hit, per bucket and person). It is a table
  * because serverless instances do not share memory. Used by lib/approvals/ratelimit.ts.
- * Every function is NOT CONNECTED (see not-connected.ts): reads answer "nothing stored", writes are refused with a 503.
  */
 
 /**
@@ -16,9 +16,7 @@ import { notConnectedRead, notConnectedWrite } from "./not-connected";
  * ```
  */
 export async function insertRateLimitHit(bucket: string, userId: string): Promise<void> {
-  void bucket;
-  void userId;
-  return notConnectedWrite("ratelimit.insertRateLimitHit");
+  await db.insert(aprRateLimits).values({ bucket, userId });
 }
 
 /**
@@ -34,10 +32,11 @@ export async function insertRateLimitHit(bucket: string, userId: string): Promis
  * ```
  */
 export async function countRateLimitHitsSince(bucket: string, userId: string, since: Date): Promise<number> {
-  void bucket;
-  void userId;
-  void since;
-  return notConnectedRead("ratelimit.countRateLimitHitsSince", 0);
+  const [row] = await db
+    .select({ n: count() })
+    .from(aprRateLimits)
+    .where(and(eq(aprRateLimits.bucket, bucket), eq(aprRateLimits.userId, userId), gt(aprRateLimits.createdAt, since)));
+  return row?.n ?? 0;
 }
 
 /**
@@ -49,6 +48,5 @@ export async function countRateLimitHitsSince(bucket: string, userId: string, si
  * ```
  */
 export async function deleteRateLimitHitsBefore(cutoff: Date): Promise<void> {
-  void cutoff;
-  return notConnectedWrite("ratelimit.deleteRateLimitHitsBefore");
+  await db.delete(aprRateLimits).where(lt(aprRateLimits.createdAt, cutoff));
 }

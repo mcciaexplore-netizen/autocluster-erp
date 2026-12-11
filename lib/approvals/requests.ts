@@ -8,7 +8,8 @@ import { checkFilesReady, claimFiles, releaseFiles } from "./files";
 import { resolveCustomAnswers } from "./form-config";
 import type { CustomAnswers } from "./form-fields";
 import { financialYearOf, formatINR, todayIST } from "./format";
-import { branchById, getDirectoryUsers, listUsers, roleApprovers, type ApprovalsUser } from "./host-adapter";
+import { branchById, getDirectoryUsers, listUsers, type ApprovalsUser } from "./host-adapter";
+import { budgetLevelRules, routingRules } from "./levels";
 import { branchAnswer, needsBranch, type BranchAnswer } from "./expense-branch";
 import { resolveDepartment } from "./departments";
 import { retiredBudgetIds } from "./budget-delete";
@@ -30,8 +31,8 @@ import * as store from "./store/request-writes";
  *    gets it; the other is told the request was already decided.
  * Every action writes a row to apr_approval_events (the request's history) and tells the people concerned.
  *
- * Every database statement of the original goes through lib/approvals/store/request-writes.ts (not connected in ERP1: reads answer "nothing
- * stored", writes are refused with a 503); the order of operations, the guards and the messages are the original's.
+ * Every database statement of the original goes through lib/approvals/store/request-writes.ts (ERPOne's database, apr_* tables); the
+ * order of operations, the guards and the messages are the original's.
  */
 
 /** The letters each kind of request starts its number with. */
@@ -88,19 +89,6 @@ export async function nextSerial(prefix: string, financialYear: string): Promise
   return store.nextCounterValue(`${prefix}-${financialYear}`);
 }
 
-/** The steps of each kind of request, built from who holds each role. An expense below the threshold has only the Expense Admin's step. */
-function roleRules(r: Awaited<ReturnType<typeof roleApprovers>>) {
-  const step = (requestType: string, stepNo: number, stepLabel: string, who: { id: string } | null, maxAmountPaise: number | null = null) =>
-    ({ requestType, stepNo, stepLabel, minAmountPaise: 0, maxAmountPaise, approverUserIds: who ? [who.id] : [], active: true });
-  return [
-    step("hr", 1, "HR Admin", r.hr),
-    step("hr", 2, "Super Admin", r.superAdmin),
-    step("expenditure_large", 1, "Expense Admin", r.expense),
-    step("expenditure_large", 2, "Super Admin", r.superAdmin),
-    step("expenditure_small", 1, "Expense Admin", r.expense),
-  ];
-}
-
 async function createRequest(actor: ApprovalsUser, p: Prepared): Promise<{ id: string; requestNo: string | null }> {
   const settings = await getSettings();
 
@@ -108,14 +96,16 @@ async function createRequest(actor: ApprovalsUser, p: Prepared): Promise<{ id: s
   if (new Set(fileIds).size !== fileIds.length) throw new ApprovalsError("The same file cannot be attached twice. Please attach each file separately.");
   const stored = await checkFilesReady(actor, fileIds);
 
-  // Who approves comes from the roles in the hub, in code: HR requests go to the HR Admin, then the Super Admin; expenses go to the Expense
-  // Admin, and from the threshold up on to the Super Admin. A role nobody holds is skipped, and nobody approves their own request.
-  // A budget names its own approver instead (one step).
+  // ERPOne: who approves comes from the approval levels (Settings > Approvals > Approval levels; by default from the ERP permissions):
+  // HR requests and spending go through their levels, a level that starts at an amount applying only from that amount. A budget goes to
+  // the approver its requester picked, then through the budget levels. Nobody approves their own request.
   let plan: ReturnType<typeof planSteps>;
   if (p.approver) {
-    plan = { steps: [{ stepNo: 1, stepLabel: p.approver.stepLabel, approverUserId: p.approver.userId }], problem: null };
+    const picked = { stepNo: 1, stepLabel: p.approver.stepLabel, approverUserId: p.approver.userId };
+    const more = planSteps((await budgetLevelRules()).map((r) => ({ ...r, approverUserIds: r.approverUserIds.filter((id) => id !== picked.approverUserId) })), actor.id, p.amountPaise ?? 0);
+    plan = { steps: [picked, ...more.steps.map((st, i) => ({ ...st, stepNo: i + 2 }))], problem: null };
   } else {
-    const allRules = roleRules(await roleApprovers());
+    const allRules = await routingRules();
     const rules = allRules.filter((r) => r.requestType === p.type);
     plan = planSteps(rules, actor.id, p.amountPaise ?? 0, escalationApprover(allRules));
     if (plan.problem) throw new ApprovalsError(planProblemMessage(plan.problem), 409);
@@ -124,7 +114,7 @@ async function createRequest(actor: ApprovalsUser, p: Prepared): Promise<{ id: s
   for (const s of plan.steps) {
     const a = approvers.get(s.approverUserId);
     if (!a?.active) {
-      throw new ApprovalsError(p.approver ? "The approver you chose is not an active user any more. Please pick someone else." : `The ${s.stepLabel} is not an active user any more. Ask the Support Admin to give the role to someone else.`, 409);
+      throw new ApprovalsError(p.approver ? "The approver you chose is not an active user any more. Please pick someone else." : `The ${s.stepLabel} is not an active user any more. Ask an admin to check the approval levels in Settings > Approvals.`, 409);
     }
   }
 

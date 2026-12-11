@@ -5,7 +5,6 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ApprovalsSidebar, type SideLink } from "@/components/approvals/ApprovalsSidebar";
 import { ModuleHeader } from "@/components/approvals/ModuleHeader";
-import { NotConnectedNotice } from "@/components/approvals/NotConnectedNotice";
 import { TableSkeleton } from "@/components/approvals/Skeletons";
 import { ConfirmProvider } from "@/components/approvals/host/ConfirmDialog";
 import { MobileMenu } from "@/components/approvals/host/MobileMenu";
@@ -112,7 +111,6 @@ export default function ApprovalsLayout({ children }: { children: React.ReactNod
     <div className="apr-root">
       <Toaster>
         <ConfirmProvider>
-          <NotConnectedNotice />
           <Suspense fallback={<TableSkeleton rows={8} />}>
             <Frame>{children}</Frame>
           </Suspense>

@@ -2,13 +2,16 @@ import "server-only";
 import type {
   AprHistoricalRecord, AprImportBatch, AprRequestStatus, AprRequestType, HistoricalField, HistoricalTimelineEntry,
 } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  aprApprovalEvents, aprAttachments, aprCategories, aprHistoricalRecords, aprHrCategories, aprImportBatches, aprRequests, db,
+} from "./db";
 import type { NewAttachment } from "./request-writes";
 
 /**
  * Store: the historical import (tables `apr_import_batches`, `apr_historical_records`, and the archived tickets they create in
  * `apr_requests` with their `apr_hr_details` / `apr_expenditure_details`), the recovered files attached to those tickets, and what an
- * opened historical ticket shows. NOT CONNECTED (see not-connected.ts): reads answer "nothing stored", writes are refused with a 503.
+ * opened historical ticket shows, on the ERP database (./db).
  * Used by lib/approvals/historical/import.ts, attachments.ts and view.ts.
  *
  * Rule of the original: a ticket (request row, its HR or expense details and its historical record) is saved in ONE statement, so a
@@ -110,7 +113,7 @@ export type HistoricalViewRow = { h: AprHistoricalRecord; fileName: string; impo
  * ```
  */
 export async function listHrCategoryRows(): Promise<HubCategoryRow[]> {
-  return notConnectedRead<HubCategoryRow[]>("historical.listHrCategoryRows", []);
+  return db.select({ id: aprHrCategories.id, name: aprHrCategories.name, active: aprHrCategories.active }).from(aprHrCategories);
 }
 
 /**
@@ -122,7 +125,9 @@ export async function listHrCategoryRows(): Promise<HubCategoryRow[]> {
  * ```
  */
 export async function listExpenseCategoryRows(): Promise<HubExpenseCategoryRow[]> {
-  return notConnectedRead<HubExpenseCategoryRow[]>("historical.listExpenseCategoryRows", []);
+  return db
+    .select({ id: aprCategories.id, name: aprCategories.name, active: aprCategories.active, aliases: aprCategories.aliases, mergedIntoId: aprCategories.mergedIntoId })
+    .from(aprCategories);
 }
 
 /**
@@ -135,9 +140,11 @@ export async function listExpenseCategoryRows(): Promise<HubExpenseCategoryRow[]
  * ```
  */
 export async function listImportedLegacyIds(sourceSystem: string, legacyIds: string[]): Promise<{ legacyId: string }[]> {
-  void sourceSystem;
-  void legacyIds;
-  return notConnectedRead<{ legacyId: string }[]>("historical.listImportedLegacyIds", []);
+  // "-" keeps the list non-empty, as in the original.
+  return db
+    .select({ legacyId: aprHistoricalRecords.legacyId })
+    .from(aprHistoricalRecords)
+    .where(and(eq(aprHistoricalRecords.sourceSystem, sourceSystem), inArray(aprHistoricalRecords.legacyId, legacyIds.filter(Boolean).concat(["-"]))));
 }
 
 /* ---------------------------------------------------------------- import: writing (historical/import.ts) */
@@ -154,8 +161,8 @@ export async function listImportedLegacyIds(sourceSystem: string, legacyIds: str
  * ```
  */
 export async function insertImportBatch(values: NewImportBatch): Promise<{ id: string }> {
-  void values;
-  return notConnectedWrite("historical.insertImportBatch");
+  const [batch] = await db.insert(aprImportBatches).values(values).returning({ id: aprImportBatches.id });
+  return batch;
 }
 
 /**
@@ -168,8 +175,8 @@ export async function insertImportBatch(values: NewImportBatch): Promise<{ id: s
  * ```
  */
 export async function maxCategorySort(form: HistoricalForm): Promise<{ s: number }[]> {
-  void form;
-  return notConnectedRead<{ s: number }[]>("historical.maxCategorySort", []);
+  if (form === "hr") return db.select({ s: sql<number>`coalesce(max(${aprHrCategories.sort}), 0)::int` }).from(aprHrCategories);
+  return db.select({ s: sql<number>`coalesce(max(${aprCategories.sort}), 0)::int` }).from(aprCategories);
 }
 
 /**
@@ -182,9 +189,11 @@ export async function maxCategorySort(form: HistoricalForm): Promise<{ s: number
  * ```
  */
 export async function insertInactiveCategoryIfNew(form: HistoricalForm, values: { name: string; active: false; sort: number }): Promise<{ id: string; name: string } | null> {
-  void form;
-  void values;
-  return notConnectedWrite("historical.insertInactiveCategoryIfNew");
+  const [made] =
+    form === "hr"
+      ? await db.insert(aprHrCategories).values(values).onConflictDoNothing().returning({ id: aprHrCategories.id, name: aprHrCategories.name })
+      : await db.insert(aprCategories).values(values).onConflictDoNothing().returning({ id: aprCategories.id, name: aprCategories.name });
+  return made ?? null;
 }
 
 /**
@@ -196,9 +205,7 @@ export async function insertInactiveCategoryIfNew(form: HistoricalForm, values: 
  * ```
  */
 export async function appendCategoryAlias(categoryId: string, alias: string): Promise<void> {
-  void categoryId;
-  void alias;
-  return notConnectedWrite("historical.appendCategoryAlias");
+  await db.update(aprCategories).set({ aliases: sql`array_append(${aprCategories.aliases}, ${alias})` }).where(eq(aprCategories.id, categoryId));
 }
 
 /**
@@ -234,8 +241,31 @@ export async function appendCategoryAlias(categoryId: string, alias: string): Pr
  * ```
  */
 export async function insertHistoricalTicket(ticket: NewHistoricalTicket): Promise<string | undefined> {
-  void ticket;
-  return notConnectedWrite("historical.insertHistoricalTicket");
+  const t = ticket;
+  const details =
+    t.form === "hr"
+      ? sql`insert into apr_hr_details (request_id, first_name, last_name, hr_category_id, description)
+          select id, '', '', ${t.categoryId}::uuid, ${t.description} from req returning request_id`
+      : sql`insert into apr_expenditure_details (request_id, category_id, nature_of_expenditure)
+          select id, ${t.categoryId}::uuid, ${t.description} from req returning request_id`;
+  const res = (await db.execute(sql`
+    with req as (
+      insert into apr_requests (request_no, type, status, requester_user_id, requester_name, requester_email, requested_at, financial_year,
+        current_step, total_steps, current_approver_user_id, decided_at, amount_paise, legacy_id, created_at, updated_at)
+      values (${t.requestNo}, ${t.type}::apr_request_type, 'historical'::apr_request_status, ${t.requesterUserId}::uuid, ${t.requesterName},
+        ${t.requesterEmail}, ${t.requestedAt}::timestamptz, ${t.financialYear}, 0, 0, null, ${t.decidedAt}::timestamptz, ${t.amountPaise},
+        ${t.legacyId}, now(), now())
+      returning id
+    ), det as (${details})
+    insert into apr_historical_records (request_id, batch_id, source_system, legacy_id, source_status, requester, category, source_dates, timeline, notes, extra, source_record)
+    select det.request_id, ${t.batchId}::uuid, ${t.sourceSystem}, ${t.sourceLegacyId}, ${t.sourceStatus},
+      ${JSON.stringify(t.requester)}::jsonb,
+      ${JSON.stringify(t.category)}::jsonb,
+      ${JSON.stringify(t.sourceDates)}::jsonb, ${JSON.stringify(t.timeline)}::jsonb,
+      array(select jsonb_array_elements_text(${JSON.stringify(t.notes)}::jsonb)), ${JSON.stringify(t.extra)}::jsonb, ${JSON.stringify(t.source)}::jsonb
+    from det
+    returning request_id`)) as unknown as { rows: { request_id: string }[] };
+  return res.rows[0]?.request_id;
 }
 
 /**
@@ -247,10 +277,7 @@ export async function insertHistoricalTicket(ticket: NewHistoricalTicket): Promi
  * ```
  */
 export async function updateBatchOutcome(batchId: string, mapping: Record<string, unknown>, summary: unknown): Promise<void> {
-  void batchId;
-  void mapping;
-  void summary;
-  return notConnectedWrite("historical.updateBatchOutcome");
+  await db.update(aprImportBatches).set({ mapping, summary }).where(eq(aprImportBatches.id, batchId));
 }
 
 /* ---------------------------------------------------------------- import history and undo (historical/import.ts) */
@@ -272,7 +299,15 @@ export async function updateBatchOutcome(batchId: string, mapping: Record<string
  * ```
  */
 export async function listImportBatchRows(): Promise<ImportBatchListRow[]> {
-  return notConnectedRead<ImportBatchListRow[]>("historical.listImportBatchRows", []);
+  return db
+    .select({
+      id: aprImportBatches.id, sourceKey: aprImportBatches.sourceKey, fileName: aprImportBatches.fileName, recordCount: aprImportBatches.recordCount, summary: aprImportBatches.summary,
+      importedByName: aprImportBatches.importedByName, createdAt: aprImportBatches.createdAt, undoneAt: aprImportBatches.undoneAt, undoneByName: aprImportBatches.undoneByName,
+      tickets: sql<number>`(select count(*)::int from ${aprHistoricalRecords} h where h.batch_id = ${aprImportBatches.id})`,
+    })
+    .from(aprImportBatches)
+    .orderBy(desc(aprImportBatches.createdAt))
+    .limit(50);
 }
 
 /**
@@ -284,8 +319,8 @@ export async function listImportBatchRows(): Promise<ImportBatchListRow[]> {
  * ```
  */
 export async function getImportBatchReport(batchId: string): Promise<{ summary: unknown; sourceKey: string } | null> {
-  void batchId;
-  return notConnectedRead("historical.getImportBatchReport", null);
+  const [b] = await db.select({ summary: aprImportBatches.summary, sourceKey: aprImportBatches.sourceKey }).from(aprImportBatches).where(eq(aprImportBatches.id, batchId));
+  return b ?? null;
 }
 
 /**
@@ -297,8 +332,8 @@ export async function getImportBatchReport(batchId: string): Promise<{ summary: 
  * ```
  */
 export async function getImportBatch(batchId: string): Promise<AprImportBatch | null> {
-  void batchId;
-  return notConnectedRead("historical.getImportBatch", null);
+  const [b] = await db.select().from(aprImportBatches).where(eq(aprImportBatches.id, batchId));
+  return b ?? null;
 }
 
 /**
@@ -316,8 +351,13 @@ export async function getImportBatch(batchId: string): Promise<AprImportBatch | 
  * ```
  */
 export async function deleteHistoricalTicketsOfBatch(batchId: string): Promise<{ id: string }[]> {
-  void batchId;
-  return notConnectedWrite("historical.deleteHistoricalTicketsOfBatch");
+  const removed = (await db.execute(sql`
+    delete from apr_requests r
+    using apr_historical_records h
+    where h.request_id = r.id and h.batch_id = ${batchId}::uuid and r.status = 'historical'
+      and not exists (select 1 from ${aprApprovalEvents} e where e.request_id = r.id)
+    returning r.id`)) as unknown as { rows: { id: string }[] };
+  return removed.rows;
 }
 
 /**
@@ -329,8 +369,8 @@ export async function deleteHistoricalTicketsOfBatch(batchId: string): Promise<{
  * ```
  */
 export async function countHistoricalRecordsOfBatch(batchId: string): Promise<{ n: number }> {
-  void batchId;
-  return notConnectedRead("historical.countHistoricalRecordsOfBatch", { n: 0 });
+  const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(aprHistoricalRecords).where(eq(aprHistoricalRecords.batchId, batchId));
+  return left ?? { n: 0 };
 }
 
 /**
@@ -342,10 +382,7 @@ export async function countHistoricalRecordsOfBatch(batchId: string): Promise<{ 
  * ```
  */
 export async function markBatchUndone(batchId: string, undoneAt: Date, undoneByName: string): Promise<void> {
-  void batchId;
-  void undoneAt;
-  void undoneByName;
-  return notConnectedWrite("historical.markBatchUndone");
+  await db.update(aprImportBatches).set({ undoneAt, undoneByName }).where(eq(aprImportBatches.id, batchId));
 }
 
 /* ---------------------------------------------------------------- recovered files (historical/attachments.ts) */
@@ -363,8 +400,12 @@ export async function markBatchUndone(batchId: string, undoneAt: Date, undoneByN
  * ```
  */
 export async function getHistoricalRecordWithTicket(requestId: string): Promise<HistoricalRecordWithTicket | null> {
-  void requestId;
-  return notConnectedRead("historical.getHistoricalRecordWithTicket", null);
+  const [row] = await db
+    .select({ h: aprHistoricalRecords, status: aprRequests.status, requestNo: aprRequests.requestNo })
+    .from(aprHistoricalRecords)
+    .innerJoin(aprRequests, eq(aprRequests.id, aprHistoricalRecords.requestId))
+    .where(eq(aprHistoricalRecords.requestId, requestId));
+  return row ?? null;
 }
 
 /**
@@ -376,8 +417,8 @@ export async function getHistoricalRecordWithTicket(requestId: string): Promise<
  * ```
  */
 export async function getAttachmentId(attachmentId: string): Promise<{ id: string } | null> {
-  void attachmentId;
-  return notConnectedRead("historical.getAttachmentId", null);
+  const [still] = await db.select({ id: aprAttachments.id }).from(aprAttachments).where(eq(aprAttachments.id, attachmentId));
+  return still ?? null;
 }
 
 /**
@@ -391,8 +432,8 @@ export async function getAttachmentId(attachmentId: string): Promise<{ id: strin
  * ```
  */
 export async function insertRecoveredAttachment(values: NewAttachment): Promise<{ id: string }> {
-  void values;
-  return notConnectedWrite("historical.insertRecoveredAttachment");
+  const [made] = await db.insert(aprAttachments).values(values).returning({ id: aprAttachments.id });
+  return made;
 }
 
 /**
@@ -404,9 +445,7 @@ export async function insertRecoveredAttachment(values: NewAttachment): Promise<
  * ```
  */
 export async function setHistoricalExtra(requestId: string, extra: HistoricalField[]): Promise<void> {
-  void requestId;
-  void extra;
-  return notConnectedWrite("historical.setHistoricalExtra");
+  await db.update(aprHistoricalRecords).set({ extra }).where(eq(aprHistoricalRecords.requestId, requestId));
 }
 
 /**
@@ -423,7 +462,12 @@ export async function setHistoricalExtra(requestId: string, extra: HistoricalFie
  * ```
  */
 export async function listFileReferenceRows(): Promise<FileReferenceRow[]> {
-  return notConnectedRead<FileReferenceRow[]>("historical.listFileReferenceRows", []);
+  return db
+    .select({ requestId: aprHistoricalRecords.requestId, extra: aprHistoricalRecords.extra, legacyId: aprHistoricalRecords.legacyId, requestNo: aprRequests.requestNo, requesterName: aprRequests.requesterName })
+    .from(aprHistoricalRecords)
+    .innerJoin(aprRequests, eq(aprRequests.id, aprHistoricalRecords.requestId))
+    .where(sql`exists (select 1 from jsonb_array_elements(${aprHistoricalRecords.extra}) f where f->>'kind' = 'attachment')`)
+    .orderBy(aprRequests.requestNo);
 }
 
 /**
@@ -435,8 +479,8 @@ export async function listFileReferenceRows(): Promise<FileReferenceRow[]> {
  * ```
  */
 export async function listAttachmentNames(ids: string[]): Promise<{ id: string; fileName: string }[]> {
-  void ids;
-  return notConnectedRead<{ id: string; fileName: string }[]>("historical.listAttachmentNames", []);
+  if (ids.length === 0) return [];
+  return db.select({ id: aprAttachments.id, fileName: aprAttachments.fileName }).from(aprAttachments).where(inArray(aprAttachments.id, ids));
 }
 
 /* ---------------------------------------------------------------- an opened historical ticket (historical/view.ts) */
@@ -454,8 +498,12 @@ export async function listAttachmentNames(ids: string[]): Promise<{ id: string; 
  * ```
  */
 export async function getHistoricalViewRow(requestId: string): Promise<HistoricalViewRow | null> {
-  void requestId;
-  return notConnectedRead("historical.getHistoricalViewRow", null);
+  const [h] = await db
+    .select({ h: aprHistoricalRecords, fileName: aprImportBatches.fileName, importedByName: aprImportBatches.importedByName, sourceKey: aprImportBatches.sourceKey })
+    .from(aprHistoricalRecords)
+    .innerJoin(aprImportBatches, eq(aprImportBatches.id, aprHistoricalRecords.batchId))
+    .where(eq(aprHistoricalRecords.requestId, requestId));
+  return h ?? null;
 }
 
 /**
@@ -467,8 +515,7 @@ export async function getHistoricalViewRow(requestId: string): Promise<Historica
  * ```
  */
 export async function listAttachmentIdsOfRequest(requestId: string): Promise<{ id: string }[]> {
-  void requestId;
-  return notConnectedRead<{ id: string }[]>("historical.listAttachmentIdsOfRequest", []);
+  return db.select({ id: aprAttachments.id }).from(aprAttachments).where(eq(aprAttachments.requestId, requestId));
 }
 
 /**
@@ -480,6 +527,6 @@ export async function listAttachmentIdsOfRequest(requestId: string): Promise<{ i
  * ```
  */
 export async function getRequestType(requestId: string): Promise<{ type: AprRequestType } | null> {
-  void requestId;
-  return notConnectedRead("historical.getRequestType", null);
+  const [req] = await db.select({ type: aprRequests.type }).from(aprRequests).where(eq(aprRequests.id, requestId));
+  return req ?? null;
 }

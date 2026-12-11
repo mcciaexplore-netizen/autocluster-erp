@@ -1,3 +1,4 @@
+import { LISTS_MESSAGE } from "@/lib/shared-lists/messages";
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { recordAudit, type AuditEntity } from "./audit";
@@ -64,7 +65,14 @@ async function getOne(kind: MasterKind, id: string): Promise<MasterRow> {
   return row;
 }
 
+/** ERPOne shared lists: departments and branches follow the ERP's lists (Settings > Lists), so they are not changed here. */
+const SHARED_KINDS: readonly MasterKind[] = ["departments", "branches"];
+const refuseShared = (kind: MasterKind) => {
+  if (SHARED_KINDS.includes(kind)) throw new ApprovalsError(LISTS_MESSAGE, 409);
+};
+
 export async function createMaster(kind: MasterKind, input: MasterInput, actor: ApprovalsUser): Promise<MasterRow> {
+  refuseShared(kind);
   let row: MasterRow;
   if (kind === "categories") {
     const r = await store.insertCategory({ name: input.name, sort: input.sort ?? 0, aliases: input.aliases ?? [], duplicateGroup: input.duplicateGroup || null });
@@ -84,6 +92,7 @@ export async function createMaster(kind: MasterKind, input: MasterInput, actor: 
 }
 
 export async function updateMaster(kind: MasterKind, id: string, patch: MasterPatch, actor: ApprovalsUser): Promise<MasterRow> {
+  refuseShared(kind);
   const before = await getOne(kind, id);
   // Aliases and duplicate flags only exist on categories, and order not on publications: a patch with nothing this list can use is a mistake.
   const usable = kind === "categories" ? ["name", "active", "sort", "aliases", "duplicateGroup"] : kind === "publications" ? ["name", "active"] : ["name", "active", "sort"];

@@ -1,5 +1,4 @@
 import "server-only";
-import { recordAudit } from "./audit";
 import { ApprovalsError } from "./errors";
 import { departmentById, listDepartments, type ApprovalsUser } from "./host-adapter";
 import * as store from "./store/masters";
@@ -52,7 +51,8 @@ export async function resolveDepartment(value: string): Promise<{ id: string; na
  */
 export async function addDepartment(rawName: string, actor: ApprovalsUser): Promise<DepartmentOption> {
   try {
-    return await addDepartmentNow(rawName, actor);
+    void actor;
+    return await addDepartmentNow(rawName);
   } catch (e) {
     if (tableMissing(e)) {
       throw new ApprovalsError("New departments cannot be added yet: the database update for departments (apply-0041) has not been run. Pick one from the list, or ask the Support Admin.", 503);
@@ -61,7 +61,7 @@ export async function addDepartment(rawName: string, actor: ApprovalsUser): Prom
   }
 }
 
-async function addDepartmentNow(rawName: string, actor: ApprovalsUser): Promise<DepartmentOption> {
+async function addDepartmentNow(rawName: string): Promise<DepartmentOption> {
   const name = rawName.trim().replace(/\s+/g, " ");
   if (!name) throw new ApprovalsError("Type the department's name.");
   if (name.length > 120) throw new ApprovalsError("Keep the department's name under 120 characters.");
@@ -69,23 +69,13 @@ async function addDepartmentNow(rawName: string, actor: ApprovalsUser): Promise<
 
   const own = await findOwn();
   if (own) {
-    if (!own.active) {
-      await store.reactivateDepartment(own.id);
-      await recordAudit(actor, "department", own.id, "update", `Brought back department "${own.name}" (typed on the Budget form)`, { active: false }, { active: true });
-    }
+    // ERPOne shared lists: a department switched off in Settings > Lists is switched back on there, not from the form.
+    if (!own.active) throw new ApprovalsError(`"${own.name}" is switched off. Ask an admin to switch it back on in Settings > Lists.`, 422);
     return { value: own.id, label: own.name };
   }
   const hub = (await listDepartments()).find((d) => key(d.name) === key(name));
   if (hub) return { value: `${HUB}${hub.id}`, label: hub.name };
 
-  try {
-    const row = await store.insertDepartment(name);
-    await recordAudit(actor, "department", row.id, "create", `Added department "${row.name}" (typed on the Budget form)`, null, { id: row.id, name: row.name });
-    return { value: row.id, label: row.name };
-  } catch (e) {
-    // Someone added the same name at the same moment: use theirs.
-    const again = await findOwn();
-    if (again) return { value: again.id, label: again.name };
-    throw e;
-  }
+  // ERPOne shared lists: a department that is not on the list yet is added in Settings > Lists, not from the form.
+  throw new ApprovalsError(`"${name}" is not on the department list. Pick one from the list, or ask an admin to add it in Settings > Lists.`, 422);
 }

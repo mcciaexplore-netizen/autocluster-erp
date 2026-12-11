@@ -66,7 +66,8 @@ export function planSteps(rules: readonly RuleLike[], requesterUserId: string, a
   const steps: PlannedStep[] = [];
   let droppedForRequester = false;
   for (const r of staffed) {
-    const approver = r.approverUserIds.find((id) => id !== requesterUserId);
+    // ERPOne: several people can be named at a level, so someone not already deciding an earlier step is preferred.
+    const approver = r.approverUserIds.find((id) => id !== requesterUserId && !steps.some((st) => st.approverUserId === id)) ?? r.approverUserIds.find((id) => id !== requesterUserId);
     if (approver) steps.push({ stepNo: steps.length + 1, stepLabel: r.stepLabel, approverUserId: approver });
     else droppedForRequester = true;
   }
@@ -84,12 +85,12 @@ export function planSteps(rules: readonly RuleLike[], requesterUserId: string, a
 
 export const planProblemMessage = (p: StepPlanProblem): string =>
   p === "no-approver"
-    ? "Nobody can approve this kind of request yet. Ask the Support Admin to give someone the HR Admin, Expense Admin or Super Admin role."
+    ? "Nobody can approve this kind of request yet. Ask an admin to give someone the HR approver, Spending approver or Final approver permission (Settings > Roles), or to set the approval levels in Settings > Approvals."
     : p === "requester-is-dg"
-      ? "You are the Super Admin and also the requester, so this request cannot be routed: nobody else can give the final decision."
+      ? "You are the final approver and also the requester, so this request cannot be routed: nobody else can give the final decision. Ask an admin to name another final approver."
     : p === "only-self"
-      ? "You are the only approver of this kind of request, and nobody can approve their own request. Ask the Support Admin to give the Super Admin role to someone."
-      : "The same person would approve this request twice. Ask the Support Admin to check the HR Admin, Expense Admin and Super Admin roles.";
+      ? "You are the only approver of this kind of request, and nobody can approve their own request. Ask an admin to give the Final approver permission to someone else."
+      : "The same person would approve this request twice. Ask an admin to check the approval levels in Settings > Approvals.";
 
 /* ---------------------------------------------------------------- decisions */
 

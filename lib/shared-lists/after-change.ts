@@ -1,11 +1,12 @@
 /**
- * After an ERP list, user or supplier (or a Payment Desk vendor) changes: bring Payment Desk and HR Studio in line, after the
+ * After an ERP list, user or supplier (or a Payment Desk vendor) changes: bring Payment Desk, Approvals and HR Studio in line, after the
  * response is sent. Never throws.
  */
 import "server-only";
 import { after } from "next/server";
 import { db } from "@/db";
 import { syncHrDirectory } from "@/lib/hrstudio/erp-directory";
+import { syncApprovalsLists } from "./approvals-sync";
 import { syncPaymentDeskLists } from "./sync";
 
 export async function syncSharedListsNow(): Promise<void> {
@@ -13,6 +14,11 @@ export async function syncSharedListsNow(): Promise<void> {
     await syncPaymentDeskLists(db);
   } catch (error) {
     console.error("Shared lists: could not bring Payment Desk in line", error);
+  }
+  try {
+    await syncApprovalsLists(db);
+  } catch (error) {
+    console.error("Shared lists: could not bring Approvals in line", error);
   }
   await syncHrDirectory();
 }

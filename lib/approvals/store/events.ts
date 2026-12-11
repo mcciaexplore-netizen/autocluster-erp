@@ -1,11 +1,11 @@
 import "server-only";
+import { and, asc, count, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm";
 import type { AprEventAction, AprRequestStatus, AprRequestType } from "../types";
-import { notConnectedRead } from "./not-connected";
+import { aprApprovalEvents, aprRequests, db } from "./db";
 
 /**
- * Store: reading the history of every request (tables `apr_approval_events` joined to `apr_requests` in the original App Hub), for the
+ * Store: reading the history of every request (tables `apr_approval_events` joined to `apr_requests`), for the
  * Approvals tab of the Activity Log. Used by lib/approvals/event-log.ts.
- * Every function is NOT CONNECTED (see not-connected.ts): reads answer "nothing stored".
  */
 
 /** One line of the Approvals tab of the Activity Log: an event and the request it belongs to. */
@@ -59,11 +59,31 @@ export type ApprovalEventQuery = {
  * base.where(where).orderBy(f.dir === "asc" ? asc(aprApprovalEvents.createdAt) : desc(aprApprovalEvents.createdAt), desc(aprApprovalEvents.id)).limit(PAGE).offset((f.page - 1) * PAGE)
  * ```
  */
+/** The original's `where`, built from what the service already decided. */
+function eventWhere(q: ApprovalEventQuery): SQL | undefined {
+  return and(
+    or(...q.actions.map((a) => eq(aprApprovalEvents.action, a))),
+    q.qPattern
+      ? or(ilike(aprApprovalEvents.actorName, q.qPattern), ilike(aprRequests.requestNo, q.qPattern), ilike(aprRequests.requesterName, q.qPattern))
+      : undefined,
+    q.from ? gte(aprApprovalEvents.createdAt, q.from) : undefined,
+    q.toExclusive ? lt(aprApprovalEvents.createdAt, q.toExclusive) : undefined,
+  );
+}
+
 export async function listApprovalEventRows(query: ApprovalEventQuery, limit: number, offset: number): Promise<ApprovalEventRow[]> {
-  void query;
-  void limit;
-  void offset;
-  return notConnectedRead<ApprovalEventRow[]>("events.listApprovalEventRows", []);
+  return db
+    .select({
+      id: aprApprovalEvents.id, at: aprApprovalEvents.createdAt, actorName: aprApprovalEvents.actorName, action: aprApprovalEvents.action,
+      stepNo: aprApprovalEvents.stepNo, toStatus: aprApprovalEvents.toStatus, comment: aprApprovalEvents.comment,
+      requestId: aprRequests.id, requestNo: aprRequests.requestNo, requester: aprRequests.requesterName, type: aprRequests.type,
+    })
+    .from(aprApprovalEvents)
+    .innerJoin(aprRequests, eq(aprRequests.id, aprApprovalEvents.requestId))
+    .where(eventWhere(query))
+    .orderBy(query.dir === "asc" ? asc(aprApprovalEvents.createdAt) : desc(aprApprovalEvents.createdAt), desc(aprApprovalEvents.id))
+    .limit(limit)
+    .offset(offset);
 }
 
 /**
@@ -75,6 +95,10 @@ export async function listApprovalEventRows(query: ApprovalEventQuery, limit: nu
  * ```
  */
 export async function countApprovalEventRows(query: ApprovalEventQuery): Promise<number> {
-  void query;
-  return notConnectedRead("events.countApprovalEventRows", 0);
+  const [row] = await db
+    .select({ n: count() })
+    .from(aprApprovalEvents)
+    .innerJoin(aprRequests, eq(aprRequests.id, aprApprovalEvents.requestId))
+    .where(eventWhere(query));
+  return row?.n ?? 0;
 }

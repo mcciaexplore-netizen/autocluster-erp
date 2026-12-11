@@ -1,10 +1,11 @@
 import "server-only";
+import { and, eq, inArray } from "drizzle-orm";
 import type { AprFormField } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import { aprFormFields, db } from "./db";
 
 /**
- * Store: how the request forms are laid out (apr_form_fields), set by the Support Admin. NOT CONNECTED: reads answer "nothing stored" (the
- * service then falls back to the built-in field list, see mergeFields in form-fields.ts), writes are refused.
+ * Store: how the request forms are laid out (apr_form_fields), set by the Support Admin. No stored row for a field means the built-in default
+ * (see mergeFields in form-fields.ts).
  * Used by lib/approvals/form-config.ts.
  */
 
@@ -20,8 +21,7 @@ export type FormFieldInsert = Pick<AprFormField, "form" | "key" | "label" | "bui
  * ```
  */
 export async function listFormFieldRows(form: string): Promise<AprFormField[]> {
-  void form;
-  return notConnectedRead("form-fields.listFormFieldRows", []);
+  return db.select().from(aprFormFields).where(eq(aprFormFields.form, form));
 }
 
 /**
@@ -33,7 +33,7 @@ export async function listFormFieldRows(form: string): Promise<AprFormField[]> {
  * ```
  */
 export async function listAllFormFieldRows(): Promise<AprFormField[]> {
-  return notConnectedRead("form-fields.listAllFormFieldRows", []);
+  return db.select().from(aprFormFields);
 }
 
 /**
@@ -49,8 +49,10 @@ export async function listAllFormFieldRows(): Promise<AprFormField[]> {
  * ```
  */
 export async function upsertFormField(row: FormFieldInsert): Promise<void> {
-  void row;
-  return notConnectedWrite("form-fields.upsertFormField");
+  await db.insert(aprFormFields).values(row).onConflictDoUpdate({
+    target: [aprFormFields.form, aprFormFields.key],
+    set: { label: row.label, builtin: row.builtin, kind: row.kind, required: row.required, hidden: row.hidden, sortOrder: row.sortOrder, options: row.options },
+  });
 }
 
 /**
@@ -62,7 +64,5 @@ export async function upsertFormField(row: FormFieldInsert): Promise<void> {
  * ```
  */
 export async function deleteFormFields(form: string, keys: string[]): Promise<void> {
-  void form;
-  void keys;
-  return notConnectedWrite("form-fields.deleteFormFields");
+  await db.delete(aprFormFields).where(and(eq(aprFormFields.form, form), inArray(aprFormFields.key, keys)));
 }

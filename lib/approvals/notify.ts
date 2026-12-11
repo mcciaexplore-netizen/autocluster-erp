@@ -3,7 +3,6 @@ import { getDirectoryUsers } from "./host-adapter";
 import { absoluteLink, mailHtml, sendMail } from "./mail";
 import { logError } from "./host/log-error";
 import { countUnreadNotifications, insertNotification, listRecentNotifications, markNotificationsRead } from "./store/notifications";
-import { isNotConnected } from "./store/not-connected";
 
 export type Notice = {
   userId: string;
@@ -26,7 +25,7 @@ export async function notify(n: Notice): Promise<void> {
     await insertNotification({ userId: n.userId, requestId: n.requestId ?? null, title: n.title, body: n.body ?? null, link: n.link ?? null });
   } catch (e) {
     // No database connected yet: the bell cannot save anything, and that is not worth a log line on every call.
-    if (!isNotConnected(e)) logError("[approvals] could not save notification", e);
+    logError("[approvals] could not save notification", e);
   }
   if (!n.email) return;
   try {

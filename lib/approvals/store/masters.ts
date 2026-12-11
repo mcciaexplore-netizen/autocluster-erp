@@ -1,16 +1,35 @@
 import "server-only";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { AprBranch, AprCategory, AprDepartment, AprHrCategory, AprPublication, AprPublicationType } from "../types";
-import { notConnectedRead, notConnectedWrite } from "./not-connected";
+import {
+  aprBranches, aprCategories, aprDepartments, aprExpenditureDetails, aprHrCategories, aprPublicationTypes, aprPublications, db,
+} from "./db";
 
 /**
  * Store: the admin-managed lists behind the form dropdowns (categories, HR categories, departments, branches, publication types and
- * publications). NOT CONNECTED: reads answer "nothing stored", writes are refused (see not-connected.ts).
+ * publications), read from and written to the apr_* tables (apr_categories, apr_hr_categories, apr_departments, apr_branches,
+ * apr_publication_types, apr_publications).
  * Used by lib/approvals/masters.ts and lib/approvals/departments.ts.
  */
 
 /** The lists that share one column shape (id, name, active, sort): one set of queries serves them all (`SIMPLE` in the original masters.ts). */
 export type SimpleMasterKind = "hr-categories" | "branches" | "publication-types" | "departments";
 export type SimpleMasterRow = AprHrCategory | AprBranch | AprPublicationType | AprDepartment;
+
+/** `SIMPLE` in the original masters.ts. The four tables share the columns used here (apr_departments / apr_branches also carry erp_code /
+ * erp_id, which these queries neither read nor write), so one table type serves them all. */
+const SIMPLE = {
+  "hr-categories": aprHrCategories,
+  branches: aprBranches,
+  "publication-types": aprPublicationTypes,
+  departments: aprDepartments,
+} as const;
+const simpleTable = (kind: SimpleMasterKind) => SIMPLE[kind] as unknown as typeof aprHrCategories;
+/** The columns of a simple-shape row (the declared row type, nothing more). */
+const simpleCols = (t: typeof aprHrCategories) => ({ id: t.id, name: t.name, active: t.active, sort: t.sort, createdAt: t.createdAt });
+const departmentCols = {
+  id: aprDepartments.id, name: aprDepartments.name, active: aprDepartments.active, sort: aprDepartments.sort, createdAt: aprDepartments.createdAt,
+};
 
 /* ---------------------------------------------------------------- reads of the lists */
 
@@ -23,8 +42,11 @@ export type SimpleMasterRow = AprHrCategory | AprBranch | AprPublicationType | A
  * ```
  */
 export async function listCategoryRows(includeInactive: boolean): Promise<AprCategory[]> {
-  void includeInactive;
-  return notConnectedRead("masters.listCategoryRows", []);
+  return db
+    .select()
+    .from(aprCategories)
+    .where(includeInactive ? undefined : eq(aprCategories.active, true))
+    .orderBy(asc(aprCategories.sort), asc(aprCategories.name));
 }
 
 /**
@@ -36,8 +58,11 @@ export async function listCategoryRows(includeInactive: boolean): Promise<AprCat
  * ```
  */
 export async function listPublicationRows(includeInactive: boolean): Promise<AprPublication[]> {
-  void includeInactive;
-  return notConnectedRead("masters.listPublicationRows", []);
+  return db
+    .select()
+    .from(aprPublications)
+    .where(includeInactive ? undefined : eq(aprPublications.active, true))
+    .orderBy(asc(aprPublications.name));
 }
 
 /**
@@ -51,9 +76,8 @@ export async function listPublicationRows(includeInactive: boolean): Promise<Apr
  * ```
  */
 export async function listSimpleMasterRows(kind: SimpleMasterKind, includeInactive: boolean): Promise<SimpleMasterRow[]> {
-  void kind;
-  void includeInactive;
-  return notConnectedRead("masters.listSimpleMasterRows", []);
+  const t = simpleTable(kind);
+  return db.select(simpleCols(t)).from(t).where(includeInactive ? undefined : eq(t.active, true)).orderBy(asc(t.sort), asc(t.name));
 }
 
 /* ---------------------------------------------------------------- creating items */
@@ -70,8 +94,11 @@ export async function listSimpleMasterRows(kind: SimpleMasterKind, includeInacti
  * ```
  */
 export async function insertCategory(input: { name: string; sort: number; aliases: string[]; duplicateGroup: string | null }): Promise<AprCategory> {
-  void input;
-  return notConnectedWrite("masters.insertCategory");
+  const [r] = await db
+    .insert(aprCategories)
+    .values({ name: input.name, sort: input.sort ?? 0, aliases: input.aliases ?? [], duplicateGroup: input.duplicateGroup || null })
+    .returning();
+  return r;
 }
 
 /**
@@ -83,8 +110,8 @@ export async function insertCategory(input: { name: string; sort: number; aliase
  * ```
  */
 export async function findPublicationTypeId(id: string): Promise<{ id: string } | null> {
-  void id;
-  return notConnectedRead("masters.findPublicationTypeId", null);
+  const [type] = await db.select({ id: aprPublicationTypes.id }).from(aprPublicationTypes).where(eq(aprPublicationTypes.id, id));
+  return type ?? null;
 }
 
 /**
@@ -96,8 +123,8 @@ export async function findPublicationTypeId(id: string): Promise<{ id: string } 
  * ```
  */
 export async function insertPublication(input: { name: string; publicationTypeId: string }): Promise<AprPublication> {
-  void input;
-  return notConnectedWrite("masters.insertPublication");
+  const [r] = await db.insert(aprPublications).values({ name: input.name, publicationTypeId: input.publicationTypeId }).returning();
+  return r;
 }
 
 /**
@@ -109,9 +136,9 @@ export async function insertPublication(input: { name: string; publicationTypeId
  * ```
  */
 export async function insertSimpleMaster(kind: SimpleMasterKind, input: { name: string; sort: number }): Promise<SimpleMasterRow> {
-  void kind;
-  void input;
-  return notConnectedWrite("masters.insertSimpleMaster");
+  const t = simpleTable(kind);
+  const [r] = await db.insert(t).values({ name: input.name, sort: input.sort ?? 0 }).returning(simpleCols(t));
+  return r;
 }
 
 /* ---------------------------------------------------------------- changing items */
@@ -131,9 +158,12 @@ export async function insertSimpleMaster(kind: SimpleMasterKind, input: { name: 
 export async function updateCategory(
   id: string, patch: Partial<{ name: string; active: boolean; sort: number; aliases: string[]; duplicateGroup: string | null }>,
 ): Promise<AprCategory> {
-  void id;
-  void patch;
-  return notConnectedWrite("masters.updateCategory");
+  const [r] = await db
+    .update(aprCategories)
+    .set({ name: patch.name, active: patch.active, sort: patch.sort, aliases: patch.aliases, duplicateGroup: patch.duplicateGroup })
+    .where(eq(aprCategories.id, id))
+    .returning();
+  return r;
 }
 
 /**
@@ -145,9 +175,8 @@ export async function updateCategory(
  * ```
  */
 export async function updatePublication(id: string, patch: Partial<{ name: string; active: boolean }>): Promise<AprPublication> {
-  void id;
-  void patch;
-  return notConnectedWrite("masters.updatePublication");
+  const [r] = await db.update(aprPublications).set({ name: patch.name, active: patch.active }).where(eq(aprPublications.id, id)).returning();
+  return r;
 }
 
 /**
@@ -162,10 +191,9 @@ export async function updatePublication(id: string, patch: Partial<{ name: strin
 export async function updateSimpleMaster(
   kind: SimpleMasterKind, id: string, patch: Partial<{ name: string; active: boolean; sort: number }>,
 ): Promise<SimpleMasterRow> {
-  void kind;
-  void id;
-  void patch;
-  return notConnectedWrite("masters.updateSimpleMaster");
+  const t = simpleTable(kind);
+  const [r] = await db.update(t).set({ name: patch.name, active: patch.active, sort: patch.sort }).where(eq(t.id, id)).returning(simpleCols(t));
+  return r;
 }
 
 /* ---------------------------------------------------------------- merging categories */
@@ -182,8 +210,8 @@ export async function updateSimpleMaster(
  * ```
  */
 export async function getCategory(id: string): Promise<AprCategory | null> {
-  void id;
-  return notConnectedRead("masters.getCategory", null);
+  const [r] = await db.select().from(aprCategories).where(eq(aprCategories.id, id));
+  return r ?? null;
 }
 
 /**
@@ -195,9 +223,7 @@ export async function getCategory(id: string): Promise<AprCategory | null> {
  * ```
  */
 export async function repointExpenditureCategory(sourceId: string, targetId: string): Promise<void> {
-  void sourceId;
-  void targetId;
-  return notConnectedWrite("masters.repointExpenditureCategory");
+  await db.update(aprExpenditureDetails).set({ categoryId: targetId }).where(eq(aprExpenditureDetails.categoryId, sourceId));
 }
 
 /**
@@ -209,9 +235,7 @@ export async function repointExpenditureCategory(sourceId: string, targetId: str
  * ```
  */
 export async function setCategoryAliases(id: string, aliases: string[]): Promise<void> {
-  void id;
-  void aliases;
-  return notConnectedWrite("masters.setCategoryAliases");
+  await db.update(aprCategories).set({ aliases }).where(eq(aprCategories.id, id));
 }
 
 /**
@@ -223,9 +247,7 @@ export async function setCategoryAliases(id: string, aliases: string[]): Promise
  * ```
  */
 export async function markCategoryMerged(sourceId: string, targetId: string): Promise<void> {
-  void sourceId;
-  void targetId;
-  return notConnectedWrite("masters.markCategoryMerged");
+  await db.update(aprCategories).set({ active: false, mergedIntoId: targetId, duplicateGroup: null }).where(eq(aprCategories.id, sourceId));
 }
 
 /**
@@ -237,8 +259,10 @@ export async function markCategoryMerged(sourceId: string, targetId: string): Pr
  * ```
  */
 export async function listActiveCategoryIdsInGroup(group: string): Promise<{ id: string }[]> {
-  void group;
-  return notConnectedRead("masters.listActiveCategoryIdsInGroup", []);
+  return db
+    .select({ id: aprCategories.id })
+    .from(aprCategories)
+    .where(and(eq(aprCategories.duplicateGroup, group), eq(aprCategories.active, true)));
 }
 
 /**
@@ -250,8 +274,7 @@ export async function listActiveCategoryIdsInGroup(group: string): Promise<{ id:
  * ```
  */
 export async function clearDuplicateGroup(group: string): Promise<void> {
-  void group;
-  return notConnectedWrite("masters.clearDuplicateGroup");
+  await db.update(aprCategories).set({ duplicateGroup: null }).where(eq(aprCategories.duplicateGroup, group));
 }
 
 /* ---------------------------------------------------------------- the Budget form's departments (apr_departments) */
@@ -265,7 +288,7 @@ export async function clearDuplicateGroup(group: string): Promise<void> {
  * ```
  */
 export async function listActiveOwnDepartments(): Promise<{ id: string; name: string }[]> {
-  return notConnectedRead("masters.listActiveOwnDepartments", []);
+  return db.select({ id: aprDepartments.id, name: aprDepartments.name }).from(aprDepartments).where(eq(aprDepartments.active, true));
 }
 
 /**
@@ -277,8 +300,8 @@ export async function listActiveOwnDepartments(): Promise<{ id: string; name: st
  * ```
  */
 export async function getOwnDepartment(id: string): Promise<AprDepartment | null> {
-  void id;
-  return notConnectedRead("masters.getOwnDepartment", null);
+  const [d] = await db.select(departmentCols).from(aprDepartments).where(eq(aprDepartments.id, id));
+  return d ?? null;
 }
 
 /**
@@ -291,8 +314,8 @@ export async function getOwnDepartment(id: string): Promise<AprDepartment | null
  * ```
  */
 export async function findOwnDepartmentByKey(key: string): Promise<AprDepartment | null> {
-  void key;
-  return notConnectedRead("masters.findOwnDepartmentByKey", null);
+  const [d] = await db.select(departmentCols).from(aprDepartments).where(sql`lower(${aprDepartments.name}) = ${key}`);
+  return d ?? null;
 }
 
 /**
@@ -304,8 +327,7 @@ export async function findOwnDepartmentByKey(key: string): Promise<AprDepartment
  * ```
  */
 export async function reactivateDepartment(id: string): Promise<void> {
-  void id;
-  return notConnectedWrite("masters.reactivateDepartment");
+  await db.update(aprDepartments).set({ active: true }).where(eq(aprDepartments.id, id));
 }
 
 /**
@@ -318,6 +340,6 @@ export async function reactivateDepartment(id: string): Promise<void> {
  * ```
  */
 export async function insertDepartment(name: string): Promise<AprDepartment> {
-  void name;
-  return notConnectedWrite("masters.insertDepartment");
+  const [row] = await db.insert(aprDepartments).values({ name }).returning(departmentCols);
+  return row;
 }
