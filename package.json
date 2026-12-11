@@ -27,9 +27,17 @@
     "hrstudio:demo-populate": "tsx scripts/hrstudio/populate-demo.mts",
     "test:hrstudio": "tsx --conditions=react-server --test tests/hrstudio/*.test.ts",
     "audio:build": "node scripts/build-audio-translation-client.mjs",
-    "audio:fonts": "node scripts/embed-audio-translation-fonts.mjs"
+    "audio:fonts": "node scripts/embed-audio-translation-fonts.mjs",
+    "setup:fresh": "tsx scripts/setup-fresh.ts",
+    "db:fresh-sql": "sh -c \"head -7 db/fresh/erp-schema.sql > db/fresh/.new && npx drizzle-kit export --sql 2>/dev/null >> db/fresh/.new && mv db/fresh/.new db/fresh/erp-schema.sql\"",
+    "db:manual-proof": "zsh scripts/db-manual-proof.sh",
+    "onboarding:template": "tsx scripts/onboarding/make-template.ts",
+    "onboarding:import": "tsx --conditions=react-server scripts/onboarding/import.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-presigned-post": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
