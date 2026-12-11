@@ -1,6 +1,7 @@
 "use server";
 
 import { logActivity } from "@/lib/activity";
+import { syncSharedListsAfter } from "@/lib/shared-lists/after-change";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -48,10 +49,13 @@ export async function saveSupplierAction(supplierId: string | null, values: Supp
     if (supplierId) {
       await updateSupplier(db, id.parse(supplierId), v);
       await logActivity({ area: "Inventory", action: "changed", summary: `Changed supplier ${v.name.trim()}`, entityType: "supplier", entityId: supplierId });
+      // ERPOne: suppliers are also the Payment Desk's vendors.
+      syncSharedListsAfter();
       return { id: supplierId, name: v.name.trim() };
     }
     const s = await createSupplier(db, v);
     await logActivity({ area: "Inventory", action: "created", summary: `Added supplier ${s.name}`, entityType: "supplier", entityId: s.id });
+    syncSharedListsAfter();
     return { id: s.id, name: s.name };
   });
 }

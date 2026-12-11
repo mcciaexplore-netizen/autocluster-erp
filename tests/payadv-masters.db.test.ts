@@ -559,7 +559,8 @@ describe.skipIf(skip)("Payment Desk master data (database)", () => {
       const v1 = await saveVendorAction(null, { companyName: "Finance Added Vendor" });
       expect(v1.ok).toBe(true);
       as(A.admin);
-      expect((await saveStructureAction("designation", null, { name: "Manager" })).ok).toBe(true);
+      // ERPOne shared lists: departments, branches and designations are added in Settings > Lists, not here.
+      expect(await saveStructureAction("designation", null, { name: "Manager" })).toMatchObject({ ok: false, message: expect.stringMatching(/Settings > Lists/) });
       expect((await saveAuthorityAction(null, { name: "Action Authority", isExecutive: true })).ok).toBe(true);
       as(null);
     });

@@ -60,7 +60,7 @@ export function StaffList({
                   <Link href={`/payment-desk/staff/${s.id}`} className="font-medium text-primary hover:underline">
                     Edit
                   </Link>
-                  <ActiveToggle isActive={s.isActive} what="staff member" change={toggle(s.id)} />
+                  {s.erpUser ? <span className="text-xs text-muted-foreground">ERP user</span> : <ActiveToggle isActive={s.isActive} what="staff member" change={toggle(s.id)} />}
                 </div>
               </li>
             ))}
@@ -99,7 +99,7 @@ export function StaffList({
                       <Link href={`/payment-desk/staff/${s.id}`} className="mr-4 font-medium text-primary hover:underline">
                         Edit
                       </Link>
-                      <ActiveToggle isActive={s.isActive} what="staff member" change={toggle(s.id)} />
+                      {s.erpUser ? <span className="text-xs text-muted-foreground">ERP user</span> : <ActiveToggle isActive={s.isActive} what="staff member" change={toggle(s.id)} />}
                     </td>
                   </tr>
                 ))}

@@ -38,6 +38,16 @@ describe.skipIf(skip)("Payment Desk demo (database)", () => {
     expect(by["Vikram Shah"].key).toBe("FINANCE_ALL");
     expect(by["Neha Kulkarni"].key).toBe("EMPLOYEE");
 
+    // Shared lists: every ERP user is a staff member, every ERP supplier a vendor, linked to the ERP rows.
+    const staff = await db.select().from(pa.paEmployees).where(eq(pa.paEmployees.orgId, orgId));
+    expect(staff).toHaveLength(5);
+    expect(staff.every((x) => x.appUserId && x.branchId && x.designationId)).toBe(true);
+    const vendors = await db.select().from(pa.paVendors).where(eq(pa.paVendors.orgId, orgId));
+    const suppliers = await db.select().from(s.invSuppliers);
+    expect(vendors.length).toBe(suppliers.length);
+    expect(vendors.every((v) => v.invSupplierId)).toBe(true);
+    expect(vendors.find((v) => v.companyName === "Sharma Printers")?.isMsme).toBe(true);
+
     const requests = await db.select().from(pa.paRequests).where(eq(pa.paRequests.orgId, orgId));
     expect(requests).toHaveLength(6);
     expect(new Set(requests.map((r) => r.status))).toEqual(new Set(["SUBMITTED", "APPROVED", "SENT_BACK"]));

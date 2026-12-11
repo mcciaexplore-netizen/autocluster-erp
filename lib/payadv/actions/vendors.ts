@@ -8,6 +8,7 @@ import { UserFacingError } from "@/db/quote-writer";
 import { allowPa, type PaContext } from "@/lib/payadv/context";
 import type { MasterResult } from "@/lib/payadv/masters/result";
 import type { VendorInput } from "@/lib/payadv/masters/validation";
+import { syncSharedListsAfter } from "@/lib/shared-lists/after-change";
 
 /** Every action here needs "vendors.manage" in the person's own organisation. */
 async function run<T>(fn: (ctx: PaContext) => Promise<T>): Promise<MasterResult<T>> {
@@ -31,6 +32,8 @@ const uuid = z.uuid("Please choose from the list.");
 export async function saveVendorAction(id: string | null, input: VendorInput) {
   return run(async (ctx) => {
     const row = await saveVendor(db, ctx.org.id, id ? uuid.parse(id) : null, input);
+    // ERPOne: vendors and the ERP's suppliers are one list.
+    syncSharedListsAfter();
     return { id: row.id };
   });
 }
@@ -39,6 +42,7 @@ export async function saveVendorAction(id: string | null, input: VendorInput) {
 export async function setVendorActiveAction(id: string, isActive: boolean) {
   return run(async (ctx) => {
     const row = await setVendorActive(db, ctx.org.id, uuid.parse(id), isActive === true);
+    syncSharedListsAfter();
     return { id: row.id, isActive: row.isActive };
   });
 }

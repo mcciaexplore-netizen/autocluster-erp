@@ -73,6 +73,29 @@ export const departments = pgTable("departments", {
   name: text("name").notNull(),
   description: text("description").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Shared lists: switched off = left out of new choices in every module (Settings > Lists). Never deleted. */
+  isActive: boolean("is_active").notNull().default(true),
+});
+
+/**
+ * Shared lists (Settings > Lists): the ERP's branches and designations are the single source for every module
+ * (Payment Desk, HR Studio, Approvals). Switched off, never deleted.
+ */
+export const branches = pgTable("branches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  code: text("code"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const designations = pgTable("designations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const services = pgTable(
@@ -267,6 +290,11 @@ export const settings = pgTable("settings", {
   logoUrl: text("logo_url"),
   /** "Show company name under the logo": off for general demos, so only ERPOne shows in the header. */
   showOrgName: boolean("show_org_name").notNull().default(true),
+  /** Settings > Modules: the modules an admin switched off (hidden, never deleted). Keys from lib/modules.ts. */
+  disabledModules: text("disabled_modules").array().notNull().default(sql`'{}'::text[]`),
+  /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
+  mealsAdminUrl: text("meals_admin_url"),
+  mealsScannerUrl: text("meals_scanner_url"),
   memberDiscountPct: numeric("member_discount_pct", { precision: 5, scale: 2 }).notNull().default("10"),
   applyDiscountToNonMsme: boolean("apply_discount_to_non_msme").notNull().default(true),
   gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
@@ -1255,6 +1283,9 @@ export const appUsers = pgTable("app_users", {
   mobile: text("mobile"),
   canSignIn: boolean("can_sign_in").notNull().default(false),
   allDepartments: boolean("all_departments").notNull().default(true),
+  /** Shared lists: the person's branch and designation (Settings > Lists), used by Payment Desk, HR Studio and Approvals. */
+  branchId: uuid("branch_id").references(() => branches.id),
+  designationId: uuid("designation_id").references(() => designations.id),
   /** This person's own "Machines one person can run at once" (empty = the Settings > Planning number). */
   maxMachines: integer("max_machines"),
   pinHash: text("pin_hash"),

@@ -16,9 +16,9 @@ import type { NamedOption, StaffFormData } from "@/lib/payadv/data/staff";
 const NONE = "__none";
 
 /** A drop-down with a "None" choice. Switched-off entries are only there when the person already has them. */
-function Choice({ p, value, onChange, options, none = "None" }: { p: FieldRenderProps; value: string; onChange: (v: string) => void; options: NamedOption[]; none?: string }) {
+function Choice({ p, value, onChange, options, none = "None", disabled }: { p: FieldRenderProps; value: string; onChange: (v: string) => void; options: NamedOption[]; none?: string; disabled?: boolean }) {
   return (
-    <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
+    <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
       <SelectTrigger {...p} className="h-11 w-full text-base">
         <SelectValue />
       </SelectTrigger>
@@ -90,21 +90,26 @@ export function StaffForm({ data }: { data: StaffFormData }) {
       ) : null}
 
       <section className="rounded-2xl border bg-card p-4 sm:p-6">
+        {data.erpUser ? (
+          <p className="mb-4 rounded-xl bg-secondary/50 p-3 text-sm">
+            An ERP user: their name, email, department, branch, designation and access are changed in Settings &gt; Users. Here you set their reporting manager and Recommending Authorities.
+          </p>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Full Name" required className="sm:col-span-2">
-            {(p) => <Input {...p} value={v.fullName} onChange={(e) => set("fullName", e.target.value)} autoComplete="off" />}
+            {(p) => <Input {...p} value={v.fullName} onChange={(e) => set("fullName", e.target.value)} autoComplete="off" readOnly={data.erpUser} />}
           </Field>
           <Field label="E-mail" optional helper="Drives the request form's 'Your Email' auto-fill and notification delivery." className="sm:col-span-2">
-            {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" />}
+            {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" readOnly={data.erpUser} />}
           </Field>
           <Field label="Department" optional>
-            {(p) => <Choice p={p} value={v.departmentId} onChange={(x) => set("departmentId", x)} options={data.departments} />}
+            {(p) => <Choice p={p} value={v.departmentId} onChange={(x) => set("departmentId", x)} options={data.departments} disabled={data.erpUser} />}
           </Field>
           <Field label="Branch" optional>
-            {(p) => <Choice p={p} value={v.branchId} onChange={(x) => set("branchId", x)} options={data.branches} />}
+            {(p) => <Choice p={p} value={v.branchId} onChange={(x) => set("branchId", x)} options={data.branches} disabled={data.erpUser} />}
           </Field>
           <Field label="Designation" optional>
-            {(p) => <Choice p={p} value={v.designationId} onChange={(x) => set("designationId", x)} options={data.designations} />}
+            {(p) => <Choice p={p} value={v.designationId} onChange={(x) => set("designationId", x)} options={data.designations} disabled={data.erpUser} />}
           </Field>
           <Field label="Reporting manager" optional helper="Used by approval levels that go to the reporting manager.">
             {(p) => <Choice p={p} value={v.reportingManagerId} onChange={(x) => set("reportingManagerId", x)} options={data.managers} />}
@@ -126,7 +131,7 @@ export function StaffForm({ data }: { data: StaffFormData }) {
       </section>
 
       <label className="flex items-start gap-3 rounded-xl border bg-card p-4">
-        <Switch checked={v.isActive} onCheckedChange={(on) => set("isActive", on)} className="mt-0.5" />
+        <Switch checked={v.isActive} onCheckedChange={(on) => set("isActive", on)} className="mt-0.5" disabled={data.erpUser} />
         <span>
           <span className="block font-medium">Active</span>
           <span className="block text-sm text-muted-foreground">Switched-off staff are not offered on the request forms. Their past requests are not affected.</span>

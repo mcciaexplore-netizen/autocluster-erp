@@ -22,6 +22,8 @@ export interface StaffRow {
   reportingManager: string | null;
   authorities: string[];
   isActive: boolean;
+  /** ERPOne shared lists: an ERP user (name, email, department, branch, designation and on/off come from Settings > Users). */
+  erpUser: boolean;
 }
 
 export interface AuthorityRow {
@@ -67,6 +69,7 @@ export async function getStaffPage(sp: Record<string, string | string[] | undefi
         fullName: paEmployees.fullName,
         email: paEmployees.email,
         isActive: paEmployees.isActive,
+        erpUser: sql<boolean>`${paEmployees.appUserId} is not null`,
         department: paDepartments.name,
         branch: paBranches.name,
         designation: paDesignations.name,
@@ -140,6 +143,8 @@ export interface StaffFormData {
   designations: NamedOption[];
   managers: NamedOption[];
   authorities: NamedOption[];
+  /** ERPOne shared lists: an ERP user, whose shared details are read-only here. */
+  erpUser: boolean;
 }
 
 /** The staff form (new, or an existing person of this organisation). Switched-off choices are offered only when the person already has them. */
@@ -165,6 +170,7 @@ export async function getStaffForm(id: string | null) {
   ]);
   const data: StaffFormData = {
     id,
+    erpUser: !!current?.appUserId,
     values: {
       fullName: current?.fullName ?? "",
       email: current?.email ?? "",

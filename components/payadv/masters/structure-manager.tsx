@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Loader2, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Info, Loader2, Plus } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -56,9 +57,9 @@ function ItemForm({ kind, item, people, onDone }: { kind: StructureKind; item: S
         <label htmlFor={`name-${id}`} className="text-xs font-medium text-muted-foreground">
           Name
         </label>
-        <Input id={`name-${id}`} required value={name} onChange={(e) => setName(e.target.value)} className="w-60" autoComplete="off" />
+        <Input id={`name-${id}`} required value={name} onChange={(e) => setName(e.target.value)} className="w-60" autoComplete="off" readOnly={!!item?.shared} />
       </div>
-      {kind !== "designation" ? (
+      {kind === "department" && !item?.shared ? (
         <div className="flex flex-col gap-1">
           <label htmlFor={`code-${id}`} className="text-xs font-medium text-muted-foreground">
             Code (optional)
@@ -103,8 +104,11 @@ function ItemForm({ kind, item, people, onDone }: { kind: StructureKind; item: S
   );
 }
 
-/** One screen for departments, branches or designations: add, rename, code, reorder, activate / deactivate. */
-export function StructureManager({ kind, items, people }: { kind: StructureKind; items: StructureItem[]; people: Person[] }) {
+/**
+ * One screen for departments, branches or designations: add, rename, code, reorder, activate / deactivate.
+ * ERPOne shared lists: the items come from Settings > Lists, so here only a department's head can be changed.
+ */
+export function StructureManager({ kind, items, people, listsHref }: { kind: StructureKind; items: StructureItem[]; people: Person[]; listsHref?: string | null }) {
   const router = useRouter();
   const w = STRUCTURE_WORDS[kind];
   const [editing, setEditing] = useState<string | null>(null);
@@ -119,13 +123,23 @@ export function StructureManager({ kind, items, people }: { kind: StructureKind;
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="rounded-2xl border bg-card p-4 sm:p-5">
-        <h2 className="mb-3 text-lg font-semibold">Add a {w.one}</h2>
-        <ItemForm kind={kind} item={null} people={people} onDone={() => {}} />
-      </section>
+      <p className="flex items-start gap-2 rounded-2xl border bg-secondary/40 p-4 text-sm">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        <span>
+          The {w.many} are the ERP&apos;s own list, shared by every module. Add, rename or switch them off in{" "}
+          {listsHref ? (
+            <Link href={listsHref} className="font-medium text-primary hover:underline">
+              Settings &gt; Lists
+            </Link>
+          ) : (
+            "Settings > Lists (ask your administrator)"
+          )}
+          .{kind === "department" ? " Here you choose each department's head for approvals." : ""}
+        </span>
+      </p>
 
       {!items.length ? (
-        <p className="rounded-2xl border border-dashed bg-card p-6 text-center text-muted-foreground">No {w.many} yet. Add the first one above.</p>
+        <p className="rounded-2xl border border-dashed bg-card p-6 text-center text-muted-foreground">No {w.many} yet. Add them in Settings &gt; Lists.</p>
       ) : (
         <ul className="divide-y rounded-2xl border bg-card">
           {items.map((it, i) => (
@@ -134,14 +148,14 @@ export function StructureManager({ kind, items, people }: { kind: StructureKind;
                 <ItemForm kind={kind} item={it} people={people} onDone={() => setEditing(null)} />
               ) : (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <span className="flex gap-1">
+                  {it.shared ? null : <span className="flex gap-1">
                     <Button type="button" variant="outline" size="icon-sm" aria-label={`Move ${it.name} up`} disabled={pending || i === 0} onClick={() => move(it.id, "up")}>
                       <ArrowUp aria-hidden />
                     </Button>
                     <Button type="button" variant="outline" size="icon-sm" aria-label={`Move ${it.name} down`} disabled={pending || i === items.length - 1} onClick={() => move(it.id, "down")}>
                       <ArrowDown aria-hidden />
                     </Button>
-                  </span>
+                  </span>}
                   <span className="min-w-0 flex-1">
                     <span className={cn("block font-semibold", it.isActive ? "text-primary" : "text-muted-foreground")}>
                       {it.name}
@@ -154,10 +168,12 @@ export function StructureManager({ kind, items, people }: { kind: StructureKind;
                   </span>
                   <StatusPill isActive={it.isActive} />
                   <span className="flex gap-4 text-sm whitespace-nowrap">
-                    <button type="button" onClick={() => setEditing(it.id)} className="font-medium text-primary hover:underline">
-                      Edit
-                    </button>
-                    <ActiveToggle isActive={it.isActive} what={w.one} change={(isActive) => setStructureActiveAction(kind, it.id, isActive)} />
+                    {kind === "department" || !it.shared ? (
+                      <button type="button" onClick={() => setEditing(it.id)} className="font-medium text-primary hover:underline">
+                        {it.shared ? "Choose head" : "Edit"}
+                      </button>
+                    ) : null}
+                    {it.shared ? null : <ActiveToggle isActive={it.isActive} what={w.one} change={(isActive) => setStructureActiveAction(kind, it.id, isActive)} />}
                   </span>
                 </div>
               )}

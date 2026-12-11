@@ -13,7 +13,7 @@
  */
 import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { appUsers } from "./schema";
+import { appUsers, branches, departments, designations, invSuppliers } from "./schema";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -57,8 +57,10 @@ export const paDepartments = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: created(),
+    /** ERPOne shared lists: the ERP department this row mirrors (name and on/off come from Settings > Lists). */
+    erpCode: text("erp_code").references(() => departments.code),
   },
-  (t) => [unique("pa_departments_org_name").on(t.orgId, t.name)],
+  (t) => [unique("pa_departments_org_name").on(t.orgId, t.name), unique("pa_departments_org_erp").on(t.orgId, t.erpCode)],
 );
 
 export const paBranches = pgTable(
@@ -71,8 +73,10 @@ export const paBranches = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: created(),
+    /** ERPOne shared lists: the ERP branch this row mirrors. */
+    erpId: uuid("erp_id").references(() => branches.id),
   },
-  (t) => [unique("pa_branches_org_name").on(t.orgId, t.name)],
+  (t) => [unique("pa_branches_org_name").on(t.orgId, t.name), unique("pa_branches_org_erp").on(t.orgId, t.erpId)],
 );
 
 export const paDesignations = pgTable(
@@ -84,8 +88,10 @@ export const paDesignations = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: created(),
+    /** ERPOne shared lists: the ERP designation this row mirrors. */
+    erpId: uuid("erp_id").references(() => designations.id),
   },
-  (t) => [unique("pa_designations_org_name").on(t.orgId, t.name)],
+  (t) => [unique("pa_designations_org_name").on(t.orgId, t.name), unique("pa_designations_org_erp").on(t.orgId, t.erpId)],
 );
 
 /** The roster of people who submit (the original "staff_members"), with department, branch, designation and reporting manager. */
@@ -103,8 +109,10 @@ export const paEmployees = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     createdAt: created(),
     updatedAt: ts("updated_at"),
+    /** ERPOne shared lists: the ERP user this staff member is (name, email, department, branch, designation and on/off follow the ERP). */
+    appUserId: uuid("app_user_id").references(() => appUsers.id),
   },
-  (t) => [index("pa_employees_org_idx").on(t.orgId, t.fullName)],
+  (t) => [index("pa_employees_org_idx").on(t.orgId, t.fullName), unique("pa_employees_org_user").on(t.orgId, t.appUserId)],
 );
 
 /** The original "recommending_authorities": the officers whose recommendation a request waits for. */
@@ -315,8 +323,10 @@ export const paVendors = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     createdAt: created(),
     updatedAt: ts("updated_at"),
+    /** ERPOne shared lists: the ERP supplier this vendor is (company, contact, phone, email, GSTIN, address and on/off are shared). */
+    invSupplierId: uuid("inv_supplier_id").references(() => invSuppliers.id),
   },
-  (t) => [index("pa_vendors_org_idx").on(t.orgId, t.companyName)],
+  (t) => [index("pa_vendors_org_idx").on(t.orgId, t.companyName), unique("pa_vendors_org_supplier").on(t.orgId, t.invSupplierId)],
 );
 
 export const paVendorBankAccounts = pgTable(

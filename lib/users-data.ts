@@ -3,7 +3,7 @@ import "server-only";
 import { asc, eq, isNull, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { appUsers, departments, rolePermissions, roles, sharedDevices, userDepartments, userRoles } from "@/db/schema";
+import { appUsers, branches, departments, designations, rolePermissions, roles, sharedDevices, userDepartments, userRoles } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
 import { lockedEmails } from "@/lib/auth/sign-in-limits";
 
@@ -73,11 +73,13 @@ export type UserRow = Awaited<ReturnType<typeof listUsers>>[number];
 export async function getUserFormOptions() {
   await connection();
   await need(["users.manage"]);
-  const [rs, depts] = await Promise.all([
+  const [rs, depts, bs, ds] = await Promise.all([
     db.select({ id: roles.id, name: roles.name, description: roles.description }).from(roles).orderBy(asc(roles.sortOrder), asc(roles.name)),
-    db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name, isActive: departments.isActive }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ id: branches.id, name: branches.name, isActive: branches.isActive }).from(branches).orderBy(asc(branches.sortOrder), asc(branches.name)),
+    db.select({ id: designations.id, name: designations.name, isActive: designations.isActive }).from(designations).orderBy(asc(designations.sortOrder), asc(designations.name)),
   ]);
-  return { roles: rs, departments: depts };
+  return { roles: rs, departments: depts, branches: bs, designations: ds };
 }
 
 export async function getUser(id: string) {
@@ -104,6 +106,8 @@ export async function getUser(id: string) {
     mustChangePassword: u.mustChangePassword,
     allDepartments: u.allDepartments,
     maxMachines: u.maxMachines,
+    branchId: u.branchId,
+    designationId: u.designationId,
     deptCodes: ds.map((d) => d.code),
     roleIds: rs.map((r) => r.roleId),
     deactivatedAt: u.deactivatedAt?.toISOString() ?? null,

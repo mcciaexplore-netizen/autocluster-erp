@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/common/page-header";
 import { StructureManager } from "@/components/payadv/masters/structure-manager";
 import { Skeleton } from "@/components/ui/skeleton";
+import { can } from "@/lib/auth/can";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { getStructurePage } from "@/lib/payadv/data/structure";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
@@ -23,5 +25,6 @@ export default function Page() {
 
 async function Body() {
   const d = await getStructurePage("designation");
-  return <StructureManager kind="designation" items={d.items} people={d.people} />;
+  const me = await getCurrentUser();
+  return <StructureManager kind="designation" items={d.items} people={d.people} listsHref={me && can(me, "settings.edit") ? "/settings/lists" : null} />;
 }

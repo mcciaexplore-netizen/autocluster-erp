@@ -8,6 +8,7 @@ import { UserFacingError } from "@/db/quote-writer";
 import { allowPa, type PaContext } from "@/lib/payadv/context";
 import type { MasterResult } from "@/lib/payadv/masters/result";
 import type { AuthorityInput, StaffInput } from "@/lib/payadv/masters/validation";
+import { guardStaffActive, guardStaffSave } from "@/lib/shared-lists/pa-guards";
 
 /** Every action here needs "staff.manage" in the person's own organisation. */
 async function run<T>(fn: (ctx: PaContext) => Promise<T>): Promise<MasterResult<T>> {
@@ -32,7 +33,8 @@ const uuid = z.uuid("Please choose from the list.");
 /** Add (id = null) or change a staff member: department, branch, designation, reporting manager and up to two Recommending Authorities in order. */
 export async function saveStaffAction(id: string | null, input: StaffInput, force = false) {
   return run(async (ctx) => {
-    const row = await saveEmployee(db, ctx.org.id, id ? uuid.parse(id) : null, input, { force: force === true });
+    const key = id ? uuid.parse(id) : null;
+    const row = await saveEmployee(db, ctx.org.id, key, await guardStaffSave(db, ctx.org.id, key, input), { force: force === true });
     return { id: row.id };
   });
 }
@@ -40,6 +42,7 @@ export async function saveStaffAction(id: string | null, input: StaffInput, forc
 /** The quick Activate / Deactivate on the list. Deactivating someone open requests depend on needs `force` (after the person confirmed). */
 export async function setStaffActiveAction(id: string, isActive: boolean, force = false) {
   return run(async (ctx) => {
+    await guardStaffActive(db, ctx.org.id, uuid.parse(id));
     const row = await setEmployeeActive(db, ctx.org.id, uuid.parse(id), isActive === true, { force: force === true });
     return { id: row.id, isActive: row.isActive };
   });

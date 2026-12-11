@@ -113,7 +113,12 @@ export interface UserFormInput {
   deptCodes: string[];
   /** Their own "Machines one person can run at once" (null = the Settings number; left out = unchanged). */
   maxMachines?: number | null;
+  /** Shared lists (Settings > Lists): their branch and designation (null = none; left out = unchanged). */
+  branchId?: string | null;
+  designationId?: string | null;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function cleanInput(v: UserFormInput) {
   const name = v.name.trim().replace(/\s+/g, " ");
@@ -126,6 +131,8 @@ function cleanInput(v: UserFormInput) {
   if (mobile && !MOBILE_RE.test(mobile)) throw new UserFacingError("Enter a 10-digit mobile number, e.g. 98220 12345.");
   if (v.canSignIn && !v.roleIds.length) throw new UserFacingError("Please choose at least one role.");
   if (!v.allDepartments && !v.deptCodes.length) throw new UserFacingError("Please choose their departments, or All departments.");
+  if (v.branchId && !UUID_RE.test(v.branchId)) throw new UserFacingError("Please choose the branch from the list.");
+  if (v.designationId && !UUID_RE.test(v.designationId)) throw new UserFacingError("Please choose the designation from the list.");
   if (v.maxMachines != null && (!Number.isInteger(v.maxMachines) || v.maxMachines < 1 || v.maxMachines > 20)) throw new UserFacingError("Machines at once: use a whole number from 1 to 20, or leave it empty.");
   return { name, email, mobile };
 }
@@ -161,7 +168,7 @@ export async function saveUser(db: DB, auth: Auth, id: string | null, v: UserFor
     }
     const [u] = await db
       .insert(appUsers)
-      .values({ teamMemberId: tm.id, authUserId, fullName: name, email, mobile, canSignIn: v.canSignIn, mustChangePassword: v.canSignIn, allDepartments: v.allDepartments, maxMachines: v.maxMachines ?? null })
+      .values({ teamMemberId: tm.id, authUserId, fullName: name, email, mobile, canSignIn: v.canSignIn, mustChangePassword: v.canSignIn, allDepartments: v.allDepartments, maxMachines: v.maxMachines ?? null, branchId: v.branchId ?? null, designationId: v.designationId ?? null })
       .returning();
     await setUserRoles(db, u.id, roleIds);
     await setDepartments(db, u.id, v.allDepartments, v.deptCodes);
@@ -198,9 +205,13 @@ export async function saveUser(db: DB, auth: Auth, id: string | null, v: UserFor
   if ((mobile ?? null) !== (before.mobile ?? null)) changes.push("mobile");
   const maxMachines = v.maxMachines === undefined ? before.maxMachines : v.maxMachines;
   if (maxMachines !== before.maxMachines) changes.push(`machines at once ${maxMachines ?? "as in Settings"}`);
+  const branchId = v.branchId === undefined ? before.branchId : v.branchId;
+  const designationId = v.designationId === undefined ? before.designationId : v.designationId;
+  if (branchId !== before.branchId) changes.push("branch");
+  if (designationId !== before.designationId) changes.push("designation");
   await db
     .update(appUsers)
-    .set({ fullName: name, email, mobile, canSignIn: v.canSignIn, authUserId, mustChangePassword: tempPassword ? true : before.mustChangePassword, allDepartments: v.allDepartments, maxMachines, updatedAt: new Date() })
+    .set({ fullName: name, email, mobile, canSignIn: v.canSignIn, authUserId, mustChangePassword: tempPassword ? true : before.mustChangePassword, allDepartments: v.allDepartments, maxMachines, branchId, designationId, updatedAt: new Date() })
     .where(eq(appUsers.id, id));
   await db.update(teamMembers).set({ name, email, phone: mobile }).where(eq(teamMembers.id, before.teamMemberId));
   if ([...beforeRoles].sort().join() !== [...roleIds].sort().join()) {

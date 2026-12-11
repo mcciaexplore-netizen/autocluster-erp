@@ -8,6 +8,7 @@ import { UserFacingError } from "@/db/quote-writer";
 import { allowPa, type PaContext } from "@/lib/payadv/context";
 import type { MasterResult } from "@/lib/payadv/masters/result";
 import { STRUCTURE_KINDS, type StructureInput } from "@/lib/payadv/masters/validation";
+import { guardStructureChange, guardStructureSave } from "@/lib/shared-lists/pa-guards";
 
 /** Every action here needs "org.settings" in the person's own organisation. */
 async function run<T>(fn: (ctx: PaContext) => Promise<T>): Promise<MasterResult<T>> {
@@ -31,13 +32,16 @@ const kindSchema = z.enum(STRUCTURE_KINDS);
 /** Add (id = null) or change one department / branch / designation: name, code, and (departments) the head chosen from the roster. */
 export async function saveStructureAction(kind: string, id: string | null, input: StructureInput) {
   return run(async (ctx) => {
-    const row = await saveStructureItem(db, ctx.org.id, kindSchema.parse(kind), id ? uuid.parse(id) : null, input);
+    const k = kindSchema.parse(kind);
+    const key = id ? uuid.parse(id) : null;
+    const row = await saveStructureItem(db, ctx.org.id, k, key, await guardStructureSave(db, ctx.org.id, k, key, input));
     return { id: row.id };
   });
 }
 
 export async function setStructureActiveAction(kind: string, id: string, isActive: boolean) {
   return run(async (ctx) => {
+    await guardStructureChange(db, ctx.org.id, kindSchema.parse(kind), uuid.parse(id));
     const row = await setStructureActive(db, ctx.org.id, kindSchema.parse(kind), uuid.parse(id), isActive === true);
     return { id: row.id, isActive: row.isActive };
   });
@@ -46,6 +50,7 @@ export async function setStructureActiveAction(kind: string, id: string, isActiv
 /** Move one place up or down in the list. */
 export async function moveStructureAction(kind: string, id: string, direction: "up" | "down") {
   return run(async (ctx) => {
+    await guardStructureChange(db, ctx.org.id, kindSchema.parse(kind), uuid.parse(id));
     await moveStructureItem(db, ctx.org.id, kindSchema.parse(kind), uuid.parse(id), direction === "up" ? "up" : "down");
     return { id };
   });

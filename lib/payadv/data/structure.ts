@@ -17,6 +17,8 @@ export interface StructureItem {
   isActive: boolean;
   /** Active staff members who have it. */
   staffCount: number;
+  /** ERPOne: comes from the ERP's shared lists (Settings > Lists); only a department's head is chosen here. */
+  shared: boolean;
 }
 
 /** The list for one kind, in the organisation's order, with how many staff use each (and, for departments, who heads it). */
@@ -43,6 +45,8 @@ export async function getStructurePage(kind: StructureKind) {
     sortOrder: r.sortOrder,
     isActive: r.isActive,
     staffCount: used.get(r.id) ?? 0,
+    // ERPOne shared lists: linked to the ERP's list (Settings > Lists), or a leftover the ERP doesn't have (switched off by the sync).
+    shared: Boolean((r as { erpCode?: string | null }).erpCode ?? (r as { erpId?: string | null }).erpId) || !r.isActive,
   }));
   return { kind, items, people: kind === "department" ? people : [] };
 }

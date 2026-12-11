@@ -9,13 +9,15 @@ import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { deactivateUserAction, reactivateUserAction, resetPasswordAction, saveUserAction, signOutUserAction } from "@/lib/actions/users";
 import { cn } from "@/lib/utils";
 
 type RoleOption = { id: number; name: string; description: string };
-type Dept = { code: string; name: string };
-export type UserFormValues = { name: string; canSignIn: boolean; email: string; mobile: string; roleIds: number[]; allDepartments: boolean; deptCodes: string[]; maxMachines: string };
+type Dept = { code: string; name: string; isActive?: boolean };
+type ListOption = { id: string; name: string; isActive: boolean };
+export type UserFormValues = { name: string; canSignIn: boolean; email: string; mobile: string; roleIds: number[]; allDepartments: boolean; deptCodes: string[]; maxMachines: string; branchId?: string; designationId?: string };
 
 /** Shown once after saving or resetting: the temporary password, with Copy. It is never shown again. */
 export function TempPasswordDialog({ name, password, onClose }: { name: string; password: string | null; onClose: () => void }) {
@@ -59,12 +61,17 @@ export function UserForm({
   initial,
   roles,
   departments,
+  branches = [],
+  designations = [],
   status,
 }: {
   id: string | null;
   initial: UserFormValues;
   roles: RoleOption[];
   departments: Dept[];
+  /** Shared lists (Settings > Lists). */
+  branches?: ListOption[];
+  designations?: ListOption[];
   /** Existing people: whether they are deactivated, and whether they already have an account. */
   status?: { deactivated: boolean; hasAccount: boolean; isSelf: boolean };
 }) {
@@ -78,7 +85,7 @@ export function UserForm({
 
   const save = () =>
     start(async () => {
-      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? Number(v.maxMachines) : null });
+      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? Number(v.maxMachines) : null, branchId: v.branchId || null, designationId: v.designationId || null });
       if (!r.ok) return void toast.error(r.message);
       toast.success(id ? "Saved." : `${v.name.trim()} was added.`);
       if (r.data.tempPassword) setTemp({ password: r.data.tempPassword, then: id ? null : `/settings/users/${r.data.id}` });
@@ -169,7 +176,7 @@ export function UserForm({
           >
             All departments
           </button>
-          {departments.map((d) => {
+          {departments.filter((d) => d.isActive !== false || v.deptCodes.includes(d.code)).map((d) => {
             const on = !v.allDepartments && v.deptCodes.includes(d.code);
             return (
               <button
@@ -184,6 +191,47 @@ export function UserForm({
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border bg-card p-4 sm:p-6">
+        <h2 className="mb-1 text-lg font-semibold">Branch and designation</h2>
+        <p className="mb-4 text-sm text-muted-foreground">Used by Payment Desk, HR and Approvals. Edit the lists in Settings &gt; Lists.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Branch" optional>
+            {(p) => (
+              <Select value={v.branchId || "none"} onValueChange={(x) => set("branchId", x === "none" ? "" : x)}>
+                <SelectTrigger {...p} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No branch</SelectItem>
+                  {branches.filter((b) => b.isActive || b.id === v.branchId).map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label="Designation" optional>
+            {(p) => (
+              <Select value={v.designationId || "none"} onValueChange={(x) => set("designationId", x === "none" ? "" : x)}>
+                <SelectTrigger {...p} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No designation</SelectItem>
+                  {designations.filter((d) => d.isActive || d.id === v.designationId).map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
         </div>
       </section>
 

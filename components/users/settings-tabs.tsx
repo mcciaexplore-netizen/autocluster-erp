@@ -10,6 +10,7 @@ const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/settings", label: "General", perm: "settings.edit" },
   { href: "/settings/users", label: "Users", perm: "users.manage" },
   { href: "/settings/roles", label: "Roles", perm: "users.manage" },
+  { href: "/settings/lists", label: "Lists", perm: "settings.edit" },
   { href: "/settings/activity", label: "Activity log", perm: "users.manage" },
   { href: "/settings/website", label: "Website", perm: "crm.routing.view" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },

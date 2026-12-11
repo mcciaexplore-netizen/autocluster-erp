@@ -6,6 +6,7 @@
  * server action and route handler of the module goes through needPa / allowPa / routeAllowPa, and
  * every query then filters on `ctx.org.id`. Nothing else decides which organisation's data is read.
  */
+import { syncSharedListsSoon } from "@/lib/shared-lists/after-change";
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
@@ -47,6 +48,8 @@ export const denyPaMessage = (perm: PaPermission | PaPermission[]) => {
 export const getPaContext = cache(async (): Promise<PaContext | null> => {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || !can(user, "payadv.access")) return null;
+  // ERPOne shared lists: keep this desk's lists in step with the ERP's (at most once a minute; after the response).
+  syncSharedListsSoon();
   const memberships = await db
     .select({ member: paOrgMembers, org: paOrganizations })
     .from(paOrgMembers)

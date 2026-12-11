@@ -11,11 +11,11 @@ import type { DB } from "../db/client";
 import { demoEmail } from "../db/demo-users";
 import { allocateRequestSerial } from "../db/payadv/serial-writer";
 import { attachMember, createOrganization } from "../db/payadv/org-writer";
-import { appUsers } from "../db/schema";
+import { appUsers, branches as erpBranches, designations as erpDesignations, invSuppliers } from "../db/schema";
 import * as pa from "../db/schema-payadv";
+import { syncPaymentDeskLists } from "../lib/shared-lists/sync";
 import type { PaRequestType } from "../lib/payadv/permissions";
 
-const DEPARTMENTS = ["Administration", "Accounts", "Sales", "Operations", "Stores"];
 const BRANCHES = ["Head office", "Plant"];
 const DESIGNATIONS = ["Manager", "Executive", "Engineer", "Officer"];
 const VENDORS = [
@@ -26,13 +26,8 @@ const VENDORS = [
 
 /** Who holds which organisation role, by their demo name (people not listed are Employees). */
 const ORG_ROLE: Record<string, string> = { "Demo Admin": "ORG_ADMIN", "Sunita Joshi": "AUTHORITY", "Vikram Shah": "FINANCE_ALL" };
-const STAFF: [name: string, dept: string, designation: string][] = [
-  ["Sunita Joshi", "Administration", "Manager"],
-  ["Vikram Shah", "Accounts", "Officer"],
-  ["Neha Kulkarni", "Sales", "Executive"],
-  ["Meera Iyer", "Operations", "Engineer"],
-  ["Sanjay More", "Stores", "Officer"],
-];
+/** Demo designations by name (everyone else: Executive). The ERP's shared lists hold them (Settings > Lists). */
+const DESIGNATION_OF: Record<string, string> = { "Demo Admin": "Manager", "Sunita Joshi": "Manager", "Vikram Shah": "Officer", "Meera Iyer": "Engineer", "Sanjay More": "Officer" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -44,18 +39,32 @@ export async function loadPaymentDeskDemo(db: DB, log: (m: string) => void = () 
   const roles = await db.select().from(pa.paRoles).where(eq(pa.paRoles.orgId, orgId));
   const roleId = (key: string) => roles.find((r) => r.key === key)!.id;
 
-  const depts = await db.insert(pa.paDepartments).values(DEPARTMENTS.map((name, i) => ({ orgId, name, sortOrder: i + 1 }))).returning();
-  const branches = await db.insert(pa.paBranches).values(BRANCHES.map((name, i) => ({ orgId, name, sortOrder: i + 1 }))).returning();
-  const designations = await db.insert(pa.paDesignations).values(DESIGNATIONS.map((name, i) => ({ orgId, name, sortOrder: i + 1 }))).returning();
-  const byName = <T extends { name: string; id: string }>(rows: T[], name: string) => rows.find((r) => r.name === name)!.id;
-  const staff = await db
-    .insert(pa.paEmployees)
-    .values(STAFF.map(([fullName, dept, desig]) => ({ orgId, fullName, email: demoEmail(fullName), departmentId: byName(depts, dept), branchId: branches[0].id, designationId: byName(designations, desig) })))
-    .returning();
-  const staffId = (name: string) => staff.find((s) => s.fullName === name)!.id;
+  // ERPOne shared lists: branches, designations and suppliers are the ERP's; the Payment Desk's lists follow them (lib/shared-lists/sync.ts).
+  await db.insert(erpBranches).values(BRANCHES.map((name, i) => ({ name, sortOrder: i + 1 }))).onConflictDoNothing();
+  await db.insert(erpDesignations).values(DESIGNATIONS.map((name, i) => ({ name, sortOrder: i + 1 }))).onConflictDoNothing();
+  const [headOffice] = await db.select().from(erpBranches).where(eq(erpBranches.name, BRANCHES[0]));
+  const titles = await db.select().from(erpDesignations);
+  for (const u of await db.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers)) {
+    const title = titles.find((t) => t.name === (DESIGNATION_OF[u.name] ?? "Executive"));
+    await db.update(appUsers).set({ branchId: headOffice.id, designationId: title?.id ?? null }).where(eq(appUsers.id, u.id));
+  }
+  const have = new Set((await db.select({ name: invSuppliers.name }).from(invSuppliers)).map((x) => x.name.toLowerCase()));
+  const newSuppliers = VENDORS.filter((v) => !have.has(v.companyName.toLowerCase()));
+  if (newSuppliers.length)
+    await db.insert(invSuppliers).values(newSuppliers.map((v) => ({ name: v.companyName, contactName: v.contactPerson, phone: v.contactPhone, address: v.address, email: `accounts@${v.companyName.toLowerCase().replace(/[^a-z]+/g, "")}.example` })));
+  await syncPaymentDeskLists(db);
+  // MSME details stay the Payment Desk's own.
+  for (const v of VENDORS) await db.update(pa.paVendors).set({ isMsme: v.isMsme }).where(sql`${pa.paVendors.orgId} = ${orgId} and lower(${pa.paVendors.companyName}) = lower(${v.companyName})`);
+
+  const staff = await db.select().from(pa.paEmployees).where(eq(pa.paEmployees.orgId, orgId));
+  const depts = await db.select().from(pa.paDepartments).where(eq(pa.paDepartments.orgId, orgId));
+  const staffOf = (name: string) => staff.find((s) => s.fullName === name);
+  const staffId = (name: string) => staffOf(name)!.id;
+  const deptOf = (name: string) => depts.find((d) => d.id === staffOf(name)?.departmentId)?.name ?? "All departments";
   const [authority] = await db.insert(pa.paAuthorities).values({ orgId, name: "Sunita Joshi", email: demoEmail("Sunita Joshi"), employeeId: staffId("Sunita Joshi") }).returning();
   await db.insert(pa.paEmployeeAuthorities).values(staff.filter((s) => s.fullName !== "Sunita Joshi").map((s) => ({ orgId, employeeId: s.id, authorityId: authority.id, sortOrder: 1 })));
-  const vendors = await db.insert(pa.paVendors).values(VENDORS.map((v) => ({ orgId, ...v, email: `accounts@${v.companyName.toLowerCase().replace(/[^a-z]+/g, "")}.example` }))).returning();
+  const allVendors = await db.select().from(pa.paVendors).where(eq(pa.paVendors.orgId, orgId));
+  const vendors = VENDORS.map((v) => allVendors.find((x) => x.companyName.toLowerCase() === v.companyName.toLowerCase())!);
 
   // Every demo user who can sign in joins the organisation.
   const people = await db.select({ id: appUsers.id, name: appUsers.fullName, email: appUsers.email }).from(appUsers).where(eq(appUsers.canSignIn, true));
@@ -65,7 +74,7 @@ export async function loadPaymentDeskDemo(db: DB, log: (m: string) => void = () 
     memberIds[p.name] = await attachMember(db, orgId, p.id, {
       roleIds: [roleId(key)],
       authorityId: key === "AUTHORITY" ? authority.id : null,
-      employeeId: staff.find((s) => s.fullName === p.name)?.id ?? null,
+      employeeId: staff.find((s) => s.appUserId === p.id)?.id ?? null,
     });
   }
 
@@ -77,14 +86,14 @@ export async function loadPaymentDeskDemo(db: DB, log: (m: string) => void = () 
     return { workflowId: wf.id, stagePlan: stages.filter((s) => s.workflowId === wf.id).map((s) => ({ id: s.id, position: s.position, kind: s.kind, name: s.name })) as pa.StagePlanItem[] };
   };
 
-  type Sample = { type: PaRequestType; mode: "NEFT" | "CASH"; by: string; dept: string; vendor?: number; payee?: string; amount: string; nature: string; ago: number; step: "AUTHORITY" | "RECEIVE" | "VERIFY" | "PAYMENT" | "PAID" | "SENT_BACK" };
+  type Sample = { type: PaRequestType; mode: "NEFT" | "CASH"; by: string; vendor?: number; payee?: string; amount: string; nature: string; ago: number; step: "AUTHORITY" | "RECEIVE" | "VERIFY" | "PAYMENT" | "PAID" | "SENT_BACK" };
   const SAMPLES: Sample[] = [
-    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Neha Kulkarni", dept: "Sales", vendor: 0, amount: "18500.00", nature: "Brochure printing for the trade fair", ago: 1, step: "AUTHORITY" },
-    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Meera Iyer", dept: "Operations", vendor: 1, amount: "42000.00", nature: "Cutting tools for the CNC machines", ago: 4, step: "RECEIVE" },
-    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Sanjay More", dept: "Stores", vendor: 1, amount: "9800.00", nature: "Measuring gauges", ago: 7, step: "PAYMENT" },
-    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Neha Kulkarni", dept: "Sales", vendor: 2, amount: "26500.00", nature: "Lunch for the customer meet", ago: 15, step: "PAID" },
-    { type: "CASH_VOUCHER", mode: "CASH", by: "Sanjay More", dept: "Stores", payee: "Local courier", amount: "1250.00", nature: "Courier charges", ago: 3, step: "SENT_BACK" },
-    { type: "REIMBURSEMENT", mode: "NEFT", by: "Meera Iyer", dept: "Operations", payee: "Meera Iyer", amount: "3400.00", nature: "Travel to a customer site", ago: 2, step: "AUTHORITY" },
+    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Neha Kulkarni", vendor: 0, amount: "18500.00", nature: "Brochure printing for the trade fair", ago: 1, step: "AUTHORITY" },
+    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Meera Iyer", vendor: 1, amount: "42000.00", nature: "Cutting tools for the CNC machines", ago: 4, step: "RECEIVE" },
+    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Sanjay More", vendor: 1, amount: "9800.00", nature: "Measuring gauges", ago: 7, step: "PAYMENT" },
+    { type: "PAYMENT_ADVICE", mode: "NEFT", by: "Neha Kulkarni", vendor: 2, amount: "26500.00", nature: "Lunch for the customer meet", ago: 15, step: "PAID" },
+    { type: "CASH_VOUCHER", mode: "CASH", by: "Sanjay More", payee: "Local courier", amount: "1250.00", nature: "Courier charges", ago: 3, step: "SENT_BACK" },
+    { type: "REIMBURSEMENT", mode: "NEFT", by: "Meera Iyer", payee: "Meera Iyer", amount: "3400.00", nature: "Travel to a customer site", ago: 2, step: "AUTHORITY" },
   ];
   for (const s of SAMPLES) {
     const at = daysAgo(s.ago);
@@ -111,7 +120,7 @@ export async function loadPaymentDeskDemo(db: DB, log: (m: string) => void = () 
         cashVoucherNo: s.mode === "CASH" ? serialNo : null,
         submittedByName: s.by,
         submittedByEmail: demoEmail(s.by),
-        submittedByDepartment: s.dept,
+        submittedByDepartment: deptOf(s.by),
         branch: BRANCHES[0],
         submittedByMemberId: memberIds[s.by] ?? null,
         recommendingAuthorityId: authority.id,
@@ -133,6 +142,6 @@ export async function loadPaymentDeskDemo(db: DB, log: (m: string) => void = () 
       });
     });
   }
-  log(`Payment Desk: ${org.name} (code DEMO), ${people.length} members, ${vendors.length} vendors, ${SAMPLES.length} sample requests.`);
+  log(`Payment Desk: ${org.name} (code DEMO), ${people.length} members, ${staff.length} staff and ${allVendors.length} vendors from the ERP's lists, ${SAMPLES.length} sample requests.`);
   return { orgId };
 }
