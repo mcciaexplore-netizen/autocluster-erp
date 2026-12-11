@@ -11,7 +11,10 @@ import { logError } from "./host/log-error";
 
 /** For pages and layouts. Off, or not allowed for this role, looks like a page that does not exist; not signed in goes to the sign-in page. */
 export async function requirePage(...anyOf: ApprovalsRole[]): Promise<ApprovalsUser> {
-  if (!approvalsEnabled() || !(await moduleOn("approvals"))) notFound();
+  if (!approvalsEnabled()) notFound();
+  // ERPOne (Cache Components): wait for the real request before reading the database (the module switch), never while prerendering.
+  await connection();
+  if (!(await moduleOn("approvals"))) notFound();
   const a = await resolveAccess();
   if (a.status === "anonymous") redirect("/sign-in");
   if (anyOf.length && !hasAnyRole(a.user, anyOf)) notFound();
