@@ -27,13 +27,32 @@ const BOTTOM = {
   off: "text-muted-foreground",
 };
 
-export function NavLinks({ variant, allowed }: { variant: "side" | "bottom"; allowed: string[] }) {
+/** `external`: menu entries that open another app in a new tab instead (Meals, once linked), by their href. */
+export function NavLinks({ variant, allowed, external }: { variant: "side" | "bottom"; allowed: string[]; external?: Record<string, string> }) {
   const pathname = usePathname();
-  return <NavLinkList variant={variant} pathname={pathname} allowed={allowed} />;
+  return <NavLinkList variant={variant} pathname={pathname} allowed={allowed} external={external} />;
+}
+
+/** A menu link: inside the ERP, or another app in a new tab. */
+function ItemLink({ href, external, className, onClick, active, children }: { href: string; external?: Record<string, string>; className: string; onClick?: () => void; active: boolean; children: React.ReactNode }) {
+  const out = external?.[href];
+  if (out) {
+    return (
+      <a href={out} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+        {children}
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    );
+  }
+  return (
+    <Link href={href} onClick={onClick} aria-current={active ? "page" : undefined} className={className}>
+      {children}
+    </Link>
+  );
 }
 
 /** Also used (with no active item) as the instant fallback while the page loads. */
-export function NavLinkList({ variant, pathname, allowed }: { variant: "side" | "bottom"; pathname: string | null; allowed: string[] }) {
+export function NavLinkList({ variant, pathname, allowed, external }: { variant: "side" | "bottom"; pathname: string | null; allowed: string[]; external?: Record<string, string> }) {
   const items = NAV.filter((n) => allowed.includes(n.href));
   if (variant === "side") {
     return (
@@ -41,10 +60,10 @@ export function NavLinkList({ variant, pathname, allowed }: { variant: "side" | 
         {items.map(({ href, label, icon: Icon }) => {
           const active = pathname != null && isActive(pathname, href);
           return (
-            <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn(SIDE.base, active ? SIDE.on : SIDE.off)}>
+            <ItemLink key={href} href={href} external={external} active={active} className={cn(SIDE.base, active ? SIDE.on : SIDE.off)}>
               <Icon className="size-5" aria-hidden />
               {label}
-            </Link>
+            </ItemLink>
           );
         })}
         <ComingSoonGroup pathname={pathname} />
@@ -61,21 +80,21 @@ export function NavLinkList({ variant, pathname, allowed }: { variant: "side" | 
       {bar.map(({ href, label, short, icon: Icon }) => {
         const active = pathname != null && isActive(pathname, href);
         return (
-          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn(BOTTOM.base, active ? BOTTOM.on : BOTTOM.off)}>
+          <ItemLink key={href} href={href} external={external} active={active} className={cn(BOTTOM.base, active ? BOTTOM.on : BOTTOM.off)}>
             <span className={cn("grid h-7 w-12 place-items-center rounded-full", active && "bg-secondary")}>
               <Icon className="size-5" aria-hidden />
             </span>
             <span>{short ?? label}</span>
-          </Link>
+          </ItemLink>
         );
       })}
-      {more.length || COMING_SOON.length ? <MoreMenu pathname={pathname} active={inMore || (pathname?.startsWith("/soon/") ?? false)} items={more} /> : null}
+      {more.length || COMING_SOON.length ? <MoreMenu external={external} pathname={pathname} active={inMore || (pathname?.startsWith("/soon/") ?? false)} items={more} /> : null}
     </>
   );
 }
 
 /** "More" in the phone bottom bar: a sheet with the pages that don't fit in the bar. */
-function MoreMenu({ pathname, active, items }: { pathname: string | null; active: boolean; items: typeof NAV }) {
+function MoreMenu({ pathname, active, items, external }: { pathname: string | null; active: boolean; items: typeof NAV; external?: Record<string, string> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -96,16 +115,17 @@ function MoreMenu({ pathname, active, items }: { pathname: string | null; active
               const on = pathname != null && isActive(pathname, href);
               return (
                 <li key={href}>
-                  <Link
+                  <ItemLink
                     href={href}
+                    external={external}
                     onClick={() => setOpen(false)}
-                    aria-current={on ? "page" : undefined}
+                    active={on}
                     className={cn("flex h-14 items-center gap-4 rounded-xl px-4 text-base font-medium", on ? "bg-secondary text-primary" : "text-foreground hover:bg-secondary")}
                   >
                     <Icon className="size-5 text-primary" aria-hidden />
                     <span className="flex-1">{label}</span>
                     <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
-                  </Link>
+                  </ItemLink>
                 </li>
               );
             })}

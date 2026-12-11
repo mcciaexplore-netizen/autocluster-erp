@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { AudioLines, Building2, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, Building2, UtensilsCrossed, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
 export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup"];
@@ -26,6 +26,8 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: ["approvals.use", "approvals.hr_approve", "approvals.spend_approve", "approvals.final", "approvals.view_all"] },
   // HR Studio: every role has hr.use; the HR Studio access level (owner, HR, employee) follows hr.setup / hr.manage (lib/hrstudio/sso.ts).
   { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: ["hr.use", "hr.manage", "hr.setup"] },
+  // Meals: opens the meal management app in a new tab once it is linked (Settings > Meals); until then the ERPOne Meals page.
+  { href: "/meals", label: "Meals", icon: UtensilsCrossed, perms: ["meals.open"] },
   { href: "/audio-translation", label: "Audio Translation", short: "Audio", icon: AudioLines, perms: ["audio.use"] },
   { href: "/settings", label: "Settings", icon: Settings, perms: SETTINGS_PERMS },
 ];

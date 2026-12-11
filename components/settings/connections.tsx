@@ -22,7 +22,7 @@ const STATUS: Record<ConnectionStatus, { label: string; icon: typeof CircleCheck
 };
 
 /** Settings > Connections: one card per outside service. Shows setting NAMES only; values never reach this page. */
-export function ConnectionsList({ rows }: { rows: ConnectionView[] }) {
+export function ConnectionsList({ rows, meals }: { rows: ConnectionView[]; meals?: { adminUrl: string | null; scannerUrl: string | null } }) {
   const counts = { connected: rows.filter((r) => r.status === "CONNECTED").length, missing: rows.filter((r) => r.status === "NOT_SET_UP").length };
   return (
     <div className="space-y-4">
@@ -63,7 +63,38 @@ export function ConnectionsList({ rows }: { rows: ConnectionView[] }) {
             </li>
           );
         })}
+        {meals ? <MealsCard {...meals} /> : null}
       </ul>
     </div>
+  );
+}
+
+/** The meal management app: linked by its address in Settings > Meals (no key is kept by the ERP). */
+function MealsCard({ adminUrl, scannerUrl }: { adminUrl: string | null; scannerUrl: string | null }) {
+  const linked = !!adminUrl;
+  const s = linked ? { label: "Linked", icon: CircleCheck, className: STATUS.CONNECTED.className } : { label: "Not set up", icon: CircleDashed, className: STATUS.OPTIONAL.className };
+  const Icon = s.icon;
+  return (
+    <li className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="font-semibold text-primary">Meal app (AWS)</h2>
+        <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium", s.className)}>
+          <Icon className="size-3.5" aria-hidden />
+          {s.label}
+        </span>
+      </div>
+      <p className="text-sm">The organisation&apos;s meal management app. It runs on its own, with its own sign-in; Meals in the menu opens it.</p>
+      <p className="text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Used by:</span> Meals
+      </p>
+      {linked ? (
+        <p className="text-xs break-all text-muted-foreground">
+          <span className="font-medium text-foreground">Address:</span> {adminUrl}
+          {scannerUrl ? <> · scanner: {scannerUrl}</> : null}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">Add its address in Settings &gt; Meals. Until then, Meals shows a page saying it isn&apos;t linked yet.</p>
+      )}
+    </li>
   );
 }

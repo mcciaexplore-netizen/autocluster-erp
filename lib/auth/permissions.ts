@@ -87,6 +87,8 @@ export const PERMISSIONS = {
   "hr.setup": { area: "HR", label: "Set up HR Studio: company details, departments, leave types, team access (Settings > HR)" },
   // Audio Translation
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
+  // Meals: a link to the organisation's meal management app (Settings > Meals)
+  "meals.open": { area: "Meals", label: "Open Meals (the meal management app, in a new tab)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
