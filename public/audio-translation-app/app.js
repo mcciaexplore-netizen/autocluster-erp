@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { upload } from "../../lib/storage/client";
 import { compressForUpload } from "./compress-audio.js";
 
 // ERP1 integration: the server routes live under /api/audio-translation (the original app used /api).
@@ -41,7 +41,7 @@ const state = {
   recordingUrl: "",
   durationPromise: null,
   storageConfigured: false,
-  supabase: null,
+  storageFolder: "",
   firefliesConfigured: false,
   lastTranscript: "",
 };
@@ -300,26 +300,28 @@ async function request(url, options) {
 }
 
 async function uploadRecording(original, durationSeconds) {
-  if (!state.storageConfigured || !state.supabase) {
-    throw new Error("Large-file storage is not configured. Connect Supabase Storage to this project, then redeploy.");
+  if (!state.storageConfigured || !state.storageFolder) {
+    throw new Error("File storage isn't set up yet. Please ask the person who set up the app.");
   }
   setBusy(true, "Compressing audio…", "Shrinking the file so it uploads faster.");
   const file = await compressForUpload(original, durationSeconds, (progress) => {
     setBusy(true, "Compressing audio…", `${Math.round(progress * 100)}% — shrinking the file so it uploads faster.`);
   });
   setBusy(true, "Uploading securely…", "Sending directly to private storage.");
-  const tokenResponse = await request(`${API_BASE}/uploads/storage-token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filename: file.name }),
-  });
-  const { error } = await state.supabase.storage
-    .from(tokenResponse.bucket)
-    .uploadToSignedUrl(tokenResponse.path, tokenResponse.token, file, {
+  const safeName = (file.name || "recording.webm").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+/, "").slice(-120) || "recording.webm";
+  const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+  let blob;
+  try {
+    blob = await upload(`${state.storageFolder}/${id}-${safeName}`, file, {
+      access: "private",
+      handleUploadUrl: `${API_BASE}/uploads/storage-token`,
       contentType: file.type || "application/octet-stream",
+      multipart: file.size > 20 * 1024 * 1024,
     });
-  if (error) throw new Error(error.message || "The recording could not be uploaded.");
-  return { path: tokenResponse.path, file };
+  } catch (error) {
+    throw new Error(error?.message || "The recording could not be uploaded.");
+  }
+  return { path: blob.pathname, file };
 }
 
 function renderMetadata(data) {
@@ -560,9 +562,7 @@ async function checkHealth() {
   try {
     const data = await request(`${API_BASE}/health`);
     state.storageConfigured = Boolean(data.storageConfigured);
-    if (state.storageConfigured && data.supabaseUrl && data.supabaseAnonKey) {
-      state.supabase = createClient(data.supabaseUrl, data.supabaseAnonKey);
-    }
+    state.storageFolder = data.storageFolder || "";
     state.firefliesConfigured = Boolean(data.firefliesConfigured);
     $("#fireflies-help").textContent = state.firefliesConfigured
       ? "Uses the transcript and speaker names already available in Fireflies."

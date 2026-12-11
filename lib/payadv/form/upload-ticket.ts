@@ -1,5 +1,5 @@
 import "server-only";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUpload, type HandleUploadBody } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { BLOB_NOT_SET_MESSAGE, blobToken } from "@/lib/blob";
 import { isValidPendingUploadPath } from "@/lib/payadv/attachments/client-upload";

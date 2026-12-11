@@ -5,7 +5,7 @@
  * website's `.data` folder (db/*.json and uploads/). Shows which database it will write to and asks
  * you to type IMPORT first (unless --yes). --dry-run only counts what would be added.
  */
-import { put } from "@vercel/blob";
+import { put } from "../lib/storage";
 import { createInterface } from "node:readline/promises";
 import { blobAuth, blobConfigured } from "../lib/blob";
 import { importSummaryLines, importWebsiteData } from "../lib/website-import-run";

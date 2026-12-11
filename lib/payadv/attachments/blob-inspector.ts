@@ -1,5 +1,5 @@
 import "server-only";
-import { get, head } from "@vercel/blob";
+import { get, head } from "@/lib/storage";
 import { blobAuth } from "../../blob";
 import type { BlobInspector } from "./verify-uploaded";
 

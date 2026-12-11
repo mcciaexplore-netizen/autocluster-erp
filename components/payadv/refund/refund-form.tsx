@@ -1,6 +1,6 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
+import { upload } from "@/lib/storage/client";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Field, Notice, Section, SelectBox, TextArea, TextBox } from "@/components/payadv/form/field";

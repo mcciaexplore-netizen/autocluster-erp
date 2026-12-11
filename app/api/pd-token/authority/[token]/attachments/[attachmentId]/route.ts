@@ -3,7 +3,7 @@
  * Only attachments of THAT request, in that request's organisation; an unknown or expired token, or an id from elsewhere, is
  * the same "not found". The file is streamed from private storage; its storage address never reaches the browser.
  */
-import { get } from "@vercel/blob";
+import { get } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { loadAuthorityLinkAttachment } from "@/db/payadv/authority-writer";

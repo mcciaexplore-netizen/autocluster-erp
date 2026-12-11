@@ -9,7 +9,7 @@
  * organisation's own storage folder all answer 404 (never 403), so ids can't be probed. The storage address never
  * reaches the browser. Without file storage (no BLOB_READ_WRITE_TOKEN: localhost) it answers 503 with a plain message.
  */
-import { get } from "@vercel/blob";
+import { get } from "@/lib/storage";
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/db";

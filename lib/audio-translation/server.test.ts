@@ -2,14 +2,12 @@
  * The Audio Translation endpoints, end to end, with the outside services faked:
  *   - Groq (Whisper + Llama), Anthropic and Fireflies: a stand-in for `fetch` that records every request,
  *     so these tests can say exactly what would have been sent.
- *   - Supabase Storage: a small real HTTP server on localhost (the storage client talks to it for real).
+ *   - File storage: the app's storage layer (lib/storage) replaced by an in-memory stand-in.
  *   - ffmpeg and the PDF writer are the real ones.
  */
-import http from "node:http";
-import type { AddressInfo } from "node:net";
 import fs from "node:fs";
 import os from "node:os";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildDocumentRequest, buildFollowupRequest, FOLLOWUP_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompts";
 
 type Server = typeof import("./server");
@@ -35,43 +33,25 @@ function fakeFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json", ...headers } });
 const groqText = (text: string) => json({ choices: [{ message: { content: text } }] });
 
-// ---- a stand-in for Supabase Storage (real HTTP on localhost) ---------------------------------------------
+// ---- a stand-in for the file-storage layer (in memory) ---------------------------------------------------
 
-let storage: http.Server;
-let storageUrl = "";
-const objects = new Map<string, Buffer>();
-let storageCalls: string[] = [];
-
-beforeAll(async () => {
-  storage = http.createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      storageCalls.push(`${req.method} ${url.pathname}`);
-      const sign = url.pathname.match(/^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/);
-      const get = url.pathname.match(/^\/storage\/v1\/object\/([^/]+)\/(.+)$/);
-      if (req.method === "POST" && sign) {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ url: `/object/upload/sign/${sign[1]}/${sign[2]}?token=tok-${sign[2]}` }));
-      } else if (req.method === "GET" && get && objects.has(decodeURIComponent(get[2]))) {
-        const body = objects.get(decodeURIComponent(get[2])) as Buffer;
-        res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": body.length });
-        res.end(body);
-      } else if (req.method === "DELETE" && url.pathname === "/storage/v1/object/recordings") {
-        for (const name of (JSON.parse(Buffer.concat(chunks).toString() || "{}").prefixes ?? []) as string[]) objects.delete(name);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end("[]");
-      } else {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: "Object not found", error: "not_found", statusCode: "404" }));
-      }
-    });
-  });
-  await new Promise<void>((resolve) => storage.listen(0, "127.0.0.1", resolve));
-  storageUrl = `http://127.0.0.1:${(storage.address() as AddressInfo).port}`;
-});
-afterAll(() => new Promise<void>((resolve) => storage.close(() => resolve())));
+const { objects, storageCalls, ticketPaths } = vi.hoisted(() => ({ objects: new Map<string, Buffer>(), storageCalls: [] as string[], ticketPaths: [] as string[] }));
+vi.mock("@/lib/storage", () => ({
+  get: async (path: string) => {
+    storageCalls.push(`get ${path}`);
+    const body = objects.get(path);
+    return body ? { statusCode: 200, stream: new Response(new Uint8Array(body)).body } : null;
+  },
+  del: async (path: string) => {
+    storageCalls.push(`del ${path}`);
+    objects.delete(path);
+  },
+  handleUpload: async ({ body, onBeforeGenerateToken }: { body: { payload: { pathname: string } }; onBeforeGenerateToken: (p: string) => Promise<Record<string, unknown>> }) => {
+    const options = await onBeforeGenerateToken(body.payload.pathname);
+    ticketPaths.push(body.payload.pathname);
+    return { type: "blob.generate-client-token", clientToken: `tok-${options.maximumSizeInBytes}` };
+  },
+}));
 
 // ---- loading the server with chosen settings --------------------------------------------------------------
 
@@ -81,7 +61,7 @@ const BASE_ENV: Record<string, string> = { GROQ_API_KEY: "test-groq-key" };
 async function load(env: Record<string, string> = BASE_ENV): Promise<Server> {
   vi.resetModules();
   vi.unstubAllEnvs();
-  for (const key of ["GROQ_API_KEY", "ANTHROPIC_API_KEY", "DOCUMENT_PROVIDER", "FIREFLIES_API_KEY", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "ANTHROPIC_WORKSPACE_ID"]) vi.stubEnv(key, "");
+  for (const key of ["GROQ_API_KEY", "ANTHROPIC_API_KEY", "DOCUMENT_PROVIDER", "FIREFLIES_API_KEY", "BLOB_READ_WRITE_TOKEN", "VERCEL_ENV", "ANTHROPIC_WORKSPACE_ID"]) vi.stubEnv(key, "");
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   return import("./server");
 }
@@ -89,7 +69,8 @@ const post = (body: unknown) => new Request("http://erp.test/api", { method: "PO
 
 beforeEach(() => {
   upstream = [];
-  storageCalls = [];
+  storageCalls.length = 0;
+  ticketPaths.length = 0;
   objects.clear();
   upstreamReply = () => new Response("{}", { status: 500 });
   vi.stubGlobal("fetch", fakeFetch);
@@ -119,14 +100,14 @@ describe("GET /health", () => {
     });
   });
 
-  it("is configured with a Groq key and the three Supabase settings; the Anthropic key switches the writer to Claude", async () => {
-    const s = await load({ ...BASE_ENV, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", FIREFLIES_API_KEY: "ff", ANTHROPIC_API_KEY: "ant", ANTHROPIC_WORKSPACE_ID: "wrk_1" });
+  it("is configured with a Groq key and the file-storage token; the Anthropic key switches the writer to Claude", async () => {
+    const s = await load({ ...BASE_ENV, BLOB_READ_WRITE_TOKEN: "svc", FIREFLIES_API_KEY: "ff", ANTHROPIC_API_KEY: "ant", ANTHROPIC_WORKSPACE_ID: "wrk_1" });
     const body = await (await s.healthResponse()).json();
     expect(body).toMatchObject({
-      configured: true, storageConfigured: true, firefliesConfigured: true, supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon",
+      configured: true, storageConfigured: true, firefliesConfigured: true, storageFolder: "local/audio",
       provider: "Groq Whisper + Anthropic Claude", anthropicWorkspaceId: "wrk_1", models: { document: "claude-sonnet-5-5", followup: "claude-sonnet-5-5" },
     });
-    expect(JSON.stringify(body)).not.toContain("svc"); // the service-role key never leaves the server
+    expect(JSON.stringify(body)).not.toContain("svc"); // the storage token never leaves the server
   });
 });
 
@@ -380,32 +361,33 @@ function wav(seconds: number, rate = 8000): Buffer {
   head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
   return Buffer.concat([head, data]);
 }
-const storageEnv = () => ({ ...BASE_ENV, SUPABASE_URL: storageUrl, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" });
+const storageEnv = () => ({ ...BASE_ENV, BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_test" });
+const ticket = (pathname: string) => post({ type: "blob.generate-client-token", payload: { pathname, callbackUrl: "", clientPayload: null, multipart: false } });
 const leftoverTempDirs = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("erpone-groq-"));
 
 describe("POST /uploads/storage-token", () => {
   it("says so when storage is not set up", async () => {
     const s = await load();
-    const res = await s.storageTokenResponse(post({ filename: "a.mp3" }));
-    expect([res.status, (await res.json()).error]).toEqual([503, "Large-file storage is not configured. Add SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to the environment."]);
+    const res = await s.storageTokenResponse(ticket("local/audio/a.mp3"));
+    expect([res.status, (await res.json()).error]).toEqual([503, "File storage isn't set up yet (BLOB_READ_WRITE_TOKEN is missing). Please ask the person who set up the app."]);
   });
 
-  it("only accepts audio and video file names", async () => {
+  it("only gives tickets for recordings in this environment's private audio folder", async () => {
     const s = await load(storageEnv());
-    const res = await s.storageTokenResponse(post({ filename: "notes.txt" }));
-    expect([res.status, (await res.json()).error]).toEqual([415, "Unsupported recording filename."]);
+    for (const bad of ["local/audio/notes.txt", "preview/audio/a.mp3", "local/po/a.mp3", "local/audio/../a.mp3"]) {
+      const res = await s.storageTokenResponse(ticket(bad));
+      expect([bad, res.status]).toEqual([bad, 400]);
+    }
+    expect((await s.storageTokenResponse(post({ type: "blob.upload-completed" }))).status).toBe(400);
+    expect(ticketPaths).toEqual([]);
   });
 
-  it("hands out a one-time upload slot with a safe, unique name", async () => {
+  it("hands out a short-lived ticket capped at the upload limit", async () => {
     const s = await load(storageEnv());
-    const res = await s.storageTokenResponse(post({ filename: "../../Meeting #1 (final).M4A" }));
+    const res = await s.storageTokenResponse(ticket("local/audio/0b6a-Meeting-1-final.M4A"));
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.bucket).toBe("recordings");
-    expect(body.path).toMatch(/^[0-9a-f-]{36}-Meeting-1-final-.M4A$/);
-    expect(body.token).toBe(`tok-${body.path}`);
-    expect(body.signedUrl).toContain(storageUrl);
-    expect(storageCalls).toEqual([`POST /storage/v1/object/upload/sign/recordings/${body.path}`]);
+    expect(await res.json()).toEqual({ type: "blob.generate-client-token", clientToken: `tok-${200 * 1024 * 1024}` });
+    expect(ticketPaths).toEqual(["local/audio/0b6a-Meeting-1-final.M4A"]);
   });
 });
 
@@ -422,11 +404,11 @@ describe("POST /transcribe", () => {
   });
 
   it("converts the recording with ffmpeg, transcribes it with Whisper, joins the chunks, and deletes the upload and the temporary files", async () => {
-    objects.set("abc-meeting.wav", wav(3));
+    objects.set("local/audio/abc-meeting.wav", wav(3));
     upstreamReply = () => json({ language: "english", text: "Hello world", segments: [{ start: 0.5, end: 2.5, text: " Hello world " }] });
     const before = leftoverTempDirs();
     const s = await load(storageEnv());
-    const res = await s.transcribeResponse(post({ path: "abc-meeting.wav", filename: "meeting.wav", mimeType: "audio/wav", durationSeconds: 3 }));
+    const res = await s.transcribeResponse(post({ path: "local/audio/abc-meeting.wav", filename: "meeting.wav", mimeType: "audio/wav", durationSeconds: 3 }));
     expect(await res.clone().json()).toMatchObject({
       text: "[00:00:00] Speaker 1: Hello world", plainText: "Hello world", duration: 3, durationLabel: "00:00:03", speakerCount: 1, speakers: ["Speaker 1"],
       detectedLanguages: ["english"], filename: "meeting.wav", dominantLanguages: "english", audioQuality: "Processable", model: "whisper-large-v3-turbo",
@@ -452,17 +434,17 @@ describe("POST /transcribe", () => {
     expect(mp3[0] === 0xff || mp3.subarray(0, 3).toString() === "ID3").toBe(true); // a real MP3 stream
 
     // private storage: downloaded once, then the temporary upload is deleted; no temporary folder is left behind
-    expect(storageCalls).toEqual(["GET /storage/v1/object/recordings/abc-meeting.wav", "DELETE /storage/v1/object/recordings"]);
-    expect(objects.has("abc-meeting.wav")).toBe(false);
+    expect(storageCalls).toEqual(["get local/audio/abc-meeting.wav", "del local/audio/abc-meeting.wav"]);
+    expect(objects.has("local/audio/abc-meeting.wav")).toBe(false);
     expect(leftoverTempDirs()).toEqual(before);
   }, 60_000);
 
   it("cuts a long recording into chunks and puts each chunk's words at the right time", async () => {
-    objects.set("long.wav", wav(6 * 60 + 10));
+    objects.set("local/audio/long.wav", wav(6 * 60 + 10));
     let n = 0;
     upstreamReply = () => { n += 1; return json({ language: n === 1 ? "en" : "hi", text: `part ${n}`, segments: [{ start: 1, end: 4, text: `part ${n}` }] }); };
     const s = await load({ ...storageEnv(), GROQ_CHUNK_MINUTES: "5", GROQ_CHUNK_CONCURRENCY: "1" });
-    const res = await s.transcribeResponse(post({ path: "long.wav", filename: "long.wav", durationSeconds: 370 }));
+    const res = await s.transcribeResponse(post({ path: "local/audio/long.wav", filename: "long.wav", durationSeconds: 370 }));
     const body = await res.json();
     expect(body.chunkCount).toBe(2);
     expect(body.text).toBe("[00:00:01] Speaker 1: part 1\n[00:05:01] Speaker 1: part 2");
@@ -473,32 +455,32 @@ describe("POST /transcribe", () => {
   }, 90_000);
 
   it("explains the Groq allowance when it is used up, and still deletes the upload", async () => {
-    objects.set("busy.wav", wav(2));
+    objects.set("local/audio/busy.wav", wav(2));
     upstreamReply = () => json({ error: { message: "rate limit" } }, 429, { "retry-after": "0.001" });
     const before = leftoverTempDirs();
     const s = await load(storageEnv());
-    const res = await s.transcribeResponse(post({ path: "busy.wav", filename: "busy.wav", durationSeconds: 2 }));
+    const res = await s.transcribeResponse(post({ path: "local/audio/busy.wav", filename: "busy.wav", durationSeconds: 2 }));
     expect(res.status).toBe(429);
     expect((await res.json()).error).toBe("Groq's free transcription allowance is temporarily exhausted. Please wait for the limit to reset and try again.");
     expect(upstream).toHaveLength(4);
-    expect(objects.has("busy.wav")).toBe(false);
+    expect(objects.has("local/audio/busy.wav")).toBe(false);
     expect(leftoverTempDirs()).toEqual(before);
   }, 60_000);
 
   it("rejects something that is not audio and still deletes the upload", async () => {
-    objects.set("fake.wav", Buffer.from("this is not audio at all"));
+    objects.set("local/audio/fake.wav", Buffer.from("this is not audio at all"));
     const s = await load(storageEnv());
-    const res = await s.transcribeResponse(post({ path: "fake.wav", filename: "fake.wav", durationSeconds: 1 }));
+    const res = await s.transcribeResponse(post({ path: "local/audio/fake.wav", filename: "fake.wav", durationSeconds: 1 }));
     expect(res.status).toBe(500);
     expect((await res.json()).error).toMatch(/^Audio preparation failed/);
     expect(upstream).toHaveLength(0);
-    expect(objects.has("fake.wav")).toBe(false);
+    expect(objects.has("local/audio/fake.wav")).toBe(false);
   }, 60_000);
 
   it("says storage was not ready when the recording is not there (after four tries, waiting 0.5, 1 and 2 seconds)", async () => {
     const s = await load(storageEnv());
-    const res = await s.transcribeResponse(post({ path: "missing.wav", filename: "missing.wav" }));
+    const res = await s.transcribeResponse(post({ path: "local/audio/missing.wav", filename: "missing.wav" }));
     expect([res.status, (await res.json()).error]).toEqual([502, "The recording uploaded, but storage was not ready to read it. Please try once more."]);
-    expect(storageCalls.filter((c) => c.startsWith("GET"))).toHaveLength(4);
+    expect(storageCalls.filter((c) => c.startsWith("get"))).toHaveLength(4);
   }, 30_000);
 });

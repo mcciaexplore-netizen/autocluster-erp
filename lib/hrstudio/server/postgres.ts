@@ -86,13 +86,12 @@ function executorFor(sql: any, nested = false): PostgresExecutor {
 }
 
 export function postgresConnection(env: NodeJS.ProcessEnv = process.env) {
-  // DATABASE_URL is the standard Neon/Vercel integration setting. Keep the
-  // previous Supabase setting as a fallback for existing installations only.
-  const primary = env.DATABASE_URL?.trim();
-  const raw = primary || env.SUPABASE_DB_URL?.trim();
+  // ERPOne: HR Studio uses the ERP's own database (DATABASE_URL): any PostgreSQL reached over verified TLS
+  // (Neon today, Amazon RDS later).
+  const raw = env.DATABASE_URL?.trim();
   if (!raw)
     throw new Error(
-      "Set DATABASE_URL to the Neon pooled PostgreSQL connection string.",
+      "Set DATABASE_URL to the PostgreSQL connection string.",
     );
   let url: URL;
   let username: string;
@@ -132,14 +131,14 @@ export function postgresConnection(env: NodeJS.ProcessEnv = process.env) {
     !username ||
     !password ||
     !database ||
-    !/\.(neon\.tech|supabase\.com|supabase\.co)$/.test(url.hostname) ||
+    /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) ||
     url.hash ||
     (url.port && Number(url.port) < 1)
   )
     throw new Error(
-      "Use the PostgreSQL connection string from Neon or Supabase's Connect panel.",
+      "Use the full PostgreSQL connection string (user, password, host and database).",
     );
-  const ca = env.DATABASE_CA || (!primary ? env.SUPABASE_DB_CA : undefined);
+  const ca = env.DATABASE_CA;
   return {
     host: url.hostname,
     port: Number(url.port || 5432),

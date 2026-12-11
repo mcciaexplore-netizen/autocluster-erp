@@ -9,7 +9,7 @@
  * Without file storage (BLOB_READ_WRITE_TOKEN missing: a copy of the app on localhost) this answers 503
  * with a plain message, exactly like ERP1's own /api/files/[id] route: nothing could have been uploaded there.
  */
-import { get } from "@vercel/blob";
+import { get } from "@/lib/storage";
 import { and, eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";

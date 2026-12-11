@@ -1,5 +1,5 @@
 // Builds the Audio Translation browser bundle: public/audio-translation-app/app.js (+ compress-audio.js,
-// @supabase/supabase-js and mediabunny) into public/audio-translation-app/app.bundle.js.
+// the storage layer's browser upload and mediabunny) into public/audio-translation-app/app.bundle.js.
 // Same esbuild settings as the original app's scripts/build-client.js. The built file is committed, as it was
 // in the original, so nothing needs to run before `next dev` or `next build`. Rebuild after editing app.js:
 //   npm run audio:build

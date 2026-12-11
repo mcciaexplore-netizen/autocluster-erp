@@ -7,7 +7,7 @@
  * cannot be probed. Without file storage on this copy of the app (no Blob token, e.g. on localhost) it answers 503 with a plain
  * sentence, like /api/files/[id].
  */
-import { get } from "@vercel/blob";
+import { get } from "@/lib/storage";
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/db";

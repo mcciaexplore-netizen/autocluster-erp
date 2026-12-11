@@ -9,7 +9,7 @@ dotenv.config({ path: ".env", quiet: true });
 // ERP1: DATABASE_URL is always set (it is ERP1's own database), so a DATABASE_PATH, when given, is used first (the original's local mode).
 const store = process.env.DATABASE_PATH
   ? new Store(resolve(process.env.DATABASE_PATH))
-  : process.env.DATABASE_URL || process.env.SUPABASE_DB_URL
+  : process.env.DATABASE_URL
     ? await openCloudStore()
     : new Store(resolve("var/hrstudio.sqlite"));
 try {

@@ -45,10 +45,10 @@ export const CONNECTIONS: Connection[] = [
   {
     key: "blob",
     name: "File storage (Vercel Blob, private)",
-    purpose: "Uploaded files: purchase orders, invoices, photos and Payment Desk attachments.",
-    modules: ["Orders & Billing", "Inventory", "Venues", "Payment Desk"],
+    purpose: "Uploaded files: purchase orders, invoices, photos, Payment Desk attachments, and Audio Translation recordings (deleted right after transcription).",
+    modules: ["Orders & Billing", "Inventory", "Venues", "Payment Desk", "Audio Translation"],
     needs: ["BLOB_READ_WRITE_TOKEN"],
-    extras: ["BLOB_STORE_ID", "BLOB_FOLDER"],
+    extras: ["BLOB_STORE_ID", "BLOB_FOLDER", "STORAGE_PROVIDER"],
     without: "Uploads are refused with a plain message.",
   },
   {
@@ -88,15 +88,6 @@ export const CONNECTIONS: Connection[] = [
     needs: ["GROQ_API_KEY"],
     extras: ["GROQ_TRANSCRIPTION_MODEL", "GROQ_DOCUMENT_MODEL", "GROQ_FOLLOWUP_MODEL", "GROQ_CHUNK_MINUTES", "GROQ_CHUNK_CONCURRENCY", "MAX_AUDIO_UPLOAD_MB"],
     without: "Audio Translation says \"Groq is not configured yet\" and does nothing.",
-  },
-  {
-    key: "supabase",
-    name: "Recording storage (Supabase)",
-    purpose: "Holds an uploaded recording only until it is transcribed, then deletes it.",
-    modules: ["Audio Translation"],
-    needs: ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"],
-    extras: ["SUPABASE_STORAGE_BUCKET"],
-    without: "Recordings can't be uploaded; a Fireflies link still works.",
   },
   {
     key: "anthropic",

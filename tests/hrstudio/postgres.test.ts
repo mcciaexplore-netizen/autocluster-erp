@@ -13,12 +13,13 @@ test("Cloud config uses a private verified TLS connection and disables prepared 
   for (const value of [
     "https://example.test",
     "postgres://user:pass@localhost/postgres",
-    "postgres://user@db.example.supabase.co/postgres",
+    "postgres://user@db.example.rds.amazonaws.com/postgres",
   ])
-    assert.throws(() => postgresConnection({ SUPABASE_DB_URL: value }));
+    assert.throws(() => postgresConnection({ DATABASE_URL: value }));
+  // Any PostgreSQL host works (Amazon RDS here), always with verified TLS.
   const config = postgresConnection({
-    SUPABASE_DB_URL:
-      "postgresql://postgres.demo:p%40ss%3Aword@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=disable",
+    DATABASE_URL:
+      "postgresql://erp:p%40ss%3Aword@erp.abc123.ap-south-1.rds.amazonaws.com:6543/postgres?sslmode=disable",
   });
   assert.equal(config.password, "p@ss:word");
   assert.equal(config.port, 6543);
@@ -33,13 +34,11 @@ test("Cloud config uses a private verified TLS connection and disables prepared 
   );
 });
 
-test("Neon pooled and direct URLs use verified TLS and take precedence over legacy Supabase", () => {
+test("Neon pooled and direct URLs use verified TLS", () => {
   const pooled =
     "postgresql://neondb_owner:p%40ss%3Aword@ep-demo-pooler.us-east-1.aws.neon.tech/neondb?sslmode=disable&sslrootcert=untrusted";
   const config = postgresConnection({
     DATABASE_URL: pooled,
-    SUPABASE_DB_URL: "not-a-valid-url",
-    SUPABASE_DB_CA: "old Supabase certificate",
   });
   assert.equal(config.host, "ep-demo-pooler.us-east-1.aws.neon.tech");
   assert.equal(config.port, 5432);
@@ -54,8 +53,7 @@ test("Neon pooled and direct URLs use verified TLS and take precedence over lega
     "ep-demo.us-east-1.aws.neon.tech",
   );
   for (const value of [
-    pooled.replace("aws.neon.tech", "aws.neon.tech.attacker.test"),
-    pooled.replace("aws.neon.tech", "localhost"),
+    pooled.replace("ep-demo-pooler.us-east-1.aws.neon.tech", "localhost"),
     pooled.replace("p%40ss%3Aword", "%invalid"),
     pooled.replace("postgresql:", "https:"),
     pooled.replace("/neondb?", "/?"),

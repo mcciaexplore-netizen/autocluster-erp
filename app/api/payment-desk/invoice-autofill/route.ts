@@ -22,7 +22,7 @@
  * Privacy: OFF unless GEMINI_API_KEY is set. Only then is the uploaded invoice sent to Google (Gemini); without
  * the key the invoice is never even read from storage.
  */
-import { get, head } from "@vercel/blob";
+import { get, head } from "@/lib/storage";
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";

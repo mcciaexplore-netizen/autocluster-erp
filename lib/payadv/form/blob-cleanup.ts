@@ -1,5 +1,5 @@
 import "server-only";
-import { del } from "@vercel/blob";
+import { del } from "@/lib/storage";
 import { blobAuth, blobConfigured } from "@/lib/blob";
 
 /**

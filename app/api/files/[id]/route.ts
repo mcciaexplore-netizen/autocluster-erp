@@ -2,7 +2,7 @@
  * Shows an uploaded file (PO, tax invoice, supplier bill, job file, website attachment) to people allowed to see it.
  * The file is streamed from private Blob storage; the storage link never reaches the browser.
  */
-import { get } from "@vercel/blob";
+import { get } from "@/lib/storage";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { files, leadFiles, leads } from "@/db/schema";

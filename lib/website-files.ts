@@ -6,8 +6,8 @@
  * When an enquiry names the token, the file is checked in storage before it is attached.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { head } from "@vercel/blob";
-import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
+import { head } from "@/lib/storage";
+import { generateClientTokenFromReadWriteToken } from "@/lib/storage";
 import { eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db";
 import { files, websiteFiles } from "@/db/schema";

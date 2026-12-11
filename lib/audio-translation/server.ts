@@ -4,7 +4,7 @@
  * This is the original Documentation Agent's server.js (from its own GitHub repository),
  * moved onto Next.js route handlers. The logic is the same, function for function: the Groq Whisper
  * transcription in compressed chunks, document generation with the staged long-transcript path and the
- * quota-safe fallback, the follow-up tools, the Fireflies import, the Supabase signed upload and the PDF download.
+ * quota-safe fallback, the follow-up tools, the Fireflies import, the private recording upload and the PDF download.
  *
  * What changed for ERP1 (and nothing else):
  *   - Node's http (request, response) became the Web Request and Response that route handlers use.
@@ -22,7 +22,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { del as storageDel, get as storageGet, handleUpload, type HandleUploadBody } from "@/lib/storage";
+import { blobAuth, blobConfigured, blobEnv, blobToken } from "@/lib/blob";
 import ffmpegPath from "ffmpeg-static";
 import { combineGroqTranscriptions, firefliesTranscriptId, normalizeFirefliesTranscript, safeDownloadName, splitTranscriptForModel } from "./core";
 import { createQuotaFallbackDocument } from "./fallback-document";
@@ -33,10 +34,6 @@ import { buildDocumentRequest, buildFollowupRequest, FOLLOWUP_SYSTEM_PROMPT, SYS
 export const APP_NAME = "Audio Translation";
 
 const MAX_UPLOAD_BYTES = (Number(process.env.MAX_AUDIO_UPLOAD_MB) || 200) * 1024 * 1024;
-const SUPABASE_URL = process.env.SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const SUPABASE_STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || "recordings";
 const GROQ_TRANSCRIPTION_MODEL = process.env.GROQ_TRANSCRIPTION_MODEL || "whisper-large-v3-turbo";
 const DOCUMENT_PROVIDER = (process.env.DOCUMENT_PROVIDER || (process.env.ANTHROPIC_API_KEY ? "anthropic" : "groq")).toLowerCase();
 const GROQ_DOCUMENT_MODEL = process.env.GROQ_DOCUMENT_MODEL || "llama-3.3-70b-versatile";
@@ -401,39 +398,33 @@ function normalizeUploadInput(input: { filename?: unknown; mimeType?: unknown; s
   return { filename, mimeType, size };
 }
 
-function supabaseStorageConfigured(): boolean {
-  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY);
+function storageConfigured(): boolean {
+  return blobConfigured();
 }
 
-function requireSupabaseStorage(): void {
-  if (!supabaseStorageConfigured()) {
-    fail(503, "Large-file storage is not configured. Add SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to the environment.");
+function requireStorage(): void {
+  if (!storageConfigured()) {
+    fail(503, "File storage isn't set up yet (BLOB_READ_WRITE_TOKEN is missing). Please ask the person who set up the app.");
   }
 }
 
-let supabaseAdminClient: SupabaseClient | null = null;
-function getSupabaseAdmin(): SupabaseClient {
-  requireSupabaseStorage();
-  if (!supabaseAdminClient) {
-    supabaseAdminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-  }
-  return supabaseAdminClient;
-}
+/** Recordings live in the private "audio" folder of this environment, e.g. preview/audio/<uuid>-talk.webm(+random suffix). */
+const RECORDING_EXT = "(mp3|mpeg|mpga|m4a|wav|webm|ogg|flac|aac|aiff|opus|mp4|mov|mkv)";
 
 function validateStoragePath(value: unknown): string {
   const normalized = String(value || "").replace(/\\/g, "/");
-  if (!/^[A-Za-z0-9._-]+\.(mp3|mpeg|mpga|m4a|wav|webm|ogg|flac|aac|aiff|opus|mp4|mov|mkv)$/i.test(normalized)) {
+  const env = blobEnv();
+  if (!new RegExp(`^${env}/audio/[A-Za-z0-9._-]+\\.${RECORDING_EXT}$`, "i").test(normalized) || normalized.includes("..")) {
     fail(400, "Invalid recording upload reference.");
   }
   return normalized;
 }
 
+/** Deletes the recording as soon as it has been transcribed (or the attempt failed). */
 async function deleteStorageObject(objectPath: string): Promise<void> {
   if (!objectPath) return;
   try {
-    const supabase = getSupabaseAdmin();
-    const { error } = await supabase.storage.from(SUPABASE_STORAGE_BUCKET).remove([objectPath]);
-    if (error) console.warn(`Could not delete temporary recording: ${error.message}`);
+    await storageDel(objectPath, blobAuth());
   } catch (error) {
     console.warn(`Could not delete temporary recording: ${(error as Error).message}`);
   }
@@ -441,13 +432,13 @@ async function deleteStorageObject(objectPath: string): Promise<void> {
 
 async function getStorageRecording(objectPath: string): Promise<Blob> {
   const safePath = validateStoragePath(objectPath);
-  const supabase = getSupabaseAdmin();
+  requireStorage();
   let lastError: unknown;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
-      const { data, error } = await supabase.storage.from(SUPABASE_STORAGE_BUCKET).download(safePath);
-      if (!error && data) return data;
-      lastError = error;
+      const result = await storageGet(safePath, { access: "private", ...blobAuth() });
+      if (result && result.statusCode === 200) return await new Response(result.stream).blob();
+      lastError = new Error("not found yet");
     } catch (error) {
       lastError = error;
     }
@@ -572,9 +563,8 @@ export const healthResponse = async (): Promise<Response> => {
       configured: transcriptionConfigured && documentConfigured,
       transcriptionConfigured,
       documentConfigured,
-      storageConfigured: supabaseStorageConfigured(),
-      supabaseUrl: SUPABASE_URL,
-      supabaseAnonKey: SUPABASE_ANON_KEY,
+      storageConfigured: storageConfigured(),
+      storageFolder: `${blobEnv()}/audio`,
       firefliesConfigured: Boolean(process.env.FIREFLIES_API_KEY),
       agent: APP_NAME,
       provider: DOCUMENT_PROVIDER === "anthropic"
@@ -595,23 +585,27 @@ export const healthResponse = async (): Promise<Response> => {
   }
 };
 
-/** POST /uploads/storage-token: a one-time slot in the private Supabase bucket, so the browser uploads straight to storage. */
+/** POST /uploads/storage-token: a short-lived ticket so the browser uploads the recording straight to private file storage. */
 export const storageTokenResponse: Handler = guarded(async (request) => {
-  requireSupabaseStorage();
-  const input = parseJsonBody(await readBody(request, 64 * 1024));
-  const filename = path.basename(String(input?.filename || "recording.webm")).slice(0, 200);
-  if (!/\.(mp3|mpeg|mpga|m4a|wav|webm|ogg|flac|aac|aiff|opus|mp4|mov|mkv)$/i.test(filename)) {
-    fail(415, "Unsupported recording filename.");
+  requireStorage();
+  let body: HandleUploadBody;
+  try {
+    body = parseJsonBody(await readBody(request, 64 * 1024)) as HandleUploadBody;
+  } catch {
+    return fail(400, "Invalid upload request.");
   }
-  const safeName = filename.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+/, "") || "recording.webm";
-  const objectPath = `${crypto.randomUUID()}-${safeName}`;
-
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.storage.from(SUPABASE_STORAGE_BUCKET).createSignedUploadUrl(objectPath);
-  if (error || !data) {
-    fail(502, error?.message || "Could not prepare a secure upload slot.");
-  }
-  return sendJson(200, { bucket: SUPABASE_STORAGE_BUCKET, path: data.path, token: data.token, signedUrl: data.signedUrl });
+  // Only the ticket request is used; storage never calls us back (it couldn't reach a local computer anyway).
+  if (body?.type !== "blob.generate-client-token") fail(400, "Invalid upload request.");
+  const result = await handleUpload({
+    token: blobToken(),
+    request,
+    body,
+    onBeforeGenerateToken: async (pathname) => {
+      validateStoragePath(pathname);
+      return { maximumSizeInBytes: MAX_UPLOAD_BYTES, addRandomSuffix: true, validUntil: Date.now() + 15 * 60 * 1000 };
+    },
+  }).catch((error: unknown) => fail(400, (error as Error)?.message || "Could not prepare a secure upload slot."));
+  return sendJson(200, result);
 });
 
 /** POST /transcribe: the uploaded recording becomes a timestamped transcript (Groq Whisper, 15-minute chunks). */

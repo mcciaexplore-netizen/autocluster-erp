@@ -3,7 +3,7 @@
  * (server functions only accept about 4.5 MB). Signed-in users only; PDF/JPG/PNG up to 10 MB.
  * The file is registered afterwards by the registerUpload server action.
  */
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUpload, type HandleUploadBody } from "@/lib/storage";
 import { can, canAny } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
 import { BLOB_NOT_SET_MESSAGE, blobEnv, blobToken } from "@/lib/blob";

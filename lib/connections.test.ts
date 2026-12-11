@@ -24,7 +24,7 @@ describe("Settings > Connections", () => {
   it("covers the outside services the modules need, each named once", () => {
     const keys = CONNECTIONS.map((c) => c.key);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const k of ["groq", "blob", "supabase", "resend", "smtp", "gemini", "razorpay", "gst", "tally", "fireflies", "anthropic"]) expect(keys).toContain(k);
+    for (const k of ["groq", "blob", "resend", "smtp", "gemini", "razorpay", "gst", "tally", "fireflies", "anthropic"]) expect(keys).toContain(k);
   });
 });
 
