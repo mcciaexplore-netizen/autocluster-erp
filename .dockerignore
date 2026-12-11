@@ -1,0 +1,28 @@
+# Keep secrets, data and build leftovers out of the Docker image (and out of the build upload).
+.env*
+!.env.example
+*.pem
+.git
+.gitignore
+.next
+node_modules
+.vercel
+backups
+screenshots
+var
+coverage
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+.DS_Store
+# Local data files and design drafts that the app never reads
+*.xlsx
+*.csv
+*.sqlite
+*.db
+ERPOne-logo-C
+tests
+Dockerfile
+.dockerignore
+AWS-SETUP.md
+*-PROMPT.md

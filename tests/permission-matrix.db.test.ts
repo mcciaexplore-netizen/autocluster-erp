@@ -172,6 +172,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
   "auth/[...all]:POST": "Better Auth itself (sign-in, sessions)",
   "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",
+  "health:GET": "hosting health check: answers only {ok:true|false}, no data, no sign-in",
   "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
   // The website's server, by signature, never a signed-in person (tested in public-api.db.test.ts).
   "public/v1/ping:GET": "website API: signed requests only",

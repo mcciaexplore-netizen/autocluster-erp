@@ -26,6 +26,8 @@ export function proxy(request: NextRequest) {
 
   // Vercel Cron: no cookies; the route itself refuses anyone without the cron secret.
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
+  // Health check for the hosting platform's load balancer: answers only {ok:true|false} (app/api/health/route.ts).
+  if (pathname === "/api/health") return NextResponse.next();
   // The website's server (signed requests) and Razorpay (signed webhooks): each route checks its own signature.
   if (pathname.startsWith("/api/public/") || pathname.startsWith("/api/webhooks/")) return NextResponse.next();
 

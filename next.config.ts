@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // Docker / AWS only (the Dockerfile sets NEXT_OUTPUT=standalone): a self-contained server in .next/standalone.
+  // Vercel builds leave it unset, so they don't change.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // The PDF renderer runs on the server only (Node.js runtime). Its fonts are bundled in lib/pdf/fonts.generated.ts.
   serverExternalPackages: ["@react-pdf/renderer", "pdfkit", "ffmpeg-static"],
   // Audio Translation (the original app's own libraries, server only): pdfkit reads its built-in font data from its
@@ -13,6 +16,8 @@ const nextConfig: NextConfig = {
     "/api/audio-translation/pdf": ["./node_modules/pdfkit/js/data/**"],
     // HR Studio: its Excel import reads this file at run time (a worker thread), and its database setup reads the schema file.
     "/api/hr/[[...path]]": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql"],
+    // The same files under a plain pattern: the key above holds [ ] which the matcher reads as a character class.
+    "/api/hr/**": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql", "./node_modules/exceljs/**"],
   },
   partialPrefetching: true,
   // Module set-up screens moved into Settings: old addresses (bookmarks, emailed links) still work.
