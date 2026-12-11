@@ -1,0 +1,30 @@
+# Hand-picked SQL that brings a database from main's schema to erp-modules' schema, in this order.
+# One file name per line. scripts/db-manual-proof.sh reads this list; keep it in step with the folder.
+#
+# Proven on 2026-12-11 (local only): main's db/schema.ts pushed into an empty local database, these 16 files
+# applied in this order, then compared with erp-modules' schemas (db/schema.ts, db/schema-payadv.ts,
+# db/schema-approvals.ts and lib/hrstudio/database/schema.sql). Columns, types, defaults, constraints, indexes,
+# enum values and row-level security were identical (2,446 lines each).
+#
+# Order matters: phase3b needs phase3; shared-lists adds columns to Payment Desk's pa_* tables; the approvals
+# files need shared-lists' branches; lab-departments (today's) goes last.
+# payment-desk, shared-lists and approvals are one transaction each: on a second run they refuse as a whole and
+# change nothing. Every other file is safe to run twice.
+#
+# A NEW AutoCluster copy does not use this list: it starts from db/fresh/erp-schema.sql (npm run setup:fresh).
+2026-12-website-phase2.sql
+2026-12-website-phase3.sql
+2026-12-website-phase3b-bat-to-ev.sql
+2026-12-website-phase4.sql
+2026-12-website-phase5.sql
+2026-12-website-phase9-openings.sql
+2026-12-today-view.sql
+2026-12-payment-desk.sql
+2026-12-hrstudio.sql
+2026-12-module-permissions.sql
+2026-12-shared-lists.sql
+2026-12-approvals.sql
+2026-12-approvals-permissions.sql
+2026-12-meals.sql
+2026-12-approvals-lists.sql
+2026-12-lab-departments.sql
