@@ -14,7 +14,7 @@ import { decideRequest, submitExpenditure, submitHrRequest } from "@/lib/approva
 import { hrRequestInput, smallExpenditureInput } from "@/lib/approvals/request-schemas";
 import { getStoredFile, putChunk, startUpload, checkFilesReady } from "@/lib/approvals/files";
 import { syncApprovalsLists } from "@/lib/shared-lists/approvals-sync";
-import { loadApprovalsLists } from "@/scripts/demo-approvals";
+import { loadApprovalsDemo, loadApprovalsLists } from "@/scripts/demo-approvals";
 import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -138,5 +138,36 @@ describe.skipIf(skip)("approvals: saving, approval levels, files", () => {
     expect(b.name).toBe("Chakan plant");
     expect(await syncApprovalsLists(db)).toBe(0);
     await expect(createMaster("departments", { name: "Somewhere" }, people.admin)).rejects.toThrow("Settings > Lists");
+  });
+
+  it("the demo requests are consistent with the real services: the waiting ones can be decided", async () => {
+    await db.delete(apr.aprNotifications);
+    for (const name of ["Neha Kulkarni", "Vikram Shah", "Rohan Deshpande", "Sunita Joshi", "Demo Admin"]) {
+      const [have] = await db.select().from(s.appUsers).where(eq(s.appUsers.fullName, name));
+      if (have) continue;
+      const [tm] = await db.insert(s.teamMembers).values({ name }).returning();
+      await db.insert(s.appUsers).values({ teamMemberId: tm.id, fullName: name, email: `${name.split(" ")[0].toLowerCase()}@demo.test`, canSignIn: true });
+    }
+    // Only loads into an empty Approvals: clear the requests made above (events first: they are never deleted by the app).
+    await db.delete(apr.aprApprovalEvents);
+    await db.delete(apr.aprRequests);
+    await loadApprovalsDemo(db);
+    const rows = await db.select().from(apr.aprRequests).orderBy(apr.aprRequests.requestedAt);
+    expect(rows.map((r) => [r.type, r.status])).toEqual([
+      ["budget", "approved"], ["expenditure_large", "approved"], ["expenditure_small", "rejected"], ["hr", "pending"], ["budget", "pending"], ["hr", "pending"],
+    ]);
+    expect(rows.filter((r) => r.type === "hr").map((r) => r.requestNo)).toEqual(["HR-2026-27-0001", "HR-2026-27-0002"].map((n) => n.replace("2026-27", rows[0].financialYear!)));
+    const actor = async (name: string): Promise<ApprovalsUser> => {
+      const [u] = await db.select().from(s.appUsers).where(eq(s.appUsers.fullName, name));
+      return { id: u.id, name: u.fullName, email: u.email ?? "", roles: ["requester", "approver", "dg", "viewer"], place: null };
+    };
+    const firstHr = rows.find((r) => r.type === "hr" && r.currentStep === 1)!;
+    expect((await decideRequest(firstHr.id, { action: "approve", comment: null }, await actor("Sunita Joshi"))).status).toBe("pending");
+    const secondHr = rows.find((r) => r.type === "hr" && r.currentStep === 2)!;
+    expect((await decideRequest(secondHr.id, { action: "approve", comment: null }, await actor("Demo Admin"))).status).toBe("approved");
+    // The next real HR request continues the numbering.
+    const [cat] = await db.select().from(apr.aprHrCategories).limit(1);
+    const made = await submitHrRequest(hrRequestInput.parse({ firstName: "Riya", lastName: "R", hrCategoryId: cat.id }), people.req);
+    expect(made.requestNo).toMatch(/^HR-.*-0003$/);
   });
 });
