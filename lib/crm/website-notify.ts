@@ -9,15 +9,14 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle
 import type { DB } from "../../db/client";
 import { appUsers, crmStages, leads, settings, teamMembers } from "../../db/schema";
 import { sendLogged } from "../email";
+import { siteUrl } from "../site-url";
 import { websiteServiceLabel } from "../website-import";
 import { routeFor } from "./website-routing";
 import { fillWebsiteEmail, noUpdateReminderEmail, teamNoticeEmail, visitorStageText } from "./website-emails";
 
 /** The ERP's own address, for links in team emails. */
 export function appBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.APP_URL) return env.APP_URL.replace(/\/$/, "");
-  const host = env.VERCEL_ENV === "production" ? env.VERCEL_PROJECT_PRODUCTION_URL : env.VERCEL_BRANCH_URL || env.VERCEL_URL;
-  return host ? `https://${host}` : "http://localhost:3000";
+  return siteUrl(env);
 }
 
 const leadLink = (id: string) => `${appBaseUrl()}/crm/enquiries/${id}`;

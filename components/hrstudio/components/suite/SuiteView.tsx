@@ -47,11 +47,14 @@ export default function SuiteView({
   workspace,
   onRefresh,
   initialSection = "approvals",
+  sections,
 }: {
   user: SessionUser;
   workspace: WorkspaceState;
   onRefresh: () => Promise<void>;
   initialSection?: string;
+  /** ERPOne: limits the sections shown (set-up sections live only in Settings > HR; daily work only under HR). */
+  sections?: (key: string) => boolean;
 }) {
   const [state, setState] = useState<Row | null>(null),
     [error, setError] = useState(""),
@@ -127,6 +130,7 @@ export default function SuiteView({
     state.people.find((p: Row) => p.id === selected) || state.people[0];
   const visible = Object.keys(sectionLabels).filter(
     (key) =>
+      (!sections || sections(key)) &&
       (staff ||
         [
           "approvals",

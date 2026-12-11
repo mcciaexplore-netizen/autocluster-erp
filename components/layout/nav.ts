@@ -30,9 +30,9 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/settings", label: "Settings", icon: Settings, perms: SETTINGS_PERMS },
 ];
 
-/** The menu for someone with these grants: only the areas they can view. */
-export function navFor(grants: Grants): string[] {
-  return NAV.filter((n) => !n.perms.length || n.perms.some((p) => can({ grants }, p))).map((n) => n.href);
+/** The menu for someone with these grants: only the areas they can view, without the modules that are switched off. */
+export function navFor(grants: Grants, hidden: readonly string[] = []): string[] {
+  return NAV.filter((n) => !hidden.includes(n.href) && (!n.perms.length || n.perms.some((p) => can({ grants }, p)))).map((n) => n.href);
 }
 
 export function isActive(pathname: string, href: string) {

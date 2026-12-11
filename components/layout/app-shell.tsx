@@ -1,3 +1,5 @@
+import { approvalsEnabled } from "@/lib/approvals/flags";
+import { siteOrigin } from "@/lib/site-url";
 import Link from "next/link";
 import { Suspense } from "react";
 import { NavLinkList, NavLinks } from "./nav-links";
@@ -63,7 +65,9 @@ async function LiveUserMenu() {
 /** Only the areas the signed-in person can view. */
 async function LiveNav({ variant }: { variant: "side" | "bottom" }) {
   const me = await getCurrentUser();
-  return <NavLinks variant={variant} allowed={me ? navFor(me.grants) : ["/"]} />;
+  // Remembers this site's own address for emails sent outside a request, where APP_URL isn't set (lib/site-url.ts).
+  await siteOrigin();
+  return <NavLinks variant={variant} allowed={me ? navFor(me.grants, approvalsEnabled() ? [] : ["/approvals"]) : ["/"]} />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {

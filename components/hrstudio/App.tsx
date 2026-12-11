@@ -72,6 +72,8 @@ const setupNavigation = [
   { id: "imports", label: "Import employees", icon: Users, staff: true },
 ];
 const SETUP_SECTIONS = ["configuration", "integrations", "imports"];
+const isSetupSection = (key: string) => SETUP_SECTIONS.includes(key);
+const isWorkSection = (key: string) => !SETUP_SECTIONS.includes(key);
 
 export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
   const [user, setUser] = useState<SessionUser | null>(null),
@@ -201,7 +203,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
     allowed = (mode === "setup" ? setupNavigation : navigation).filter(
       (item) =>
         (staff || !item.staff) &&
-        (mode === "setup" || item.id !== "settings" || user.accessRole !== "owner") &&
+        (mode === "setup" || item.id !== "settings") &&
         (item.id !== "profile" || (!staff && !!user.employeeId)) &&
         (!user.demo || item.id !== "emailhub") &&
         (!workspace.company.suite ||
@@ -295,7 +297,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
           Add your employee record, then link it in{" "}
           <button
             className="underline font-semibold"
-            onClick={() => (mode === "work" && user.accessRole === "owner" ? window.location.assign("/settings/hr") : setTab("settings"))}
+            onClick={() => (mode === "work" ? window.location.assign("/settings/hr") : setTab("settings"))}
           >
             Settings
           </button>{" "}
@@ -388,6 +390,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
               workspace={workspace}
               onRefresh={refresh}
               initialSection={currentTab}
+              sections={isSetupSection}
             />
           )}
           {currentTab === "operations" && (
@@ -396,6 +399,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
               user={user}
               workspace={workspace}
               onRefresh={refresh}
+              sections={isWorkSection}
             />
           )}
           {currentTab === "documents" && (
