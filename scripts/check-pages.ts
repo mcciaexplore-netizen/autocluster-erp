@@ -43,6 +43,9 @@ function pages(dir = path.resolve("app"), base = ""): string[] {
   });
 }
 
+/** An id that matches no record. */
+const NONE = "00000000-0000-4000-8000-000000000000";
+
 async function main() {
   if (!isDemoMode()) throw new Error("Run this against the local demo database (DEMO_MODE=true).");
   const { db, pool } = scriptDb();
@@ -67,6 +70,25 @@ async function main() {
     "/settings/users/[id]": await one(sql`select id from app_users limit 1`),
     "/settings/roles/[id]": await one(sql`select id::text as id from roles limit 1`),
     "/soon/[slug]": COMING_SOON[0]?.slug,
+    // The merged modules. Records a module has no demo of (Approvals has no storage yet; no demo refund or edit link) open with an id
+    // that matches nothing: the page must answer "not found", not fail.
+    "/payment-desk/approvals/refund/[id]": (await one(sql`select id from pa_refund_requests limit 1`)) ?? NONE,
+    "/payment-desk/approvals/[id]": await one(sql`select id from pa_requests where status = 'SUBMITTED' and authority_approved_at is null limit 1`),
+    "/payment-desk/finance/[id]": await one(sql`select id from pa_requests where authority_approved_at is not null limit 1`),
+    "/payment-desk/new/[type]": "payment_advice",
+    "/payment-desk/platform/[orgId]": await one(sql`select id from pa_organizations limit 1`),
+    "/payment-desk/refunds/[id]": (await one(sql`select id from pa_refund_requests limit 1`)) ?? NONE,
+    "/payment-desk/requests/[id]": await one(sql`select id from pa_requests limit 1`),
+    "/payment-desk/staff/[id]": await one(sql`select id from pa_employees limit 1`),
+    "/payment-desk/vendors/[id]": await one(sql`select id from pa_vendors limit 1`),
+    "/settings/payment-desk/members/[id]": await one(sql`select id from pa_org_members limit 1`),
+    "/settings/payment-desk/roles/[id]": await one(sql`select id from pa_roles limit 1`),
+    "/settings/payment-desk/workflows/[id]": await one(sql`select id from pa_workflows limit 1`),
+    "/settings/approvals/watching/[userId]": await one(sql`select id from app_users limit 1`),
+    "/approvals/requests/[id]": NONE,
+    "/approvals/[...slug]": "review/hr/pending",
+    "/pd/authority/[token]": await one(sql`select authority_token as id from pa_requests where authority_approved_at is null and authority_token is not null limit 1`),
+    "/pd/edit/[token]": (await one(sql`select edit_token as id from pa_requests where edit_token is not null limit 1`)) ?? "no-such-link",
   };
   const urls: string[] = [];
   const problems: string[] = [];
@@ -168,12 +190,13 @@ async function main() {
         // A "no access" page in an area this person's own menu offers is a bug (e.g. a loader asking for a permission
         // the page doesn't need). Adding, editing, importing and Insights can legitimately be refused inside an area,
         // and so can the Settings tabs Users, Roles and Activity log (they need "Manage users"; the Settings menu may be
-        // there for Settings > Website alone).
+        // there for Settings > Website alone). Inside the Payment Desk and Approvals, the person's role in that module decides
+        // (Finance, Vendors, Staff...), so their inner pages may be refused too.
         // (The menu streams in after the first HTML, so its links are looked for anywhere in the page.)
         const area = `/${u.split("/")[1] ?? ""}`;
         // The friendly page is drawn in the browser when the refusal comes after streaming starts: look for Next's marker too.
         const refused = /You don(&#x27;|')t have access to/.test(body) || body.includes("NEXT_HTTP_ERROR_FALLBACK;403");
-        if (refused && area !== "/" && body.includes(`href="${area}"`) && !/\/(new|edit|import)(\/|$)|\/insights|^\/settings\/(users|roles|activity|website|venues|openings)(\/|$)/.test(u)) problems.push(`${st.name}: ${u} showed "no access" although their menu offers ${area}`);
+        if (refused && area !== "/" && body.includes(`href="${area}"`) && !/\/(new|edit|import)(\/|$)|\/insights|^\/settings\/(users|roles|activity|website|venues|openings|payment-desk|approvals|hr|connections)(\/|$)|^\/(payment-desk|approvals)\/./.test(u)) problems.push(`${st.name}: ${u} showed "no access" although their menu offers ${area}`);
         // PAGES_FORBID="acdri|auto ?cluster": words that must not appear anywhere in a page (its HTML and the data streamed with it).
         // (The dev server's debug info carries this project's folder path; production pages don't, so it is left out.)
         const hit = FORBID ? body.replaceAll(path.resolve(".."), "").match(FORBID) : null;

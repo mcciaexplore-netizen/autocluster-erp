@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
       { source: "/payment-desk/admin/:path*", destination: "/settings/payment-desk/:path*", permanent: false },
       { source: "/approvals/admin", destination: "/settings/approvals", permanent: false },
       { source: "/approvals/admin/:path*", destination: "/settings/approvals/:path*", permanent: false },
+      // Pages that only sent people on (a page that only redirects can't be checked for instant navigation).
+      { source: "/payment-desk/new", destination: "/payment-desk", permanent: false },
+      { source: "/settings/approvals/historical-import", destination: "/settings/approvals/import", permanent: false },
     ];
   },
   // forbidden(): the friendly no-access page (app/(app)/forbidden.tsx) instead of an error.
