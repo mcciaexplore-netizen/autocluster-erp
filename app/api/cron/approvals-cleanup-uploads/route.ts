@@ -3,8 +3,8 @@ import { deleteOrphanUploads } from "@/lib/approvals/cleanup";
 import { isVercelCron } from "@/lib/cron-auth";
 
 /**
- * Daily clean-up of the Approval System's abandoned uploads (files never attached to a request, older than 24 hours). Called by Vercel
- * Cron once it is scheduled (NOT in vercel.json yet: scheduling waits for the Approval System's database). Vercel sends
+ * Daily clean-up of the Approval System's abandoned uploads (files never attached to a request, older than 24 hours). ERPOne runs it from
+ * the nightly /api/cron/clean-up; this address stays for a scheduler that wants it on its own. The scheduler sends
  * "Authorization: Bearer <CRON_SECRET>"; anything else is refused, and with no CRON_SECRET set the route refuses everyone, so it can never
  * be run by a visitor. (The original route also cleaned the App Hub's Cab Booking tables; those are not part of this module.)
  */

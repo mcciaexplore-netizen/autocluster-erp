@@ -1,7 +1,7 @@
 /**
  * Every 15 minutes (vercel.json): the "no update" reminder for website enquiries, and venue
  * bookings (paying windows, pencil holds and approvals that ran out, "hold expiring" emails, online
- * refunds). Only Vercel's cron may call it.
+ * refunds). Only the scheduler may call it (Bearer CRON_SECRET; lib/cron-auth.ts).
  */
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";

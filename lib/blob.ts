@@ -22,8 +22,10 @@ export function blobAuth() {
   return token ? { token } : {};
 }
 
-/** Which folder this copy of the app writes to. */
+/** Which folder this copy of the app writes to. APP_ENV (live, preview or local) wins, for hosts other than Vercel (AWS). */
 export function blobEnv(): BlobEnv {
+  const app = process.env.APP_ENV;
+  if (app === "live" || app === "preview" || app === "local") return app;
   if (process.env.VERCEL_ENV === "production") return "live";
   if (process.env.VERCEL_ENV === "preview") return "preview";
   return "local";

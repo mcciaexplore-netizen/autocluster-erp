@@ -48,7 +48,7 @@ export const CONNECTIONS: Connection[] = [
     purpose: "Uploaded files: purchase orders, invoices, photos, Payment Desk attachments, and Audio Translation recordings (deleted right after transcription).",
     modules: ["Orders & Billing", "Inventory", "Venues", "Payment Desk", "Audio Translation"],
     needs: ["BLOB_READ_WRITE_TOKEN"],
-    extras: ["BLOB_STORE_ID", "BLOB_FOLDER", "STORAGE_PROVIDER"],
+    extras: ["BLOB_STORE_ID", "BLOB_FOLDER", "STORAGE_PROVIDER", "APP_ENV"],
     without: "Uploads are refused with a plain message.",
   },
   {
