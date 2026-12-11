@@ -229,7 +229,7 @@ export async function loadDemoData(db: DB | Tx, opts: { quiet?: boolean; orders?
   });
   await ensureCrmDefaults(db);
   await ensureInventoryDefaults(db);
-  await db.insert(s.departments).values(DEPARTMENTS);
+  await db.insert(s.departments).values(DEPARTMENTS.map((d) => ({ ...d, isLab: true })));
   const svcRows = await db
     .insert(s.services)
     .values(

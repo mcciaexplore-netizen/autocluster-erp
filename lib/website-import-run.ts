@@ -239,7 +239,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
     won: stages.find((x) => x.type === "WON")?.id,
     lost: stages.find((x) => x.type === "LOST")?.id,
   };
-  const depts = new Set((await db.select({ code: departments.code }).from(departments)).map((d) => d.code));
+  const depts = new Set((await db.select({ code: departments.code }).from(departments).where(eq(departments.isLab, true))).map((d) => d.code));
   const uploadByToken = new Map(uploads.map((u) => [u.token, u]));
 
   for (const e of todo) {

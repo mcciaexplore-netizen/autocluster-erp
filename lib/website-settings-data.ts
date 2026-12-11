@@ -16,7 +16,7 @@ export async function getWebsiteSettings() {
   const me = await need(["crm.routing.view"]);
   const [routes, depts, people, [s], counts] = await Promise.all([
     listWebsiteRoutes(db),
-    db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
     db.select({ id: teamMembers.id, name: teamMembers.name, isActive: teamMembers.isActive }).from(teamMembers).orderBy(asc(teamMembers.sortOrder), asc(teamMembers.name)),
     db.select().from(settings).where(eq(settings.id, 1)),
     recentEmailCounts(db),

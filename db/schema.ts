@@ -75,6 +75,11 @@ export const departments = pgTable("departments", {
   sortOrder: integer("sort_order").notNull().default(0),
   /** Shared lists: switched off = left out of new choices in every module (Settings > Lists). Never deleted. */
   isActive: boolean("is_active").notNull().default(true),
+  /**
+   * A lab department offers tests and services (RPT, PPF, ENV, ...): only these appear in the lab screens (quotations, rate card,
+   * planning, CRM routing). Office departments (Admin, Finance, HR) are for people, HR, Approvals and Payment Desk.
+   */
+  isLab: boolean("is_lab").notNull().default(false),
 });
 
 /**

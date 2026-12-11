@@ -30,7 +30,7 @@ export async function saveWebsiteRoutesAction(rows: z.input<typeof routeRow>[]):
     if (bad) return { ok: false, message: `"${bad}" doesn't look like an email address. Separate several with commas.` };
   }
   await ensureWebsiteRoutes(db);
-  const depts = new Set((await db.select({ code: departments.code }).from(departments)).map((d) => d.code));
+  const depts = new Set((await db.select({ code: departments.code }).from(departments).where(eq(departments.isLab, true))).map((d) => d.code));
   const ids = parsed.data.map((r) => r.assigneeId).filter((x): x is string => !!x);
   const people = new Map((ids.length ? await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(inArray(teamMembers.id, ids)) : []).map((p) => [p.id, p.name]));
   const before = new Map((await db.select().from(websiteRoutes)).map((r) => [r.serviceId, r]));

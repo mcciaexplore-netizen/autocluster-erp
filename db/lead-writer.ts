@@ -125,7 +125,7 @@ async function cleanInput(tx: Tx, input: LeadInput) {
   }
   const deptCodes = [...new Set(input.deptCodes ?? [])];
   if (deptCodes.length) {
-    const found = await tx.select({ code: departments.code }).from(departments).where(inArray(departments.code, deptCodes));
+    const found = await tx.select({ code: departments.code }).from(departments).where(and(inArray(departments.code, deptCodes), eq(departments.isLab, true)));
     if (found.length !== deptCodes.length) throw new UserFacingError("One of the departments could not be found.");
   }
   const serviceIds = [...new Set(input.serviceIds ?? [])];

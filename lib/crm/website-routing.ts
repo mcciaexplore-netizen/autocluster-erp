@@ -45,7 +45,7 @@ export async function ensureWebsiteRoutes(db: DB): Promise<void> {
   const have = new Set((await db.select({ id: websiteRoutes.serviceId }).from(websiteRoutes)).map((r) => r.id));
   const missing = Object.entries(WEBSITE_SERVICES).filter(([id]) => !have.has(id));
   if (!missing.length) return;
-  const depts = new Set((await db.select({ code: departments.code }).from(departments)).map((d) => d.code));
+  const depts = new Set((await db.select({ code: departments.code }).from(departments).where(eq(departments.isLab, true))).map((d) => d.code));
   const order = Object.keys(WEBSITE_SERVICES);
   for (const [serviceId, s] of missing) {
     const role = DEFAULT_ROUTE_ROLE[serviceId];

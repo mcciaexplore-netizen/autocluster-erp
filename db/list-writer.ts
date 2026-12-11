@@ -21,6 +21,8 @@ export interface ListItemInput {
   /** Departments: a short code (new ones only; it never changes). Branches: an optional code. */
   code?: string | null;
   isActive?: boolean;
+  /** Departments only: a lab department (offers tests and services; shown in the lab screens). */
+  isLab?: boolean;
 }
 
 const cleanName = (name: string, kind: ListKind) => {
@@ -39,7 +41,11 @@ export async function saveListItem(db: DB, kind: ListKind, key: string | null, i
       const clash = await tx.select({ code: departments.code }).from(departments).where(and(sql`lower(${departments.name}) = lower(${name})`, key ? ne(departments.code, key) : undefined));
       if (clash.length) throw new UserFacingError(`There is already a department called "${name}".`);
       if (key) {
-        const [row] = await tx.update(departments).set({ name, ...(input.isActive === undefined ? {} : { isActive: input.isActive }) }).where(eq(departments.code, key)).returning();
+        const [row] = await tx
+          .update(departments)
+          .set({ name, ...(input.isActive === undefined ? {} : { isActive: input.isActive }), ...(input.isLab === undefined ? {} : { isLab: input.isLab }) })
+          .where(eq(departments.code, key))
+          .returning();
         if (!row) throw new UserFacingError("This department could not be found. Please refresh the page.");
         return row.code;
       }
@@ -48,7 +54,7 @@ export async function saveListItem(db: DB, kind: ListKind, key: string | null, i
       const [taken] = await tx.select({ code: departments.code }).from(departments).where(eq(departments.code, code));
       if (taken) throw new UserFacingError(`The code ${code} is already used. Please choose another.`);
       const [{ max }] = await tx.select({ max: sql<number>`coalesce(max(${departments.sortOrder}), 0)` }).from(departments);
-      await tx.insert(departments).values({ code, name, description: "", sortOrder: Number(max) + 1, isActive: input.isActive ?? true });
+      await tx.insert(departments).values({ code, name, description: "", sortOrder: Number(max) + 1, isActive: input.isActive ?? true, isLab: input.isLab ?? false });
       return code;
     }
     const t = kind === "branch" ? branches : designations;
@@ -99,7 +105,7 @@ export async function moveListItem(db: DB | Tx, kind: ListKind, key: string, dir
 }
 
 export interface SharedLists {
-  departments: { key: string; name: string; code: string; isActive: boolean }[];
+  departments: { key: string; name: string; code: string; isActive: boolean; isLab: boolean }[];
   branches: { key: string; name: string; code: string | null; isActive: boolean }[];
   designations: { key: string; name: string; code: null; isActive: boolean }[];
 }
@@ -111,7 +117,7 @@ export async function readSharedLists(db: DB | Tx): Promise<SharedLists> {
     db.select().from(designations).orderBy(asc(designations.sortOrder), asc(designations.name)),
   ]);
   return {
-    departments: d.map((x) => ({ key: x.code, name: x.name, code: x.code, isActive: x.isActive })),
+    departments: d.map((x) => ({ key: x.code, name: x.name, code: x.code, isActive: x.isActive, isLab: x.isLab })),
     branches: b.map((x) => ({ key: x.id, name: x.name, code: x.code, isActive: x.isActive })),
     designations: g.map((x) => ({ key: x.id, name: x.name, code: null, isActive: x.isActive })),
   };
