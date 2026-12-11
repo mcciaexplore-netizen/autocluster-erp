@@ -55,6 +55,9 @@ export const PERMISSIONS = {
   // Money
   "money.sale_prices": { area: "Money", label: "See sale prices: rates, quotation and ticket values, kept after materials, earnings" },
   "money.stock_costs": { area: "Money", label: "See stock costs: purchase rates, average cost, stock value" },
+  // Auto Cluster Media
+  "acmedia.view": { area: "Auto Cluster Media", label: "Open Auto Cluster Media (the archive of news, clippings, e-papers and reports about the Auto Cluster)" },
+  "acmedia.edit": { area: "Auto Cluster Media", label: "Correct an article's headline or publication date in Auto Cluster Media (the team metadata correction)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -70,6 +73,8 @@ export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 
 const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
 const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
+/** Every role may open Auto Cluster Media (as the archive is public). An Admin can untick it for a role under Settings > Roles. */
+const MEDIA_DOOR: Permission = "acmedia.view";
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -86,37 +91,37 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", MEDIA_DOOR, "acmedia.edit"],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", MEDIA_DOOR],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", MEDIA_DOOR],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", MEDIA_DOOR],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", MEDIA_DOOR],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", MEDIA_DOOR],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", MEDIA_DOOR] },
 ];

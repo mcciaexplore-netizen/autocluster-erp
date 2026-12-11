@@ -1,0 +1,26 @@
+:where(.acm-root) #top .archive-search{display:flex;gap:10px;align-items:end;margin:24px auto;width:calc(100% - 2 * var(--media-gutter));max-width:1360px}
+:where(.acm-root) #top .archive-search label{display:grid;gap:7px;flex:1;min-width:0;font-weight:600}
+:where(.acm-root) #top .archive-search input{width:100%;min-width:0;min-height:46px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit}
+:where(.acm-root) #top .archive-search button{min-height:46px;padding:10px 20px;background:var(--brand);color:#fff;border:0;border-radius:6px;cursor:pointer}
+:where(.acm-root) #top .metrics .metric-link{display:block;width:100%;text-align:left;border:0;background:none;padding:0;color:inherit;cursor:pointer}
+:where(.acm-root) #top .metrics .metric-link:hover strong{text-decoration:underline;text-underline-offset:5px}
+:where(.acm-root) #top .count-explanation, :where(.acm-root) #top .quality-shortcuts{width:calc(100% - 2 * var(--media-gutter));max-width:1360px;margin:18px auto;color:var(--muted);font-size:14px;line-height:1.6}
+:where(.acm-root) #top .quality-shortcuts summary{cursor:pointer;font-weight:600;color:var(--ink)}
+:where(.acm-root) #top .quality-shortcuts div{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+:where(.acm-root) #top .quality-shortcuts button{padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:5px;cursor:pointer;color:var(--ink)}
+:where(.acm-root) #top .record-details{margin:12px 0;font-size:14px;line-height:1.6;color:var(--muted)}
+:where(.acm-root) #top .record-details summary{cursor:pointer;color:var(--brand);font-size:13px}
+:where(.acm-root) #top .record-details p{display:block;margin:10px 0}
+:where(.acm-root) #top .card-meta{flex-wrap:wrap;letter-spacing:0;text-transform:none}
+:where(.acm-root) #top .card-meta span{white-space:normal;overflow-wrap:anywhere}
+:where(.acm-root) #top .card-actions>a:last-child{padding:9px 12px;min-height:40px;border:1px solid var(--line);border-radius:5px}
+:where(.acm-root) #top .report-preview{max-height:350px;overflow:auto;border:1px solid var(--line);margin:18px 0}
+:where(.acm-root) #top .report-preview table{border-collapse:collapse;width:100%;font-size:14px}
+:where(.acm-root) #top .report-preview th, :where(.acm-root) #top .report-preview td{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+:where(.acm-root) #top .report-preview th{background:var(--brand-tint);position:sticky;top:0}
+@media(max-width:700px){:where(.acm-root) #top .mobile-filter{position:sticky;top:64px;z-index:10;min-height:44px}:where(.acm-root) #top .results-toolbar{flex-wrap:wrap}:where(.acm-root) #top .card-actions{flex-direction:row;flex-wrap:wrap}:where(.acm-root) #top .record-details .tags{display:flex}:where(.acm-root) #top .archive-search{gap:8px}:where(.acm-root) #top .archive-search button{padding:10px 14px}:where(.acm-root) #top .quality-shortcuts button{min-height:44px}}
+
+/* Three live archive totals, with no empty grid cells. */
+:where(.acm-root) #top .masthead .metrics.summary-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+:where(.acm-root) #top .masthead .metrics.summary-metrics>div{grid-column:auto}
+@media(max-width:540px){:where(.acm-root) #top .masthead .metrics.summary-metrics{grid-template-columns:minmax(0,1fr)}}

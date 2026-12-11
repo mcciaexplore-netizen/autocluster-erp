@@ -1,0 +1,307 @@
+{
+  "_readme": "Everything that is specific to the organisation being monitored lives in this one file. The app, the daily news collector (scripts/fetch_google_news.py) and the tests all read it. Edit the values, restart `npm run dev`, and the whole app follows. Add people under `leaders` to switch on the people filters and the 'content classification' feature (see README.md).",
+  "_research": {
+    "note": "Facts below were read from the institute's own pages on 10 Dec 2026. Re-check them if the institute's leadership changes.",
+    "sources": [
+      "https://autoclusterpune.org/about-us/",
+      "https://www.mcciapune.com/initiatives/auto-cluster/",
+      "https://www.punekarnews.in/?p=248193"
+    ],
+    "name": "Auto Cluster Development and Research Institute (ACDRI); also written 'Auto Cluster Development and Research Institute Chinchwad', 'ACDRI Pune', 'ACDRIL Pune', and the venue 'Auto Cluster Exhibition Centre, Chinchwad, Pune'",
+    "address": "H-Block, Plot No. C-181, Chinchwad East, Mumbai Pune Road, Pune 411 019 (Pimpri-Chinchwad Municipal Corporation area)",
+    "supporters": "Government of India (Ministry of Commerce and Industry, DIPP), Government of Maharashtra, Pimpri Chinchwad Municipal Corporation, with the initiative of MCCIA",
+    "people": "Mr. Shrikrishna Gadgil, Managing Director, Auto Cluster; Dr. Vijay Suryawanshi (IAS), Chairman and PCMC Municipal Commissioner"
+  },
+  "branding": {
+    "appName": "Auto Cluster Media",
+    "monitorTitle": "Auto Cluster Media Monitor",
+    "pageTitle": "Auto Cluster Media Monitor | ACDRI AutoCluster Archive",
+    "description": "A filterable public-source archive of news, images, video and documents concerning ACDRI Auto Cluster, Chinchwad (Pimpri-Chinchwad), Pune.",
+    "kicker": "AUTO CLUSTER MEDIA ARCHIVE",
+    "heroTitle": "Auto Cluster in the news",
+    "heroIntro": "Explore news, leadership mentions, newspaper clippings and e-paper coverage.",
+    "footerName": "Auto Cluster Media Intelligence",
+    "downloadPrefix": "AutoCluster",
+    "logo": "/auto-cluster-logo.svg",
+    "logoAlt": "ACDRI AutoCluster",
+    "officialSite": {
+      "label": "autoclusterpune.org",
+      "url": "https://autoclusterpune.org/"
+    },
+    "editorCookie": "autocluster_editor"
+  },
+  "organisation": {
+    "name": "Auto Cluster Development and Research Institute (ACDRI), Chinchwad, Pimpri-Chinchwad (PCMC), Pune",
+    "short": "Auto Cluster",
+    "filterLabel": "Auto Cluster (ACDRI)",
+    "_termsNote": "A headline or clipping counts as relevant when it contains any of these phrases as whole words (hyphens read as spaces, so Pimpri-Chinchwad matches 'pimpri chinchwad'). Every phrase ties the name to THIS institute: ACDRI, its full name, its exhibition centre, or 'Auto Cluster' together with Chinchwad / Pimpri Chinchwad / PCMC / Pune. The bare name 'Auto Cluster' is deliberately NOT a term, because it also matches other places' auto clusters (Marathwada, China, Mexico). Marathi case endings (-च्या, -मध्ये ...) are allowed after the last word only.",
+    "terms": [
+      "acdri",
+      "acdril",
+      "auto cluster development and research institute",
+      "auto cluster development & research institute",
+      "auto cluster exhibition centre",
+      "auto cluster exhibition center",
+      "auto cluster chinchwad",
+      "autocluster chinchwad",
+      "chinchwad auto cluster",
+      "chinchwad autocluster",
+      "auto cluster pimpri chinchwad",
+      "autocluster pimpri chinchwad",
+      "pimpri chinchwad auto cluster",
+      "pimpri chinchwad autocluster",
+      "auto cluster pcmc",
+      "autocluster pcmc",
+      "pcmc auto cluster",
+      "pcmc autocluster",
+      "auto cluster pune",
+      "autocluster pune",
+      "pune auto cluster",
+      "pune autocluster",
+      "एसीडीआरआय",
+      "ऑटो क्लस्टर चिंचवड",
+      "ऑटोक्लस्टर चिंचवड",
+      "चिंचवड ऑटो क्लस्टर",
+      "चिंचवड ऑटोक्लस्टर",
+      "ऑटो क्लस्टर पिंपरी चिंचवड",
+      "ऑटोक्लस्टर पिंपरी चिंचवड",
+      "पिंपरी चिंचवड ऑटो क्लस्टर",
+      "पिंपरी चिंचवड ऑटोक्लस्टर",
+      "ऑटो क्लस्टर पुणे",
+      "ऑटोक्लस्टर पुणे",
+      "पुणे ऑटो क्लस्टर",
+      "पुणे ऑटोक्लस्टर",
+      "ऑटो क्लस्टर एक्झिबिशन सेंटर"
+    ],
+    "searchAliases": [
+      "acdri",
+      "auto cluster",
+      "autocluster",
+      "ऑटो क्लस्टर",
+      "ऑटोक्लस्टर"
+    ]
+  },
+  "searchSuggestions": [
+    "ACDRI",
+    "Auto Cluster Chinchwad",
+    "Autocluster PCMC",
+    "Shrikrishna Gadgil",
+    "Auto Cluster Exhibition Centre",
+    "ऑटो क्लस्टर चिंचवड",
+    "electric vehicles",
+    "MSME",
+    "एमएसएमई",
+    "exports",
+    "निर्यात",
+    "manufacturing",
+    "skills"
+  ],
+  "leaders": [
+    {
+      "id": "gadgil",
+      "shortLabel": "Gadgil",
+      "filterLabel": "Shrikrishna Gadgil",
+      "presenceLabel": "Shrikrishna Gadgil — Managing Director",
+      "terms": [
+        "shrikrishna gadgil",
+        "shreekrishna gadgil",
+        "shri krishna gadgil",
+        "shree krishna gadgil",
+        "gadgil auto cluster",
+        "auto cluster gadgil",
+        "gadgil autocluster",
+        "autocluster gadgil",
+        "श्रीकृष्ण गाडगीळ",
+        "गाडगीळ ऑटो क्लस्टर",
+        "ऑटो क्लस्टर गाडगीळ"
+      ]
+    }
+  ],
+  "_watchesNote": "A watch normally keeps a result only when its headline names the institute (organisation.terms). A watch with \"exactPhrase\": true is different: every alternative in its query must be a name that belongs to this institute alone (full name, ACDRI, its Exhibition Centre, Auto Cluster Chinchwad), searched one phrase per watch because Google returns fewer results when exact phrases are combined with OR, so Google matched the name in the article text and the result is kept even when the headline does not name it. Those results are marked for an editor to confirm. \"languages\" limits a watch to the English (en) or Marathi (mr) Google News edition; without it both are searched. Never put a generic or two-word combination such as Auto Cluster + PCMC in an exactPhrase watch: it returns unrelated civic news.",
+  "watches": [
+    {
+      "id": "venue",
+      "label": "Auto Cluster Exhibition Centre",
+      "exactPhrase": true,
+      "languages": [
+        "en"
+      ],
+      "query": "\"Auto Cluster Exhibition Centre\""
+    },
+    {
+      "id": "venue-us",
+      "label": "Auto Cluster Exhibition Center",
+      "exactPhrase": true,
+      "languages": [
+        "en"
+      ],
+      "query": "\"Auto Cluster Exhibition Center\""
+    },
+    {
+      "id": "venue-mr",
+      "label": "ऑटो क्लस्टर एक्झिबिशन सेंटर",
+      "exactPhrase": true,
+      "languages": [
+        "mr"
+      ],
+      "query": "\"ऑटो क्लस्टर एक्झिबिशन सेंटर\""
+    },
+    {
+      "id": "institute",
+      "label": "Auto Cluster Development and Research Institute",
+      "exactPhrase": true,
+      "languages": [
+        "en"
+      ],
+      "query": "\"Auto Cluster Development and Research Institute\""
+    },
+    {
+      "id": "acdri",
+      "label": "ACDRI",
+      "exactPhrase": true,
+      "languages": [
+        "en"
+      ],
+      "query": "ACDRI"
+    },
+    {
+      "id": "chinchwad",
+      "label": "Auto Cluster Chinchwad",
+      "exactPhrase": true,
+      "languages": [
+        "en"
+      ],
+      "query": "\"Auto Cluster Chinchwad\""
+    },
+    {
+      "id": "marathi",
+      "label": "Marathi Auto Cluster news",
+      "query": "\"ऑटो क्लस्टर चिंचवड\" OR \"चिंचवड ऑटो क्लस्टर\" OR \"पिंपरी चिंचवड ऑटो क्लस्टर\" OR \"ऑटो क्लस्टर पुणे\" OR \"एसीडीआरआय\""
+    },
+    {
+      "id": "auto-cluster",
+      "label": "Auto Cluster Pune",
+      "query": "\"Auto Cluster Pune\" OR \"Autocluster Pune\" OR \"Pune Auto Cluster\""
+    },
+    {
+      "id": "pcmc",
+      "label": "Autocluster PCMC",
+      "query": "(Autocluster OR \"Auto Cluster\" OR \"ऑटो क्लस्टर\" OR \"ऑटोक्लस्टर\") (PCMC OR \"Pimpri Chinchwad\" OR \"Pimpri-Chinchwad\" OR Chinchwad OR पिंपरी OR चिंचवड OR पीसीएमसी)"
+    },
+    {
+      "id": "gadgil",
+      "label": "Shrikrishna Gadgil",
+      "query": "\"Shrikrishna Gadgil\" OR \"Shreekrishna Gadgil\" OR \"श्रीकृष्ण गाडगीळ\" OR (Gadgil (\"Auto Cluster\" OR Autocluster OR ACDRI))"
+    },
+    {
+      "id": "leadership",
+      "label": "Auto Cluster leadership",
+      "query": "(ACDRI OR \"Auto Cluster Chinchwad\" OR \"Auto Cluster Pune\") (director OR chairman OR \"managing director\" OR CEO OR leadership)"
+    }
+  ],
+  "bingQueries": [
+    {
+      "id": "venue-pcmc",
+      "label": "Auto Cluster Exhibition Centre, Pimpri Chinchwad",
+      "language": "en",
+      "query": "\"Auto Cluster Exhibition Centre\" Pimpri Chinchwad"
+    },
+    {
+      "id": "venue-us-pune",
+      "label": "Auto Cluster Exhibition Center, Pune",
+      "language": "en",
+      "query": "\"Auto Cluster Exhibition Center\" Pune"
+    },
+    {
+      "id": "at-auto-cluster",
+      "label": "At Auto Cluster, Chinchwad",
+      "language": "en",
+      "query": "\"at Auto Cluster\" Chinchwad"
+    },
+    {
+      "id": "auto-cluster-chinchwad",
+      "label": "Auto Cluster, Chinchwad",
+      "language": "en",
+      "query": "\"Auto Cluster\" Chinchwad Pune"
+    },
+    {
+      "id": "auto-cluster-pcmc",
+      "label": "Auto Cluster, Pimpri Chinchwad (PCMC)",
+      "language": "en",
+      "query": "\"Auto Cluster\" Pimpri Chinchwad PCMC"
+    },
+    {
+      "id": "autocluster-pcmc",
+      "label": "Autocluster, Pimpri Chinchwad",
+      "language": "en",
+      "query": "Autocluster Pimpri Chinchwad"
+    },
+    {
+      "id": "auto-cluster-expo",
+      "label": "Auto Cluster, Chinchwad, expo",
+      "language": "en",
+      "query": "\"Auto Cluster\" Chinchwad expo OR exhibition OR show"
+    },
+    {
+      "id": "auto-cluster-civic",
+      "label": "Auto Cluster, Pimpri Chinchwad, civic use",
+      "language": "en",
+      "query": "\"Auto Cluster\" Pimpri Chinchwad hospital OR meeting OR \"job fair\" OR polling OR police"
+    },
+    {
+      "id": "acdri",
+      "label": "ACDRI",
+      "language": "en",
+      "query": "ACDRI Pune"
+    },
+    {
+      "id": "institute",
+      "label": "Auto Cluster Development and Research Institute",
+      "language": "en",
+      "query": "\"Auto Cluster Development and Research Institute\""
+    },
+    {
+      "id": "marathi-chinchwad",
+      "label": "ऑटो क्लस्टर चिंचवड",
+      "language": "mr",
+      "query": "ऑटो क्लस्टर चिंचवड"
+    },
+    {
+      "id": "marathi-autocluster",
+      "label": "ऑटोक्लस्टर चिंचवड",
+      "language": "mr",
+      "query": "ऑटोक्लस्टर चिंचवड"
+    },
+    {
+      "id": "marathi-pimpri",
+      "label": "ऑटो क्लस्टर पिंपरी चिंचवड",
+      "language": "mr",
+      "query": "ऑटो क्लस्टर पिंपरी चिंचवड"
+    },
+    {
+      "id": "marathi-venue",
+      "label": "ऑटो क्लस्टर एक्झिबिशन सेंटर",
+      "language": "mr",
+      "query": "ऑटो क्लस्टर एक्झिबिशन सेंटर"
+    }
+  ],
+  "errorReportUrl": "",
+  "_leaderExample": {
+    "_note": "Copy this object into `leaders` (it is ignored here) to track a person. `classification` is optional: give it to a person whose articles, quotes and interviews should be classified (at most one leader may have it). `roleTerms` are optional extra words that also count as a mention of this person.",
+    "id": "director",
+    "shortLabel": "Director",
+    "filterLabel": "Director / Full Name",
+    "presenceLabel": "Full Name — Director",
+    "terms": [
+      "full name",
+      "नाव (marathi spelling)",
+      "the director"
+    ],
+    "roleTerms": [
+      "director"
+    ],
+    "classification": {
+      "shortName": "Director"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+[
+  {
+    "checkedAt": "2026-12-10T10:48:34.329991+00:00",
+    "state": "success",
+    "newItems": 7,
+    "totalItems": 13,
+    "failedSources": []
+  },
+  {
+    "checkedAt": "2026-12-10T10:46:39.014070+00:00",
+    "state": "success",
+    "newItems": 6,
+    "totalItems": 6,
+    "failedSources": []
+  },
+  {
+    "checkedAt": "2026-12-10T10:12:31.693416+00:00",
+    "state": "success",
+    "newItems": 0,
+    "totalItems": 0,
+    "failedSources": []
+  }
+]

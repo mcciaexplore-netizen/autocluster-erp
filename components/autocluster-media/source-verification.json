@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-10T09:23:46+00:00",
+  "methodology": "Automated URL reachability and page-title agreement audit. This does not replace editorial review of article contents.",
+  "summary": {
+    "totalRecords": 0,
+    "sourceCheckedRecords": 0,
+    "withPublicUrl": 0,
+    "withoutPublicUrl": 0,
+    "reachablePublicUrls": 0,
+    "headlineConfirmed": 0,
+    "manualReviewRequired": 0,
+    "categories": {}
+  },
+  "records": {}
+}

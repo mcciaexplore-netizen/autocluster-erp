@@ -1,0 +1,78 @@
+{
+  "branding": {
+    "appName": "Test Media",
+    "monitorTitle": "Test Media Monitor",
+    "pageTitle": "Test Media Monitor",
+    "description": "Fixture used only by the automated tests.",
+    "kicker": "TEST MEDIA ARCHIVE",
+    "heroTitle": "Test Institute in the news",
+    "heroIntro": "Fixture.",
+    "footerName": "Test Media Intelligence",
+    "downloadPrefix": "Test",
+    "logo": "/test-logo.svg",
+    "logoAlt": "Test Institute",
+    "officialSite": {
+      "label": "",
+      "url": ""
+    },
+    "editorCookie": "test_editor"
+  },
+  "organisation": {
+    "name": "Test Institute of Industry",
+    "short": "Test Institute",
+    "filterLabel": "Test Institute",
+    "terms": [
+      "test institute",
+      "tinst",
+      "टेस्ट संस्था"
+    ],
+    "searchAliases": [
+      "test institute",
+      "tinst",
+      "टेस्ट संस्था"
+    ]
+  },
+  "searchSuggestions": [
+    "Test Institute"
+  ],
+  "leaders": [
+    {
+      "id": "director",
+      "shortLabel": "Director",
+      "filterLabel": "Director / Asha Kulkarni",
+      "presenceLabel": "Asha Kulkarni — Director",
+      "terms": [
+        "asha kulkarni",
+        "आशा कुलकर्णी"
+      ],
+      "roleTerms": [
+        "test institute director"
+      ],
+      "classification": {
+        "shortName": "Director"
+      }
+    },
+    {
+      "id": "chair",
+      "shortLabel": "Chair",
+      "filterLabel": "Test Institute Chair",
+      "presenceLabel": "Test Institute Chair",
+      "terms": [
+        "ravi deshmukh",
+        "रवी देशमुख",
+        "test institute chair"
+      ],
+      "roleTerms": [
+        "chair"
+      ]
+    }
+  ],
+  "watches": [
+    {
+      "id": "main",
+      "label": "Test Institute",
+      "query": "\"Test Institute\" OR TINST"
+    }
+  ],
+  "errorReportUrl": "https://example.invalid/issues/new"
+}

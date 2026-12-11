@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  // Auto Cluster Media's screens are the original app's code (plain <img> thumbnails, as in the original).
+  { files: ["components/autocluster-media/**"], rules: { "@next/next/no-img-element": "off" } },
 ]);
 
 export default eslintConfig;

@@ -1,0 +1,10 @@
+/*
+ * The only styles written for the ERP1 integration (everything else in this folder is the original app's CSS,
+ * scoped under .acm-root). They fit the original screen into ERP1's frame; see AUTOCLUSTER-MEDIA-INTEGRATION.md.
+ *  - .acm-root is its own layer: the drifting background grid (z-index -1 in the original) stays behind the module's
+ *    content, and is cut off at the module's edge so it never draws over ERP1's menu.
+ *  - the original's sticky header and anchor offsets are moved down by the height of ERP1's own top bar (4rem).
+ */
+.acm-root { position: relative; z-index: 0; clip-path: inset(0); border-radius: 0.75rem; }
+.acm-root .site-header { top: 4rem; }
+.acm-root #archive, .acm-root #reports, .acm-root #media-briefing-panel, .acm-root #method { scroll-margin-top: calc(92px + 4rem); }

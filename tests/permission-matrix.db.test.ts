@@ -36,15 +36,18 @@ const INSIGHTS: Permission[] = ["insights.crm", "insights.orders", "insights.pla
 const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing", "orders.payments", "orders.cancel"];
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
+// Auto Cluster Media is open to every default role (they all have the view permission); only Admin (all) and
+// Manager can correct an article. An admin can untick either per role under Settings > Roles.
+const MEDIA: Permission = "acmedia.view";
 const ROLE_TABLE: Record<string, Permission[]> = {
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
-  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
-  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs", MEDIA, "acmedia.edit"],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", MEDIA],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", MEDIA],
+  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", MEDIA],
+  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", MEDIA],
+  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", MEDIA],
+  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs", MEDIA],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -125,6 +128,12 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),
+  "auto-cluster-media/archive-version:GET": p("acmedia.view"),
+  "auto-cluster-media/editor-session:GET": p("acmedia.view"),
+  "auto-cluster-media/corrections:GET": p("acmedia.view"),
+  "auto-cluster-media/corrections:POST": p("acmedia.edit"),
+  "auto-cluster-media/uploads:GET": p("acmedia.view"),
+  "auto-cluster-media/source-monitoring:GET": p("acmedia.view"),
   // Who may see a document depends on its kind (filled in with real files below).
   "files/[id]:GET": [],
 };

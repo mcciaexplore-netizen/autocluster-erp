@@ -19,7 +19,10 @@
     "crm:seed": "tsx scripts/crm-seed.ts",
     "inv:verify": "tsx scripts/inv-verify.ts",
     "jobs:backfill": "tsx scripts/jobs-backfill.ts",
-    "users:create-admin": "tsx scripts/users-create-admin.ts"
+    "users:create-admin": "tsx scripts/users-create-admin.ts",
+    "acmedia:check": "node scripts/autocluster-media/archive_manifest.mjs && node --experimental-strip-types scripts/autocluster-media/check_archive.mjs",
+    "acmedia:discover": "python scripts/autocluster-media/fetch_google_news.py --days 10 --max-per-query 50 && node scripts/autocluster-media/archive_manifest.mjs",
+    "acmedia:test-py": "python -m unittest discover -s tests/acmedia -p \"test_*.py\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
