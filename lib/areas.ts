@@ -19,6 +19,7 @@ const AREAS: [RegExp, string][] = [
   [/^\/settings\/connections/, "Connections"],
   [/^\/settings\/lists/, "Lists"],
   [/^\/settings\/meals/, "the Meals link"],
+  [/^\/settings\/modules/, "the module switches"],
   [/^\/settings/, "Settings"],
   [/^\/crm\/enquiries\/new/, "adding enquiries"],
   [/^\/crm\/enquiries\/[^/]+\/edit/, "changing enquiries"],

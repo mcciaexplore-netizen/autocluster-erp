@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection, NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { ApprovalsError } from "./errors";
+import { moduleOn } from "@/lib/module-switches";
 import { approvalsEnabled } from "./flags";
 import { administratorUnlocked, hasAnyRole, needsOwnPassword, resolveAccess, type ApprovalsRole, type ApprovalsUser } from "./host-adapter";
 import { idSchema, kindSchema } from "./validation";
@@ -10,7 +11,7 @@ import { logError } from "./host/log-error";
 
 /** For pages and layouts. Off, or not allowed for this role, looks like a page that does not exist; not signed in goes to the sign-in page. */
 export async function requirePage(...anyOf: ApprovalsRole[]): Promise<ApprovalsUser> {
-  if (!approvalsEnabled()) notFound();
+  if (!approvalsEnabled() || !(await moduleOn("approvals"))) notFound();
   const a = await resolveAccess();
   if (a.status === "anonymous") redirect("/sign-in");
   if (anyOf.length && !hasAnyRole(a.user, anyOf)) notFound();
@@ -49,6 +50,7 @@ export function route<P extends Record<string, string> = Record<never, never>>(
     // Next 16 (cacheComponents) host adaptation, no behaviour change: wait for a real request before reading the session, so a GET handler
     // is never prerendered at build time (the "prerender is complete" interruption would otherwise be caught below and logged as a failure).
     await connection();
+    if (!(await moduleOn("approvals"))) return new NextResponse("Not found", { status: 404 });
     try {
       const a = await resolveAccess();
       if (a.status === "anonymous") return fail("Please sign in.", 401);

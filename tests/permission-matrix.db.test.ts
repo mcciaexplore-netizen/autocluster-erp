@@ -77,7 +77,7 @@ const NEEDS: Record<string, Need[]> = {
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
   saveSettings: p("settings.edit"),
-  saveListItemAction: p("settings.edit"), moveListItemAction: p("settings.edit"), saveMealsLinksAction: p("settings.edit"),
+  saveListItemAction: p("settings.edit"), moveListItemAction: p("settings.edit"), saveMealsLinksAction: p("settings.edit"), saveModulesAction: p("settings.edit"),
   // Settings > Website
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
   // Venues

@@ -15,6 +15,7 @@ import { isDemoMode } from "@/lib/auth/demo-mode";
 import { getOrgName } from "@/lib/data";
 import { loadErpDirectory } from "@/lib/hrstudio/erp-directory";
 import { runHrStudio } from "@/lib/hrstudio/next-handler";
+import { moduleOn } from "@/lib/module-switches";
 import type { ErpIdentity, HrRole } from "@/lib/hrstudio/sso";
 
 const OPEN_PATHS = new Set(["/integrations/events"]);
@@ -46,6 +47,8 @@ async function handle(request: NextRequest, context: { params: Promise<{ path?: 
   const { path = [] } = await context.params;
   const rest = `/${path.join("/")}`;
   const expressPath = `/api${rest === "/" ? "" : rest}`;
+  // Settings > Modules: HR switched off answers nothing, the devices' endpoint included.
+  if (!(await moduleOn("hr"))) return Response.json({ error: "Not found." }, { status: 404, headers: { "Cache-Control": "no-store" } });
   if (OPEN_PATHS.has(rest)) return runHrStudio(request, expressPath);
   const me = await getCurrentUser();
   if (!me) return Response.json({ error: "Please sign in again." }, { status: 401, headers: { "Cache-Control": "no-store" } });

@@ -1,0 +1,71 @@
+/**
+ * Module switches (Settings > Modules): an admin turns whole modules on or off. Off means hidden, never deleted: the module's
+ * permissions are dropped from everyone's access while it is off (lib/auth/access.ts), so its menu entry, Settings tab, pages,
+ * actions and APIs all disappear or refuse at once, and come back as they were when it is switched on again.
+ * Settings (and Home) are always on. Plain module: safe in the browser, the server and scripts.
+ */
+import type { Permission } from "@/lib/auth/permissions";
+
+export type ModuleKey =
+  | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
+  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
+
+export interface ModuleInfo {
+  key: ModuleKey;
+  label: string;
+  description: string;
+  /** Its permissions: exact names, or a prefix ending in "." for all of them. */
+  permissions: string[];
+}
+
+export const MODULES: ModuleInfo[] = [
+  { key: "crm", label: "CRM", description: "Enquiries (website enquiries included), activities and follow-ups.", permissions: ["crm.", "insights.crm"] },
+  { key: "customers", label: "Customers", description: "The customer list.", permissions: ["customers."] },
+  { key: "quotations", label: "Quotations", description: "Quotations for lab work.", permissions: ["quotes."] },
+  { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
+  { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
+  { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
+  { key: "ratecard", label: "Rate Card", description: "Lab service rates.", permissions: ["ratecard."] },
+  { key: "venues", label: "Venues", description: "Hall and event bookings, from the website and the desk.", permissions: ["venues."] },
+  { key: "openings", label: "Job openings", description: "The website's Careers page.", permissions: ["openings."] },
+  { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
+  { key: "approvals", label: "Approvals", description: "HR, spending and budget approvals.", permissions: ["approvals."] },
+  { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
+  { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
+  { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
+];
+
+export const MODULE_KEYS = MODULES.map((m) => m.key);
+export const isModuleKey = (v: string): v is ModuleKey => (MODULE_KEYS as string[]).includes(v);
+
+/** The module a permission belongs to (null: always on, like Settings and Money). */
+export function moduleOfPermission(p: string): ModuleKey | null {
+  return MODULES.find((m) => m.permissions.some((x) => (x.endsWith(".") ? p.startsWith(x) : p === x)))?.key ?? null;
+}
+
+/** Access without the permissions of the modules that are switched off. */
+export function withoutOffModules<G extends Partial<Record<Permission, unknown>>>(grants: G, off: readonly string[]): G {
+  if (!off.length) return grants;
+  const out = { ...grants };
+  for (const p of Object.keys(out) as Permission[]) {
+    const m = moduleOfPermission(p);
+    if (m && off.includes(m)) delete out[p];
+  }
+  return out;
+}
+
+/** "AutoCluster go-live": only what AutoCluster uses at go-live is on (Settings stays on). */
+export const AUTOCLUSTER_GO_LIVE_ON: ModuleKey[] = ["venues", "crm", "openings", "meals", "payment-desk", "approvals", "hr"];
+export const PRESETS: { key: string; label: string; description: string; on: ModuleKey[] }[] = [
+  { key: "autocluster", label: "AutoCluster go-live", description: "Venues (hall and event bookings), CRM (website enquiries), Job openings, Meals, Payment Desk, Approvals and HR. Everything else off.", on: AUTOCLUSTER_GO_LIVE_ON },
+  { key: "all", label: "Everything on", description: "Every module on.", on: MODULE_KEYS },
+];
+export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
+
+/** The public website API: which module each endpoint belongs to (by its path after /api/public/v1). */
+export function moduleOfPublicPath(path: string): ModuleKey | null {
+  if (/^\/(halls|hall-bookings|booking-rules)(\/|$)/.test(path)) return "venues";
+  if (/^\/openings(\/|$)/.test(path)) return "openings";
+  if (/^\/enquiries(\/|$)/.test(path)) return "crm";
+  return null;
+}
