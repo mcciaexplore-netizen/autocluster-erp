@@ -30,7 +30,7 @@ test("every ERP user gets one HR employee record; ERP fields follow the ERP, HR-
       person({ name: "Old Timer", email: "old@erp.example", active: false }),
     ];
     const first = await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] });
-    assert.deepEqual(first, { created: 2, updated: 0, switchedOff: 0 });
+    assert.deepEqual(first, { created: 2, updated: 0, switchedOff: 0, switchedOn: 0 });
     const company = await store.company(orgId);
     assert.deepEqual(company.departments, ["Machining", "Testing", GENERAL_DEPARTMENT, "Canteen"]);
     const list = await store.list(orgId, "employees");
@@ -43,10 +43,10 @@ test("every ERP user gets one HR employee record; ERP fields follow the ERP, HR-
     assert.ok((await store.db.prepare("SELECT employee_id FROM users WHERE lower(email)='asha@erp.example'").get()).employee_id);
 
     // Running again changes nothing; a rename and a department move follow the ERP; HR's own fields stay.
-    assert.deepEqual(await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }), { created: 0, updated: 0, switchedOff: 0 });
+    assert.deepEqual(await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }), { created: 0, updated: 0, switchedOff: 0, switchedOn: 0 });
     await store.save(hrActor, "employees", { ...ravi, salary: { basic: 30000, hra: 0, allowances: 0, deductions: 0 } }, ravi.id, ravi.version);
     people[1] = { ...people[1], name: "Ravi K Rao", department: "Testing" };
-    assert.deepEqual(await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }), { created: 0, updated: 1, switchedOff: 0 });
+    assert.deepEqual(await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }), { created: 0, updated: 1, switchedOff: 0, switchedOn: 0 });
     const moved = (await store.list(orgId, "employees")).find((e) => e.email === "ravi@erp.example");
     assert.equal(moved.name, "Ravi K Rao");
     assert.equal(moved.department, "Testing");
@@ -59,6 +59,12 @@ test("every ERP user gets one HR employee record; ERP fields follow the ERP, HR-
     assert.equal((await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }))!.switchedOff, 1);
     const off = await ensureHrSession(store, { ...admin, name: "Ravi K Rao", email: "ravi@erp.example", admin: false }, "");
     assert.equal(off.ok, false);
+
+    // Reactivated in the ERP: their HR account is switched back on, and they can open HR Studio again.
+    people[1] = { ...people[1], active: true };
+    assert.equal((await syncErpDirectory(store, { people, departments: ["Machining", "Testing"] }))!.switchedOn, 1);
+    const back = await ensureHrSession(store, { ...admin, name: "Ravi K Rao", email: "ravi@erp.example", admin: false }, "");
+    assert.equal(back.ok, true);
   } finally {
     await store.close();
   }

@@ -41,6 +41,8 @@ export interface SyncResult {
   created: number;
   updated: number;
   switchedOff: number;
+  /** HR accounts switched back on because the ERP reactivated the person. */
+  switchedOn: number;
 }
 
 export async function syncErpDirectory(store: Store, directory: ErpDirectory): Promise<SyncResult | null> {
@@ -48,7 +50,7 @@ export async function syncErpDirectory(store: Store, directory: ErpDirectory): P
   if (!org) return null;
   const orgId = String(org.id);
   const actor: Actor = { id: "erpone", orgId, name: "ERPOne", email: "", accessRole: "owner", employeeId: null, mustChangePassword: false };
-  const result: SyncResult = { created: 0, updated: 0, switchedOff: 0 };
+  const result: SyncResult = { created: 0, updated: 0, switchedOff: 0, switchedOn: 0 };
 
   // 1. Departments: the ERP's list first, then HR-only ones that an employee still uses.
   const employees = await store.list(orgId, "employees");
@@ -72,6 +74,9 @@ export async function syncErpDirectory(store: Store, directory: ErpDirectory): P
       if (Number(off.changes) > 0) result.switchedOff += 1;
       continue;
     }
+    // Reactivated in the ERP: their HR account comes back on too (the ERP decides whether an ERP person may sign in).
+    const on = await store.db.prepare("UPDATE users SET active=1 WHERE org_id=? AND lower(email)=? AND active=0").run(orgId, email);
+    if (Number(on.changes) > 0) result.switchedOn += 1;
     if (!existing) {
       await store.save(actor, "employees", {
         name: person.name,
