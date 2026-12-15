@@ -3,11 +3,13 @@
 #
 #   DATABASE_URL='postgres://…' scripts/docker-check.sh            (or pass the address as the first argument)
 #   PORT=3999 PLATFORM=linux/arm64 scripts/docker-check.sh '…'     (optional: another local port, another chip type)
+#   SKIP_BUILD=1 IMAGE=erpone:ci scripts/docker-check.sh '…'         (optional: check an image built already, e.g. in CI)
 #
 # Needs Docker Desktop running. The database address is never printed. Use a test or empty database, not live:
 # the check only reads (a "select 1" and the sign-in page), but it is a real connection.
 # A database on this Mac (localhost) is reached from inside Docker as host.docker.internal, without SSL; your local
 # Postgres must accept connections from Docker (listen_addresses and pg_hba.conf).
+# Works on Linux too (GitHub Actions, .github/workflows/docker-s3.yml): there host.docker.internal is added by hand.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -27,7 +29,7 @@ if [[ "$DB_URL" =~ @(localhost|127\.0\.0\.1)([:/]) ]]; then
   [[ "$DB_URL" == *sslmode=* ]] || { [[ "$DB_URL" == *\?* ]] && DB_URL="$DB_URL&sslmode=disable" || DB_URL="$DB_URL?sslmode=disable"; }
 fi
 
-ENV_FILE="$(mktemp -t erpone-check-env)"
+ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/erpone-check-env.XXXXXX")"
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   rm -f "$ENV_FILE"
@@ -43,13 +45,22 @@ umask 077
   echo "APP_ENV=local"
 } > "$ENV_FILE"
 
-echo "1/4 Building the image ($IMAGE). The first build takes several minutes…"
-build_args=(build -t "$IMAGE")
-[[ -n "${PLATFORM:-}" ]] && build_args+=(--platform "$PLATFORM")
-docker "${build_args[@]}" . || fail "the image didn't build (see the messages above)."
+if [[ "${SKIP_BUILD:-}" == 1 ]]; then
+  echo "1/4 Using the image built already ($IMAGE)."
+  docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "there is no image called $IMAGE (build it first, or leave SKIP_BUILD out)."
+else
+  echo "1/4 Building the image ($IMAGE). The first build takes several minutes…"
+  build_args=(build -t "$IMAGE")
+  [[ -n "${PLATFORM:-}" ]] && build_args+=(--platform "$PLATFORM")
+  docker "${build_args[@]}" . || fail "the image didn't build (see the messages above)."
+fi
+
+# Docker Desktop (Mac) knows host.docker.internal; plain Docker on Linux needs it added (it points at the host).
+run_args=(run -d --name "$NAME" -p "$PORT:3000" --env-file "$ENV_FILE")
+[[ "$(uname -s)" == Linux ]] && run_args+=(--add-host=host.docker.internal:host-gateway)
 
 echo "2/4 Starting it on http://localhost:$PORT …"
-docker run -d --name "$NAME" -p "$PORT:3000" --env-file "$ENV_FILE" "$IMAGE" >/dev/null || fail "the container didn't start."
+docker "${run_args[@]}" "$IMAGE" >/dev/null || fail "the container didn't start."
 
 echo "3/4 Waiting for /api/health (up to 90 seconds)…"
 health=""

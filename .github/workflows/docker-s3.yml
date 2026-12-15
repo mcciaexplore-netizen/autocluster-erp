@@ -1,0 +1,164 @@
+# Checks the AWS pieces on every push to erp-modules (and on demand from the Actions tab):
+#   docker  builds the production image, sets up a real (empty) database with `npm run setup:fresh` from the tools
+#           image, then runs scripts/docker-check.sh against it (health, sign-in page, cron refuses, not root).
+#   s3      runs the file-storage layer (STORAGE_PROVIDER=s3) against a throwaway MinIO server:
+#           lib/storage/s3.minio.test.ts (put/head/get/del, presigned PUT, multipart > 8 MB, presigned POST).
+#   arm64   (only when started by hand with "Also build for arm64" ticked) builds the image for linux/arm64, the chip
+#           of the t4g server, under emulation. Slow (expect well over half an hour), so it is not run on every push.
+# Needs no secrets: every password here is made up inside the job and thrown away with it.
+name: Docker and S3 check
+
+on:
+  push:
+    branches: [erp-modules]
+  workflow_dispatch:
+    inputs:
+      arm64:
+        description: Also build the image for linux/arm64 (t4g), slow
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-s3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Docker image (amd64) against a fresh database
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # A throwaway database inside this job only: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: erpone
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/erpone
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          tags: erpone:ci
+          load: true
+          cache-from: type=gha,scope=erpone-amd64
+          cache-to: type=gha,scope=erpone-amd64,mode=max
+
+      - name: Build the tools image (reuses the build above)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          tags: erpone-tools:ci
+          load: true
+          cache-from: type=gha,scope=erpone-amd64
+
+      - name: Set up the empty database with npm run setup:fresh
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 18)"
+          echo "::add-mask::$admin_password"
+          env_file="$(mktemp)"
+          chmod 600 "$env_file"
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "AUTH_SECRET=$(openssl rand -hex 32)"
+          } > "$env_file"
+          # Answers, one per line: name, short code, address, GSTIN, phone, email, admin name, admin email, password twice.
+          printf '%s\n' "CI Check Organisation" "CICHECK" "" "" "" "" "CI Admin" "ci-admin@example.com" "$admin_password" "$admin_password" \
+            | docker run -i --rm --network host --env-file "$env_file" erpone-tools:ci npm run setup:fresh
+          rm -f "$env_file"
+          admins="$(docker run --rm --network host erpone-tools:ci psql "$DATABASE_URL?sslmode=disable" -tAc 'select count(*) from auth_users')"
+          echo "Sign-in users in the new database: $admins"
+          test "$admins" = "1"
+
+      - name: Run scripts/docker-check.sh against the image
+        env:
+          SKIP_BUILD: "1"
+          IMAGE: erpone:ci
+        run: bash scripts/docker-check.sh
+
+  s3:
+    name: File storage on S3 (MinIO)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      S3_TEST_ENDPOINT: http://localhost:9000
+      S3_TEST_BUCKET: erpone-test
+      S3_TEST_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # A service container can't be given a command, and MinIO needs `server /data`, so start it here.
+      - name: Start MinIO with made-up keys
+        run: |
+          set -euo pipefail
+          user="ci$(openssl rand -hex 8)"
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$user"
+          echo "::add-mask::$pass"
+          echo "AWS_ACCESS_KEY_ID=$user" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=$pass" >> "$GITHUB_ENV"
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER="$user" -e MINIO_ROOT_PASSWORD="$pass" minio/minio:latest server /data
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:9000/minio/health/live && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
+
+      - name: Create the test bucket
+        run: aws --endpoint-url "$S3_TEST_ENDPOINT" s3 mb "s3://$S3_TEST_BUCKET"
+
+      - name: Storage tests (unit, then against MinIO)
+        run: npx vitest run --project unit lib/storage
+
+      - name: MinIO's messages (only when something failed)
+        if: failure()
+        run: docker logs --tail 100 minio
+
+  arm64:
+    name: Docker image builds for arm64 (t4g)
+    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the app image for linux/arm64 (build only, not started)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha,scope=erpone-arm64
+          cache-to: type=gha,scope=erpone-arm64,mode=max

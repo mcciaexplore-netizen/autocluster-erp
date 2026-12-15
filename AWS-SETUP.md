@@ -106,7 +106,7 @@ aws configure
 8. Storage: **gp3**, **20 GiB**. Tick **Enable storage autoscaling**, maximum 100 GiB.
 9. Connectivity:
    - Compute resource: **Don't connect to an EC2 compute resource** (we connect it in Part 5).
-   - VPC: the **default VPC** (or the one your meal app uses).
+   - VPC: the **default VPC** of Mumbai (ap-south-1). The ERP doesn't need to share a network with the meal app.
    - **Public access: No.** (Only our server can reach the database.)
    - VPC security group: **Create new**, name `erpone-db-sg`.
 10. Additional configuration:
@@ -257,7 +257,7 @@ Only the server and AWS administrators can read it. It is never in GitHub or in 
    [
      {
        "AllowedOrigins": ["https://erp.autoclusterpune.org"],
-       "AllowedMethods": ["GET", "PUT", "POST", "HEAD"],
+       "AllowedMethods": ["GET", "PUT", "POST", "HEAD", "DELETE"],
        "AllowedHeaders": ["*"],
        "ExposeHeaders": ["ETag"],
        "MaxAgeSeconds": 3000
@@ -286,6 +286,7 @@ Do this on your Mac, in Terminal, inside the ERPOne folder.
    DATABASE_URL='postgres://…a test database…' scripts/docker-check.sh
    ```
    It builds the image, starts it with throwaway settings, and prints **PASS** or **FAIL**.
+   GitHub also runs this check by itself on every push to `erp-modules` (GitHub → the repository → **Actions** → **Docker and S3 check**), together with a test of file storage against a stand-in for S3. A green tick there means the image builds and starts. That check runs on Intel-type machines; to also try a build for the server's ARM chip, open that check → **Run workflow** → tick **Also build for arm64** (it takes a long time).
 3. Build for the server's chip (ARM) and send it (each time there is a new version):
    ```zsh
    aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin "$REG"
@@ -317,6 +318,11 @@ Wait until it works (usually 5–30 minutes). On your Mac:
 dig +short erp.autoclusterpune.org
 ```
 It must print the Elastic IP. Only then continue (the certificate needs it).
+
+Also check, before Part 9b:
+- `dig +short AAAA erp.autoclusterpune.org` prints **nothing**. (An old IPv6 record for `erp` would send the certificate check to the wrong place: delete it at the DNS provider.)
+- If your DNS provider is Cloudflare: the record's cloud icon is **grey ("DNS only")**, not orange.
+- EC2 → Security groups → `erpone-server-sg` → Inbound rules shows **port 80** and **port 443** from Anywhere (Part 5b, step 6). Port 80 must stay open even though everyone uses https: Let's Encrypt checks the address over port 80.
 
 ### 9b. Start it
 
@@ -359,14 +365,39 @@ aws ecr get-login-password --region ap-south-1 | sudo docker login --username AW
 sudo docker compose pull && sudo docker compose up -d
 ```
 
-How HTTPS works here: **Caddy** sits in front of the app. The first time someone opens `https://erp.autoclusterpune.org`, it gets a free certificate from Let's Encrypt and renews it by itself every 2 months. Ordinary `http://` visits are sent to `https://`. (AWS's own certificates, ACM, only work with an AWS load balancer, which would add about $20 a month.)
+How HTTPS works here: **Caddy** sits in front of the app. Because the Caddyfile names the address (`erp.autoclusterpune.org`), Caddy gets a free certificate from Let's Encrypt by itself within a minute of starting, and **renews it by itself** well before it runs out (about a month early). Nobody has to do anything, ever. Ordinary `http://` visits are sent to `https://`. The certificate is kept in the `caddy_data` storage, so restarts and new app versions keep it. (AWS's own certificates, ACM, only work with an AWS load balancer, which would add about $20 a month.)
 
-**Check:** open `https://erp.autoclusterpune.org/api/health` in your browser. It must show `{"ok":true}`.
+**Check:** open `https://erp.autoclusterpune.org/api/health` in your browser. It must show `{"ok":true}`, with a padlock and no warning.
 If the database isn't set up yet it shows `{"ok":false}`: do Part 10 first.
+
+### 9c. Checking the certificate, and if it doesn't come
+
+To see that Caddy got the certificate, on the server:
+```bash
+cd /opt/erpone && sudo docker compose logs caddy | grep -i -E "certificate obtained|error" | tail -5
+```
+A line with **"certificate obtained successfully"** means it worked. To see who issued it and until when, on your Mac:
+```zsh
+echo | openssl s_client -connect erp.autoclusterpune.org:443 -servername erp.autoclusterpune.org 2>/dev/null | openssl x509 -noout -issuer -enddate
+```
+It shows an issuer with **Let's Encrypt** (or ZeroSSL, Caddy's spare) and a `notAfter` date in the future. Run it again in a few months: the date will have moved on by itself.
+
+If the browser warns, or the log shows errors, check in this order:
+
+| Cause | How to see it | Fix |
+|---|---|---|
+| The address doesn't point to the server yet | `dig +short erp.autoclusterpune.org` doesn't print the Elastic IP | Fix the A record (Part 9a), wait 30 minutes |
+| An old IPv6 record | `dig +short AAAA erp.autoclusterpune.org` prints something | Delete the AAAA record for `erp` |
+| Port 80 or 443 closed | `curl -I http://erp.autoclusterpune.org` on your Mac gets no answer | Add the rules to `erpone-server-sg` (Part 5b, step 6) |
+| A CAA record allows only another certificate company | `dig +short CAA autoclusterpune.org` prints lines, none with `letsencrypt.org` | At the DNS provider add a CAA record: name `@` (or `erp`), flag `0`, tag `issue`, value `letsencrypt.org`. (No CAA lines at all is fine.) |
+| Cloudflare's proxy is on | The cloud icon is orange | Set it to grey ("DNS only") |
+| Too many failed tries | Caddy's log says "rate limit" or "too many" | Fix the cause above, then wait one hour and restart Caddy |
+
+After fixing, restart Caddy so it tries again at once: `cd /opt/erpone && sudo docker compose restart caddy`, then repeat the check. Never delete the `caddy_data` storage: it would fetch a new certificate each time and soon hit Let's Encrypt's limits.
 
 ---
 
-## 10. First-time set-up of the database, the website connection, and email
+## 10. First-time set-up of the database, the website connection, email and the meal app's employees
 
 ### 10a. Create the tables and the first admin (once)
 
@@ -400,6 +431,58 @@ The AutoCluster website's server talks to ERPOne using two values.
 4. Restart the app (Part 11, step 4).
 
 **Check:** Settings → Connections shows Email as connected.
+
+### 10d. Bringing in the meal app's employee list (once, from an export)
+
+ERPOne only links to the meal app; it never connects to it. To start with the same employees, we copy the list **once**: an export file made on the meal app's server, carried through a private place in our Mumbai S3 bucket, and read on the ERP server. **Nothing changes on the meal app's network, firewall or database.** The export only reads (one `SELECT`).
+
+The file holds names, phone numbers and emails: it never goes into email, chat or a laptop, and it is deleted at every stop.
+
+**Step 0. Before you start.**
+- AWS console → **RDS** → **Databases**, and look at the region selector (top right) until you find the meal app's database. Write down that **region** and the database's **Endpoint** (Connectivity & security). Neither is secret.
+- **Get the project lead's approval before running anything on the meal app's server.** It is a live system that another team depends on.
+
+**Step 1. Allow the meal server to drop the file in our bucket (temporary).**
+EC2 (in the meal app's region) → the meal app's server → **Security** tab → click its **IAM role** → **Add permissions** → **Create inline policy** → **JSON**, paste (use your bucket name from Part 7), name it `erpone-transfer-temporary`:
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::erpone-files-live/transfer/meal-employees.jsonl" }
+  ]
+}
+```
+It can write that one file and nothing else. (If the meal server has no IAM role, ask for help instead of making an access key.)
+
+**Step 2. Make the export on the meal app's server.**
+1. Copy the file `scripts/meals/export-employees.sql` from the ERPOne code to the meal server (open it, copy its text, and on the meal server run `nano export-employees.sql`, paste, save). It only contains a `SELECT`.
+2. On the meal server, in the folder with that file (`bash (meal server)`). It asks for the meal app's existing database password (the `DB_PASSWORD` in the meal app's settings file) and doesn't show it while you type:
+   ```bash
+   read -rsp "Meal database password: " MYSQL_PWD; echo; export MYSQL_PWD
+   sudo -E docker run --rm -i -e MYSQL_PWD mysql:8.4 mysql --ssl-mode=REQUIRED -h <meal-db-endpoint> -u <existing user> <db> -N -B -r < export-employees.sql > meal-employees.jsonl
+   unset MYSQL_PWD
+   wc -l meal-employees.jsonl
+   ```
+   `<existing user>` and `<db>` are `DB_USER` and `DB_NAME` from the meal app's settings file (usually `meal_runtime` and `meal_management`). The last line shows how many employees were exported.
+3. Send it to our bucket in Mumbai, then delete it from the meal server:
+   ```bash
+   aws s3 cp meal-employees.jsonl s3://erpone-files-live/transfer/meal-employees.jsonl --region ap-south-1
+   rm -f meal-employees.jsonl export-employees.sql
+   ```
+
+**Step 3. Import it on the ERP server** (`REG` as in Part 10a). First take a manual snapshot of the ERP database (Part 4, "Before big changes"). Then see what it would add (changes nothing):
+```bash
+sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" \
+  npm run meals:import-employees -- s3://erpone-files-live/transfer/meal-employees.jsonl
+```
+If the list looks right, run it for real. `--delete-source` deletes the file from S3 once the import has worked:
+```bash
+sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" \
+  npm run meals:import-employees -- s3://erpone-files-live/transfer/meal-employees.jsonl --apply --delete-source
+```
+**Check:** sign in to ERPOne → **Settings → Users** and **HR Studio**: pick three people from the meal app and find them. Running the import again changes nothing (it skips people already there).
+
+**Step 4. Remove the temporary access.** IAM → the meal server's role → **Permissions** → tick `erpone-transfer-temporary` → **Remove**. Then S3 → `erpone-files-live` → `transfer/` should be empty (delete anything left there).
 
 ---
 
@@ -483,7 +566,7 @@ Once a month, also update the server itself: `sudo dnf upgrade -y` then reboot i
 | What you see | What to do |
 |---|---|
 | The site doesn't open at all | EC2 → is `erpone-server` **Running**? If not, **Start** it. If it is, connect (Part 5c) and run `cd /opt/erpone && sudo docker compose ps`. Anything not "running"? Run `sudo docker compose up -d`. |
-| Browser warns about the certificate | Check the DNS record still points to the Elastic IP (`dig +short erp.autoclusterpune.org`), and that ports 80 and 443 are open in `erpone-server-sg`. Then `sudo docker compose restart caddy`. |
+| Browser warns about the certificate | Check the DNS record still points to the Elastic IP (`dig +short erp.autoclusterpune.org`), and that ports 80 and 443 are open in `erpone-server-sg`. Then `sudo docker compose restart caddy`. Full list of causes: Part 9c. |
 | `/api/health` shows `{"ok":false}` | The app can't reach the database. RDS → is `erpone-db` **Available**? Was the password or endpoint changed? Check `DATABASE_URL` in the settings file, then restart (Part 12, step 4, last line). |
 | Errors after a new version | Go back to the previous version (Part 12). Then look at the logs (Part 13) and send the error lines (never the settings file) to the developer. |
 | Uploads fail | S3 bucket name/region in the settings file; the CORS rule (Part 7, step 6); the role's `erpone-files` policy (Part 5a); the server's metadata hop limit is 2 (Part 5b, step 8). |

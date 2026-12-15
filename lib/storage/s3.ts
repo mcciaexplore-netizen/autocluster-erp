@@ -4,7 +4,8 @@
  * handed out are short-lived presigned upload links.
  *
  * Settings: S3_BUCKET (required), S3_REGION (default ap-south-1). Credentials come from the standard AWS chain:
- * the instance / task role on AWS, or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY when set.
+ * the instance / task role on AWS, or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY when set. S3_ENDPOINT is only for
+ * testing against MinIO / LocalStack (lib/storage/s3.minio.test.ts); leave it empty on AWS.
  *
  * Identifiers: `pathname` is the object key (with the live/preview/local folder in front, as today) and `url` is
  * `s3://<bucket>/<key>`: never a public address, only a stable string callers compare and store.
@@ -34,7 +35,7 @@ import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { del as blobDel, get as blobGet, GetBlobResult, head as blobHead, HeadBlobResult, put as blobPut } from "@vercel/blob";
 import type { generateClientTokenFromReadWriteToken as blobClientToken, handleUpload as blobHandleUpload } from "@vercel/blob/client";
-import { s3Bucket, s3Region } from "./provider";
+import { s3Bucket, s3Endpoint, s3Region } from "./provider";
 import { encodeS3Ticket, type S3FileInfo } from "./s3-plan";
 
 type PutResult = Awaited<ReturnType<typeof blobPut>>;
@@ -46,13 +47,26 @@ const MAX_SINGLE_PUT = 5 * 1024 * MiB;
 /** Largest presign lifetime S3 accepts (7 days). */
 const MAX_PRESIGN_SECONDS = 7 * 24 * 60 * 60;
 
-let cached: { region: string; client: S3Client } | null = null;
+let cached: { region: string; endpoint: string | undefined; client: S3Client } | null = null;
 
-/** One client per region. No checksum on presigned requests: the browser can't add the SDK's checksum headers. */
+/**
+ * One client per region. No checksum on presigned requests: the browser can't add the SDK's checksum headers.
+ * S3_ENDPOINT (tests with MinIO / LocalStack only) points it at another server, with path-style addresses.
+ */
 export function s3Client(): S3Client {
   const region = s3Region();
-  if (!cached || cached.region !== region) {
-    cached = { region, client: new S3Client({ region, requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED" }) };
+  const endpoint = s3Endpoint();
+  if (!cached || cached.region !== region || cached.endpoint !== endpoint) {
+    cached = {
+      region,
+      endpoint,
+      client: new S3Client({
+        region,
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+        ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+      }),
+    };
   }
   return cached.client;
 }
