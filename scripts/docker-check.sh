@@ -18,7 +18,17 @@ NAME="erpone-check-$$"
 PORT="${PORT:-3999}"
 DB_URL="${1:-${DATABASE_URL:-}}"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  # GitHub Actions: also as an error note on the run, readable from its summary (never holds secrets).
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    local note
+    note="$(printf '%s\n' "FAIL: $*" "${results[@]}"; docker logs --tail 15 "$NAME" 2>&1 | cut -c1-200)"
+    note="${note//'%'/'%25'}"; note="${note//$'\n'/'%0A'}"; note="${note//$'\r'/}"
+    echo "::error title=docker-check::${note}"
+  fi
+  exit 1
+}
 results=()
 say() { echo "$*"; results+=("$*"); }
 command -v docker >/dev/null 2>&1 || fail "Docker isn't installed (install Docker Desktop for Mac first)."
@@ -100,11 +110,5 @@ if [[ -n "$uid" && "$uid" != "0" ]]; then say "  pass  runs as a normal user (ui
 
 if [[ "$ok" == 1 ]]; then echo "PASS: the image works."; else
   docker logs --tail 40 "$NAME" >&2 || true
-  # GitHub Actions: the same as an error note on the run (readable from its summary). The app's log never holds secrets.
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    note="$(printf '%s\n' "${results[@]}"; docker logs --tail 15 "$NAME" 2>&1 | cut -c1-200)"
-    note="${note//'%'/'%25'}"; note="${note//$'\n'/'%0A'}"; note="${note//$'\r'/}"
-    echo "::error title=docker-check::${note}"
-  fi
   fail "see the lines above."
 fi

@@ -137,7 +137,8 @@ describe.skipIf(!ENDPOINT)("S3 storage against an S3-compatible test server", ()
       contentType: "application/octet-stream",
     });
     created.push(result.pathname);
-    expect(result.etag).toMatch(/-2"?$/); // two parts: 8 MB + the rest
+    // Two parts: 8 MB + the rest. Some S3-compatible servers write the quotes as &#34; (AWS itself sends plain quotes).
+    expect(result.etag).toMatch(/-2("|&#34;)?$/);
 
     const got = await storage.get(result.url, { access: "private" });
     const back = new Uint8Array(await new Response(got!.stream).arrayBuffer());
