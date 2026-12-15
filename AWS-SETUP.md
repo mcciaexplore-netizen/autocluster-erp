@@ -27,13 +27,24 @@ Done from the Mac with the AWS command line (profile `autocluster`, IAM user `er
 | Fixed IP | Elastic IP `erpone-ip` **13.207.221.176**, attached to `erpone-server`. |
 | Alarm | `erpone-server-recover`: if AWS's hardware check fails for 2 minutes, the server is moved to healthy hardware. |
 
+### Go-live night (15 December 2026)
+
+- DNS: `erp` A record → 13.207.221.176 (Hostinger). NS, MX (Mithi), `@` and `www` checked and unchanged.
+- The secret now holds every setting from Part 6 (new `AUTH_SECRET`, `CRON_SECRET` and website key; nothing copied from the Vercel demo). Values went through temporary S3 objects, every version deleted afterwards, never through Session Manager's command history.
+- GitHub builds and pushes to ECR (`erp-modules`, `erp-modules-<sha>`, `tools-erp-modules`). GitHub now signs in with ID numbers in the subject, so the trust policy accepts both forms (Part 8).
+- Server files in `/opt/erpone`, `erpone.service` enabled; ERP, scheduler and Caddy running. Certificate from Let's Encrypt; `/api/health` answers `{"ok":true}`.
+- `setup:fresh` done: Auto Cluster Development and Research Institute (ACDRI), first admin "MCCIA Admin".
+- Role **Enquiries and bookings** (CRM view/edit, customers view, venues view, bookings and approving bookings; all departments) and one colleague login with it.
+- The live website (VPS) now runs `erp-connect-v2` and sends enquiries and booking requests here. Roll back with `ssh root@200.97.184.170 autocluster-site old`.
+- One test enquiry and one test booking request went end to end through the live site, then were deleted (numbering reset to 0001).
+
 **Still to do**
-- the DNS record (9a);
-- the rest of the settings in the secret (Part 6, step 1, once the database is available);
-- the GitHub variable `AWS_ECR_ROLE_ARN` (Part 8, step 4);
-- the server files and the first start (9b, waiting for the go-ahead on the certificate step);
-- `setup:fresh`: you type the first admin's password yourself (10a);
-- the budget alert (13): waiting for the two email addresses.
+- email (Resend, 10c), so the ERP sends enquiry and booking emails;
+- the budget alert (13): waiting for the two email addresses;
+- an email for Let's Encrypt's expiry notices in the Caddyfile (optional);
+- check the scheduler's log after its first night;
+- change the two passwords used on go-live night;
+- the meal app move (Part C, `MEALS-MOVE-PLAN.md`).
 
 ---
 
