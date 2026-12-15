@@ -1,5 +1,5 @@
 /**
- * The AutoCluster onboarding import: reads the workbook made by make-template.ts (tabs and columns in sheets.ts), checks EVERY row
+ * The ERPOne onboarding import: reads the workbook made by make-template.ts (tabs and columns in sheets.ts), checks EVERY row
  * first, and only then (apply) writes, through the app's own writers:
  *
  *   1. Departments, branches, designations     db/list-writer.ts saveListItem (Settings > Lists)
@@ -17,7 +17,9 @@
  * Idempotent: departments match by code, branches / designations / authorities by name, staff and HR-only employees by email,
  * vendors by GSTIN (else company name); a form's approval levels are replaced. A second run changes nothing.
  * Never prints or stores a password: sign-in staff get a random temporary password nobody sees (Settings > Users > Reset password).
- * Plain module (no Next.js): used by import.ts and the test.
+ * Plain module (no Next.js), given a database handle and the file (a path or the uploaded bytes): used by import.ts (the terminal),
+ * Settings > Users > Import from Excel (app/api/settings/onboarding-import), the meal app import (scripts/meals) and the tests.
+ * importOnboardingRows takes the rows already read (by tab and column key) instead of a workbook, through the same checks and writers.
  */
 import { randomInt } from "node:crypto";
 import ExcelJS from "exceljs";
@@ -46,7 +48,7 @@ import { WORKSPACE_SLUG } from "../../lib/hrstudio/sso";
 import { vendorSchema } from "../../lib/payadv/masters/validation";
 import { syncApprovalsLists } from "../../lib/shared-lists/approvals-sync";
 import { syncPaymentDeskLists } from "../../lib/shared-lists/sync";
-import { EVERYONE, TAB, TABS, headerKey, type TabDef } from "./sheets";
+import { DATE_HINT, EVERYONE, FIRST_DATA_ROW, TAB, TABS, headerKey, type TabDef } from "./sheets";
 
 // ---------------------------------------------------------------------------------------------
 // Report
@@ -75,6 +77,8 @@ export interface ImportReport {
   needsPassword: { name: string; email: string }[];
   /** What was left out, and why. */
   notImported: string[];
+  /** Check only: what --apply would do, one line per tab (also in lines). */
+  plan: { tab: string; text: string }[];
 }
 
 export interface ImportOptions {
@@ -98,7 +102,7 @@ const sameSet = (a: readonly (string | number)[], b: readonly (string | number)[
 // Reading the workbook
 // ---------------------------------------------------------------------------------------------
 
-type Plain = string | number | Date | null;
+export type Plain = string | number | Date | null;
 
 function plain(v: ExcelJS.CellValue | undefined): Plain {
   if (v === null || v === undefined) return null;
@@ -176,6 +180,25 @@ function readTab(wb: ExcelJS.Workbook, def: TabDef, problems: Problem[]): ReadTa
   return { def, found: true, rows };
 }
 
+/** Values by column key (as a tab's rows would hold them): one per row, numbered from the first data row. */
+export type RowValues = Record<string, Plain>;
+
+function recordsTab(def: TabDef, records: RowValues[]): ReadTab {
+  const rows: SheetRow[] = [];
+  records.forEach((rec, i) => {
+    const get = (key: string): Plain => {
+      const v = rec[key];
+      if (v === undefined || v === null) return null;
+      if (typeof v === "string") return v.trim() || null;
+      return v;
+    };
+    if (def.columns.every((c) => get(c.key) === null)) return;
+    if (get("skip") !== null) return;
+    rows.push({ row: FIRST_DATA_ROW + i, get, str: (key) => text(get(key)) });
+  });
+  return { def, found: true, rows };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Checking every row
 // ---------------------------------------------------------------------------------------------
@@ -239,6 +262,8 @@ class Checker {
       return "";
     }
     if (raw instanceof Date) return isoDay(raw);
+    // A date cell Excel kept as a plain number (days since 30-12-1899).
+    if (typeof raw === "number" && Number.isInteger(raw) && raw > 1 && raw < 2958466) return isoDay(new Date(Date.UTC(1899, 11, 30) + raw * 86_400_000));
     const t = text(raw);
     let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
     let ymd: [number, number, number] | null = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
@@ -248,7 +273,7 @@ class Checker {
       const d = new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2]));
       if (d.getUTCFullYear() === ymd[0] && d.getUTCMonth() === ymd[1] - 1 && d.getUTCDate() === ymd[2]) return isoDay(d);
     }
-    this.add(r.row, `${label}: "${t}" is not a date. Use a date like 01-04-2024.`);
+    this.add(r.row, `${label}: "${t}" is not a date. Write it as ${DATE_HINT}.`);
     return "";
   }
 }
@@ -316,10 +341,9 @@ interface Parsed {
   missingTabs: string[];
 }
 
-async function check(db: DB, wb: ExcelJS.Workbook, hrStore: Store | null | undefined): Promise<{ parsed: Parsed; problems: Problem[] }> {
-  const problems: Problem[] = [];
+async function check(db: DB, read: Record<string, ReadTab>, readProblems: Problem[], hrStore: Store | null | undefined): Promise<{ parsed: Parsed; problems: Problem[] }> {
+  const problems: Problem[] = [...readProblems];
   const ex = await loadExisting(db);
-  const read = Object.fromEntries(TABS.map((t) => [t.name, readTab(wb, t, problems)])) as Record<string, ReadTab>;
   const missingTabs = TABS.filter((t) => !read[t.name].found).map((t) => t.name);
   const rowsOf = (tab: string) => read[tab].rows;
 
@@ -587,20 +611,50 @@ async function loadErpDirectory(db: DB): Promise<ErpDirectory> {
   };
 }
 
-export async function importOnboarding(db: DB, auth: Auth, source: string | Buffer | ArrayBuffer, opts: ImportOptions): Promise<ImportReport> {
-  const report: ImportReport = { ok: false, applied: false, problems: [], lines: [], tallies: {}, needsPassword: [], notImported: [] };
-  const say = (line: string) => report.lines.push(line);
-  if (isDemoMode() && !opts.allowDemo) {
-    say(DEMO_REFUSAL);
+const emptyReport = (): ImportReport => ({ ok: false, applied: false, problems: [], lines: [], tallies: {}, needsPassword: [], notImported: [], plan: [] });
+
+/** The words for a file that is not a readable .xlsx workbook. */
+export const NOT_A_WORKBOOK = "This file could not be read as an Excel workbook (.xlsx). Please download the template again, fill it in and save it as .xlsx.";
+
+/** The workbook (a path, or the uploaded bytes): checked, then imported with apply. */
+export async function importOnboarding(db: DB, auth: Auth, source: string | Buffer | ArrayBuffer | Uint8Array, opts: ImportOptions): Promise<ImportReport> {
+  if (isDemoMode() && !opts.allowDemo) return refused();
+  const wb = new ExcelJS.Workbook();
+  try {
+    if (typeof source === "string") await wb.xlsx.readFile(source);
+    else await wb.xlsx.load(source as ArrayBuffer);
+  } catch {
+    const report = emptyReport();
+    report.problems.push({ tab: "File", row: null, message: NOT_A_WORKBOOK });
+    report.lines.push(NOT_A_WORKBOOK);
     return report;
   }
+  const problems: Problem[] = [];
+  const read = Object.fromEntries(TABS.map((t) => [t.name, readTab(wb, t, problems)])) as Record<string, ReadTab>;
+  return runImport(db, auth, read, problems, opts);
+}
 
-  const wb = new ExcelJS.Workbook();
-  if (typeof source === "string") await wb.xlsx.readFile(source);
-  else await wb.xlsx.load(source as ArrayBuffer);
+/**
+ * The same import from rows already read: values by column key, per tab name (tabs not given are empty, not "missing").
+ * Used by the meal app import (scripts/meals), which adds people through the Staff tab's path.
+ */
+export async function importOnboardingRows(db: DB, auth: Auth, tabs: Partial<Record<string, RowValues[]>>, opts: ImportOptions): Promise<ImportReport> {
+  if (isDemoMode() && !opts.allowDemo) return refused();
+  const read = Object.fromEntries(TABS.map((t) => [t.name, recordsTab(t, tabs[t.name] ?? [])])) as Record<string, ReadTab>;
+  return runImport(db, auth, read, [], opts);
+}
 
+function refused(): ImportReport {
+  const report = emptyReport();
+  report.lines.push(DEMO_REFUSAL);
+  return report;
+}
+
+async function runImport(db: DB, auth: Auth, read: Record<string, ReadTab>, readProblems: Problem[], opts: ImportOptions): Promise<ImportReport> {
+  const report = emptyReport();
+  const say = (line: string) => report.lines.push(line);
   const hrStore = opts.hrStore ?? null;
-  const { parsed: p, problems } = await check(db, wb, hrStore);
+  const { parsed: p, problems } = await check(db, read, readProblems, hrStore);
   report.problems.push(...problems);
   for (const t of p.missingTabs) say(`Tab "${t}" not found in the file: nothing to import from it.`);
   const counts: [string, number][] = [
@@ -620,7 +674,10 @@ export async function importOnboarding(db: DB, auth: Auth, source: string | Buff
     return report;
   }
   if (!opts.apply) {
-    await dryRunSummary(db, p, hrStore, say, opts.hrNote);
+    await dryRunSummary(db, p, hrStore, (tab, text) => {
+      report.plan.push({ tab, text });
+      say(`${tab}: ${text}`);
+    }, opts.hrNote);
     report.ok = true;
     say("Check only: every row is fine and NOTHING was written. Run again with --apply to import.");
     return report;
@@ -633,31 +690,32 @@ export async function importOnboarding(db: DB, auth: Auth, source: string | Buff
 }
 
 /** What --apply would do, by matching only (no field-by-field comparison). */
-async function dryRunSummary(db: DB, p: Parsed, hrStore: Store | null, say: (l: string) => void, hrNote: string | undefined) {
+async function dryRunSummary(db: DB, p: Parsed, hrStore: Store | null, plan: (tab: string, text: string) => void, hrNote: string | undefined) {
   const ex = await loadExisting(db);
   const split = <T>(rows: T[], has: (r: T) => boolean) => {
+    if (!rows.length) return "nothing to import";
     const there = rows.filter(has).length;
     return `${rows.length - there} new, ${there} already in the ERP (updated where different)`;
   };
-  say(`Organisation: ${p.orgToUse ? `uses the existing ${p.orgToUse.name} (${p.orgToUse.code})` : p.org ? `will create ${p.org.input.name} (${p.org.input.code.toUpperCase()})` : "none (no vendors or authorities to import)"}.`);
-  say(`Departments: ${split(p.departments, (d) => ex.departments.some((x) => x.code === d.code))}.`);
-  say(`Branches: ${split(p.branches, (b) => ex.branches.some((x) => lower(x.name) === lower(b.name)))}.`);
-  say(`Designations: ${split(p.designations, (b) => ex.designations.some((x) => lower(x.name) === lower(b.name)))}.`);
-  say(`Staff: ${split(p.staff, (u) => ex.users.some((x) => lower(x.email) === u.email))}; ${p.staff.filter((u) => u.canSignIn).length} can sign in.`);
+  plan(TAB.organisation, p.orgToUse ? `uses the existing ${p.orgToUse.name} (${p.orgToUse.code})` : p.org ? `will create ${p.org.input.name} (${p.org.input.code.toUpperCase()})` : "none (no vendors or authorities to import)");
+  plan(TAB.departments, split(p.departments, (d) => ex.departments.some((x) => x.code === d.code)));
+  plan(TAB.branches, split(p.branches, (b) => ex.branches.some((x) => lower(x.name) === lower(b.name))));
+  plan(TAB.designations, split(p.designations, (b) => ex.designations.some((x) => lower(x.name) === lower(b.name))));
+  plan(TAB.staff, p.staff.length ? `${split(p.staff, (u) => ex.users.some((x) => lower(x.email) === u.email))}; ${p.staff.filter((u) => u.canSignIn).length} can sign in` : "nothing to import");
   const vendors = p.orgToUse ? await db.select().from(pa.paVendors).where(eq(pa.paVendors.orgId, p.orgToUse.id)) : [];
-  say(`Vendors: ${split(p.vendors, (v) => vendors.some((x) => (v.values.gstin && x.gstin === v.values.gstin) || lower(x.companyName) === lower(v.values.companyName)))}.`);
+  plan(TAB.vendors, split(p.vendors, (v) => vendors.some((x) => (v.values.gstin && x.gstin === v.values.gstin) || lower(x.companyName) === lower(v.values.companyName))));
   const auths = p.orgToUse ? await db.select().from(pa.paAuthorities).where(eq(pa.paAuthorities.orgId, p.orgToUse.id)) : [];
-  say(`Recommending authorities: ${split(p.authorities, (a) => auths.some((x) => lower(x.name) === lower(a.name)))}.`);
+  plan(TAB.authorities, split(p.authorities, (a) => auths.some((x) => lower(x.name) === lower(a.name))));
   const forms = [...new Set(p.levels.map((l) => l.form))];
-  say(`Approval levels: ${forms.length ? forms.map((f) => `${FORM_WORD[f]} (${p.levels.filter((l) => l.form === f).length} levels, replacing what is saved)`).join(", ") : "none"}.`);
-  if (!p.hrOnly.length) say("HR-only employees: none.");
-  else if (!hrStore) say(`HR-only employees: ${p.hrOnly.length} rows checked, but HR Studio is not available here${hrNote ? ` (${hrNote})` : ""}, so they would be left out.`);
+  plan(TAB.levels, forms.length ? forms.map((f) => `${FORM_WORD[f]} (${p.levels.filter((l) => l.form === f).length} levels, replacing what is saved)`).join(", ") : "nothing to import");
+  if (!p.hrOnly.length) plan(TAB.hrOnly, "nothing to import");
+  else if (!hrStore) plan(TAB.hrOnly, `${p.hrOnly.length} rows checked, but HR Studio is not available here${hrNote ? ` (${hrNote})` : ""}, so they would be left out`);
   else {
     const ws = await hrStore.db.prepare("SELECT id FROM organizations WHERE slug=?").get(WORKSPACE_SLUG);
-    if (!ws) say(`HR-only employees: ${p.hrOnly.length} rows checked, but HR Studio has not been opened yet (no company workspace), so they would be left out. Open HR Studio once as an Admin first.`);
+    if (!ws) plan(TAB.hrOnly, `${p.hrOnly.length} rows checked, but HR Studio has not been opened yet (no company workspace), so they would be left out. Open HR Studio once as an Admin first`);
     else {
       const list = await hrStore.list(String(ws.id), "employees");
-      say(`HR-only employees: ${split(p.hrOnly, (h) => list.some((e) => lower(e.email) === h.email))}.`);
+      plan(TAB.hrOnly, split(p.hrOnly, (h) => list.some((e) => lower(e.email) === h.email)));
     }
   }
 }

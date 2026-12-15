@@ -1,5 +1,5 @@
 /**
- * npm run onboarding:import -- path/to/AutoCluster-onboarding.xlsx [--apply]
+ * npm run onboarding:import -- path/to/ERPOne-onboarding.xlsx [--apply]
  *
  * Checks every row of the onboarding workbook and prints a plain report. Without --apply nothing is written (a check only); with
  * --apply, a file with no problems is imported (see importer.ts for the order and the writers used). Safe to run again.

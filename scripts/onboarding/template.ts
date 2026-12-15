@@ -1,5 +1,5 @@
 /**
- * Builds the AutoCluster onboarding workbook (see sheets.ts for the tabs and their columns). Used by make-template.ts and the test.
+ * Builds the ERPOne onboarding workbook (see sheets.ts for the tabs and their columns). Used by make-template.ts and the test.
  * Plain module: exceljs only.
  */
 import ExcelJS from "exceljs";

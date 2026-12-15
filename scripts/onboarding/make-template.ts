@@ -1,13 +1,14 @@
 /**
  * npm run onboarding:template
- * Writes templates/onboarding/AutoCluster-onboarding.xlsx: the onboarding workbook AutoCluster fills in (see sheets.ts).
+ * Writes templates/onboarding/ERPOne-onboarding.xlsx: the generic onboarding workbook a new customer fills in (see sheets.ts).
+ * The same workbook is served in the app at Settings > Users > Import from Excel (/api/settings/onboarding-template).
  * Touches no database. Run again after changing sheets.ts.
  */
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { buildTemplate } from "./template";
 
-const OUT = resolve(__dirname, "../../templates/onboarding/AutoCluster-onboarding.xlsx");
+const OUT = resolve(__dirname, "../../templates/onboarding/ERPOne-onboarding.xlsx");
 
 async function main() {
   const out = process.argv[2] ? resolve(process.argv[2]) : OUT;

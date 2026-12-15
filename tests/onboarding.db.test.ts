@@ -1,5 +1,5 @@
 /**
- * The AutoCluster onboarding import (scripts/onboarding): the template is generated, a few rows are filled in, and the import runs
+ * The ERPOne onboarding import (scripts/onboarding): the template is generated, a few rows are filled in, and the import runs
  * on a fresh ERP (no demo data): a check-only run writes nothing, --apply writes everything through the app's writers, and a second
  * --apply changes nothing. Bad rows are reported with their row numbers and nothing is written. DEMO_MODE refuses to run.
  */
@@ -66,6 +66,7 @@ async function filledWorkbook(): Promise<Buffer> {
   fill(wb, TAB.hrOnly, [
     { name: "Ramesh Pawar", email: "ramesh@autocluster.test", phone: "9822000555", department: "General", designation: "Driver", joiningDate: "01-04-2024" },
     { name: "Sunita Kale", email: "sunita@autocluster.test", phone: "9822000556", department: "ADM", designation: "Housekeeping", joiningDate: new Date(Date.UTC(2023, 5, 15)) },
+    { name: "Vijay Shinde", email: "vijay@autocluster.test", phone: "9822000557", department: "General", designation: "Security", joiningDate: "5/1/2022" },
   ]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -111,6 +112,28 @@ describe.skipIf(skip)("onboarding import (database)", () => {
   afterAll(async () => {
     await hr?.close();
     await pool.end();
+  });
+
+  it("the template is generic, with dropdowns on rows 4 to 503 of every listed column and DD-MM-YYYY dates", async () => {
+    const wb = await buildTemplate();
+    for (const tab of TABS) {
+      const ws = wb.getWorksheet(tab.name)!;
+      const model = (ws as unknown as { dataValidations: { model: Record<string, { type: string }> } }).dataValidations.model;
+      tab.columns.forEach((c, i) => {
+        if (!c.list) return;
+        const L = String.fromCharCode(65 + i);
+        const range = Object.keys(model).find((k) => k.startsWith(`${L}3:`));
+        expect(range, `${tab.name} ${c.header}`).toBe(`${L}3:${L}503`);
+        expect(model[range!].type).toBe("list");
+      });
+      // Clearly made-up examples only.
+      const example = JSON.stringify(ws.getRow(3).values);
+      expect(example).not.toMatch(/autocluster|acdri|bhosari/i);
+    }
+    const hr = wb.getWorksheet(TAB.hrOnly)!;
+    const dateCol = TABS.find((t) => t.name === TAB.hrOnly)!.columns.findIndex((c) => c.key === "joiningDate") + 1;
+    expect(hr.getCell(503, dateCol).numFmt).toBe("dd-mm-yyyy");
+    expect(JSON.stringify(wb.getWorksheet(TAB.organisation)!.getRow(3).values)).toMatch(/Example Pvt Ltd/);
   });
 
   it("refuses to run on the demo site unless told to", async () => {
@@ -214,6 +237,8 @@ describe.skipIf(skip)("onboarding import (database)", () => {
     for (const email of ["asha@autocluster.test", "ravi@autocluster.test", "neha@autocluster.test", "om@autocluster.test"]) expect(hrPeople.some((e) => e.email === email && e.erpUserId)).toBe(true);
     expect(hrPeople.find((e) => e.email === "ramesh@autocluster.test")).toMatchObject({ department: "General", role: "Driver", hireDate: "2024-04-01", contact: "9822000555" });
     expect(hrPeople.find((e) => e.email === "sunita@autocluster.test")).toMatchObject({ department: "Administration", hireDate: "2023-06-15" });
+    // DD-MM-YYYY: 5/1/2022 is 5 January.
+    expect(hrPeople.find((e) => e.email === "vijay@autocluster.test")).toMatchObject({ hireDate: "2022-01-05" });
     expect(hrPeople.some((e) => String(e.email).endsWith("@example.com"))).toBe(false);
   });
 

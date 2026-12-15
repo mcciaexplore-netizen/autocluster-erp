@@ -99,6 +99,15 @@ export async function syncHrDirectoryNow(load: () => Promise<ErpDirectory>): Pro
   }
 }
 
+/** ERPOne: HR Studio's store, for the onboarding import (Settings > Users > Import from Excel). null, with the reason, when it can't be opened. */
+export async function hrStoreForImport(): Promise<{ store: Store | null; note?: string }> {
+  try {
+    return { store: (await hrApp()).store };
+  } catch {
+    return { store: null, note: "its database could not be opened" };
+  }
+}
+
 /**
  * Collects what Express writes instead of sending it down a socket. Express replaces a response's prototype on entry
  * (app.response), so the overrides are own properties set in the constructor, not class methods.

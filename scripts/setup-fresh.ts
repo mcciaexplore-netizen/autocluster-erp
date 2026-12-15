@@ -207,7 +207,9 @@ async function main() {
     if (orgAdmin) await attachMember(db, org.id, u.id, { roleIds: [orgAdmin.id] });
 
     console.log(`\nDone. ${adminName} can sign in as Admin with ${adminEmail}.`);
-    console.log("Next: Settings > Lists (departments: tick \"Lab department\" for the labs), then npm run onboarding:import for the filled-in sheets.\n");
+    console.log("Next: sign in, open Settings > Users > Import from Excel, download the onboarding workbook (templates/onboarding/ERPOne-onboarding.xlsx),");
+    console.log("fill it in and upload it (or: npm run onboarding:import -- file.xlsx). Home shows a Set-up checklist until everything is in place.");
+    console.log("Employees already in the meal app: npm run meals:import-employees (MEALS_DB_URL; check first, then --apply).\n");
   } finally {
     rl.close();
     await pool.end();

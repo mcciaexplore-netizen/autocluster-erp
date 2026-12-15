@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { UsersList } from "@/components/users/users-list";
 import { getUserFormOptions, listSharedDevices, listUsers, userFiltersFromParams } from "@/lib/users-data";
 import { SharedDevicesList } from "@/components/floor/device-forms";
+import { OnboardingImportButton } from "@/components/users/onboarding-import";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -23,11 +24,14 @@ export default function UsersPage({ searchParams }: { searchParams: Sp }) {
         title="Users"
         description="Everyone who works here: who can sign in, their roles and their departments."
         actions={
-          <Button asChild size="lg">
-            <Link href="/settings/users/new">
-              <Plus aria-hidden /> Add user
-            </Link>
-          </Button>
+          <>
+            <OnboardingImportButton />
+            <Button asChild size="lg">
+              <Link href="/settings/users/new">
+                <Plus aria-hidden /> Add user
+              </Link>
+            </Button>
+          </>
         }
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
