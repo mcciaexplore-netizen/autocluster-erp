@@ -439,11 +439,12 @@ ERPOne only links to the meal app; it never connects to it. To start with the sa
 The file holds names, phone numbers and emails: it never goes into email, chat or a laptop, and it is deleted at every stop.
 
 **Step 0. Before you start.**
-- AWS console → **RDS** → **Databases**, and look at the region selector (top right) until you find the meal app's database. Write down that **region** and the database's **Endpoint** (Connectivity & security). Neither is secret.
+- The meal app runs in **Europe (Stockholm), eu-north-1** (confirmed 15 Dec 2026). The ERP stays in **Mumbai**: the export file is copied from Stockholm straight into the ERP's private bucket in Mumbai (one small file; the copy across regions costs practically nothing).
+- AWS console → switch the region selector (top right) to **Europe (Stockholm)** → **RDS** → **Databases** → the meal app's database. Write down its **Endpoint** (Connectivity & security). It isn't secret.
 - **Get the project lead's approval before running anything on the meal app's server.** It is a live system that another team depends on.
 
 **Step 1. Allow the meal server to drop the file in our bucket (temporary).**
-EC2 (in the meal app's region) → the meal app's server → **Security** tab → click its **IAM role** → **Add permissions** → **Create inline policy** → **JSON**, paste (use your bucket name from Part 7), name it `erpone-transfer-temporary`:
+EC2 (region **Europe (Stockholm)**) → the meal app's server → **Security** tab → click its **IAM role** → **Add permissions** → **Create inline policy** → **JSON**, paste (use your bucket name from Part 7), name it `erpone-transfer-temporary`:
 ```json
 {
   "Version": "2012-10-17",
