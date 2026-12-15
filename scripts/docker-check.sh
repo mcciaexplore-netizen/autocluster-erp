@@ -19,12 +19,17 @@ PORT="${PORT:-3999}"
 DB_URL="${1:-${DATABASE_URL:-}}"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
+results=()
+say() { echo "$*"; results+=("$*"); }
 command -v docker >/dev/null 2>&1 || fail "Docker isn't installed (install Docker Desktop for Mac first)."
 docker info >/dev/null 2>&1 || fail "Docker isn't running (open Docker Desktop and wait until it says it's running)."
 [[ -n "$DB_URL" ]] || fail "Give a database address: DATABASE_URL='postgres://…' scripts/docker-check.sh"
 
-# A database on this Mac: reach it from inside the container, without SSL (local Postgres has none).
-if [[ "$DB_URL" =~ @(localhost|127\.0\.0\.1)([:/]) ]]; then
+# Linux (GitHub Actions): the container shares the machine's network, so "localhost" stays as it is.
+# Mac (Docker Desktop): a database on this Mac is reached from inside the container as host.docker.internal.
+HOST_NET=0
+[[ "$(uname -s)" == Linux ]] && HOST_NET=1
+if [[ "$DB_URL" =~ @(localhost|127\.0\.0\.1)([:/]) && "$HOST_NET" == 0 ]]; then
   DB_URL="$(printf '%s' "$DB_URL" | sed -E 's/@(localhost|127\.0\.0\.1)([:/])/@host.docker.internal\2/')"
   [[ "$DB_URL" == *sslmode=* ]] || { [[ "$DB_URL" == *\?* ]] && DB_URL="$DB_URL&sslmode=disable" || DB_URL="$DB_URL?sslmode=disable"; }
 fi
@@ -43,6 +48,8 @@ umask 077
   echo "AUTH_SECRET=$(openssl rand -hex 32)"
   echo "CRON_SECRET=$(openssl rand -hex 16)"
   echo "APP_ENV=local"
+  # With the machine's network the app listens straight on the check's port.
+  [[ "$HOST_NET" == 1 ]] && echo "PORT=$PORT"
 } > "$ENV_FILE"
 
 if [[ "${SKIP_BUILD:-}" == 1 ]]; then
@@ -55,9 +62,11 @@ else
   docker "${build_args[@]}" . || fail "the image didn't build (see the messages above)."
 fi
 
-# Docker Desktop (Mac) knows host.docker.internal; plain Docker on Linux needs it added (it points at the host).
-run_args=(run -d --name "$NAME" -p "$PORT:3000" --env-file "$ENV_FILE")
-[[ "$(uname -s)" == Linux ]] && run_args+=(--add-host=host.docker.internal:host-gateway)
+if [[ "$HOST_NET" == 1 ]]; then
+  run_args=(run -d --name "$NAME" --network host --env-file "$ENV_FILE")
+else
+  run_args=(run -d --name "$NAME" -p "$PORT:3000" --env-file "$ENV_FILE")
+fi
 
 echo "2/4 Starting it on http://localhost:$PORT …"
 docker "${run_args[@]}" "$IMAGE" >/dev/null || fail "the container didn't start."
@@ -76,17 +85,26 @@ done
 
 echo "4/4 Checking…"
 ok=1
-if [[ "$health" == '{"ok":true}' ]]; then echo "  pass  /api/health answers {\"ok\":true} (app up, database reachable)"
+if [[ "$health" == '{"ok":true}' ]]; then say "  pass  /api/health answers {\"ok\":true} (app up, database reachable)"
 else
-  echo "  FAIL  /api/health answered: ${health:-nothing}"; ok=0
+  say "  FAIL  /api/health answered: ${health:-nothing}"; ok=0
   shallow="$(curl -s --max-time 4 "http://localhost:$PORT/api/health?shallow=1" || true)"
   [[ "$shallow" == '{"ok":true}' ]] && echo "        (the app itself is up: the database can't be reached from the container)"
 fi
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://localhost:$PORT/sign-in" || true)"
-if [[ "$code" == "200" ]]; then echo "  pass  /sign-in page opens (200)"; else echo "  FAIL  /sign-in answered $code"; ok=0; fi
+if [[ "$code" == "200" ]]; then say "  pass  /sign-in page opens (200)"; else say "  FAIL  /sign-in answered $code"; ok=0; fi
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://localhost:$PORT/api/cron/every-15-minutes" || true)"
-if [[ "$code" == "401" ]]; then echo "  pass  scheduled-job address refuses a caller without the secret (401)"; else echo "  FAIL  /api/cron/every-15-minutes answered $code (expected 401)"; ok=0; fi
+if [[ "$code" == "401" ]]; then say "  pass  scheduled-job address refuses a caller without the secret (401)"; else say "  FAIL  /api/cron/every-15-minutes answered $code (expected 401)"; ok=0; fi
 uid="$(docker exec "$NAME" id -u 2>/dev/null || true)"
-if [[ -n "$uid" && "$uid" != "0" ]]; then echo "  pass  runs as a normal user (uid $uid), not root"; else echo "  FAIL  runs as root"; ok=0; fi
+if [[ -n "$uid" && "$uid" != "0" ]]; then say "  pass  runs as a normal user (uid $uid), not root"; else say "  FAIL  runs as root"; ok=0; fi
 
-if [[ "$ok" == 1 ]]; then echo "PASS: the image works."; else docker logs --tail 40 "$NAME" >&2 || true; fail "see the lines above."; fi
+if [[ "$ok" == 1 ]]; then echo "PASS: the image works."; else
+  docker logs --tail 40 "$NAME" >&2 || true
+  # GitHub Actions: the same as an error note on the run (readable from its summary). The app's log never holds secrets.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    note="$(printf '%s\n' "${results[@]}"; docker logs --tail 15 "$NAME" 2>&1 | cut -c1-200)"
+    note="${note//'%'/'%25'}"; note="${note//$'\n'/'%0A'}"; note="${note//$'\r'/}"
+    echo "::error title=docker-check::${note}"
+  fi
+  fail "see the lines above."
+fi
