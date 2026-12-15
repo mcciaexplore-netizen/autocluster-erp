@@ -34,7 +34,7 @@ function showWhere(show: Show, today: string): SQL {
   if (show === "ending-today") {
     const end = endOfToday(today);
     return or(
-      and(eq(venueBookings.status, "PENCIL"), lte(venueBookings.pencilExpiresAt, end)),
+      and(inArray(venueBookings.status, ["PENCIL", "REQUESTED"]), lte(venueBookings.pencilExpiresAt, end)),
       and(eq(venueBookings.status, "PAYING"), lte(venueBookings.holdExpiresAt, end)),
       and(inArray(venueBookings.status, ["APPROVED", "ADVANCE_PAID"]), lte(venueBookings.payByAt, end)),
     )!;
@@ -60,7 +60,7 @@ export async function getVenueHomeStats() {
 
 /** When a booking's hold or payment window ends, if it has one. */
 const holdOf = (b: { status: string; pencilExpiresAt: Date | null; payByAt: Date | null; holdExpiresAt: Date | null }) =>
-  b.status === "PENCIL" ? b.pencilExpiresAt : b.status === "PAYING" ? b.holdExpiresAt : b.status === "APPROVED" || b.status === "ADVANCE_PAID" ? b.payByAt : null;
+  b.status === "PENCIL" || b.status === "REQUESTED" ? b.pencilExpiresAt : b.status === "PAYING" ? b.holdExpiresAt : b.status === "APPROVED" || b.status === "ADVANCE_PAID" ? b.payByAt : null;
 
 /**
  * Bookings for the board and the list. Without a status or date filter: every open booking, plus
@@ -138,7 +138,7 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
     dbx.select().from(venueRefunds).where(eq(venueRefunds.bookingId, id)).orderBy(asc(venueRefunds.createdAt)),
     dbx.select().from(venueBookingEvents).where(eq(venueBookingEvents.bookingId, id)).orderBy(desc(venueBookingEvents.id)).limit(200),
     dbx.select({ id: emailLog.id, kind: emailLog.kind, to: emailLog.toAddress, subject: emailLog.subject, status: emailLog.status, detail: emailLog.detail, at: emailLog.createdAt }).from(emailLog).where(eq(emailLog.bookingId, id)).orderBy(desc(emailLog.id)).limit(100),
-    dbx.select({ minPct: settings.venueDepositMinPct, mode: settings.venuePaymentMode }).from(settings).where(eq(settings.id, 1)),
+    dbx.select({ minPct: settings.venueDepositMinPct, mode: settings.venuePaymentMode, online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1)),
   ]);
   const status = b.status as BookingStatus;
   const now = new Date();
@@ -212,11 +212,13 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
     cancel: preview,
     deposit: depositLimits(b.totalPaise, s.minPct),
     gateway: GATEWAY_LABEL[gw.mode],
-    approvalMode: s.mode === "AFTER_APPROVAL",
+    approvalMode: s.mode === "AFTER_APPROVAL" || !s.online,
+    /** Settings > Website: off means visitors pay by bank transfer, UPI or cheque and staff record it. */
+    onlinePayments: s.online,
     can: {
       approve: mayDecide && (status === "REQUESTED" || (status === "APPROVED" && b.amountPaidPaise === 0)) && !recordedByMe,
       decideBlocked: mayDecide && status === "REQUESTED" && recordedByMe,
-      extend: mayBook && (status === "PENCIL" || status === "APPROVED") && today < b.blockedStart,
+      extend: mayBook && (status === "PENCIL" || status === "APPROVED" || (status === "REQUESTED" && !!b.pencilExpiresAt)) && today < b.blockedStart,
       cancel: mayBook && open && status !== "PAYING",
       complete: mayBook && (status === "CONFIRMED" || status === "ADVANCE_PAID") && b.eventEnd <= today,
       paymentLink: mayBook && ["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(status) && due > 0,

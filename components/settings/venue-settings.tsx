@@ -82,10 +82,16 @@ export function VenueSettingsForm({ data }: { data: VenueSettings }) {
   return (
     <div className="flex flex-col gap-6">
       <FormSection title="Online payments" description="Razorpay keys are kept in the server settings, never here." icon={<CreditCard className="size-5" />}>
-        <p className="text-base">
-          Online payments: <strong>{data.payments}</strong>
-          {data.payments === "not set up" ? ". Visitors can't pay online yet." : data.payments === "test mode" ? ". No real money moves." : ". Real payments."}
-        </p>
+        {data.onlinePaymentsOn ? (
+          <p className="text-base">
+            Online payments: <strong>{data.payments}</strong>
+            {data.payments === "not set up" ? ". Visitors can't pay online yet." : data.payments === "test mode" ? ". No real money moves." : ". Real payments."}
+          </p>
+        ) : (
+          <p className="text-base">
+            Online payments are <strong>switched off</strong> (Settings &gt; Website): every website booking is a request, and visitors pay by bank transfer, UPI or cheque after you approve it. The choice below applies once they&apos;re switched on.
+          </p>
+        )}
       </FormSection>
 
       <FormSection title="When payment is taken" description="How a booking from the website turns into a confirmed one." icon={<Receipt className="size-5" />}>

@@ -148,7 +148,9 @@ function Detail({ id }: { id: string }) {
             <Button
               disabled={busy}
               onClick={async () => {
-                if (await confirm({ title: `Approve ${b.bookingNo}?`, description: `${b.companyName} gets the payment link and has a few days to pay. The dates stay held for them until then.`, confirmLabel: "Approve" })) run(() => approveBookingAction(b.id), "Approved. The payment link email is on its way.");
+                const what = d.onlinePayments ? "the payment link" : "an email with your bank details and the amount to pay";
+                if (await confirm({ title: `Approve ${b.bookingNo}?`, description: `${b.companyName} gets ${what} and has a few days to pay. The dates stay held for them until then.`, confirmLabel: "Approve" }))
+                  run(() => approveBookingAction(b.id), d.onlinePayments ? "Approved. The payment link email is on its way." : "Approved. The email with the bank details is on its way.");
               }}
             >
               <Check aria-hidden /> Approve
@@ -160,8 +162,8 @@ function Detail({ id }: { id: string }) {
             </Button>
           ) : null}
           {c.paymentLink ? (
-            <Button variant="outline" disabled={busy} onClick={() => run(() => sendPaymentLinkAction(b.id), "Payment link sent.")}>
-              <Mail aria-hidden /> Send payment link
+            <Button variant="outline" disabled={busy} onClick={() => run(() => sendPaymentLinkAction(b.id), d.onlinePayments ? "Payment link sent." : "Payment details sent.")}>
+              <Mail aria-hidden /> {d.onlinePayments ? "Send payment link" : "Send payment details"}
             </Button>
           ) : null}
           {c.record ? (
@@ -308,7 +310,7 @@ function Detail({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-muted-foreground">Online payments: {d.gateway}.</p>
+          <p className="mt-2 text-sm text-muted-foreground">{d.onlinePayments ? `Online payments: ${d.gateway}.` : "Online payments are switched off (Settings > Website): visitors pay by bank transfer, UPI or cheque, and you record it here."}</p>
         </Section>
 
         {d.refunds.length ? (
@@ -397,7 +399,7 @@ function StatusNote({ d }: { d: BookingDetail }) {
       case "PENCIL":
         return `Held until ${when(b.holdUntil)}. If ${b.paidPaise > 0 ? "the balance isn't" : "nothing is"} paid by then, the dates are freed${b.paidPaise > 0 ? " and the deposit refunded" : ""}.`;
       case "REQUESTED":
-        return "Waiting for approval. The dates show as tentative on the website until it's approved or declined.";
+        return b.holdUntil ? `Waiting for approval. The dates are held until ${when(b.holdUntil)}; if nobody approves it by then, the request lapses and the dates are freed.` : "Waiting for approval. The dates show as tentative on the website until it's approved or declined.";
       case "APPROVED":
         return `Approved by ${b.decidedBy} on ${when(b.decidedAt)}. To be paid by ${when(b.payByAt)} (at least ${rupees(d.deposit.min)} to book the dates).`;
       case "ADVANCE_PAID":

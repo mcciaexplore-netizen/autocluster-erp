@@ -12,7 +12,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { eq } from "drizzle-orm";
-import { venueHalls } from "@/db/schema";
+import { settings, venueHalls } from "@/db/schema";
 import { bookingDetail, type BookingDetail, type BookingFormHall } from "@/lib/venue-bookings-data";
 import type { StaffBookingInput } from "@/lib/venues/booking-rules";
 import { isDate } from "@/lib/venues/rules";
@@ -169,11 +169,14 @@ export async function sendPaymentLinkAction(id: string): Promise<Result<{ messag
   const b = await getBooking(db, uuid.parse(id));
   if (!b) return { ok: false, message: "This booking could not be found." };
   if (!["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(b.status) || b.totalPaise <= b.amountPaidPaise) return { ok: false, message: "Nothing is due on this booking." };
-  const kind = b.status === "APPROVED" ? "approved" : b.status === "PENCIL" ? "expiring" : "balance_due";
+  // Online payments off (Settings > Website): the approval email carries the bank details instead of a link.
+  const [s] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
+  const kind = b.status === "APPROVED" ? (s.online ? "approved" : "approved_offline") : b.status === "PENCIL" ? "expiring" : "balance_due";
+  const what = s.online ? "payment link" : "payment details";
   await sendBookingEmail(db, b.id, kind, { force: true, once: `link-${Date.now()}` });
-  await log("emailed", b.id, `Sent the payment link for ${b.bookingNo} to ${b.email}`);
+  await log("emailed", b.id, `Sent the ${what} for ${b.bookingNo} to ${b.email}`);
   refresh();
-  return { ok: true, message: `Payment link sent to ${b.email}. See "Emails" below for whether it went out.` };
+  return { ok: true, message: `The ${what} went to ${b.email}. See "Emails" below for whether it went out.` };
 }
 
 const paymentSchema = z.object({

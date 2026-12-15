@@ -50,6 +50,9 @@ export async function openOrder(db: DB, paymentId: string, bookingNo: string): P
   return { orderId: order.id, amountPaise: p.amountPaise, keyId: gw.keyId!, simulated: gw.mode === "simulated" };
 }
 
+/** What the visitor is told when online payments are switched off. */
+export const OFFLINE_ONLY = "Online payment isn't available. Please pay by bank transfer, UPI or cheque using the details on your booking page, or call us.";
+
 /**
  * The visitor pays what's left (a pencil's balance, an approved booking's advance or all of it, an
  * advance-paid booking's balance). Approved bookings may pay the smallest advance or more.
@@ -57,10 +60,12 @@ export async function openOrder(db: DB, paymentId: string, bookingNo: string): P
 export async function openBalanceOrder(db: DB, code: string, askedPaise: number | null): Promise<OpenOrder & { purpose: string }> {
   const [b] = await db.select().from(venueBookings).where(eq(venueBookings.code, code));
   if (!b) throw new UserFacingError("That booking could not be found.");
+  const [s] = await db.select({ minPct: settings.venueDepositMinPct, online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
+  // Online payments switched off (Settings > Website): no new online payment starts anywhere.
+  if (!s.online) throw new UserFacingError(OFFLINE_ONLY);
   if (!["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(b.status)) throw new UserFacingError(b.status === "REQUESTED" ? "Your request is waiting for approval. We'll email you the payment link." : "Nothing is due on this booking.");
   const due = b.totalPaise - b.amountPaidPaise;
   if (due <= 0) throw new UserFacingError("Nothing is due on this booking.");
-  const [s] = await db.select({ minPct: settings.venueDepositMinPct }).from(settings).where(eq(settings.id, 1));
   let amount = due;
   let purpose = "BALANCE";
   if (b.status === "APPROVED" && askedPaise != null && askedPaise < due) {

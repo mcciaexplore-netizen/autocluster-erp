@@ -125,6 +125,8 @@ export async function getVenueSettings() {
   return {
     canEdit: can(me, "venues.settings"),
     payments: onlinePaymentsMode(),
+    /** Settings > Website: online payments switched on for the website. */
+    onlinePaymentsOn: s.venueOnlinePayments,
     emails: { team: s.venueTeamEmail ?? "", templates: venueTemplates(s.venueEmails) },
     rules: {
       venuePaymentMode: s.venuePaymentMode as "AT_BOOKING" | "AFTER_APPROVAL",
@@ -143,3 +145,31 @@ export async function getVenueSettings() {
   };
 }
 export type VenueSettings = Awaited<ReturnType<typeof getVenueSettings>>;
+
+/**
+ * Settings > Website, "Hall booking payments": the online payments switch, the request hold and the
+ * bank details. Anyone who sees Settings > Website sees it; people who may change the booking rules
+ * (venues.settings) can change it.
+ */
+export async function getVenuePaymentSettings() {
+  await connection();
+  const me = await need(["crm.routing.view"]);
+  const [s] = await db.select().from(settings).where(eq(settings.id, 1));
+  return {
+    canEdit: can(me, "venues.settings"),
+    razorpay: onlinePaymentsMode(),
+    paymentMode: s.venuePaymentMode as "AT_BOOKING" | "AFTER_APPROVAL",
+    approvalPayDays: s.venueApprovalPayDays,
+    values: {
+      venueOnlinePayments: s.venueOnlinePayments,
+      venueRequestHoldDays: s.venueRequestHoldDays,
+      venueBankAccountName: s.venueBankAccountName ?? "",
+      venueBankName: s.venueBankName ?? "",
+      venueBankBranch: s.venueBankBranch ?? "",
+      venueBankAccountNo: s.venueBankAccountNo ?? "",
+      venueBankIfsc: s.venueBankIfsc ?? "",
+      venueUpiId: s.venueUpiId ?? "",
+    },
+  };
+}
+export type VenuePaymentSettings = Awaited<ReturnType<typeof getVenuePaymentSettings>>;

@@ -15,6 +15,13 @@ import type { DemoCompany } from "./demo-company";
 
 export async function loadVenueDemo(db: DB | Tx, company: DemoCompany, today = todayInIndia()) {
   await ensureVenueHalls(db, company === "acdri" ? "Rate card 1 Dec 2026 – 31 Mar 2027" : "Sample rates");
+  // The demo pays online (a simulated Razorpay without keys), so its bookings show every flow. Sample
+  // bank details are filled in, so switching online payments off (Settings > Website) shows the
+  // request-and-bank-transfer flow straight away. A real copy starts with online payments off.
+  await db
+    .update(settings)
+    .set({ venueOnlinePayments: true, venueRequestHoldDays: 3, venueBankAccountName: "Sample Account (demo)", venueBankName: "Sample Bank", venueBankBranch: "Chinchwad, Pune", venueBankAccountNo: "000123456789", venueBankIfsc: "SMPL0000123", venueUpiId: "sample-venues@upi" })
+    .where(eq(settings.id, 1));
   const halls = new Map((await db.select({ id: venueHalls.id, slug: venueHalls.slug }).from(venueHalls)).map((h) => [h.slug, h.id]));
   const nextSat = addDaysTo(today, ((6 - weekday(today) + 7) % 7) + 7);
   // On a Wednesday that Saturday is the blocked day (today + 10): use the one after.

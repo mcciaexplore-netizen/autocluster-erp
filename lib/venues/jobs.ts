@@ -1,6 +1,7 @@
 /**
  * Venue jobs. Every 15 minutes: paying windows that ran out, pencils and approvals that lapsed
- * unpaid (dates freed, anything paid refunded), and "hold expiring soon" emails. Daily: event and
+ * unpaid (dates freed, anything paid refunded), requests whose hold ended before anyone approved
+ * them (online payments off), and "hold expiring soon" emails. Daily: event and
  * balance-due reminders. Each step claims its rows, so a job running twice does nothing twice.
  */
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -15,7 +16,7 @@ import { notifyBooking } from "./notify";
 
 export async function venueEvery15Minutes(db: DB, now: Date) {
   const [s] = await db.select().from(settings).where(eq(settings.id, 1));
-  const out = { paymentsTimedOut: 0, pencilsExpired: 0, approvalsLapsed: 0, expiringSent: 0, refundsSent: 0 };
+  const out = { paymentsTimedOut: 0, pencilsExpired: 0, approvalsLapsed: 0, requestsLapsed: 0, expiringSent: 0, refundsSent: 0 };
 
   // 1. Paying windows that ran out: the visitor didn't finish paying, so the dates are free again.
   const paying = await db.select({ id: venueBookings.id }).from(venueBookings).where(and(eq(venueBookings.status, "PAYING"), lte(venueBookings.holdExpiresAt, now)));
@@ -43,6 +44,12 @@ export async function venueEvery15Minutes(db: DB, now: Date) {
     if (await lapse(db, id, "APPROVED", now, "Not paid by the pay-by date after approval; the dates are free again")) out.approvalsLapsed++;
   }
 
+  // 3b. Requests holding dates (made with online payments off) that nobody approved in time.
+  const requests = await db.select({ id: venueBookings.id }).from(venueBookings).where(and(eq(venueBookings.status, "REQUESTED"), lte(venueBookings.pencilExpiresAt, now)));
+  for (const { id } of requests) {
+    if (await lapse(db, id, "REQUESTED", now, "The request wasn't approved before its hold ended; the dates are free again")) out.requestsLapsed++;
+  }
+
   // 4. "Hold expiring soon", once per hold.
   if (s.venuePencilRemindHours > 0) {
     const soon = new Date(now.getTime() + s.venuePencilRemindHours * 3600_000);
@@ -61,8 +68,8 @@ export async function venueEvery15Minutes(db: DB, now: Date) {
   return out;
 }
 
-/** A pencil or approval that lapsed: expired, dates freed, whatever was paid refunded in full. */
-async function lapse(db: DB, id: string, from: "PENCIL" | "APPROVED", now: Date, message: string) {
+/** A pencil, request or approval that lapsed: expired, dates freed, whatever was paid refunded in full. */
+async function lapse(db: DB, id: string, from: "PENCIL" | "APPROVED" | "REQUESTED", now: Date, message: string) {
   const b = await db.transaction(async (tx) => {
     const [b] = await tx
       .update(venueBookings)
@@ -79,7 +86,7 @@ async function lapse(db: DB, id: string, from: "PENCIL" | "APPROVED", now: Date,
     return b;
   });
   if (!b) return false;
-  await notifyBooking(db, id, "expired");
+  await notifyBooking(db, id, from === "REQUESTED" ? "request_expired" : "expired");
   return true;
 }
 

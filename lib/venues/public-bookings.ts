@@ -8,19 +8,29 @@ import { settings, venueBookings, venueHalls, venuePayments, venueRefunds } from
 import { UserFacingError } from "@/db/quote-writer";
 import { addEvent, checkRange, createWebsiteBooking, freeDays } from "@/db/venue-booking-writer";
 import { confirmOnlinePayment, openBalanceOrder, openOrder, simulatedPaymentId, type ConfirmResult } from "@/db/venue-payment-writer";
-import { BOOKING_STATUS, depositLimits, type BookingStatus, type WebsiteBookingInput } from "./booking-rules";
+import { AWAITING_PAYMENT, bankDetailsOf, BOOKING_STATUS, depositLimits, venueFlow, type BookingStatus, type WebsiteBookingInput } from "./booking-rules";
 import { gateway, simulatedSignature } from "./razorpay";
 import { slabText } from "./rules";
 import { bookingPdf, hasConfirmation } from "./booking-pdf";
 
 const CODE = /^[A-Z0-9]{6,20}$/;
 
-/** The rules the website shows next to the form (and uses to pick the right flow). */
+/**
+ * The rules the website shows next to the form (and uses to pick the right flow). With online
+ * payments off (Settings > Website) the website shows "Request booking": paymentMode is
+ * "after-approval", onlinePayments "off", and offlinePayment true (newer field; older websites
+ * ignore it and the ERP makes every booking a request anyway).
+ */
 export async function publicBookingRules(db: DB) {
   const [s] = await db.select().from(settings).where(eq(settings.id, 1));
   const gw = gateway();
+  const flow = venueFlow(s);
   return {
-    paymentMode: s.venuePaymentMode === "AFTER_APPROVAL" ? "after-approval" : "at-booking",
+    paymentMode: flow === "AT_BOOKING" ? "at-booking" : "after-approval",
+    /** Online payments are switched off: requests only, paid by bank transfer, UPI or cheque after approval. */
+    offlinePayment: flow === "OFFLINE",
+    /** How long a request holds its dates while online payments are off. */
+    requestHoldDays: s.venueRequestHoldDays,
     pencilHoldHours: s.venuePencilHoldHours,
     checkoutHoldMinutes: s.venueCheckoutHoldMinutes,
     depositMinPct: s.venueDepositMinPct,
@@ -29,8 +39,8 @@ export async function publicBookingRules(db: DB) {
     refundSlabs: s.venueRefundSlabs,
     refundText: slabText(s.venueRefundSlabs),
     terms: s.venueTerms,
-    onlinePayments: gw.mode === "off" ? "off" : gw.mode,
-    razorpayKeyId: gw.keyId,
+    onlinePayments: gw.mode === "off" || flow === "OFFLINE" ? "off" : gw.mode,
+    razorpayKeyId: flow === "OFFLINE" ? null : gw.keyId,
   };
 }
 
@@ -40,6 +50,9 @@ export async function publicRangeCheck(db: DB, slug: string, start: string | nul
   if (!hall) return { ok: false as const, status: 404, error: "That hall isn't available for booking." };
   if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { ok: false as const, status: 400, error: "Give the dates as start=YYYY-MM-DD and end=YYYY-MM-DD." };
   const r = await checkRange(db, hall, { eventStart: start, eventEnd: end, tierHours }, now);
+  // Pencilled dates can only be taken by paying in full online: with online payments off they're simply taken.
+  const [s] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
+  if (!s.online) r.conflicts = r.conflicts.map((c) => ({ ...c, pencilled: false }));
   const blocking = r.conflicts.filter((c) => !c.pencilled);
   return {
     ok: true as const,
@@ -102,18 +115,22 @@ export async function publicBooking(db: DB, code: string) {
   const row = await byCode(db, code);
   if (!row) return null;
   const { b, hall } = row;
-  const [s] = await db.select({ minPct: settings.venueDepositMinPct }).from(settings).where(eq(settings.id, 1));
+  const [s] = await db.select().from(settings).where(eq(settings.id, 1));
+  const offline = !s.venueOnlinePayments;
   const payments = await db.select().from(venuePayments).where(and(eq(venuePayments.bookingId, b.id), eq(venuePayments.status, "PAID"))).orderBy(asc(venuePayments.paidAt));
   const refunds = await db.select().from(venueRefunds).where(eq(venueRefunds.bookingId, b.id)).orderBy(asc(venueRefunds.createdAt));
   const status = b.status as BookingStatus;
   const due = Math.max(b.totalPaise - b.amountPaidPaise, 0);
-  const canPay = ["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(status) && due > 0 && gateway().mode !== "off";
+  const owes = (AWAITING_PAYMENT as string[]).includes(status) && due > 0;
+  const canPay = owes && !offline && gateway().mode !== "off";
+  /** Online payments off: an approved (or part-paid) booking's own page shows where to pay instead of a pay button. */
+  const payOffline = owes && offline;
   return {
     bookingNo: b.bookingNo,
     code: b.code,
     status,
     statusLabel: BOOKING_STATUS[status].label,
-    statusHelp: BOOKING_STATUS[status].help,
+    statusHelp: offline && status === "APPROVED" ? "Approved. Please pay by bank transfer, UPI or cheque to confirm it; the bank details are below and in your approval email." : offline && status === "REQUESTED" ? "Waiting for approval. We hold your dates while we check your request." : BOOKING_STATUS[status].help,
     hall: { slug: hall.slug, name: hall.name },
     eventStart: b.eventStart,
     eventEnd: b.eventEnd,
@@ -133,17 +150,23 @@ export async function publicBooking(db: DB, code: string) {
     totalPaise: b.totalPaise,
     paidPaise: b.amountPaidPaise,
     duePaise: due,
-    holdUntil: (status === "PENCIL" ? b.pencilExpiresAt : status === "PAYING" ? b.holdExpiresAt : status === "APPROVED" || status === "ADVANCE_PAID" ? b.payByAt : null)?.toISOString() ?? null,
+    holdUntil: (status === "PENCIL" || status === "REQUESTED" ? b.pencilExpiresAt : status === "PAYING" ? b.holdExpiresAt : status === "APPROVED" || status === "ADVANCE_PAID" ? b.payByAt : null)?.toISOString() ?? null,
     declinedReason: status === "DECLINED" ? b.declinedReason : null,
     cancelledAt: b.cancelledAt?.toISOString() ?? null,
     refundDuePaise: b.refundDuePaise,
     payments: payments.map((p) => ({ paidAt: (p.paidAt ?? p.createdAt).toISOString(), amountPaise: p.amountPaise, how: p.method === "ONLINE" ? "Online" : "Recorded by our team" })),
     refunds: refunds.map((r) => ({ amountPaise: r.amountPaise, status: r.status === "DONE" ? "done" : r.status === "FAILED" ? "in progress" : "in progress", doneAt: r.doneAt?.toISOString() ?? null })),
     canPay,
+    /** Pay by bank transfer, UPI or cheque (online payments are off). Newer field: older websites show statusHelp. */
+    payOffline,
+    /** Where to pay, only on an approved or part-paid booking's own page while online payments are off. Null otherwise, or when none are set. */
+    bankDetails: payOffline ? bankDetailsOf(s) : null,
+    /** What to quote with the payment. */
+    paymentReference: payOffline ? b.bookingNo : null,
     /** The visitor can download the booking confirmation (once it's paid: an advance or in full). */
     hasConfirmation: hasConfirmation(status),
     /** Approved bookings may pay the smallest advance (or more) instead of everything. */
-    minPaymentPaise: status === "APPROVED" ? Math.min(depositLimits(b.totalPaise, s.minPct).min, due) : due,
+    minPaymentPaise: status === "APPROVED" ? Math.min(depositLimits(b.totalPaise, s.venueDepositMinPct).min, due) : due,
   };
 }
 

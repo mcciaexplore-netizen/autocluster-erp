@@ -203,3 +203,70 @@ export function hourlyTimes(tiers: VenueTier[], tierHours: number | null | undef
   if (startTime < openFrom || endMin > 24 * 60 || endTime > openTo) throw new QuoteError(`Start between ${openFrom} and ${openTo}, so the booking ends by ${openTo}.`);
   return { startTime, endTime };
 }
+
+// ---- Online payments on or off (Settings > Website) -----------------------------------------------------
+
+/**
+ * How a website booking works now. Online payments off (the default until Razorpay is ready):
+ * every booking is a request holding its dates for a few days; staff approve it and record the
+ * payment received by bank transfer, UPI or cheque. On: as set in Settings > Venues.
+ */
+export type VenueFlow = "AT_BOOKING" | "AFTER_APPROVAL" | "OFFLINE";
+export function venueFlow(s: { venueOnlinePayments: boolean; venuePaymentMode: string }): VenueFlow {
+  if (!s.venueOnlinePayments) return "OFFLINE";
+  return s.venuePaymentMode === "AFTER_APPROVAL" ? "AFTER_APPROVAL" : "AT_BOOKING";
+}
+
+/** When a request made with online payments off lapses unless approved: the hold days, but before its first day. */
+export function requestHoldUntil(now: Date, holdDays: number, blockedStart: string): Date {
+  const firstDay = Date.parse(`${blockedStart}T00:00:00+05:30`);
+  const want = now.getTime() + holdDays * 86400_000;
+  // A request for today or tomorrow still gets at least 6 hours, so staff can see it.
+  return new Date(Math.max(Math.min(want, firstDay), Math.min(want, now.getTime() + 6 * 3600_000)));
+}
+
+/**
+ * An approved booking's pay-by time: the pay days after approval, but not after its first day starts.
+ * If that leaves less than an hour (the event is today or in a few minutes), the end of the first day.
+ * Null when the first day is already over (too late to approve).
+ */
+export function approvalPayBy(now: Date, payDays: number, blockedStart: string): Date | null {
+  const firstDay = Date.parse(`${blockedStart}T00:00:00+05:30`);
+  const endOfFirstDay = Date.parse(`${blockedStart}T23:59:59+05:30`);
+  const at = Math.min(now.getTime() + payDays * 86400_000, firstDay);
+  if (at >= now.getTime() + 3600_000) return new Date(at);
+  return endOfFirstDay > now.getTime() ? new Date(endOfFirstDay) : null;
+}
+
+export interface BankDetails {
+  accountName: string | null;
+  bankName: string | null;
+  branch: string | null;
+  accountNumber: string | null;
+  ifsc: string | null;
+  upiId: string | null;
+}
+
+/** The bank details visitors pay into (Settings > Website), or null when none are filled in. */
+export function bankDetailsOf(s: { venueBankAccountName: string | null; venueBankName: string | null; venueBankBranch: string | null; venueBankAccountNo: string | null; venueBankIfsc: string | null; venueUpiId: string | null }): BankDetails | null {
+  const t = (v: string | null) => v?.trim() || null;
+  const d: BankDetails = { accountName: t(s.venueBankAccountName), bankName: t(s.venueBankName), branch: t(s.venueBankBranch), accountNumber: t(s.venueBankAccountNo), ifsc: t(s.venueBankIfsc), upiId: t(s.venueUpiId) };
+  return Object.values(d).some(Boolean) ? d : null;
+}
+
+/** The bank details as lines for an email. */
+export function bankDetailsText(d: BankDetails | null): string {
+  if (!d) return "Please call us for the bank details.";
+  const rows: [string, string | null][] = [
+    ["Account name", d.accountName],
+    ["Bank", d.bankName],
+    ["Branch", d.branch],
+    ["Account number", d.accountNumber],
+    ["IFSC", d.ifsc],
+    ["UPI ID", d.upiId],
+  ];
+  return rows
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n");
+}

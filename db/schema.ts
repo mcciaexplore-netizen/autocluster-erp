@@ -381,6 +381,19 @@ export const settings = pgTable("settings", {
   venueTeamEmail: text("venue_team_email"),
   /** Visitor email templates by kind ({ on, subject, body }); missing kinds use the defaults in lib/venues/emails.ts. */
   venueEmails: jsonb("venue_emails").$type<Record<string, { on: boolean; subject: string; body: string }>>().notNull().default(sql`'{}'::jsonb`),
+  /**
+   * Settings > Website: online payments for hall bookings. Off: every website booking is a request
+   * (dates held for venueRequestHoldDays), staff approve it and record the payment received; the
+   * visitor sees the bank details below. On: as before, driven by venuePaymentMode.
+   */
+  venueOnlinePayments: boolean("venue_online_payments").notNull().default(false),
+  venueRequestHoldDays: integer("venue_request_hold_days").notNull().default(3),
+  venueBankAccountName: text("venue_bank_account_name"),
+  venueBankName: text("venue_bank_name"),
+  venueBankBranch: text("venue_bank_branch"),
+  venueBankAccountNo: text("venue_bank_account_no"),
+  venueBankIfsc: text("venue_bank_ifsc"),
+  venueUpiId: text("venue_upi_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`)
@@ -1664,7 +1677,7 @@ export const venueBookings = pgTable(
     amountPaidPaise: bigint("amount_paid_paise", { mode: "number" }).notNull().default(0),
     /** While paying online: dates held until then. */
     holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
-    /** Pencil: lapses then unless paid (pay later: hold time; deposit paid: balance due date). */
+    /** Pencil: lapses then unless paid (pay later: hold time; deposit paid: balance due date). Request: lapses then unless approved. */
     pencilExpiresAt: timestamp("pencil_expires_at", { withTimezone: true }),
     /** Approved, or advance paid: pay by then. */
     payByAt: timestamp("pay_by_at", { withTimezone: true }),

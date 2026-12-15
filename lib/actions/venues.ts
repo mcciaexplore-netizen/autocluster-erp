@@ -10,7 +10,7 @@ import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
-import { slabText, venueSettingsSchema, type DayControlInput, type HallInput, type VenueSettingsInput } from "@/lib/venues/rules";
+import { slabText, venuePaymentsSchema, venueSettingsSchema, type DayControlInput, type HallInput, type VenuePaymentsInput, type VenueSettingsInput } from "@/lib/venues/rules";
 import { z } from "zod";
 import { VENUE_EMAIL_DEFAULTS, VENUE_EMAIL_KINDS, type VenueEmailKind, type VenueEmailTemplate } from "@/lib/venues/emails";
 
@@ -74,6 +74,40 @@ export async function saveVenueSettingsAction(input: VenueSettingsInput): Promis
     entityType: "settings",
     entityId: null,
   });
+  revalidatePath("/settings/venues");
+  return { ok: true };
+}
+
+/** Settings > Website: switches online payments for hall bookings on or off, the request hold and the bank details (venues.settings). */
+export async function saveVenuePaymentsAction(input: VenuePaymentsInput): Promise<Result> {
+  const g = await allow("venues.settings");
+  if (!g.ok) return g;
+  const parsed = venuePaymentsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Some details need a second look." };
+  const v = parsed.data;
+  const [before] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
+  await db
+    .update(settings)
+    .set({
+      venueOnlinePayments: v.venueOnlinePayments,
+      venueRequestHoldDays: v.venueRequestHoldDays,
+      venueBankAccountName: v.venueBankAccountName || null,
+      venueBankName: v.venueBankName || null,
+      venueBankBranch: v.venueBankBranch || null,
+      venueBankAccountNo: v.venueBankAccountNo.replace(/\s+/g, "") || null,
+      venueBankIfsc: v.venueBankIfsc || null,
+      venueUpiId: v.venueUpiId || null,
+    })
+    .where(eq(settings.id, 1));
+  const switched = before && before.online !== v.venueOnlinePayments ? `Switched online payments for hall bookings ${v.venueOnlinePayments ? "on" : "off"}. ` : "";
+  await logActivity({
+    area: "Settings",
+    action: "changed",
+    summary: `${switched}Hall booking payments: online payments ${v.venueOnlinePayments ? "on" : "off"}, requests held ${v.venueRequestHoldDays} day${v.venueRequestHoldDays === 1 ? "" : "s"}, bank details ${v.venueBankAccountNo || v.venueUpiId ? "set" : "not set"}`,
+    entityType: "settings",
+    entityId: null,
+  });
+  revalidatePath("/settings/website");
   revalidatePath("/settings/venues");
   return { ok: true };
 }

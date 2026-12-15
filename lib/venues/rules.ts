@@ -211,3 +211,19 @@ export type VenueSettingsInput = z.input<typeof venueSettingsSchema>;
 
 /** Rupees to show in a form box, from paise ("" when empty). */
 export const rupeesText = (p: number | null | undefined) => (p == null ? "" : (p / 100).toFixed(p % 100 ? 2 : 0));
+
+/** Settings > Website: online payments for hall bookings, the request hold, and the bank details visitors pay into. */
+const optText = (max: number) => z.string().trim().max(max);
+export const venuePaymentsSchema = z.object({
+  venueOnlinePayments: z.boolean(),
+  venueRequestHoldDays: z.number().int().min(1, "Hold requests for at least 1 day.").max(30, "Please keep the hold within 30 days."),
+  venueBankAccountName: optText(120),
+  venueBankName: optText(120),
+  venueBankBranch: optText(120),
+  venueBankAccountNo: optText(30).regex(/^[0-9 ]*$/, "The account number has only digits."),
+  venueBankIfsc: optText(11)
+    .toUpperCase()
+    .regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "The IFSC is 11 characters, like SBIN0001234."),
+  venueUpiId: optText(80).regex(/^([A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,})?$/, "The UPI ID looks like name@bank."),
+});
+export type VenuePaymentsInput = z.input<typeof venuePaymentsSchema>;

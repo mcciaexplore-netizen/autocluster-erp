@@ -16,7 +16,7 @@ import { normalizeMobile } from "@/lib/crm/contact";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { refundPct } from "@/lib/venues/rules";
-import { BOOKING_STATUS, blockedRange, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, staffBookingSchema, type BookingStatus, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
+import { approvalPayBy, BOOKING_STATUS, blockedRange, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, requestHoldUntil, staffBookingSchema, venueFlow, type BookingStatus, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
 import { notifyBooking, type NotifyExtra } from "@/lib/venues/notify";
 import type { VenueEmailKind } from "@/lib/venues/emails";
 
@@ -134,13 +134,16 @@ export interface PaymentToOpen {
  * A booking from the website. At-booking mode (the website's flow): pay later (pencil, held for the
  * pencil hold time), pay part now or pay in full (dates held for the paying window while the visitor
  * pays; full payment may take over another visitor's pencil when it succeeds). After-approval mode:
- * every booking is a request; its dates show as tentative until an Admin decides.
+ * every booking is a request; its dates show as tentative until an Admin decides. Online payments
+ * off (Settings > Website): every booking is a request too, held for the request hold days (it
+ * lapses unless approved by then); it's paid offline after approval.
  */
 export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, now: Date): Promise<{ booking: Booking; payment: PaymentToOpen | null }> {
   const rules = await venueRules(db);
   const [hall] = await db.select().from(venueHalls).where(and(eq(venueHalls.slug, input.hallSlug), eq(venueHalls.isActive, true), eq(venueHalls.showOnWebsite, true)));
   if (!hall) throw new UserFacingError("That hall isn't available for booking.");
-  const approval = rules.venuePaymentMode === "AFTER_APPROVAL";
+  const flow = venueFlow(rules);
+  const approval = flow !== "AT_BOOKING";
   const choice = approval ? "REQUEST" : input.paymentChoice === "later" ? "LATER" : input.paymentChoice === "part" ? "PART" : "FULL";
   if ((choice === "LATER" || choice === "PART") && !hall.pencilAllowed) throw new UserFacingError(`Holding dates (pencil booking) isn't available for the ${hall.name}. Please pay in full.`);
 
@@ -176,7 +179,8 @@ export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, n
         contactName: input.contact.name,
         email: input.contact.email.toLowerCase(),
         phone: input.contact.phone,
-        pencilExpiresAt: status === "PENCIL" ? new Date(now.getTime() + rules.venuePencilHoldHours * 3600_000) : null,
+        pencilExpiresAt:
+          status === "PENCIL" ? new Date(now.getTime() + rules.venuePencilHoldHours * 3600_000) : status === "REQUESTED" && flow === "OFFLINE" ? requestHoldUntil(now, rules.venueRequestHoldDays, draft.values.blockedStart) : null,
         holdExpiresAt: status === "PAYING" ? new Date(now.getTime() + rules.venueCheckoutHoldMinutes * 60_000) : null,
         createdBy: "Website",
       })
@@ -199,7 +203,7 @@ export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, n
       const [p] = await tx.insert(venuePayments).values({ bookingId: b.id, purpose: choice === "PART" ? "DEPOSIT" : "FULL", method: "ONLINE", status: "CREATED", amountPaise }).returning({ id: venuePayments.id });
       payment = { paymentId: p.id, amountPaise, purpose: choice === "PART" ? "DEPOSIT" : "FULL" };
     }
-    const what = { LATER: "pay later (pencil)", PART: "deposit now", FULL: "pay in full", REQUEST: "request (waiting for approval)" }[choice];
+    const what = { LATER: "pay later (pencil)", PART: "deposit now", FULL: "pay in full", REQUEST: b.pencilExpiresAt ? `request (waiting for approval; dates held until ${formatDate(b.pencilExpiresAt)})` : "request (waiting for approval)" }[choice];
     await addEvent(tx, b.id, "CREATED", `Created via website: ${hall.name}, ${datesText(b)}; ${what}`, "Website");
     return { booking: b, payment };
   });
@@ -338,20 +342,24 @@ async function refuseIfRecordedPayment(tx: Tx, id: string, by: Actor, what: stri
   if (p) throw new UserFacingError(`You recorded a payment on this booking, so someone else has to ${what} it.`);
 }
 
-/** Approval mode: approve a request. The visitor gets the payment link and has the set days to pay. */
+/**
+ * Approve a request. The visitor gets the payment link (online payments on) or the bank details and
+ * the amount (off), and has the set days to pay (not past the first day).
+ */
 export async function approveBooking(db: DB, id: string, by: Actor, now: Date) {
   const rules = await venueRules(db);
   const b = await db.transaction(async (tx) => {
     const b = await lockBooking(tx, id);
     if (b.status !== "REQUESTED") throw new UserFacingError(`Only requests can be approved; this booking is ${BOOKING_STATUS[b.status as BookingStatus].label.toLowerCase()}.`);
     await refuseIfRecordedPayment(tx, id, by, "approve");
-    const payByAt = new Date(Math.min(now.getTime() + rules.venueApprovalPayDays * 86400_000, Date.parse(`${b.blockedStart}T00:00:00+05:30`)));
-    const [row] = await tx.update(venueBookings).set({ status: "APPROVED", payByAt, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
+    const payByAt = approvalPayBy(now, rules.venueApprovalPayDays, b.blockedStart);
+    if (!payByAt) throw new UserFacingError("The first booked day has already passed, so this request can't be approved. Decline it instead.");
+    const [row] = await tx.update(venueBookings).set({ status: "APPROVED", payByAt, pencilExpiresAt: null, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
     await addEvent(tx, id, "APPROVED", `Approved by ${by.name}; to be paid by ${formatDate(payByAt)}`, by.name);
     return row;
   });
-  // The payment link is the point of approving: always sent.
-  await notifyBooking(db, b.id, "approved", { force: true });
+  // The payment link (or, with online payments off, the bank details) is the point of approving: always sent.
+  await notifyBooking(db, b.id, rules.venueOnlinePayments ? "approved" : "approved_offline", { force: true });
   return b;
 }
 
@@ -372,17 +380,17 @@ export async function declineBooking(db: DB, id: string, reason: string, by: Act
   return b;
 }
 
-/** Gives a pencil (or an approved booking) more time. */
+/** Gives a pencil, a request on hold, or an approved booking more time. */
 export async function extendHold(db: DB, id: string, until: string, by: Actor, now: Date) {
   return db.transaction(async (tx) => {
     const b = await lockBooking(tx, id);
-    if (b.status !== "PENCIL" && b.status !== "APPROVED") throw new UserFacingError("Only a pencil or an approved booking has a hold to extend.");
+    if (b.status !== "PENCIL" && b.status !== "APPROVED" && !(b.status === "REQUESTED" && b.pencilExpiresAt)) throw new UserFacingError("Only a pencil, a request on hold or an approved booking has a hold to extend.");
     if (until < todayInIndia(now)) throw new UserFacingError("Pick today or a later date.");
     if (until >= b.blockedStart) throw new UserFacingError("The hold must end before the first booked day.");
     const at = new Date(`${until}T23:59:59+05:30`);
     const [row] = await tx
       .update(venueBookings)
-      .set(b.status === "PENCIL" ? { pencilExpiresAt: at, expiringSentAt: null, updatedAt: now } : { payByAt: at, updatedAt: now })
+      .set(b.status === "PENCIL" || b.status === "REQUESTED" ? { pencilExpiresAt: at, expiringSentAt: null, updatedAt: now } : { payByAt: at, updatedAt: now })
       .where(eq(venueBookings.id, id))
       .returning();
     await addEvent(tx, id, "HOLD", `Hold extended by ${by.name} until ${formatDate(until)}`, by.name);
