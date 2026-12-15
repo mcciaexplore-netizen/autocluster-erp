@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CalendarClock, CalendarDays, Globe, Handshake, Hourglass, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import { TodaysActivities } from "@/components/crm/todays-activities";
+import { SetupChecklist } from "@/components/home/setup-checklist";
 import { getCrmHomeStats, getCrmPickers, getTodaysActivities, getTodayView } from "@/lib/crm-data";
 import { AlertTriangle, ArrowRight, Clock, FileClock, FilePlus2, FileText, IndianRupee, Receipt, UserPlus, Users, Wallet } from "lucide-react";
 import { StatusChip } from "@/components/common/badges";
@@ -59,6 +60,13 @@ async function HomeBody() {
         <h1 className="font-title text-3xl text-primary md:text-4xl">Welcome</h1>
         <p className="mt-1.5 text-muted-foreground">What would you like to do today?</p>
       </div>
+
+      {/* Admins: what this copy still needs (hidden once everything is done). Its own Suspense, so it never holds up the rest. */}
+      {c("settings.edit") ? (
+        <Suspense fallback={null}>
+          <SetupChecklist />
+        </Suspense>
+      ) : null}
 
       {/* Phones: operators go straight to their jobs. */}
       {c("planning.operate") ? (
