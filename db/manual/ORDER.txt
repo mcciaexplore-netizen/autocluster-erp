@@ -1,10 +1,10 @@
 # Hand-picked SQL that brings a database from main's schema to erp-modules' schema, in this order.
 # One file name per line. scripts/db-manual-proof.sh reads this list; keep it in step with the folder.
 #
-# Proven on 2026-12-11 (local only): main's db/schema.ts pushed into an empty local database, these 16 files
+# Proven on 2026-12-11 (local only): main's db/schema.ts pushed into an empty local database, these files
 # applied in this order, then compared with erp-modules' schemas (db/schema.ts, db/schema-payadv.ts,
 # db/schema-approvals.ts and lib/hrstudio/database/schema.sql). Columns, types, defaults, constraints, indexes,
-# enum values and row-level security were identical (2,446 lines each).
+# enum values and row-level security were identical (re-checked with every new file).
 #
 # Order matters: phase3b needs phase3; shared-lists adds columns to Payment Desk's pa_* tables; the approvals
 # files need shared-lists' branches; lab-departments (today's) goes last.
@@ -28,3 +28,4 @@
 2026-12-meals.sql
 2026-12-approvals-lists.sql
 2026-12-lab-departments.sql
+2026-12-online-payments.sql

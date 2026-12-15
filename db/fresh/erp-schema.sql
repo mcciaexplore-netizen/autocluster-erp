@@ -944,6 +944,14 @@ If you have any questions, please reply to this email or call us.
 	"venue_booking_prefix" text DEFAULT 'VB' NOT NULL,
 	"venue_team_email" text,
 	"venue_emails" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"venue_online_payments" boolean DEFAULT false NOT NULL,
+	"venue_request_hold_days" integer DEFAULT 3 NOT NULL,
+	"venue_bank_account_name" text,
+	"venue_bank_name" text,
+	"venue_bank_branch" text,
+	"venue_bank_account_no" text,
+	"venue_bank_ifsc" text,
+	"venue_upi_id" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 

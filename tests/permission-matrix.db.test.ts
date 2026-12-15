@@ -81,7 +81,7 @@ const NEEDS: Record<string, Need[]> = {
   // Settings > Website
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
   // Venues
-  saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"),
+  saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"), saveVenuePaymentsAction: p("venues.settings"),
   saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"),
   // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
   loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
@@ -140,6 +140,9 @@ const EXEMPT: Record<string, string> = {
 const ROUTE_NEEDS: Record<string, Need[]> = {
   "billing-export:POST": p("orders.billing"),
   "activity/export:GET": p("users.manage"),
+  // Settings > Users > Import from Excel (the onboarding workbook).
+  "settings/onboarding-template:GET": p("users.manage"),
+  "settings/onboarding-import:POST": p("users.manage"),
   "crm/import-template:GET": p("crm.import"),
   "crm/export:GET": p("crm.view"),
   "planning/insights:GET": p("insights.planning"),
@@ -178,6 +181,8 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/v1/ping:GET": "website API: signed requests only",
   "public/v1/gst/[gstin]:GET": "website API: signed requests only",
   "public/v1/uploads/sign:POST": "website API: signed requests only",
+  "public/v1/uploads:POST": "website API: signed requests only (tested in website-uploads.db.test.ts)",
+  "public/v1/uploads/parts:POST": "website API: signed requests only (tested in website-uploads.db.test.ts)",
   "public/v1/halls:GET": "website API: signed requests only (tested in venues.db.test.ts)",
   "public/v1/halls/[slug]/availability:GET": "website API: signed requests only (tested in venues.db.test.ts)",
   "public/v1/enquiries:POST": "website API: signed requests only (tested in website-enquiries.db.test.ts)",
