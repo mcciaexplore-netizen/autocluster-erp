@@ -62,6 +62,9 @@ ENV NODE_ENV=production \
 # Amazon RDS certificates: the app checks the database's certificate in full, and Amazon's RDS certificate authority
 # isn't in Node's built-in list, so add Amazon's published bundle (public certificates, no secrets).
 ADD --chmod=644 ${RDS_CA_URL} /etc/ssl/certs/rds-global-bundle.pem
+# Node reads the system's TLS settings (/etc/ssl/openssl.cnf) every time it starts, so the app's user must be able
+# to read them (the GitHub Actions build left them unreadable to a non-root user).
+RUN chmod 755 /etc/ssl /etc/ssl/certs && chmod 644 /etc/ssl/openssl.cnf /etc/ssl/certs/rds-global-bundle.pem
 
 # A normal user, not root.
 RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs --no-create-home nextjs
@@ -77,6 +80,8 @@ COPY --from=builder --chown=nextjs:nodejs /worker-deps/node_modules ./lib/hrstud
 COPY --from=builder --chown=nextjs:nodejs /app/lib/hrstudio/database/schema.sql ./lib/hrstudio/database/schema.sql
 
 USER nextjs
+# Fails the build (not the first start) if Node can't start as the app's user.
+RUN node -e "require('node:crypto').randomBytes(1)"
 EXPOSE 3000
 
 # Healthy = the app answers and can reach its database (GET /api/health -> {"ok":true}).
