@@ -62,5 +62,7 @@ describe("venue rules", () => {
     expect(a.dailySchedule).toEqual([{ date: "2027-01-10", from: "09:00", to: "18:00" }]);
     expect(b.dailySchedule).toEqual(a.dailySchedule);
     expect(websiteBookingSchema.safeParse({ ...base, dailySchedule: [{ date: "2027-01-10", startTime: "9am" }] }).success).toBe(false);
+    // A day outside the event (a site that shifted every date a day early) is refused.
+    expect(websiteBookingSchema.safeParse({ ...base, dailySchedule: [{ date: "2027-01-09", startTime: "09:00", endTime: "18:00" }] }).success).toBe(false);
   });
 });

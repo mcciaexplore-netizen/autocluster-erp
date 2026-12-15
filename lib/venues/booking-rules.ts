@@ -173,6 +173,10 @@ export const websiteBookingSchema = z.object({
     )
     .max(60)
     .optional(),
+}).superRefine((v, ctx) => {
+  // Only the event's own days (an older website build sent every date a day early, in Indian time).
+  const outside = (v.dailySchedule ?? []).find((d) => d.date < v.eventStartDate || d.date > v.eventEndDate);
+  if (outside) ctx.addIssue({ code: "custom", path: ["dailySchedule"], message: "The daily schedule must list only the event's own days. Please reload the page and try again." });
 });
 export type WebsiteBookingInput = z.infer<typeof websiteBookingSchema>;
 
