@@ -40,6 +40,9 @@ export const WEBSITE_FILE_TYPES: Record<string, string> = {
   jpeg: "image/jpeg",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  // The Incubation Centre registration's pitch deck ("PDF or PowerPoint").
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
 const extOf = (name: string) => (name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "");
@@ -47,7 +50,7 @@ const extOf = (name: string) => (name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1]
 /** A plain reason the file can't be accepted, or null. */
 export function websiteFileProblem(f: { fileName: string; size: number }): string | null {
   const ext = extOf(f.fileName);
-  if (!WEBSITE_FILE_TYPES[ext]) return `${ext ? `.${ext} files` : "Files with no extension"} can't be attached. Please use PDF, DWG, DXF, STEP, IGES, ZIP, PNG, JPG, DOC or DOCX.`;
+  if (!WEBSITE_FILE_TYPES[ext]) return `${ext ? `.${ext} files` : "Files with no extension"} can't be attached. Please use PDF, DWG, DXF, STEP, IGES, ZIP, PNG, JPG, DOC, DOCX, PPT or PPTX.`;
   if (f.size <= 0) return "This file is empty. Please choose another one.";
   if (f.size > WEBSITE_MAX_FILE_BYTES) return "This file is larger than 25 MB. Please choose a smaller one.";
   return null;

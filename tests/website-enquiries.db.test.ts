@@ -88,11 +88,12 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     const marketing = await personWithRole("Kavita Rao", "Marketing", "all");
     await ensureWebsiteRoutes(db);
     const routes = await db.select().from(s.websiteRoutes);
-    expect(routes).toHaveLength(11);
+    expect(routes).toHaveLength(12);
     const by = Object.fromEntries(routes.map((r) => [r.serviceId, r]));
     expect([by["prototype-production"].deptCode, by["rapid-prototyping"].deptCode, by["environmental-testing"].deptCode, by["rubber-polymer-testing"].deptCode, by["metrology-cmm"].deptCode, by["ev-battery-testing"].deptCode]).toEqual(["PPF", "RPT", "ENV", "RPL", "MET", "EV"]);
     expect(by["venue-hire"]).toMatchObject({ deptCode: null, assigneeId: venue.id });
-    expect([by.careers.assigneeId, by.tenders.assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id]);
+    expect([by.careers.assigneeId, by.tenders.assigneeId, by["incubation-centre"].assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id, marketing.id]);
+    expect(by["incubation-centre"]).toMatchObject({ label: "Incubation Centre", deptCode: null });
     expect(by.training.assigneeId).toBeNull(); // nobody holds Training coordinator yet
     // A saved change is kept; an unknown topic goes where "general" goes.
     await db.update(s.websiteRoutes).set({ deptCode: "MET" }).where(eq(s.websiteRoutes.serviceId, "tenders"));
@@ -160,6 +161,30 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     expect(lead.customerId).toBe(c.id);
     expect(lead.websiteDetails?.["Registered name (GST)"]).toBeTruthy();
     await expect(receiveWebsiteEnquiry(db, websiteEnquirySchema.parse({ ...FORM, cadFileToken: "no-such-token" }), NOW, { notify: false })).rejects.toThrow(/didn't finish uploading/);
+  });
+
+  it("an Incubation Centre registration is its own topic: long answers kept with their labels; a missing pitch deck stops the form", async () => {
+    const marketing = await personWithRole("Kavita Rao", "Marketing", "all");
+    const long = "Battery packs for two-wheelers overheat in Pune summers. ".repeat(30).trim(); // about 1,700 characters
+    const REG = {
+      ...FORM,
+      serviceId: "incubation-centre",
+      kind: "incubation",
+      company: "CoolCell Labs",
+      companyType: "",
+      subject: "CoolCell Labs",
+      message: "We would like to join the incubation programme.",
+      fields: { startupCategory: "Product", sector: "Automobile", stage: "Proof of Concept", registrationStatus: "NA", problemStatement: long, solution: "Phase-change cooling sleeves.", companyDetail: "" },
+    };
+    const res = await post(signed(REG, "form-incub01"));
+    expect(res.status).toBe(201);
+    const [lead] = await db.select().from(s.leads).where(eq(s.leads.leadNo, (await res.json()).reference));
+    expect(lead).toMatchObject({ websiteTopic: "incubation-centre", assignedTo: marketing.id, companyName: "CoolCell Labs" });
+    expect(lead.websiteDetails).toMatchObject({ "Startup category": "Product", Sector: "Automobile", "Stage of startup": "Proof of Concept", "Registration date (or NA)": "NA", "Problem the startup addresses": long, "Solution the startup provides": "Phase-change cooling sleeves." });
+    expect(lead.websiteDetails).not.toHaveProperty("Startup / company detail");
+    const [ev] = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, lead.id));
+    expect(ev.message).toBe("Created via website (Incubation Centre)");
+    await expect(receiveWebsiteEnquiry(db, websiteEnquirySchema.parse({ ...REG, pptFileToken: "no-such-token" }), NOW, { notify: false })).rejects.toThrow(/didn't finish uploading/);
   });
 
   it("an HOD sees and works only their departments' enquiries, and ones assigned to them", async () => {

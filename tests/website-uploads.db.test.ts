@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { signedHeaders } from "@/lib/public-api/signing";
-import { cleanUpUnattachedWebsiteUploads, confirmWebsiteFiles, receiveWebsiteUploadPart, WEBSITE_UPLOAD_PART_BYTES, websiteUploadParts } from "@/lib/website-files";
+import { cleanUpUnattachedWebsiteUploads, confirmWebsiteFiles, receiveWebsiteUploadPart, WEBSITE_UPLOAD_PART_BYTES, websiteFileProblem, websiteUploadParts } from "@/lib/website-files";
 import { POST as startUpload } from "@/app/api/public/v1/uploads/route";
 import { POST as sendPart } from "@/app/api/public/v1/uploads/parts/route";
 import { db, pool } from "./shared-db";
@@ -134,6 +134,8 @@ describe.skipIf(skip)("website attachments through the website's server (databas
     const exe = await start({ fileName: "setup.exe", size: 10, data: b64(fileOf(10)) });
     expect(exe.status).toBe(409);
     expect((await exe.json()).error).toMatch(/^\.exe files can't be attached/);
+    // The Incubation Centre's pitch deck may be PowerPoint.
+    expect([websiteFileProblem({ fileName: "pitch.pptx", size: 10 }), websiteFileProblem({ fileName: "pitch.ppt", size: 10 })]).toEqual([null, null]);
     const big = await start({ fileName: "big.zip", size: 26 * 1024 * 1024, data: b64(fileOf(WEBSITE_UPLOAD_PART_BYTES)) });
     expect((await big.json()).error).toBe("This file is larger than 25 MB. Please choose a smaller one.");
     expect((await start({ fileName: "a.pdf", size: 500, data: b64(fileOf(400)) })).status).toBe(409);

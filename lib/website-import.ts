@@ -19,6 +19,7 @@ export const WEBSITE_SERVICES: Record<string, { label: string; dept: string | nu
   training: { label: "Training programs", dept: null },
   careers: { label: "Careers", dept: null },
   tenders: { label: "Tenders and procurement", dept: null },
+  "incubation-centre": { label: "Incubation Centre", dept: null },
   general: { label: "General enquiry", dept: null },
 };
 
@@ -62,6 +63,14 @@ export const WEBSITE_FIELD_LABELS: Record<string, string> = {
   applicantType: "Applicant type",
   position: "Applying for",
   education: "Education / qualification",
+  // Incubation Centre registration (website form kind "incubation").
+  startupCategory: "Startup category",
+  sector: "Sector",
+  stage: "Stage of startup",
+  registrationStatus: "Registration date (or NA)",
+  problemStatement: "Problem the startup addresses",
+  solution: "Solution the startup provides",
+  companyDetail: "Startup / company detail",
 };
 const APPLICANT_TYPES: Record<string, string> = { student: "Currently studying", graduate: "Fresh graduate", professional: "Working professional" };
 
@@ -71,7 +80,7 @@ export function websiteDetails(fields: Record<string, unknown> | null | undefine
   for (const [key, value] of Object.entries(fields ?? {})) {
     if (value === "" || value === null || value === undefined) continue;
     const label = WEBSITE_FIELD_LABELS[key] ?? key;
-    out[label] = typeof value === "boolean" ? value : key === "applicantType" ? (APPLICANT_TYPES[String(value)] ?? String(value)) : String(value).slice(0, 1000);
+    out[label] = typeof value === "boolean" ? value : key === "applicantType" ? (APPLICANT_TYPES[String(value)] ?? String(value)) : String(value).slice(0, 2000);
   }
   return out;
 }
@@ -96,6 +105,8 @@ export interface WebsiteEnquiry {
   fields?: Record<string, string | boolean>;
   cadFileToken?: string | null;
   resumeFileToken?: string | null;
+  /** Incubation Centre registration: the pitch deck. */
+  pptFileToken?: string | null;
   status?: string;
   source?: string | null;
 }
@@ -159,6 +170,7 @@ export function mapWebsiteEnquiry(e: WebsiteEnquiry, now: Date): MappedEnquiry {
     attachments: [
       ...(e.cadFileToken ? [{ token: e.cadFileToken, label: "Drawing / CAD file" }] : []),
       ...(e.resumeFileToken ? [{ token: e.resumeFileToken, label: "Résumé" }] : []),
+      ...(e.pptFileToken ? [{ token: e.pptFileToken, label: "Pitch deck" }] : []),
     ],
     gstin: /^\d{2}[A-Z]{5}\d{4}[A-Z]\dZ[A-Z\d]$/.test((e.gstin ?? "").toUpperCase()) ? e.gstin!.toUpperCase() : null,
   };

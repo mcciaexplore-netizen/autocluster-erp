@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { websiteBookingSchema } from "./booking-rules";
 import { fromPrice, isDate, monthGrid, priceForDate, publicStatus, refundPct, slabText, venueSettingsSchema, weekOf } from "./rules";
 
 const SLABS = [
@@ -44,5 +45,22 @@ describe("venue rules", () => {
 
   it("visitors see staff holds as blocked", () => {
     expect(["OPEN", "BLOCKED", "STAFF_HOLD", "HELD", "PENCILLED", "BOOKED"].map((x) => publicStatus(x as never))).toEqual(["available", "blocked", "blocked", "held", "pencilled", "booked"]);
+  });
+
+  it("a website booking's daily schedule is taken as from/to or as the website form's startTime/endTime", () => {
+    const base = {
+      hallSlug: "exhibition-centre",
+      eventStartDate: "2027-01-10",
+      eventEndDate: "2027-01-11",
+      paymentChoice: "later",
+      company: { name: "Expo Org" },
+      contact: { name: "Asha Rao", email: "asha@expo.in", phone: "9822012345" },
+      event: { name: "Auto Expo" },
+    };
+    const a = websiteBookingSchema.parse({ ...base, dailySchedule: [{ date: "2027-01-10", startTime: "09:00", endTime: "18:00" }] });
+    const b = websiteBookingSchema.parse({ ...base, dailySchedule: [{ date: "2027-01-10", from: "09:00", to: "18:00" }] });
+    expect(a.dailySchedule).toEqual([{ date: "2027-01-10", from: "09:00", to: "18:00" }]);
+    expect(b.dailySchedule).toEqual(a.dailySchedule);
+    expect(websiteBookingSchema.safeParse({ ...base, dailySchedule: [{ date: "2027-01-10", startTime: "9am" }] }).success).toBe(false);
   });
 });

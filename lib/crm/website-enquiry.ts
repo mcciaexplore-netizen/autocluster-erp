@@ -35,9 +35,11 @@ export const websiteEnquirySchema = z
     subject: optional(150),
     message: text(4000).min(1, "Please tell us a little about what you need."),
     consent: z.literal(true, { message: "Please agree to be contacted about your enquiry." }),
-    fields: z.record(z.string().max(60), z.union([z.string().max(1000), z.boolean()])).optional().default({}),
+    fields: z.record(z.string().max(60), z.union([z.string().max(2000), z.boolean()])).optional().default({}),
     cadFileToken: z.string().max(100).nullish(),
     resumeFileToken: z.string().max(100).nullish(),
+    /** Incubation Centre registration: the pitch deck. */
+    pptFileToken: z.string().max(100).nullish(),
     /** The website page the visitor came from. */
     source: z.string().max(500).nullish(),
   })
@@ -64,7 +66,7 @@ export interface ReceiveOptions {
 
 export async function receiveWebsiteEnquiry(db: DB, body: WebsiteEnquiryBody, now: Date, o: ReceiveOptions = {}) {
   // Attachments must really be in storage before the enquiry is saved.
-  const tokens = [body.cadFileToken, body.resumeFileToken].filter((t): t is string => !!t);
+  const tokens = [body.cadFileToken, body.resumeFileToken, body.pptFileToken].filter((t): t is string => !!t);
   const confirmed = await confirmWebsiteFiles(db, tokens, now, o.fileExists);
   const byToken = new Map(confirmed.map((c) => [c.token, c.fileId]));
 
@@ -87,6 +89,7 @@ export async function receiveWebsiteEnquiry(db: DB, body: WebsiteEnquiryBody, no
     fields: body.fields,
     cadFileToken: body.cadFileToken ?? null,
     resumeFileToken: body.resumeFileToken ?? null,
+    pptFileToken: body.pptFileToken ?? null,
     source: body.source ?? null,
   };
   const m = mapWebsiteEnquiry(asRecord, now);

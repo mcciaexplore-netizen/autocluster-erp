@@ -163,8 +163,14 @@ export const websiteBookingSchema = z.object({
   layout: z.string().trim().max(60).optional().or(z.literal("")),
   guests: z.number().int().min(1).max(100000).optional(),
   needs: z.string().trim().max(1000).optional().or(z.literal("")),
+  /** Planned hours per event day. The website's form names them startTime/endTime; both spellings are taken. */
   dailySchedule: z
-    .array(z.object({ date: z.string().refine(isDate), from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) }))
+    .array(
+      z.preprocess(
+        (v) => (v && typeof v === "object" ? { date: (v as Record<string, unknown>).date, from: (v as Record<string, unknown>).from ?? (v as Record<string, unknown>).startTime, to: (v as Record<string, unknown>).to ?? (v as Record<string, unknown>).endTime } : v),
+        z.object({ date: z.string().refine(isDate), from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) }),
+      ),
+    )
     .max(60)
     .optional(),
 });
