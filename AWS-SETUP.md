@@ -21,8 +21,8 @@ AWS has three sensible ways to run ERPOne. We compared them on 11 December 2026.
 | Reliability | Good. One server: if it fails, AWS restarts it on new hardware in minutes. About 30 seconds of downtime when we install a new version. | Very good. Two copies can run; updates with no downtime. | Very good |
 | Scaling | Change to a bigger server in 5 minutes (a short stop). Plenty for a team of our size. | Automatic | Automatic |
 | How HTTPS works | Caddy (a small free program on the server) gets and renews a free certificate by itself | Free AWS certificate (ACM) on the load balancer | Built in |
-| Scheduled jobs | EventBridge Scheduler calls the two job addresses | Same | Same |
-| Monthly cost (estimate) | **about $34 (₹3,300)** | about $71 (₹6,800) | about $87 (₹8,300), because it needs a paid network gateway (about $41) to reach a private database and the internet together |
+| Scheduled jobs | A small clock service next to the app calls the two job addresses | EventBridge Scheduler | EventBridge Scheduler |
+| Monthly cost (estimate) | **about $35 (₹3,400)** | about $71 (₹6,800) | about $87 (₹8,300), because it needs a paid network gateway (about $41) to reach a private database and the internet together |
 
 **Our choice: one EC2 server.**
 
@@ -38,33 +38,36 @@ What we give up: during an update the site is away for about 30 seconds. Do upda
 
 ## 2. The cost estimate
 
-Prices are AWS's published on-demand prices for **Asia Pacific (Mumbai), ap-south-1**, read from AWS's price lists on **11 December 2026**. They are **estimates**: the real bill depends on use. AWS India bills in rupees and adds **18% GST**.
+Prices are AWS's published on-demand prices for **Asia Pacific (Mumbai), ap-south-1**, read from AWS's price lists on **11 December 2026** (server and Secrets Manager prices checked again on **15 December 2026**). They are **estimates**: the real bill depends on use. AWS India bills in rupees and adds **18% GST**.
 Rupees use **₹96 per US dollar** (the 2026 rate; check today's rate).
 
 | Item | Size | Price | Per month |
 |---|---|---|---|
-| EC2 server t4g.small (2 vCPU, 2 GB, ARM) | always on | $0.0112 an hour | $8.18 |
+| EC2 server t3a.small (2 vCPU, 2 GB, AMD x86) | always on | $0.0123 an hour | $8.98 |
 | Server disk (gp3) | 30 GB | $0.0912 per GB | $2.74 |
 | Fixed public address (Elastic IP) | 1 | $0.005 an hour | $3.65 |
 | Database RDS PostgreSQL db.t4g.micro, Single-AZ | always on | $0.021 an hour | $15.33 |
 | Database disk (gp3) | 20 GB | $0.131 per GB | $2.62 |
 | Database backups (7 days) | up to 20 GB | free up to the database's size | $0.00 |
-| S3 file storage | 20 GB | $0.025 per GB, plus requests | $0.60 |
-| ECR (Docker image storage) | 2 GB | $0.10 per GB | $0.20 |
+| S3 file storage | 20 GB, plus old versions kept 30 days | $0.025 per GB, plus requests | $0.60 |
+| ECR (Docker image storage) | about 3 GB (the last 10 versions) | $0.10 per GB | $0.30 |
+| Secrets Manager (the app's settings, including the database password) | 1 secret | $0.40 a secret | $0.40 |
 | CloudWatch logs | about 1 GB | $0.67 per GB in, $0.03 per GB kept | $0.70 |
-| EventBridge Scheduler | about 3,000 runs | first 14 million free | $0.00 |
-| EventBridge API destination calls | about 3,000 | $0.24 per million | $0.00 |
+| Scheduled jobs | the clock service on the same server | free | $0.00 |
+| Building new versions | GitHub Actions (free for this repository's use) | free | $0.00 |
 | HTTPS certificate | Caddy + Let's Encrypt | free | $0.00 |
 | DNS | stays at your DNS provider | | $0.00 (Route 53 would be $0.50) |
 | Data sent out to users | under 100 GB | first 100 GB a month free | $0.00 |
-| **Total** | | | **about $34 a month (₹3,300)** |
-| **Total with 18% GST** | | | **about $40 a month (₹3,850)** |
+| **Total** | | | **about $35 a month (₹3,400)** |
+| **Total with 18% GST** | | | **about $42 a month (₹4,000)** |
 
+Why t3a.small and not the ARM t4g.small ($8.18): the app image is built by GitHub Actions on ordinary x86 machines in a few minutes; an ARM build there runs under emulation and takes well over half an hour. The difference is $0.80 a month.
+The server is set to **standard CPU credits** (Part 5b), so a long busy spell slows it down instead of adding a charge. If memory gets tight, or when the meal app moves onto this server, change it to **t3a.medium** (2 vCPU, 4 GB, $0.0246 an hour = **$17.96 a month**, so $8.98 more): stop the server, Actions → Instance settings → Change instance type, start it (about 2 minutes away; the Elastic IP stays).
 If the database feels slow later: db.t4g.small adds $15.33 a month. A standby database copy in a second data centre (Multi-AZ) doubles the database lines.
 
 For comparison, ECS Express Mode: Fargate 1 vCPU / 2 GB ARM ($21.21) + load balancer ($17.45 + about $2 use) + 3 public addresses ($10.95) + the same database, S3 and logs ($19.50) = about $71 (₹6,800).
 
-Sources: AWS Price List files for ap-south-1 (EC2, RDS, S3, ECR, ECS/Fargate, Elastic Load Balancing, VPC, CloudWatch, EventBridge, Data Transfer, App Runner), published 10–11 December 2026; AWS App Runner availability change page; AWS ECS Express Mode documentation.
+Sources: AWS Price List files for ap-south-1 (EC2, RDS, S3, ECR, ECS/Fargate, Elastic Load Balancing, VPC, CloudWatch, EventBridge, Secrets Manager, Data Transfer, App Runner), published 10–15 December 2026; AWS App Runner availability change page; AWS ECS Express Mode documentation.
 
 ---
 
@@ -74,34 +77,45 @@ You need:
 
 1. The AWS account login (the same account as the meal app is fine) with administrator rights.
 2. Access to your domain's DNS settings (where `autoclusterpune.org` is managed), to add one record.
-3. A Mac with:
-   - **Docker Desktop** (docker.com → Download for Mac. Choose "Apple chip" or "Intel chip" to match your Mac: Apple menu → About This Mac).
-   - **AWS command line tool**. In Terminal:
-     ```zsh
-     brew install awscli
-     ```
-     (No Homebrew? Download the macOS installer from aws.amazon.com/cli.)
-   - The ERPOne code folder (from GitHub), with Node.js 22 installed.
-4. The current settings of the Vercel site (Vercel → the project → Settings → Environment Variables), to copy values from. Copy them straight into the server file in Part 6; never into a document.
+3. A Mac with the **AWS command line tool**. In Terminal:
+   ```zsh
+   brew install awscli
+   ```
+   (No Homebrew? Download the macOS installer from aws.amazon.com/cli.) Docker is **not** needed on the Mac: GitHub builds the app (Part 8).
+4. Admin rights on the ERPOne repository on GitHub (to add two repository variables in Part 8).
 
 In the AWS console, pick the region **Asia Pacific (Mumbai) ap-south-1** at the top right. Check it every time you open a new AWS page.
 
-Sign the Mac's AWS tool in once (it asks for an access key of your own admin user; create one in IAM → Users → your user → Security credentials, and delete it when the move is finished):
+Sign the Mac's AWS tool in once, as the profile **`autocluster`** (every command in this guide uses it). It asks for an access key of your own admin user: create one in IAM → Users → your user → Security credentials, type it in yourself, and delete the key when the move is finished:
 ```zsh
-aws configure
+aws configure --profile autocluster
 # Default region name: ap-south-1     Default output format: json
+export AWS_PROFILE=autocluster      # for this Terminal window
+aws sts get-caller-identity --query Arn --output text
 ```
+The last line must print your user's name (an `arn:aws:iam::…` line).
+
+**AUTH_SECRET is new.** This copy of ERPOne gets its own `AUTH_SECRET`, made fresh in Part 6. Never copy it, or any other key or password, from the Vercel demo site: every key here (website connection, Resend, Razorpay, cron) is a new one made for AutoCluster.
 
 ---
 
 ## 4. The database (RDS PostgreSQL) with daily backups
 
+0. First make the database password, straight into **AWS Secrets Manager** (it is never shown in Terminal, never saved in a file and never in the command history; the command only names the secret). On the Mac:
+   ```zsh
+   aws secretsmanager get-random-password --region ap-south-1 --password-length 40 --exclude-punctuation --query RandomPassword --output text \
+   | python3 -c 'import json, sys; print(json.dumps({"DB_PASSWORD": sys.stdin.read().strip()}))' \
+   | aws secretsmanager create-secret --region ap-south-1 --name erpone/app-env \
+       --description "ERPOne live settings (NAME -> value), read by the server at start" \
+       --secret-string file:///dev/stdin --query Name --output text
+   ```
+   It prints only `erpone/app-env`. This one secret will hold all the app's settings (Part 6).
 1. AWS console → **RDS** → **Create database**.
 2. Choose **Standard create**, engine **PostgreSQL**, the newest version offered (17 or later).
 3. Template: **Dev/Test** (then change the settings below).
 4. Deployment: **Single-AZ DB instance**.
 5. DB instance identifier: `erpone-db`. Master username: `erpone_admin`.
-6. Credentials: choose **Self managed**, tick **Auto generate password**. You will see the password **once** after creation: copy it straight into your password manager.
+6. Credentials: choose **Self managed**, and paste the database password from step 0 (straight from Secrets Manager into this box: open the secret → **Retrieve secret value** → copy `DB_PASSWORD`; never into a file or chat). The password has letters and digits only, so it can go into the database address as it is.
 7. Instance: **Burstable classes**, **db.t4g.micro**.
 8. Storage: **gp3**, **20 GiB**. Tick **Enable storage autoscaling**, maximum 100 GiB.
 9. Connectivity:
@@ -116,12 +130,11 @@ aws configure
     - Tick **Enable encryption**.
     - Tick **Enable deletion protection**.
     - Maintenance window: Sunday 22:00 UTC (3:30 am Monday in India).
-11. **Create database**. It takes about 10 minutes. Copy the password shown in the blue bar into your password manager now.
+11. **Create database**. It takes about 10 minutes.
 12. Open the database → **Connectivity & security** → copy the **Endpoint** (looks like `erpone-db.xxxx.ap-south-1.rds.amazonaws.com`).
 
-The database address for the app is then (fill in the parts in your password manager, not here):
-`postgres://erpone_admin:<password>@<endpoint>:5432/erpone?sslmode=verify-full`
-If the password contains `@ : / ? # &` characters, ask for help to write it safely (they must be "percent-encoded").
+The database address for the app is then `postgres://erpone_admin:<password>@<endpoint>:5432/erpone?sslmode=verify-full`. It is written into the secret in Part 6, never anywhere else.
+`sslmode=verify-full` makes the app check the database's certificate in full (issued by Amazon, for this exact address). The image carries Amazon's RDS certificate bundle for this, and GitHub tests it on every new version (`scripts/ssl-check.sh`).
 
 **Check:** the database status says **Available**.
 
@@ -132,7 +145,7 @@ If the password contains `@ : / ? # &` characters, ask for help to write it safe
   1. RDS → Databases → `erpone-db` → **Actions** → **Restore to point in time**.
   2. Pick the time just before the problem (times are in UTC: India time minus 5:30).
   3. Name the new copy `erpone-db-restored`, same size and settings as the original, same security group `erpone-db-sg`, Public access **No**.
-  4. When it is Available, copy its endpoint, change `DATABASE_URL` in the server settings file (Part 6) to the new endpoint, and restart the app (Part 11, step 4).
+  4. When it is Available, copy its endpoint, change `DATABASE_URL` in the secret (Part 6) to the new endpoint, and restart the app (Part 12).
   5. When everything is checked, rename or delete the old one.
 - Before big changes (a new version that changes tables), also take a manual snapshot: `erpone-db` → **Actions** → **Take snapshot**. Snapshots stay until you delete them.
 
@@ -148,33 +161,37 @@ If the password contains `@ : / ? # &` characters, ask for help to write it safe
    - `AmazonEC2ContainerRegistryReadOnly` (lets the server download the app image)
    - `CloudWatchAgentServerPolicy` (lets the server send its logs)
 3. Name: `erpone-server-role` → **Create role**.
-4. Open the role → **Add permissions** → **Create inline policy** → **JSON**, paste this (replace `erpone-files-live` if you choose another bucket name in Part 7), name it `erpone-files`:
+4. Open the role → **Add permissions** → **Create inline policy** → **JSON**, paste this (replace `erpone-files-live` if you choose another bucket name in Part 7, and `123456789012` with your account number), name it `erpone-server`:
    ```json
    {
      "Version": "2012-10-17",
      "Statement": [
-       { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": "arn:aws:s3:::erpone-files-live" },
+       { "Effect": "Allow", "Action": ["s3:ListBucket", "s3:ListBucketVersions"], "Resource": "arn:aws:s3:::erpone-files-live" },
        { "Effect": "Allow",
          "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
          "Resource": "arn:aws:s3:::erpone-files-live/*" },
+       { "Effect": "Allow", "Action": "s3:DeleteObjectVersion", "Resource": "arn:aws:s3:::erpone-files-live/transfer/*" },
+       { "Effect": "Allow", "Action": "secretsmanager:GetSecretValue",
+         "Resource": "arn:aws:secretsmanager:ap-south-1:123456789012:secret:erpone/app-env-*" },
        { "Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "*" }
      ]
    }
    ```
+   The server can read its settings secret (and no other), use the files bucket, and remove old versions only of the meal transfer file (Part 10d). It can't change or delete the secret.
 
 ### 5b. Start the server
 
 1. AWS console → **EC2** → **Launch instance**.
 2. Name: `erpone-server`.
-3. Image: **Amazon Linux 2023**, architecture **64-bit (Arm)**.
-4. Instance type: **t4g.small**.
+3. Image: **Amazon Linux 2023**, architecture **64-bit (x86)**.
+4. Instance type: **t3a.small**.
 5. Key pair: **Proceed without a key pair** (we use the browser connection).
 6. Network settings → **Edit**: same VPC as the database. Create security group `erpone-server-sg` with these inbound rules:
    - HTTP, port 80, source Anywhere (needed for the certificate and to send visitors to https)
    - HTTPS, port 443, source Anywhere
    - Nothing else (no SSH).
 7. Storage: **30 GiB gp3**.
-8. Advanced details: IAM instance profile **erpone-server-role**. Metadata version **V2 only**, **Metadata response hop limit: 2** (needed so the app inside Docker can use the role).
+8. Advanced details: IAM instance profile **erpone-server-role**. Metadata version **V2 only**, **Metadata response hop limit: 2** (needed so the app inside Docker can use the role). **Credit specification: Standard** (a long busy spell slows the server down instead of costing extra).
 9. **Launch instance**.
 10. EC2 → **Elastic IPs** → **Allocate** → then **Actions → Associate** with `erpone-server`. Write down this IP address (it is not secret).
 11. Let the server reach the database: RDS → `erpone-db` → **Actions → Set up EC2 connection** → choose `erpone-server` → Continue. (This adds the right firewall rule for port 5432.)
@@ -187,46 +204,59 @@ If the password contains `@ : / ? # &` characters, ask for help to write it safe
    sudo dnf install -y docker
    sudo systemctl enable --now docker
    sudo mkdir -p /usr/local/lib/docker/cli-plugins
-   sudo curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+   sudo curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 -o /usr/local/lib/docker/cli-plugins/docker-compose
    sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
    # 2 GB of extra memory on disk, so a busy moment can't stop the app
    sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
    echo '/swapfile swap swap defaults 0 0' | sudo tee -a /etc/fstab
    sudo mkdir -p /opt/erpone && cd /opt/erpone
    sudo docker compose version
+   aws --version
    ```
 
-**Check:** the last line prints a Docker Compose version.
+**Check:** the last two lines print a Docker Compose version and an AWS CLI version (Amazon Linux has the AWS tool built in).
 
 ---
 
-## 6. The settings file on the server
+## 6. The app's settings (AWS Secrets Manager)
 
-The app reads its settings from one private file on the server: `/opt/erpone/erpone.env`.
-Only the server and AWS administrators can read it. It is never in GitHub or in the Docker image.
+The app's settings, passwords and keys live in **one secret in AWS Secrets Manager**, `erpone/app-env` (made in Part 4, step 0), as NAME → value pairs. They are never in GitHub, in the Docker image, in a file on the disk, or in a command.
+At every start the server reads the secret with its own role (no keys on the server) and writes the settings to `/run/erpone/erpone.env`: a file in memory only (gone when the server stops), readable only by root. Nothing is printed while doing it (`deploy/aws/start-erpone.sh`).
 
-1. On the server:
-   ```bash
-   sudo touch /opt/erpone/erpone.env && sudo chmod 600 /opt/erpone/erpone.env
-   sudo nano /opt/erpone/erpone.env
+1. Add the generated values, straight into the secret (the command prints only the secret's name; no value reaches the screen or the history). On the Mac, with your endpoint from Part 4 in the first line (not secret):
+   ```zsh
+   ENDPOINT=erpone-db.xxxx.ap-south-1.rds.amazonaws.com
+   aws secretsmanager get-secret-value --region ap-south-1 --secret-id erpone/app-env --query SecretString --output text \
+   | ENDPOINT="$ENDPOINT" python3 -c '
+   import json, os, secrets, sys
+   s = json.load(sys.stdin)
+   pw, host = s["DB_PASSWORD"], os.environ["ENDPOINT"]
+   s["DATABASE_URL"] = f"postgres://erpone_admin:{pw}@{host}:5432/erpone?sslmode=verify-full"
+   s.setdefault("AUTH_SECRET", secrets.token_hex(32))   # NEW for AutoCluster: never the Vercel demo value
+   s.setdefault("CRON_SECRET", secrets.token_hex(32))
+   s.update({"APP_ENV": "live", "APP_HOSTS": "erp.autoclusterpune.org", "BETTER_AUTH_URL": "https://erp.autoclusterpune.org",
+             "STORAGE_PROVIDER": "s3", "S3_BUCKET": "erpone-files-live", "S3_REGION": "ap-south-1"})
+   print(json.dumps(s))' \
+   | aws secretsmanager put-secret-value --region ap-south-1 --secret-id erpone/app-env --secret-string file:///dev/stdin --query Name --output text
    ```
-2. Type one setting per line as `NAME=value`, with no spaces around `=` and no quotes. Paste each value from your password manager or Vercel. Save with **Ctrl+O, Enter**, close with **Ctrl+X**.
+2. Other values (email, website keys, …): AWS console → **Secrets Manager** → `erpone/app-env` → **Retrieve secret value** → **Edit** → **Add row**, type the name and paste the value → **Save**. Then restart the app (Part 12). Each value must be **new for AutoCluster**, never copied from the Vercel demo.
 
-**Required**
+**Required** (step 1 sets all of them)
 
-| Name | What to put |
+| Name | What it is |
 |---|---|
-| `DATABASE_URL` | The database address from Part 4 |
-| `AUTH_SECRET` | The same value as on Vercel live (keeps everyone's settings working). New site: make one with `openssl rand -hex 32` |
+| `DATABASE_URL` | The database address from Part 4 (with `sslmode=verify-full`) |
+| `DB_PASSWORD` | The database password (Part 4, step 0); kept here so it can be looked up, the app uses `DATABASE_URL` |
+| `AUTH_SECRET` | **New** for this copy: a long random value made in step 1. Never the Vercel demo's value. |
 | `APP_ENV` | `live` |
 | `APP_HOSTS` | `erp.autoclusterpune.org` (the address people type; lets sign-in accept it) |
 | `BETTER_AUTH_URL` | `https://erp.autoclusterpune.org` |
 | `STORAGE_PROVIDER` | `s3` |
 | `S3_BUCKET` | `erpone-files-live` (Part 7) |
 | `S3_REGION` | `ap-south-1` |
-| `CRON_SECRET` | A new long random value: `openssl rand -hex 32`. You will need it again in Part 9. |
+| `CRON_SECRET` | A new long random value made in step 1, used by the clock service (Part 11) |
 
-**Optional (copy from Vercel those you use)**
+**Optional (new values for those you use; never copied from the Vercel demo)**
 
 | Name | For |
 |---|---|
@@ -264,42 +294,60 @@ Only the server and AWS administrators can read it. It is never in GitHub or in 
      }
    ]
    ```
-7. Optional, to save money on unfinished uploads: **Management** → **Create lifecycle rule** → "Delete expired object delete markers or incomplete multipart uploads" → incomplete uploads after **7 days**.
+7. **Deleted files must really go.** With versioning on, a deleted file is only hidden: S3 keeps it as an "old version". Add a lifecycle rule so old versions are removed for good after 30 days (enough time to recover a mistake). **Management** → **Create lifecycle rule**:
+   - Name `remove-old-versions-30-days`, scope **Apply to all objects in the bucket** (tick the acknowledgement).
+   - Tick **Permanently delete noncurrent versions of objects**: days after objects become noncurrent **30**, number of newer versions to retain **empty**.
+   - Tick **Delete expired object delete markers or incomplete multipart uploads**: tick both, incomplete uploads after **7 days**.
+   - **Create rule**.
 
-Files already on Vercel Blob need moving once; ask the developer for the copy step when you are ready to switch.
+   Or the same from the Mac:
+   ```zsh
+   aws s3api put-bucket-lifecycle-configuration --bucket erpone-files-live --lifecycle-configuration '{"Rules":[{"ID":"remove-old-versions-30-days","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":30},"Expiration":{"ExpiredObjectDeleteMarker":true},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+   ```
+   The meal employee export (Part 10d) doesn't wait for this: the import deletes **every** version of that file the moment it has worked.
+
+AutoCluster's copy starts empty (Part 10a): nothing is copied from the Vercel demo's file storage.
 
 ---
 
-## 8. Build the app image and send it to AWS (ECR)
+## 8. New versions: GitHub builds them and sends them to AWS (ECR)
 
-Do this on your Mac, in Terminal, inside the ERPOne folder.
+Nobody builds the app by hand. On every push to `main` or `erp-modules`, GitHub Actions (**Docker and S3 check**, `.github/workflows/docker-s3.yml`):
+1. builds the image for x86 (the t3a server's chip) and tests it against a fresh database: it starts, answers, refuses unsigned job calls, runs as a normal user, and checks the database certificate in full (`scripts/ssl-check.sh`);
+2. only if all of that passes, pushes it to **ECR** in Mumbai as `erpone:<branch>` (what the server runs, e.g. `erpone:main`) and `erpone:<branch>-<commit>` (to go back to), plus the tools image as `erpone:tools-<branch>`.
 
-1. Once: create the image store and look up your account number (a 12-digit number; not secret):
+GitHub signs in to AWS through a **GitHub-to-AWS role (OIDC)**: AWS trusts GitHub's short-lived sign-in token for this one repository and these two branches only. **No AWS keys are stored in GitHub.**
+
+Set it up once, on the Mac (replace `123456789012` with your account number; the repository is `mcciaexplore-netizen/autocluster-erp`):
+
+1. The image store, keeping only the last 10 versions of each branch:
    ```zsh
-   aws ecr create-repository --repository-name erpone --region ap-south-1
-   aws ecr create-repository --repository-name erpone-tools --region ap-south-1
+   aws ecr create-repository --region ap-south-1 --repository-name erpone --image-scanning-configuration scanOnPush=true
+   aws ecr put-lifecycle-policy --region ap-south-1 --repository-name erpone --lifecycle-policy-text '{"rules":[
+     {"rulePriority":1,"description":"untagged after 1 day","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},"action":{"type":"expire"}},
+     {"rulePriority":2,"description":"last 10 of main","selection":{"tagStatus":"tagged","tagPrefixList":["main-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}},
+     {"rulePriority":3,"description":"last 10 of erp-modules","selection":{"tagStatus":"tagged","tagPrefixList":["erp-modules-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}'
+   ```
+2. Let AWS trust GitHub's sign-in (once per AWS account):
+   ```zsh
+   aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com --client-id-list sts.amazonaws.com
+   ```
+3. The role GitHub uses, allowed only to push to the `erpone` image store:
+   ```zsh
    ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-   REG="$ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com"
+   aws iam create-role --role-name erpone-github-push --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+     "Principal":{"Federated":"arn:aws:iam::'"$ACCOUNT"':oidc-provider/token.actions.githubusercontent.com"},
+     "Action":"sts:AssumeRoleWithWebIdentity",
+     "Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
+       "token.actions.githubusercontent.com:sub":["repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/main","repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/erp-modules"]}}}]}'
+   aws iam put-role-policy --role-name erpone-github-push --policy-name push-erpone --policy-document '{"Version":"2012-10-17","Statement":[
+     {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+     {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage"],
+      "Resource":"arn:aws:ecr:ap-south-1:'"$ACCOUNT"':repository/erpone"}]}'
    ```
-2. Optional but recommended: test the image on your Mac first (needs a test database, never live):
-   ```zsh
-   DATABASE_URL='postgres://…a test database…' scripts/docker-check.sh
-   ```
-   It builds the image, starts it with throwaway settings, and prints **PASS** or **FAIL**.
-   GitHub also runs this check by itself on every push to `erp-modules` (GitHub → the repository → **Actions** → **Docker and S3 check**), together with a test of file storage against a stand-in for S3. A green tick there means the image builds and starts. That check runs on Intel-type machines; to also try a build for the server's ARM chip, open that check → **Run workflow** → tick **Also build for arm64** (it takes a long time).
-3. Build for the server's chip (ARM) and send it (each time there is a new version):
-   ```zsh
-   aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin "$REG"
-   VERSION=$(git rev-parse --short HEAD)
-   docker build --platform linux/arm64 -t "$REG/erpone:$VERSION" -t "$REG/erpone:latest" .
-   docker push "$REG/erpone:$VERSION" && docker push "$REG/erpone:latest"
-   docker build --platform linux/arm64 --target tools -t "$REG/erpone-tools:latest" .
-   docker push "$REG/erpone-tools:latest"
-   ```
-   The first build takes 5–15 minutes. On an Intel Mac it is slower (it imitates the ARM chip).
-4. Optional: in ECR → `erpone` → **Lifecycle policy**, keep only the last 5 images.
+4. GitHub → the repository → **Settings → Secrets and variables → Actions → Variables** → **New repository variable**: `AWS_ECR_ROLE_ARN` = `arn:aws:iam::123456789012:role/erpone-github-push` (not a secret; it only names the role). Until this variable exists the push step is skipped.
 
-**Check:** ECR → Repositories → `erpone` shows an image tagged `latest`.
+**Check:** push any change (or Actions → **Docker and S3 check** → **Re-run**). All three jobs turn green, and ECR → Repositories → `erpone` shows images tagged `main` (or `erp-modules`) and `tools-…`.
 
 ---
 
@@ -326,44 +374,33 @@ Also check, before Part 9b:
 
 ### 9b. Start it
 
-On the server. Replace `123456789012` with your account number in the first line:
-```bash
-REG=123456789012.dkr.ecr.ap-south-1.amazonaws.com
-cd /opt/erpone
-sudo tee Caddyfile >/dev/null <<'EOF'
-erp.autoclusterpune.org {
-    encode gzip
-    reverse_proxy erp:3000
-}
-EOF
-sudo tee compose.yaml >/dev/null <<EOF
-services:
-  erp:
-    image: $REG/erpone:latest
-    env_file: /opt/erpone/erpone.env
-    restart: unless-stopped
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ap-south-1
-        awslogs-group: /erpone/app
-        awslogs-create-group: "true"
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on: [erp]
-volumes:
-  caddy_data:
-  caddy_config:
-EOF
-aws ecr get-login-password --region ap-south-1 | sudo docker login --username AWS --password-stdin "$REG"
-sudo docker compose pull && sudo docker compose up -d
-```
+The server's files are in the code, in `deploy/aws/`:
+
+| File | What it does |
+|---|---|
+| `compose.yaml` | The three services: **erp** (the app), **scheduler** (the clock for the two jobs, Part 11) and **caddy** (HTTPS) |
+| `Caddyfile` | The address and the email Let's Encrypt writes to about certificate problems |
+| `scheduler.sh` | The clock: calls the two job addresses with the `CRON_SECRET` |
+| `start-erpone.sh` | Reads the settings from Secrets Manager into memory (Part 6), pulls the newest images and starts everything |
+| `erpone.service` | Runs `start-erpone.sh` at every boot |
+
+1. Put them on the server, from the Mac (Session Manager's "send command"; no SSH). In the ERPOne folder:
+   ```zsh
+   ID=$(aws ec2 describe-instances --region ap-south-1 --filters Name=tag:Name,Values=erpone-server Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
+   B64=$(tar -C deploy/aws -czf - compose.yaml Caddyfile scheduler.sh start-erpone.sh erpone.service | base64)
+   aws ssm send-command --region ap-south-1 --instance-ids "$ID" --document-name AWS-RunShellScript \
+     --parameters "{\"commands\":[\"mkdir -p /opt/erpone && cd /opt/erpone && echo $B64 | base64 -d | tar -xzf - && chown -R root:root . && chmod 755 start-erpone.sh scheduler.sh && cp erpone.service /etc/systemd/system/ && systemctl daemon-reload\"]}" \
+     --query Command.CommandId --output text
+   ```
+2. On the server (Part 5c): set the app image and the certificate email, then start (replace `123456789012` with your account number, and the email with the address AutoCluster chose):
+   ```bash
+   cd /opt/erpone
+   echo "ERP_IMAGE=123456789012.dkr.ecr.ap-south-1.amazonaws.com/erpone:main" | sudo tee .env
+   sudo sed -i 's/CHANGE-ME@autoclusterpune.org/it@autoclusterpune.org/' Caddyfile
+   sudo systemctl enable --now erpone
+   sudo docker compose ps
+   ```
+   Before `main` has the AWS version, use `erpone:erp-modules` in the first line.
 
 How HTTPS works here: **Caddy** sits in front of the app. Because the Caddyfile names the address (`erp.autoclusterpune.org`), Caddy gets a free certificate from Let's Encrypt by itself within a minute of starting, and **renews it by itself** well before it runs out (about a month early). Nobody has to do anything, ever. Ordinary `http://` visits are sent to `https://`. The certificate is kept in the `caddy_data` storage, so restarts and new app versions keep it. (AWS's own certificates, ACM, only work with an AWS load balancer, which would add about $20 a month.)
 
@@ -402,11 +439,11 @@ After fixing, restart Caddy so it tries again at once: `cd /opt/erpone && sudo d
 ### 10a. Create the tables and the first admin (once)
 
 The database is private, so we run the set-up from the server, using the **tools** image from Part 8.
-On the server:
+On the server (`TOOLS` is the tools image of the same branch as the app):
 ```bash
-REG=123456789012.dkr.ecr.ap-south-1.amazonaws.com
-aws ecr get-login-password --region ap-south-1 | sudo docker login --username AWS --password-stdin "$REG"
-sudo docker run -it --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" npm run setup:fresh
+TOOLS="$(sed -n 's/^ERP_IMAGE=\(.*\):\(.*\)$/\1:tools-\2/p' /opt/erpone/.env)"
+sudo docker pull "$TOOLS"
+sudo docker run -it --rm --env-file /run/erpone/erpone.env "$TOOLS" npm run setup:fresh
 ```
 `setup:fresh` creates all tables in the empty database (HR Studio's too, with no demo people), turns on the **"AutoCluster go-live"** set of modules (change it later in Settings → Modules), loads Approvals' starting expense and HR request types, creates the Payment Desk organisation, and creates the first admin account. Demo mode stays off.
 
@@ -417,9 +454,9 @@ It asks, in this order: the organisation's name, a short code for document numbe
 ### 10b. The website connection keys
 
 The AutoCluster website's server talks to ERPOne using two values.
-1. In the server settings file (Part 6), set `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (a NEW pair for this copy, not the demo's: an ID such as `autocluster-web`, and a secret made with `openssl rand -hex 32`), and `WEBSITE_URL` (the website's address).
+1. In the secret (Part 6, step 2), set `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (a NEW pair for this copy, not the demo's: an ID such as `autocluster-web`, and a secret made with `openssl rand -hex 32`), and `WEBSITE_URL` (the website's address).
 2. On the website's own hosting, set `ERP_API_KEY_ID` and `ERP_API_SECRET` to the same two values, and the ERP address to `https://erp.autoclusterpune.org`.
-3. Restart the app (Part 11, step 4).
+3. Restart the app (Part 12).
 
 **Check:** in ERPOne, Settings → Connections shows the website as connected; send a test enquiry from the website.
 
@@ -427,8 +464,8 @@ The AutoCluster website's server talks to ERPOne using two values.
 
 1. In Resend (resend.com) → **Domains**: the sending domain must be **Verified** (it already is if the Vercel site sends emails).
 2. Resend → **API Keys** → create a key with **Sending access** only, for that domain.
-3. In the server settings file: `RESEND_API_KEY` (the new key), `EMAIL_FROM` (for example `ERPOne <erp@autoclusterpune.org>`), optional `EMAIL_REPLY_TO`. For Payment Desk emails to really leave, also `EMAIL_MODE=live`.
-4. Restart the app (Part 11, step 4).
+3. In the secret (Part 6, step 2): `RESEND_API_KEY` (the new key), `EMAIL_FROM` (for example `ERPOne <erp@autoclusterpune.org>`), optional `EMAIL_REPLY_TO`. For Payment Desk emails to really leave, also `EMAIL_MODE=live`.
+4. Restart the app (Part 12).
 
 **Check:** Settings → Connections shows Email as connected.
 
@@ -442,6 +479,8 @@ The file holds names, phone numbers and emails: it never goes into email, chat o
 - The meal app runs in **Europe (Stockholm), eu-north-1** (confirmed 15 Dec 2026). The ERP stays in **Mumbai**: the export file is copied from Stockholm straight into the ERP's private bucket in Mumbai (one small file; the copy across regions costs practically nothing).
 - AWS console → switch the region selector (top right) to **Europe (Stockholm)** → **RDS** → **Databases** → the meal app's database. Write down its **Endpoint** (Connectivity & security). It isn't secret.
 - **Get the project lead's approval before running anything on the meal app's server.** It is a live system that another team depends on.
+- **Pick a time outside meal serving times** (not during breakfast, lunch, dinner or shift changes; for example mid-afternoon or late evening), so the export's one read can't slow the scanners.
+- On the meal server, check what is there: `aws --version` and `docker --version`. If the AWS tool is missing, Step 2 uses Amazon's aws-cli Docker image instead; nothing is installed.
 
 **Step 1. Allow the meal server to drop the file in our bucket (temporary).**
 EC2 (region **Europe (Stockholm)**) → the meal app's server → **Security** tab → click its **IAM role** → **Add permissions** → **Create inline policy** → **JSON**, paste (use your bucket name from Part 7), name it `erpone-transfer-temporary`:
@@ -459,6 +498,7 @@ It can write that one file and nothing else. (If the meal server has no IAM role
 1. Copy the file `scripts/meals/export-employees.sql` from the ERPOne code to the meal server (open it, copy its text, and on the meal server run `nano export-employees.sql`, paste, save). It only contains a `SELECT`.
 2. On the meal server, in the folder with that file (`bash (meal server)`). It asks for the meal app's existing database password (the `DB_PASSWORD` in the meal app's settings file) and doesn't show it while you type:
    ```bash
+   had_mysql_image=$(sudo docker image inspect mysql:8.4 >/dev/null 2>&1 && echo yes || echo no)
    read -rsp "Meal database password: " MYSQL_PWD; echo; export MYSQL_PWD
    sudo -E docker run --rm -i -e MYSQL_PWD mysql:8.4 mysql --ssl-mode=REQUIRED -h <meal-db-endpoint> -u <existing user> <db> -N -B -r < export-employees.sql > meal-employees.jsonl
    unset MYSQL_PWD
@@ -467,18 +507,31 @@ It can write that one file and nothing else. (If the meal server has no IAM role
    `<existing user>` and `<db>` are `DB_USER` and `DB_NAME` from the meal app's settings file (usually `meal_runtime` and `meal_management`). The last line shows how many employees were exported.
 3. Send it to our bucket in Mumbai, then delete it from the meal server:
    ```bash
-   aws s3 cp meal-employees.jsonl s3://erpone-files-live/transfer/meal-employees.jsonl --region ap-south-1
+   if command -v aws >/dev/null; then
+     aws s3 cp meal-employees.jsonl s3://erpone-files-live/transfer/meal-employees.jsonl --region ap-south-1
+   else
+     # No AWS tool on the server: Amazon's aws-cli image, with the server's own role (nothing installed, no keys).
+     sudo docker run --rm -v "$PWD/meal-employees.jsonl:/x/meal-employees.jsonl:ro" amazon/aws-cli:2.22.0 \
+       s3 cp /x/meal-employees.jsonl s3://erpone-files-live/transfer/meal-employees.jsonl --region ap-south-1
+   fi
    rm -f meal-employees.jsonl export-employees.sql
    ```
+4. Leave the meal server as it was: remove the Docker images used only for this (the mysql image only if it wasn't there before).
+   ```bash
+   [ "$had_mysql_image" = no ] && sudo docker image rm mysql:8.4
+   sudo docker image rm amazon/aws-cli:2.22.0 2>/dev/null || true
+   sudo docker image ls
+   ```
+   The last line should show the same images as before the export.
 
-**Step 3. Import it on the ERP server** (`REG` as in Part 10a). First take a manual snapshot of the ERP database (Part 4, "Before big changes"). Then see what it would add (changes nothing):
+**Step 3. Import it on the ERP server** (`TOOLS` as in Part 10a). First take a manual snapshot of the ERP database (Part 4, "Before big changes"). Then see what it would add (changes nothing):
 ```bash
-sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" \
+sudo docker run --rm --env-file /run/erpone/erpone.env "$TOOLS" \
   npm run meals:import-employees -- s3://erpone-files-live/transfer/meal-employees.jsonl
 ```
-If the list looks right, run it for real. `--delete-source` deletes the file from S3 once the import has worked:
+If the list looks right, run it for real. `--delete-source` deletes the file from S3 once the import has worked: **every version** of it, so no copy stays behind in the bucket's old versions (it prints how many it removed):
 ```bash
-sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" \
+sudo docker run --rm --env-file /run/erpone/erpone.env "$TOOLS" \
   npm run meals:import-employees -- s3://erpone-files-live/transfer/meal-employees.jsonl --apply --delete-source
 ```
 **Check:** sign in to ERPOne → **Settings → Users** and **HR Studio**: pick three people from the meal app and find them. Running the import again changes nothing (it skips people already there).
@@ -487,68 +540,45 @@ sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest
 
 ---
 
-## 11. Scheduled jobs (EventBridge)
+## 11. Scheduled jobs (the clock service)
 
 ERPOne has two jobs that a clock must start:
 
 | Job | Address | When |
 |---|---|---|
-| Reminders, venue holds and payments | `https://erp.autoclusterpune.org/api/cron/every-15-minutes` | every 15 minutes |
-| Nightly clean-up | `https://erp.autoclusterpune.org/api/cron/clean-up` | daily 21:00 UTC (2:30 am India) |
+| Reminders, venue holds and payments | `/api/cron/every-15-minutes` | every 15 minutes (:00, :15, :30, :45) |
+| Nightly clean-up | `/api/cron/clean-up` | daily 21:00 UTC (2:30 am India) |
 
-Each call must carry this header, or the app refuses it:
-`Authorization: Bearer <the CRON_SECRET value>`
+The **scheduler** service in `compose.yaml` (`deploy/aws/scheduler.sh`) is that clock. It runs on the same server, calls the app directly inside the server (not over the internet), and sends `Authorization: Bearer <CRON_SECRET>` with each call; the app refuses any call without it. The secret comes from the same settings as the app (Part 6), so the two always match. Nothing to set up in AWS: no EventBridge, no extra cost. It starts and restarts together with the app.
 
-How the header gets sent: an EventBridge **Connection** stores the header (as an "API key" whose name is `Authorization` and whose value is the word `Bearer`, one space, then the secret). AWS keeps it encrypted and adds it to every call. EventBridge **Scheduler** is the clock; it drops a small message on the event bus; a **Rule** passes that message to the **API destination**, which makes the call with the header.
-
-1. **Connection** (once): AWS console → **Amazon EventBridge** → **Integration → Connections** → **Create connection**.
-   - Name `erpone-cron`. Destination type **Other**. Authorization type **API Key**.
-   - API key name: `Authorization`
-   - Value: `Bearer ` followed by the CRON_SECRET (paste from your password manager).
-   - Create.
-2. **API destinations** (two): **Integration → API destinations** → **Create API destination**.
-   - `erpone-every-15-minutes`: endpoint the first address above, HTTP method **GET**, connection `erpone-cron`, rate limit 1 per second.
-   - `erpone-clean-up`: endpoint the second address, **GET**, connection `erpone-cron`.
-3. **Rules** (two): **Buses → Rules** → bus **default** → **Create rule**, type **Rule with an event pattern**.
-   - Name `erpone-every-15-minutes`. Event source **Other**. Event pattern → **Custom pattern (JSON editor)**:
-     ```json
-     { "source": ["erpone.schedule"], "detail-type": ["every-15-minutes"] }
-     ```
-   - Target: **EventBridge API destination** → `erpone-every-15-minutes`. Let it create a new role.
-   - Additional settings → **Retry policy**: maximum age **5 minutes**, retry attempts **0**. (EventBridge stops waiting after 5 seconds, but the app keeps working on the job; a retry would start it twice.)
-   - Do the same for `erpone-clean-up` with `"detail-type": ["clean-up"]` and the second API destination.
-4. **Schedules** (two): **Amazon EventBridge Scheduler** → **Schedules** → **Create schedule**.
-   - Name `erpone-every-15-minutes`. **Recurring**, **Rate-based**: `15 minutes`. Flexible time window **Off**. Time zone **UTC**.
-   - Target: **EventBridge PutEvents** (under templated targets) → event bus **default** → Detail-type `every-15-minutes`, Source `erpone.schedule`, Detail `{}`.
-   - Retry policy: **off**. Let it create a new role.
-   - The second one: name `erpone-clean-up`, **Cron-based**: `0 21 * * ? *` (UTC), detail-type `clean-up`, same source.
-
-**Check:** after 15 minutes, CloudWatch → Log groups → `/erpone/app` shows a line for the every-15-minutes call; EventBridge → Rules → `erpone-every-15-minutes` → **Monitoring** shows invocations and no failed ones.
-(A plain test: in Terminal, `curl -i https://erp.autoclusterpune.org/api/cron/every-15-minutes` without the header must answer **401**, which proves it's protected.)
+**Check:** after 15 minutes, on the server:
+```bash
+cd /opt/erpone && sudo docker compose logs --tail 5 scheduler
+```
+shows lines like `… every-15-minutes -> 200`. (The same lines are in CloudWatch → Log groups → `/erpone/app`.)
+A plain test that the jobs are protected: in Terminal on the Mac, `curl -i https://erp.autoclusterpune.org/api/cron/every-15-minutes` (no header) must answer **401**.
 
 ---
 
-## 12. Installing a new version
+## 12. Installing a new version ("pull and restart")
 
-1. On the Mac: Part 8, step 3 (build and push). Note the version printed by `git rev-parse --short HEAD`.
-2. If the developer says this version changes the database, first take a manual snapshot (Part 4), then run the SQL file(s) they name, on the server:
+1. GitHub has already built and tested the new version when the change was pushed (Part 8): Actions → **Docker and S3 check** must be green for that commit.
+2. If the developer says this version changes the database, first take a manual snapshot (Part 4), then run the SQL file(s) they name, on the server (`TOOLS` as in Part 10a; pull it first so it is the new version):
    ```bash
-   sudo docker run --rm --env-file /opt/erpone/erpone.env "$REG/erpone-tools:latest" \
+   sudo docker pull "$TOOLS"
+   sudo docker run --rm --env-file /run/erpone/erpone.env "$TOOLS" \
      sh -c 'psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/<the file>.sql'
    ```
-3. Choose a quiet time (evening).
-4. On the server:
+3. Choose a quiet time (evening). On the server:
    ```bash
-   cd /opt/erpone
-   aws ecr get-login-password --region ap-south-1 | sudo docker login --username AWS --password-stdin "$REG"
-   sudo docker compose pull && sudo docker compose up -d
+   sudo /opt/erpone/start-erpone.sh
    ```
-   (After changing only the settings file, just the last line is needed: `sudo docker compose up -d --force-recreate erp`.)
-5. **Check:** `https://erp.autoclusterpune.org/api/health` shows `{"ok":true}`; sign in and open a few pages.
+   It reads the settings again, pulls the newest image and restarts what changed (about 30 seconds away). The same command applies a changed setting in the secret.
+4. **Check:** `https://erp.autoclusterpune.org/api/health` shows `{"ok":true}`; sign in and open a few pages.
 
-**Going back to the previous version:** in `compose.yaml` change `erpone:latest` to `erpone:<previous version>` and run step 4 again.
+**Going back to the previous version:** ECR → `erpone` → find the previous `main-<commit>` tag; on the server put it in `/opt/erpone/.env` (`ERP_IMAGE=…/erpone:main-<commit>`) and run step 3. Put `:main` back when the fix is out.
 
-Once a month, also update the server itself: `sudo dnf upgrade -y` then reboot it from the EC2 console (about 1 minute away).
+Once a month, also update the server itself: `sudo dnf upgrade -y` then reboot it from the EC2 console (about 1 minute away; `erpone.service` starts everything again).
 
 ---
 
@@ -568,11 +598,12 @@ Once a month, also update the server itself: `sudo dnf upgrade -y` then reboot i
 |---|---|
 | The site doesn't open at all | EC2 → is `erpone-server` **Running**? If not, **Start** it. If it is, connect (Part 5c) and run `cd /opt/erpone && sudo docker compose ps`. Anything not "running"? Run `sudo docker compose up -d`. |
 | Browser warns about the certificate | Check the DNS record still points to the Elastic IP (`dig +short erp.autoclusterpune.org`), and that ports 80 and 443 are open in `erpone-server-sg`. Then `sudo docker compose restart caddy`. Full list of causes: Part 9c. |
-| `/api/health` shows `{"ok":false}` | The app can't reach the database. RDS → is `erpone-db` **Available**? Was the password or endpoint changed? Check `DATABASE_URL` in the settings file, then restart (Part 12, step 4, last line). |
-| Errors after a new version | Go back to the previous version (Part 12). Then look at the logs (Part 13) and send the error lines (never the settings file) to the developer. |
-| Uploads fail | S3 bucket name/region in the settings file; the CORS rule (Part 7, step 6); the role's `erpone-files` policy (Part 5a); the server's metadata hop limit is 2 (Part 5b, step 8). |
-| Reminders/emails stop | EventBridge → Rules → Monitoring for failed calls. A 401 means the `CRON_SECRET` in the settings file and the Connection differ: make them the same. |
+| `/api/health` shows `{"ok":false}` | The app can't reach the database. RDS → is `erpone-db` **Available**? Was the password or endpoint changed? Check `DATABASE_URL` in the secret (Part 6), then restart (Part 12, step 3). |
+| Errors after a new version | Go back to the previous version (Part 12). Then look at the logs (Part 13) and send the error lines (never the settings or the secret) to the developer. |
+| Uploads fail | S3 bucket name/region in the secret (Part 6); the CORS rule (Part 7, step 6); the role's `erpone-server` policy (Part 5a); the server's metadata hop limit is 2 (Part 5b, step 8). |
+| Reminders/emails stop | `sudo docker compose logs --tail 20 scheduler` on the server (Part 11). No lines: `sudo /opt/erpone/start-erpone.sh`. A 401 means `CRON_SECRET` is missing from the secret. |
+| The app doesn't start after a reboot | `sudo systemctl status erpone` and `sudo journalctl -u erpone --no-pager | tail -20`. "AccessDenied" on the secret: the role's `erpone-server` policy (Part 5a). |
 | Data deleted or wrong by mistake | Don't change anything else. Restore to a point in time just before (Part 4, "Backups and how to restore"). |
-| The server is gone or broken beyond repair | Nothing important is lost (data is in RDS and S3). Do Parts 5, 6 and 9 again with a new server and attach the same Elastic IP. |
+| The server is gone or broken beyond repair | Nothing important is lost (data is in RDS and S3). Do Parts 5 and 9 again with a new server (the settings are safe in Secrets Manager) and attach the same Elastic IP. |
 
-Keep a short private note (in your password manager) with: the AWS account number, the region (ap-south-1), the database endpoint, the bucket name, the Elastic IP, and who has the admin login. Never the secrets themselves outside the password manager.
+Keep a short private note (in your password manager) with: the AWS account number, the region (ap-south-1), the database endpoint, the bucket name, the Elastic IP, and who has the admin login. The secrets themselves stay in Secrets Manager (`erpone/app-env`), nowhere else.

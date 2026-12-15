@@ -1,6 +1,6 @@
 /**
  * Scheduled jobs are plain addresses (/api/cron/...) any scheduler can call with "Authorization: Bearer <CRON_SECRET>": Vercel Cron
- * now (vercel.json), and on AWS EventBridge Scheduler (or any cron) calling the same addresses. Anyone else is refused.
+ * now (vercel.json), and on AWS the small scheduler service in compose.yaml (deploy/aws/scheduler.sh). Anyone else is refused.
  */
 import { timingSafeEqual } from "node:crypto";
 

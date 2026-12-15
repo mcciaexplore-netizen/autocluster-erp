@@ -1,0 +1,42 @@
+# ERPOne on the AWS server: /opt/erpone/compose.yaml (AWS-SETUP.md 9b). Started by erpone.service (start-erpone.sh),
+# which first writes the settings from AWS Secrets Manager to /run/erpone/erpone.env (memory only, root only).
+#   ERP_IMAGE   the app image in ECR, e.g. <account>.dkr.ecr.ap-south-1.amazonaws.com/erpone:main (set in /opt/erpone/.env)
+services:
+  erp:
+    image: ${ERP_IMAGE:?set ERP_IMAGE in /opt/erpone/.env}
+    env_file: &settings
+      - path: /run/erpone/erpone.env
+        format: raw # values exactly as written: a "$" in a key stays a "$"
+    restart: unless-stopped
+    logging: &logs
+      driver: awslogs
+      options:
+        awslogs-region: ap-south-1
+        awslogs-group: /erpone/app
+        awslogs-create-group: "true"
+
+  # The clock for the two scheduled jobs (replaces Vercel Cron; no EventBridge needed). See scheduler.sh.
+  scheduler:
+    image: curlimages/curl:8.11.1
+    env_file: *settings
+    entrypoint: ["/bin/sh", "/scheduler.sh"]
+    volumes:
+      - ./scheduler.sh:/scheduler.sh:ro
+    restart: unless-stopped
+    depends_on: [erp]
+    logging: *logs
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [erp]
+    logging: *logs
+
+volumes:
+  caddy_data:
+  caddy_config:

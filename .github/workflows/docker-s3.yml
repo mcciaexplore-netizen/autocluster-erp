@@ -3,20 +3,19 @@
 #           image, then runs scripts/docker-check.sh against it (health, sign-in page, cron refuses, not root).
 #   s3      runs the file-storage layer (STORAGE_PROVIDER=s3) against a throwaway S3-compatible server (Versity S3 Gateway; MinIO's free images and downloads were withdrawn in 2025-26):
 #           lib/storage/s3.minio.test.ts (put/head/get/del, presigned PUT, multipart > 8 MB, presigned POST).
-#   arm64   (only when started by hand with "Also build for arm64" ticked) builds the image for linux/arm64, the chip
-#           of the t4g server, under emulation. Slow (expect well over half an hour), so it is not run on every push.
+#           Then scripts/ssl-check.sh: the database certificate is checked in full (sslmode=verify-full) by the app and
+#           the tools image, and the RDS certificate bundle (with the Mumbai roots) is in the image.
+#   ecr     after both checks pass, builds the same images again from the cache and pushes them to Amazon ECR (Mumbai),
+#           for the AWS server to pull (AWS-SETUP.md 8). It signs in to AWS through GitHub's OIDC and the IAM role in the
+#           repository variable AWS_ECR_ROLE_ARN: no AWS keys are stored in GitHub. Skipped while that variable is empty.
+#           Tags: <branch> (what the server pulls, e.g. :main) and <branch>-<commit>; the tools image as tools-<branch>.
 # Needs no secrets: every password here is made up inside the job and thrown away with it.
 name: Docker and S3 check
 
 on:
   push:
-    branches: [erp-modules]
+    branches: [erp-modules, main]
   workflow_dispatch:
-    inputs:
-      arm64:
-        description: Also build the image for linux/arm64 (t4g), slow
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -95,6 +94,12 @@ jobs:
           IMAGE: erpone:ci
         run: bash scripts/docker-check.sh
 
+      - name: Database SSL (sslmode=verify-full) from the app and tools images
+        env:
+          IMAGE: erpone:ci
+          TOOLS_IMAGE: erpone-tools:ci
+        run: bash scripts/ssl-check.sh
+
   s3:
     name: File storage on S3 (Versity S3 Gateway)
     runs-on: ubuntu-latest
@@ -147,23 +152,53 @@ jobs:
         if: failure()
         run: docker logs --tail 100 s3test
 
-  arm64:
-    name: Docker image builds for arm64 (t4g)
-    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+  ecr:
+    name: Push the images to Amazon ECR (Mumbai)
+    needs: [docker, s3]
+    if: github.event_name == 'push' && vars.AWS_ECR_ROLE_ARN != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # GitHub's sign-in token for AWS (OIDC); the role only trusts this repository's main and erp-modules
+    env:
+      AWS_REGION: ap-south-1
+      REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY || 'erpone' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
+
       - uses: docker/setup-buildx-action@v3
-      - name: Build the app image for linux/arm64 (build only, not started)
+
+      - name: Sign in to AWS with the GitHub role (no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sign in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push the app image (x86, for the t3a server)
         uses: docker/build-push-action@v6
         with:
           context: .
           target: runner
-          platforms: linux/arm64
-          push: false
-          cache-from: type=gha,scope=erpone-arm64
-          cache-to: type=gha,scope=erpone-arm64,mode=max
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:${{ github.ref_name }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:${{ github.ref_name }}-${{ github.sha }}
+          cache-from: type=gha,scope=erpone-amd64
+
+      - name: Push the tools image (setup:fresh, psql, the SQL updates)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}
+          cache-from: type=gha,scope=erpone-amd64

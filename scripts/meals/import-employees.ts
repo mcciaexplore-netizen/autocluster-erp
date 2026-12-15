@@ -8,7 +8,8 @@
  *
  *   (no --apply)      check every line and show what would be added; nothing is written
  *   --apply           add them (a file with any bad line is refused, nothing written); running it again changes nothing
- *   --delete-source   with --apply only, and only after a successful import: delete the file (the s3:// object, or the local file)
+ *   --delete-source   with --apply only, and only after a successful import: delete the file (the local file, or EVERY version
+ *                     and delete marker of the s3:// object: the bucket keeps old versions, so a plain delete would leave a copy)
  *   --allow-demo      tests only: run although DEMO_MODE is true (otherwise refused)
  *
  * S3: credentials from the default AWS chain (the server's role); region S3_REGION / AWS_REGION, else ap-south-1.
@@ -17,11 +18,12 @@
  */
 import { readFile, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
-import { DeleteObjectCommand, GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createAuth } from "../../lib/auth/better-auth";
 import { openCloudStore } from "../../lib/hrstudio/server/cloud-store";
 import { Store } from "../../lib/hrstudio/server/store";
 import { scriptDb } from "../demo-data";
+import { deleteAllVersions } from "../../lib/meals/s3-delete";
 import { formatMealReport, importMealEmployees, MAX_EXPORT_BYTES, parseMealExport } from "./employees";
 
 type Source = { kind: "s3"; bucket: string; key: string; label: string } | { kind: "file"; path: string; label: string };
@@ -49,9 +51,12 @@ async function readSource(src: Source): Promise<string> {
   return res.Body.transformToString("utf-8");
 }
 
-async function deleteSource(src: Source) {
-  if (src.kind === "file") await unlink(src.path);
-  else await s3().send(new DeleteObjectCommand({ Bucket: src.bucket, Key: src.key }));
+async function deleteSource(src: Source): Promise<number> {
+  if (src.kind === "file") {
+    await unlink(src.path);
+    return 1;
+  }
+  return deleteAllVersions(s3(), src.bucket, src.key);
 }
 
 /** An error without connection strings in it. */
@@ -110,8 +115,8 @@ async function main() {
       if (del) console.log(`\nThe file was NOT deleted (the import did not finish cleanly): ${src.label}`);
     } else if (del) {
       try {
-        await deleteSource(src);
-        console.log(`\nDeleted ${src.label}.`);
+        const n = await deleteSource(src);
+        console.log(`\nDeleted ${src.label}${src.kind === "s3" ? ` (all ${n} saved versions)` : ""}.`);
       } catch (e) {
         process.exitCode = 1;
         console.error(`\nImported, but could not delete ${src.label}: ${safe(e)}. Please delete it by hand.`);

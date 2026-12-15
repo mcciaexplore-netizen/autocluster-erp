@@ -7,7 +7,7 @@
 #
 # Settings and secrets are NOT baked in: they are given when the container starts (see AWS-SETUP.md).
 # Debian "slim" (not Alpine): the image library (sharp) and the audio converter (ffmpeg-static) ship glibc builds.
-# Builds for the machine it runs on; add --platform linux/arm64 (Graviton, e.g. t4g) or linux/amd64 (t3) to choose.
+# Builds for the machine it runs on; the AWS server (t3a, x86) gets linux/amd64 images from GitHub Actions (AWS-SETUP.md 8).
 
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG RDS_CA_URL=https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem

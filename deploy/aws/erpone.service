@@ -1,0 +1,17 @@
+# /etc/systemd/system/erpone.service: starts ERPOne at every boot, after Docker and the network (AWS-SETUP.md 9b).
+[Unit]
+Description=ERPOne (settings from Secrets Manager, then docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/erpone/start-erpone.sh
+ExecStop=/usr/bin/docker compose -f /opt/erpone/compose.yaml down
+WorkingDirectory=/opt/erpone
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
