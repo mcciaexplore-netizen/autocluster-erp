@@ -1573,8 +1573,14 @@ export const venueHalls = pgTable(
     openTo: text("open_to").notNull().default("20:00"),
     gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
     securityDepositPaise: bigint("security_deposit_paise", { mode: "number" }).notNull().default(0),
-    /** Pencil booking (pay later, or a deposit) allowed. The website allows it for the Exhibition Centre only. */
-    pencilAllowed: boolean("pencil_allowed").notNull().default(false),
+    /** Pencil booking (pay later, or a deposit) allowed. On for every bookable hall unless staff turn it off. */
+    pencilAllowed: boolean("pencil_allowed").notNull().default(true),
+    /**
+     * Part of a bigger hall that shares the same floor (Hall A and Hall B are part of the Exhibition Centre,
+     * "Hall A + B"). Booking a part takes the bigger hall too; booking the bigger hall takes every part. Two
+     * parts don't affect each other, so Hall A and Hall B can go to different customers on the same day.
+     */
+    partOfHallId: uuid("part_of_hall_id").references((): AnyPgColumn => venueHalls.id, { onDelete: "set null" }),
     showOnWebsite: boolean("show_on_website").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     /** Shown beside the rates, e.g. "Sample rates" in the demo. */

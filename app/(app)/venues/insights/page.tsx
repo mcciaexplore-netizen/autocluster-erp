@@ -44,7 +44,7 @@ async function Body({ searchParams }: { searchParams: Sp }) {
         {formatDate(d.from)} to {formatDate(d.to)} ({plural(d.span, "day")}).
       </p>
       <div className="flex flex-col gap-6">
-        <Section title="How full each hall was" why="Days each hall was taken by a booking in these dates, out of all the days. Set-up and dismantling days of an exhibition count, because nobody else can use the hall then.">
+        <Section title="How full each hall was" why="Days each hall was taken by a booking in these dates, out of all the days. Set-up and dismantling days of an exhibition count, because nobody else can use the hall then. Hall A, Hall B and Hall A + B share one floor, so a day booked on one of them counts for each hall it takes.">
           <LabelBars
             label="Days booked, per hall"
             rows={d.use.map((h) => ({

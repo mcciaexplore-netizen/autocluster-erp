@@ -230,7 +230,7 @@ function Detail({ id }: { id: string }) {
               b.expoType ? ["Exhibition type", b.expoType] : null,
               b.layout ? ["Layout", b.layout] : null,
               b.guests ? ["Guests", String(b.guests)] : null,
-              b.needs ? ["Needs", b.needs] : null,
+              b.needs ? ["Special needs", b.needs] : null,
               b.dailySchedule?.length ? ["Daily timings", b.dailySchedule.map((s) => `${formatDate(s.date)} ${s.from}–${s.to}`).join("; ")] : null,
               ["Made", `${b.source === "WEBSITE" ? "On the website" : `By ${b.createdBy}`}, ${when(b.createdAt)}`],
               b.notes ? ["Staff notes", b.notes] : null,

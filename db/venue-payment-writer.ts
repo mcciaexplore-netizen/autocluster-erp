@@ -16,6 +16,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { settings, venueBookings, venueDays, venuePayments, venueRefunds } from "./schema";
 import { UserFacingError } from "./quote-writer";
+import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { addEvent, freeDays, markDays, planRefunds, SYSTEM, type Actor, type Booking } from "./venue-booking-writer";
 import { formatDate } from "@/lib/format";
 import { balanceDueAt, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
@@ -141,11 +142,13 @@ class DatesGone extends Error {}
  * someone paying right now) means the dates are gone. All or nothing (a savepoint).
  */
 async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; id: string }[]): Promise<boolean> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`venue-hall:${b.hallId}`}))`);
+  await lockHallGroup(tx, b.hallId);
   const released: string[] = [];
   try {
     await tx.transaction(async (sp) => {
       const dates = datesBetween(b.blockedStart, b.blockedEnd);
+      // A hall sharing the floor (e.g. Hall A + B for Hall A) taken on any of these dates: they're gone.
+      if ((await linkedTakenDays(sp, b.hallId, b.blockedStart, b.blockedEnd)).size) throw new DatesGone();
       const rows = await sp.select().from(venueDays).where(and(eq(venueDays.hallId, b.hallId), inArray(venueDays.date, dates))).for("update");
       const owners = [...new Set(rows.filter((r) => r.bookingId && r.bookingId !== b.id).map((r) => r.bookingId!))];
       const others = owners.length ? await sp.select().from(venueBookings).where(inArray(venueBookings.id, owners)).for("update") : [];

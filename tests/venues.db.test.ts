@@ -38,10 +38,10 @@ describe.skipIf(skip)("Venues setup (database)", () => {
     await db.delete(s.venueDays);
   });
 
-  it("starts with the website's six halls; the three extra ones are hidden from the website", async () => {
+  it("starts with the website's halls (Hall A, Hall B and Hall A + B for the Exhibition Centre); the three extra ones are hidden from the website", async () => {
     const halls = await db.select().from(s.venueHalls);
-    expect(halls.map((h) => h.slug).sort()).toEqual(["auditorium", "exhibition-centre", "meeting-room-1", "meeting-room-2", "open-space", "training-seminar-hall"]);
-    expect((await publicHalls(db)).map((h) => h.slug)).toEqual(["exhibition-centre", "auditorium", "training-seminar-hall"]);
+    expect(halls.map((h) => h.slug).sort()).toEqual(["auditorium", "exhibition-centre", "exhibition-hall-a", "exhibition-hall-b", "meeting-room-1", "meeting-room-2", "open-space", "training-seminar-hall"]);
+    expect((await publicHalls(db)).map((h) => h.slug)).toEqual(["exhibition-centre", "exhibition-hall-a", "exhibition-hall-b", "auditorium", "training-seminar-hall"]);
     const expo = halls.find((h) => h.slug === "exhibition-centre")!;
     expect([expo.dayPricePaise, expo.setupDayPricePaise, expo.pencilAllowed, expo.hallType]).toEqual([50000000, 22000000, true, "exhibition"]);
     expect(halls.find((h) => h.slug === "auditorium")!.hourlyTiers).toEqual([{ hours: 4, pricePaise: 1000000 }, { hours: 8, pricePaise: 1800000 }]);
@@ -113,7 +113,7 @@ describe.skipIf(skip)("Venues setup (database)", () => {
       handlePublicRequest(db, { endpoint: "GET /test", limit: "read" }, async ({ url }) => run(url), signedGet(path), params, new Date(), KEY);
     const halls = await call("/api/public/v1/halls", {}, async () => ok({ halls: await publicHalls(db) }));
     expect(halls.status).toBe(200);
-    expect(((await halls.json()) as { halls: { slug: string }[] }).halls).toHaveLength(3);
+    expect(((await halls.json()) as { halls: { slug: string }[] }).halls).toHaveLength(5);
 
     const avail = async (slug: string, q: string) => {
       const res = await call(`/api/public/v1/halls/${slug}/availability?${q}`, { slug }, async (url) => {

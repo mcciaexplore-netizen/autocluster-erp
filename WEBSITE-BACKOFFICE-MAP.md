@@ -313,7 +313,7 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
    *Update 8 Dec 2026:* approval mode is built in full in Phase 5: an Admin approves a request (the payment link then goes out) or rejects it with a reason the visitor sees. The default stays "at booking" (approval off) until ACDRI confirms which they want.
 2. **Calendar:** whole days for now.
 3. **Visitor emails:** on by default: acknowledgement; payment received / booking confirmed; hold expiring (24 h before); hold expired; cancelled / refunded. The others exist but are off. Every template is editable.
-4. **Departments:** add **EV – Battery & Cell Testing** as a sixth department (first named BAT; renamed to EV on 8 Dec 2026). The rest are routed by assignee in the routing map: venue → Venue manager; training → Training coordinator; careers, tenders, general → Marketing.
+4. **Departments:** add **EV – Battery & Cell Testing** as a sixth department (first named BAT; renamed to EV on 8 Dec 2026). The rest are routed by assignee in the routing map: venue → Venue manager; training → Training coordinator; careers → HR (changed 15 Dec 2026, before go-live); tenders, general → Marketing.
 5. **Enquiry numbers:** the normal ERP number; imported enquiries keep their old `AC-…` reference too.
 6. **Booking references:** a readable number for staff, plus a separate random code in the visitor's link.
 7. **Email:** Resend, as the website. No SMS for now.
@@ -326,7 +326,7 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 ## 12. Phase 3 choices (website enquiries → CRM)
 
 - **Enquiry number:** the website shows the ERP number (e.g. `ACDRI/EN/2026-27/0042`) as the visitor's reference. Enquiries made through the API have no separate website code; imported ones keep theirs.
-- **Topics without a department** (venue hire, training, careers, tenders, general) are assigned to the first active person holding Venue manager, Training coordinator or Marketing. If nobody holds the role yet, the topic waits for someone to pick a person in Settings > Website.
+- **Topics without a department** (venue hire, training, careers, tenders, general) are assigned to the first active person holding Venue manager, Training coordinator, HR (careers) or Marketing. If nobody holds the role yet, the topic waits for someone to pick a person in Settings > Website.
 - **HOD:** sees and works their departments' enquiries **and enquiries assigned to them** (so a general enquiry handed to an HOD stays visible to them). New enquiries an HOD adds must be in one of their departments or assigned to themselves.
 - **Venue manager and Training coordinator** can change enquiries (`crm.edit`) as well as see them, so they can work the venue and training enquiries routed to them. The website only let them view.
 - **Viewer** can see Settings > Website (read only). Only Admin and Manager can change the routing and the emails.
@@ -336,7 +336,7 @@ The deployed website keeps its data in `/tmp`, so there may be **nothing lasting
 
 ## 13. Phase 4 choices (Venues setup)
 
-- **Halls:** all six of the website's bookable venues, same slugs and the signed rate card's prices. Meeting Room 1, Meeting Room 2 and Open Space start with "Show on website" off. The website keeps photos and long descriptions; the ERP keeps what booking needs (capacity, size, layouts, amenities, prices, GST, security deposit, pencil booking).
+- **Halls:** the website's bookable venues, same slugs and the signed rate card's prices: the Exhibition Centre as Hall A + B (`exhibition-centre`), Hall A (`exhibition-hall-a`) and Hall B (`exhibition-hall-b`), which share its floor (booking Hall A + B takes both; Hall A and Hall B can go to different customers on the same day), plus the Auditorium, the Training and Seminar Hall, Meeting Rooms 1 and 2 and Open Space. Pencil booking (pay later or part now) is a per-hall setting, on for every hall by default. Meeting Room 1, Meeting Room 2 and Open Space start with "Show on website" off. The website keeps photos and long descriptions; the ERP keeps what booking needs (capacity, size, layouts, amenities, prices, GST, security deposit, pencil booking).
 - **One row per hall per date** (`venue_days`), as the website's `slots`: a date with no row is free at the usual price. The unique (hall, date) row is the lock bookings will use in Phase 5, so a date can only be taken once. Staff changes never overwrite a date a booking holds, even one taken at the same moment.
 - **Date prices:** day-priced halls get one price for the date (the event-day rate for the Exhibition Centre); hourly halls get a price per duration. Only durations that differ from the usual price are kept.
 - **Staff holds** show on the website as blocked, like the website's own blocked dates.

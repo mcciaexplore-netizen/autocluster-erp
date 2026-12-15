@@ -66,7 +66,7 @@ describe.skipIf(skip)("Job openings (database)", () => {
     expect((await run(get("/api/public/v1/openings", { keyId: "website-test", secret: "w".repeat(48) }))).status).toBe(401);
   });
 
-  it("who may manage openings: Admin, Manager and Marketing", () => {
-    expect(DEFAULT_ROLES.filter((r) => r.permissions.includes("openings.manage")).map((r) => r.name)).toEqual(["Admin", "Manager", "Marketing"]);
+  it("who may manage openings: Admin, Manager, Marketing and HR", () => {
+    expect(DEFAULT_ROLES.filter((r) => r.permissions.includes("openings.manage")).map((r) => r.name)).toEqual(["Admin", "Manager", "Marketing", "HR"]);
   });
 });

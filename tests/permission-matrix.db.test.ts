@@ -58,6 +58,8 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
+  // Careers applications from the website go to HR; HR also runs HR Studio and the job openings.
+  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------

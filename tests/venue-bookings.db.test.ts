@@ -66,7 +66,8 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect(Math.round((b.pencilExpiresAt!.getTime() - NOW.getTime()) / 3600_000)).toBe(48);
     const emails = await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, b.id));
     expect(emails.map((e) => [e.kind, e.status])).toEqual([["venue-received", "SKIPPED"]]);
-    // Only the exhibition centre takes pencils.
+    // Pencil booking is a per-hall setting (on by default): a hall with it turned off refuses pencils.
+    await db.update(s.venueHalls).set({ pencilAllowed: false }).where(eq(s.venueHalls.slug, "auditorium"));
     await expect(createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(120), eventEndDate: D(120), paymentChoice: "later", tierHours: 4, startTime: "10:00" }), NOW)).rejects.toThrow("Holding dates (pencil booking) isn't available for the Auditorium");
   });
 

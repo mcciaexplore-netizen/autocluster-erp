@@ -39,6 +39,10 @@ export interface VenuePdfData {
     startTime: string | null;
     endTime: string | null;
     eventName: string;
+    /** Optional, from the visitor or staff. */
+    guests: number | null;
+    layout: string | null;
+    needs: string | null;
     companyName: string;
     gstin: string | null;
     address: string | null;
@@ -98,6 +102,24 @@ export function VenueBookingPdf({ data }: { data: VenuePdfData }) {
           <Text style={s.k}>Event</Text>
           <Text>{b.eventName}</Text>
         </View>
+        {b.guests ? (
+          <View style={s.kv}>
+            <Text style={s.k}>Guests</Text>
+            <Text>{b.guests}</Text>
+          </View>
+        ) : null}
+        {b.layout ? (
+          <View style={s.kv}>
+            <Text style={s.k}>Layout</Text>
+            <Text>{b.layout}</Text>
+          </View>
+        ) : null}
+        {b.needs ? (
+          <View style={s.kv}>
+            <Text style={s.k}>Special needs</Text>
+            <Text>{b.needs}</Text>
+          </View>
+        ) : null}
         <View style={s.kv}>
           <Text style={s.k}>Event dates</Text>
           <Text>{range(b.eventStart, b.eventEnd)}</Text>

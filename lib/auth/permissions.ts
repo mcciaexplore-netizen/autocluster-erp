@@ -191,4 +191,10 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["crm.view", "crm.edit", "customers.view", ...MODULE_DOORS],
   },
+  {
+    name: "HR",
+    description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
+    scopeOwnDepartments: false,
+    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
+  },
 ];

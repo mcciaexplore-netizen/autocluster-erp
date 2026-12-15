@@ -13,7 +13,7 @@ import { WEBSITE_SERVICES } from "../website-import";
 export const DEFAULT_ROUTE_ROLE: Record<string, string> = {
   "venue-hire": "Venue manager",
   training: "Training coordinator",
-  careers: "Marketing",
+  careers: "HR",
   tenders: "Marketing",
   "incubation-centre": "Marketing",
   general: "Marketing",

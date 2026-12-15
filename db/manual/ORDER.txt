@@ -29,3 +29,4 @@
 2026-12-approvals-lists.sql
 2026-12-lab-departments.sql
 2026-12-online-payments.sql
+2026-12-go-live-halls.sql

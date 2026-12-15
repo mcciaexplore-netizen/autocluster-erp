@@ -11,6 +11,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { appUsers, customers, settings, venueBookingEvents, venueBookings, venueCounters, venueDays, venueHalls, venuePayments, venueRefunds } from "./schema";
 import { UserFacingError } from "./quote-writer";
+import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { formatQuoteNo, financialYear } from "@/lib/pricing";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { formatDate } from "@/lib/format";
@@ -38,8 +39,6 @@ export class DatesTakenError extends UserFacingError {
 }
 
 // ---- Small helpers --------------------------------------------------------------------------------
-
-const lockHall = (tx: Tx, hallId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`venue-hall:${hallId}`}))`);
 
 const newCode = () => randomBytes(8).toString("base64url").replace(/[-_]/g, "x").slice(0, 10).toUpperCase();
 
@@ -75,9 +74,18 @@ async function matchCustomer(tx: Tx, gstin: string | null | undefined, phone: st
 
 const roleOf = (date: string, eventStart: string, eventEnd: string) => (date < eventStart ? "set-up" : date > eventEnd ? "dismantling" : "event") as "set-up" | "event" | "dismantling";
 
-/** Claims free dates for a booking. Throws DatesTakenError naming every date that isn't free. */
+/**
+ * Claims free dates for a booking. Throws DatesTakenError naming every date that isn't free, here or on
+ * a hall sharing the floor (call it holding the group's lock: draftBooking takes it).
+ */
 async function claimDays(tx: Tx, hallId: string, dates: string[], status: string, bookingId: string, by: string, ev: { start: string; end: string }) {
   const taken: string[] = [];
+  if (dates.length) {
+    const sorted = [...dates].sort();
+    const linked = await linkedTakenDays(tx, hallId, sorted[0], sorted[sorted.length - 1]);
+    for (const date of dates) if (linked.has(date)) taken.push(date);
+    if (taken.length) throw new DatesTakenError(taken.map((d) => ({ date: d, role: roleOf(d, ev.start, ev.end) })));
+  }
   for (const date of dates) {
     const rows = await tx
       .insert(venueDays)
@@ -279,10 +287,14 @@ export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: strin
     .from(venueDays)
     .leftJoin(venueBookings, eq(venueBookings.id, venueDays.bookingId))
     .where(and(eq(venueDays.hallId, hall.id), sql`${venueDays.date} between ${blockedStart} and ${blockedEnd}`));
-  const conflicts = rows
-    .filter((r) => r.status !== "OPEN")
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((r) => ({ date: r.date, role: roleOf(r.date, d.eventStart, d.eventEnd), status: r.status, pencilled: r.status === "PENCILLED" && r.bookingStatus === "PENCIL" }));
+  const own = rows.filter((r) => r.status !== "OPEN");
+  const ownDates = new Set(own.map((r) => r.date));
+  // A date taken on a hall sharing the floor (e.g. Hall A + B for Hall A) can't be taken over, even by paying in full.
+  const linked = [...(await linkedTakenDays(db, hall.id, blockedStart, blockedEnd)).values()].filter((l) => !ownDates.has(l.date));
+  const conflicts = [
+    ...own.map((r) => ({ date: r.date, role: roleOf(r.date, d.eventStart, d.eventEnd), status: r.status, pencilled: r.status === "PENCILLED" && r.bookingStatus === "PENCIL" })),
+    ...linked.map((l) => ({ date: l.date, role: roleOf(l.date, d.eventStart, d.eventEnd), status: l.status === "BLOCKED" || l.status === "STAFF_HOLD" ? l.status : "BOOKED", pencilled: false })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   try {
     const quote = quoteBooking(hall, d.eventStart, d.eventEnd, hall.pricingMode === "hourly" ? d.tierHours : null, new Map(rows.map((r) => [r.date, { pricePaise: r.pricePaise, tierPrices: r.tierPrices }])));
     return { blockedStart, blockedEnd, conflicts, quote, problem: null };
@@ -298,7 +310,7 @@ async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEn
   const { blockedStart, blockedEnd } = blockedRange(hall.hallType, d.eventStart, d.eventEnd);
   if (blockedStart < todayInIndia(now)) throw new UserFacingError(hall.hallType === "exhibition" ? "The set-up day (the day before the event) can't be in the past." : "The first day can't be in the past.");
   if (datesBetween(blockedStart, blockedEnd).length > 62) throw new UserFacingError("A booking can be at most 2 months long.");
-  await lockHall(tx, hall.id);
+  await lockHallGroup(tx, hall.id);
   try {
     const times = hall.pricingMode === "hourly" ? hourlyTimes(hall.hourlyTiers, d.tierHours, d.startTime, hall.openFrom, hall.openTo) : null;
     const quote = quoteBooking(hall, d.eventStart, d.eventEnd, hall.pricingMode === "hourly" ? d.tierHours : null, await overridesFor(tx, hall.id, blockedStart, blockedEnd));

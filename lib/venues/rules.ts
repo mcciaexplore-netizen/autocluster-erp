@@ -148,6 +148,8 @@ export const hallSchema = z
     gstPct: z.number().min(0, "GST can't be below 0%.").max(28, "GST is at most 28%."),
     securityDepositPaise: paise,
     pencilAllowed: z.boolean(),
+    /** The bigger hall this one is part of (shares its floor), or null. */
+    partOfHallId: z.string().uuid().nullable().default(null),
     showOnWebsite: z.boolean(),
     isActive: z.boolean(),
     rateNote: z.string().trim().max(120),

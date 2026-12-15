@@ -5,6 +5,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { venueHalls } from "@/db/schema";
+import { linkedTakenDays } from "@/db/venue-links";
 import { venueDaysBetween } from "@/db/venue-writer";
 import { addDaysTo, isDate, priceForDate, publicStatus, type DayStatus } from "./rules";
 
@@ -48,11 +49,16 @@ export async function publicAvailability(db: DB, slug: string, from: string | nu
   const [hall] = await db.select().from(venueHalls).where(and(shown, eq(venueHalls.slug, slug)));
   if (!hall) return { ok: false, status: 404, error: "That hall isn't available for booking." };
   const rows = new Map((await venueDaysBetween(db, from, to, [hall.id])).map((r) => [r.date, r]));
+  // Taken on a hall sharing the floor (Hall A + B for Hall A, and the other way round): not bookable here.
+  const linked = await linkedTakenDays(db, hall.id, from, to);
   const days = [];
   for (let d = from; d <= to; d = addDaysTo(d, 1)) {
     const r = rows.get(d);
     const p = priceForDate(hall, r);
-    days.push({ date: d, status: publicStatus((r?.status ?? "OPEN") as DayStatus), dayPricePaise: p.dayPaise, tiers: p.tiers });
+    const l = linked.get(d);
+    const own = (r?.status ?? "OPEN") as DayStatus;
+    const status = own === "OPEN" && l ? (l.status === "BLOCKED" || l.status === "STAFF_HOLD" ? "blocked" : "booked") : publicStatus(own);
+    days.push({ date: d, status, dayPricePaise: p.dayPaise, tiers: p.tiers });
   }
   return { ok: true, hall: hall.slug, from, to, days };
 }

@@ -1147,7 +1147,8 @@ CREATE TABLE "venue_halls" (
 	"open_to" text DEFAULT '20:00' NOT NULL,
 	"gst_pct" numeric(5, 2) DEFAULT '18' NOT NULL,
 	"security_deposit_paise" bigint DEFAULT 0 NOT NULL,
-	"pencil_allowed" boolean DEFAULT false NOT NULL,
+	"pencil_allowed" boolean DEFAULT true NOT NULL,
+	"part_of_hall_id" uuid,
 	"show_on_website" boolean DEFAULT true NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"rate_note" text,
@@ -2097,6 +2098,7 @@ ALTER TABLE "venue_bookings" ADD CONSTRAINT "venue_bookings_decided_by_user_id_a
 ALTER TABLE "venue_bookings" ADD CONSTRAINT "venue_bookings_created_by_user_id_app_users_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "venue_days" ADD CONSTRAINT "venue_days_hall_id_venue_halls_id_fk" FOREIGN KEY ("hall_id") REFERENCES "public"."venue_halls"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "venue_days" ADD CONSTRAINT "venue_days_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "venue_halls" ADD CONSTRAINT "venue_halls_part_of_hall_id_venue_halls_id_fk" FOREIGN KEY ("part_of_hall_id") REFERENCES "public"."venue_halls"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "venue_payments" ADD CONSTRAINT "venue_payments_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "venue_payments" ADD CONSTRAINT "venue_payments_recorded_by_user_id_app_users_id_fk" FOREIGN KEY ("recorded_by_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "venue_refunds" ADD CONSTRAINT "venue_refunds_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE no action ON UPDATE no action;

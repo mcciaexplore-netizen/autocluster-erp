@@ -51,6 +51,7 @@ export function VenueHallsView({ data }: { data: VenueHalls }) {
               <Chip on={h.isActive} yes="Active" no="Not active" />
               <Chip on={h.showOnWebsite} yes="On the website" no="Not on the website" icon={<Globe className="size-3.5" aria-hidden />} />
               {h.pencilAllowed ? <Chip on yes="Pencil booking allowed" no="" /> : null}
+              {h.partOfHallId ? <Chip on yes={`Part of the ${data.halls.find((x) => x.id === h.partOfHallId)?.name ?? "a bigger hall"}`} no="" /> : null}
               {h.securityDepositPaise ? <Chip on yes={`Security deposit ${formatINRShort(h.securityDepositPaise)}`} no="" /> : null}
               <Chip on yes={`GST ${h.gstPct}%`} no="" />
             </ul>
@@ -61,7 +62,7 @@ export function VenueHallsView({ data }: { data: VenueHalls }) {
           </li>
         ))}
       </ul>
-      {editing ? <HallSheet key={editing === "new" ? "new" : editing.id} hall={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+      {editing ? <HallSheet key={editing === "new" ? "new" : editing.id} hall={editing === "new" ? null : editing} halls={data.halls} onClose={() => setEditing(null)} /> : null}
     </div>
   );
 }
@@ -93,7 +94,8 @@ const EMPTY = {
   openTo: "20:00",
   gstPct: "18",
   securityDeposit: "0",
-  pencilAllowed: false,
+  pencilAllowed: true,
+  partOfHallId: "",
   showOnWebsite: false,
   isActive: true,
   rateNote: "",
@@ -118,6 +120,7 @@ const toForm = (h: VenueHallRow): Form => ({
   gstPct: String(h.gstPct),
   securityDeposit: rupeesText(h.securityDepositPaise),
   pencilAllowed: h.pencilAllowed,
+  partOfHallId: h.partOfHallId ?? "",
   showOnWebsite: h.showOnWebsite,
   isActive: h.isActive,
   rateNote: h.rateNote ?? "",
@@ -126,7 +129,12 @@ const toForm = (h: VenueHallRow): Form => ({
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const slugFrom = (name: string) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-function HallSheet({ hall, onClose }: { hall: VenueHallRow | null; onClose: () => void }) {
+const NOT_PART = "none";
+
+function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls: VenueHallRow[]; onClose: () => void }) {
+  // Only a hall that isn't itself part of another, and not this hall, can be the bigger hall.
+  const bigger = halls.filter((h) => h.id !== hall?.id && !h.partOfHallId);
+  const hasParts = !!hall && halls.some((h) => h.partOfHallId === hall.id);
   const router = useRouter();
   const initial = hall ? toForm(hall) : EMPTY;
   const [f, setF] = useState<Form>(initial);
@@ -185,6 +193,7 @@ function HallSheet({ hall, onClose }: { hall: VenueHallRow | null; onClose: () =
         gstPct,
         securityDepositPaise,
         pencilAllowed: f.pencilAllowed,
+        partOfHallId: f.partOfHallId || null,
         showOnWebsite: f.showOnWebsite,
         isActive: f.isActive,
         rateNote: f.rateNote,
@@ -315,6 +324,28 @@ function HallSheet({ hall, onClose }: { hall: VenueHallRow | null; onClose: () =
           </div>
           <Field label="Note beside the rates" optional helper="e.g. Rates valid till 31 Mar 2027">
             {(p) => <Input {...p} value={f.rateNote} onChange={(e) => set({ rateNote: e.target.value })} maxLength={120} />}
+          </Field>
+
+          <Field
+            label="Part of a bigger hall"
+            optional
+            helper={hasParts ? "Other halls are part of this one, so it can't be part of another hall." : "For a hall that shares a floor, e.g. Hall A and Hall B are part of the Exhibition Centre (Hall A + B). Booking a part takes the bigger hall too; booking the bigger hall takes every part. Two parts can go to different customers on the same day."}
+          >
+            {(p) => (
+              <Select value={f.partOfHallId || NOT_PART} onValueChange={(v) => set({ partOfHallId: v === NOT_PART ? "" : v })} disabled={hasParts}>
+                <SelectTrigger {...p} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_PART}>Not part of another hall</SelectItem>
+                  {bigger.map((h) => (
+                    <SelectItem key={h.id} value={h.id}>
+                      Part of the {h.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </Field>
 
           <SwitchRow label="Pencil booking" help="Visitors may hold dates and pay later, or pay a deposit first." checked={f.pencilAllowed} onChange={(v) => set({ pencilAllowed: v })} />

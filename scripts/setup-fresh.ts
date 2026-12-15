@@ -35,6 +35,7 @@ import { paRoles } from "../db/schema-payadv";
 import * as s from "../db/schema";
 import { loadApprovalsLists } from "./demo-approvals";
 import { scriptDb } from "./demo-data";
+import { ensureVenueHalls } from "../lib/venues/halls-seed";
 
 const lines: string[] = [];
 let waiting: ((l: string) => void) | null = null;
@@ -152,7 +153,7 @@ async function main() {
       client.release();
     }
 
-    console.log("2/5  Settings, CRM and Inventory lists, roles...");
+    console.log("2/5  Settings, CRM and Inventory lists, halls, roles...");
     const p = code;
     await db.insert(s.settings).values({
       id: 1,
@@ -190,6 +191,8 @@ async function main() {
     });
     await ensureCrmDefaults(db);
     await ensureInventoryDefaults(db);
+    // The rate-card halls (the website books these; staff can change them in Venues > Halls).
+    await ensureVenueHalls(db, "Rate card 1 Dec 2026 – 31 Mar 2027");
     const roles = await ensureDefaultRoles(db);
     await ensureAdminPlatformAccess(db);
     console.log(`3/5  Modules on: ${AUTOCLUSTER_GO_LIVE_ON.join(", ")} (and Settings).`);

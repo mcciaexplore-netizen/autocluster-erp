@@ -44,13 +44,20 @@ export async function getVenueInsights(f: VenueInsightFilters) {
   const span = daysIn(f.from, f.to);
   const [use, money, outcomes, pencils] = await Promise.all([
     // Hall use: days taken by a booking (set-up and dismantling days count), days held by staff or blocked.
+    // Halls sharing a floor (Hall A, Hall B, Hall A + B) count a day taken on a linked hall too, once per date.
     db.execute<{ id: string; name: string; booked: number; held: number; blocked: number }>(sql`
+      with links as (
+        select id as hall_id, id as other from venue_halls
+        union all select id, part_of_hall_id from venue_halls where part_of_hall_id is not null
+        union all select part_of_hall_id, id from venue_halls where part_of_hall_id is not null
+      )
       select h.id, h.name,
-        count(d.id) filter (where d.status = 'BOOKED')::int as booked,
-        count(d.id) filter (where d.status in ('HELD','PENCILLED'))::int as held,
-        count(d.id) filter (where d.status in ('BLOCKED','STAFF_HOLD'))::int as blocked
+        count(distinct d.date) filter (where d.status = 'BOOKED')::int as booked,
+        count(distinct d.date) filter (where d.status in ('HELD','PENCILLED'))::int as held,
+        count(distinct d.date) filter (where d.status in ('BLOCKED','STAFF_HOLD'))::int as blocked
       from venue_halls h
-      left join venue_days d on d.hall_id = h.id and d.date between ${f.from}::date and ${f.to}::date
+      left join links l on l.hall_id = h.id
+      left join venue_days d on d.hall_id = l.other and d.date between ${f.from}::date and ${f.to}::date
       where h.is_active
       group by h.id, h.name, h.sort_order
       order by h.sort_order, h.name`),

@@ -247,7 +247,7 @@ function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, onClose 
   const router = useRouter();
   const [saving, start] = useTransition();
   const booked = !(STAFF_STATUSES as readonly string[]).includes(cell.status);
-  const editable = canEdit && date >= today && !booked;
+  const editable = canEdit && date >= today && !booked && !cell.via;
   const hourly = hall.pricingMode === "hourly";
   const [status, setStatus] = useState<StaffStatus>(booked ? "OPEN" : (cell.status as StaffStatus));
   const [reason, setReason] = useState(cell.reason ?? "");
@@ -303,7 +303,9 @@ function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, onClose 
 
         <PriceLines hall={hall} cell={cell} />
 
-        {booked ? (
+        {cell.via ? (
+          <p className="text-base">This date is taken on the {cell.via}, which shares this floor, so it can&apos;t be booked here. Change it from the {cell.via}.</p>
+        ) : booked ? (
           <p className="text-base">A booking holds this date. It can be changed from the booking.</p>
         ) : !editable ? (
           <p className="text-base text-muted-foreground">{date < today ? "This date has passed." : "Only people who manage the halls can change dates."}</p>
@@ -359,7 +361,7 @@ function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, onClose 
           <Button variant="outline" onClick={onClose}>
             {editable ? "Cancel" : "Close"}
           </Button>
-          {canBook && cell.status === "OPEN" && date >= today ? (
+          {canBook && cell.status === "OPEN" && !cell.via && date >= today ? (
             <Button variant="outline" onClick={onBook}>
               <CalendarPlus aria-hidden /> Book this date
             </Button>

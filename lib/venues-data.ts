@@ -4,6 +4,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { settings, venueBookings, venueHalls } from "@/db/schema";
+import { hallLinks } from "@/db/venue-links";
 import { venueDaysBetween } from "@/db/venue-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -39,8 +40,10 @@ export interface CalendarCell {
   tiers: { hours: number; pricePaise: number }[];
   priceNote: string | null;
   updatedBy: string | null;
-  /** The booking holding this date, if any. */
+  /** The booking holding this date, if any (on this hall, or on the hall named in `via`). */
   booking: { id: string; bookingNo: string; companyName: string; status: string } | null;
+  /** Taken through a hall sharing the floor (e.g. "Exhibition Centre" for Hall A): changed from that hall. */
+  via: string | null;
 }
 
 /**
@@ -58,7 +61,11 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
   const grid = view === "month" ? monthGrid(date) : null;
   const days = grid ? grid.days : weekOf(date);
   const halls = one ? [one] : all;
-  const rows = halls.length ? await venueDaysBetween(db, days[0], days[days.length - 1], halls.map((h) => h.id)) : [];
+  // Halls sharing the floor (Hall A, Hall B, Hall A + B): their taken dates show on each other.
+  const links = await hallLinks(db);
+  const shownIds = [...new Set(halls.flatMap((h) => [h.id, ...(links.get(h.id) ?? [])]))];
+  const nameOf = new Map(all.map((h) => [h.id, h.name]));
+  const rows = halls.length ? await venueDaysBetween(db, days[0], days[days.length - 1], shownIds) : [];
   const byKey = new Map(rows.map((r) => [`${r.hallId}|${r.date}`, r]));
   const bookingIds = [...new Set(rows.map((r) => r.bookingId).filter((x): x is string => !!x))];
   const bookings = bookingIds.length ? await db.select({ id: venueBookings.id, bookingNo: venueBookings.bookingNo, companyName: venueBookings.companyName, status: venueBookings.status }).from(venueBookings).where(inArray(venueBookings.id, bookingIds)) : [];
@@ -68,8 +75,25 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
     for (const d of days) {
       const r = byKey.get(`${h.id}|${d}`);
       const p = priceForDate(h, r);
+      const own = (r?.status ?? "OPEN") as DayStatus;
+      const linked = own === "OPEN" ? (links.get(h.id) ?? []).map((id) => byKey.get(`${id}|${d}`)).find((x) => x && x.status !== "OPEN") : undefined;
+      if (linked) {
+        cells[`${h.id}|${d}`] = {
+          status: linked.status as DayStatus,
+          reason: `Through ${nameOf.get(linked.hallId) ?? "a linked hall"}`,
+          fromPaise: fromPrice(h, r),
+          overridden: p.overridden,
+          dayPaise: p.dayPaise,
+          tiers: p.tiers,
+          priceNote: r?.priceNote ?? null,
+          updatedBy: linked.updatedBy ?? null,
+          booking: linked.bookingId ? (bookingById.get(linked.bookingId) ?? null) : null,
+          via: nameOf.get(linked.hallId) ?? "a linked hall",
+        };
+        continue;
+      }
       cells[`${h.id}|${d}`] = {
-        status: (r?.status ?? "OPEN") as DayStatus,
+        status: own,
         reason: r?.reason ?? null,
         fromPaise: fromPrice(h, r),
         overridden: p.overridden,
@@ -78,6 +102,7 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
         priceNote: r?.priceNote ?? null,
         updatedBy: r?.updatedBy ?? null,
         booking: r?.bookingId ? (bookingById.get(r.bookingId) ?? null) : null,
+        via: null,
       };
     }
   }
@@ -104,7 +129,7 @@ export async function getVenueHalls() {
   const rows = await db.select().from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name));
   return {
     canEdit: can(me, "venues.availability"),
-    halls: rows.map((h) => ({ ...hallOut(h), area: h.area, description: h.description, layouts: h.layouts, amenities: h.amenities, openFrom: h.openFrom, openTo: h.openTo, gstPct: Number(h.gstPct), securityDepositPaise: h.securityDepositPaise, pencilAllowed: h.pencilAllowed, sortOrder: h.sortOrder })),
+    halls: rows.map((h) => ({ ...hallOut(h), area: h.area, description: h.description, layouts: h.layouts, amenities: h.amenities, openFrom: h.openFrom, openTo: h.openTo, gstPct: Number(h.gstPct), securityDepositPaise: h.securityDepositPaise, pencilAllowed: h.pencilAllowed, partOfHallId: h.partOfHallId, sortOrder: h.sortOrder })),
   };
 }
 export type VenueHalls = Awaited<ReturnType<typeof getVenueHalls>>;

@@ -86,13 +86,15 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
   it("the routing map starts as the website's: departments (EV for batteries), and people by role for the rest", async () => {
     const venue = await personWithRole("Pooja Bhide", "Venue manager", "all");
     const marketing = await personWithRole("Kavita Rao", "Marketing", "all");
+    const hr = await personWithRole("Anjali Pawar", "HR", "all");
     await ensureWebsiteRoutes(db);
     const routes = await db.select().from(s.websiteRoutes);
     expect(routes).toHaveLength(12);
     const by = Object.fromEntries(routes.map((r) => [r.serviceId, r]));
     expect([by["prototype-production"].deptCode, by["rapid-prototyping"].deptCode, by["environmental-testing"].deptCode, by["rubber-polymer-testing"].deptCode, by["metrology-cmm"].deptCode, by["ev-battery-testing"].deptCode]).toEqual(["PPF", "RPT", "ENV", "RPL", "MET", "EV"]);
     expect(by["venue-hire"]).toMatchObject({ deptCode: null, assigneeId: venue.id });
-    expect([by.careers.assigneeId, by.tenders.assigneeId, by["incubation-centre"].assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id, marketing.id]);
+    expect([by.tenders.assigneeId, by["incubation-centre"].assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id]);
+    expect(by.careers.assigneeId).toBe(hr.id); // careers applications go to HR
     expect(by["incubation-centre"]).toMatchObject({ label: "Incubation Centre", deptCode: null });
     expect(by.training.assigneeId).toBeNull(); // nobody holds Training coordinator yet
     // A saved change is kept; an unknown topic goes where "general" goes.

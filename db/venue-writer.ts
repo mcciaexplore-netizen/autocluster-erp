@@ -32,6 +32,17 @@ export async function saveHall(db: DB | Tx, input: HallInput): Promise<{ id: str
     setupDayPricePaise: h.hallType === "exhibition" ? h.setupDayPricePaise : null,
     hourlyTiers: h.pricingMode === "hourly" ? [...h.hourlyTiers].sort((a, b) => a.hours - b.hours) : [],
   };
+  // Shared floors are one level deep: Hall A and Hall B are part of Hall A + B, which is part of nothing.
+  if (h.partOfHallId) {
+    if (h.partOfHallId === id) throw new UserFacingError("A hall can't be part of itself.");
+    const [big] = await db.select({ name: venueHalls.name, partOf: venueHalls.partOfHallId }).from(venueHalls).where(eq(venueHalls.id, h.partOfHallId));
+    if (!big) throw new UserFacingError("That bigger hall could not be found. Please reload the page.");
+    if (big.partOf) throw new UserFacingError(`The ${big.name} is itself part of another hall. Pick the biggest hall.`);
+    if (id) {
+      const [part] = await db.select({ name: venueHalls.name }).from(venueHalls).where(eq(venueHalls.partOfHallId, id)).limit(1);
+      if (part) throw new UserFacingError(`The ${part.name} is part of this hall, so this hall can't be part of another one.`);
+    }
+  }
   try {
     if (!id) {
       const [row] = await db.insert(venueHalls).values(values).returning({ id: venueHalls.id });
@@ -52,7 +63,7 @@ function hallChanges(a: typeof venueHalls.$inferSelect, b: Record<string, unknow
   const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
   const labels: [keyof typeof a, string][] = [
     ["name", "name"], ["slug", "web address"], ["capacity", "capacity"], ["dayPricePaise", "day rate"], ["setupDayPricePaise", "set-up day rate"],
-    ["hourlyTiers", "hourly rates"], ["gstPct", "GST"], ["securityDepositPaise", "security deposit"], ["pencilAllowed", "pencil booking"],
+    ["hourlyTiers", "hourly rates"], ["gstPct", "GST"], ["securityDepositPaise", "security deposit"], ["pencilAllowed", "pencil booking"], ["partOfHallId", "shared floor"],
     ["showOnWebsite", "shown on website"], ["isActive", "active"], ["pricingMode", "pricing"], ["hallType", "kind of hall"],
   ];
   for (const [k, label] of labels) {

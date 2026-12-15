@@ -1,7 +1,9 @@
 /**
  * The halls a new copy of the ERP starts with: the website's bookable venues (same slugs), with the
- * rates of its signed rate card (1 Dec 2026 – 31 Mar 2027). The website shows the first three;
- * Meeting Room 1, Meeting Room 2 and Open Space start hidden ("Show on website" off).
+ * rates of its signed rate card (1 Dec 2026 – 31 Mar 2027). The website shows the Exhibition Centre
+ * (Hall A + B, and Hall A and Hall B on their own, which are part of it and share its floor), the
+ * Auditorium and the Training and Seminar Hall; Meeting Room 1, Meeting Room 2 and Open Space start
+ * hidden ("Show on website" off). Pencil booking (pay later, or part now) is on for every hall.
  * Added only when missing; staff changes are never overwritten.
  */
 import { sql } from "drizzle-orm";
@@ -26,6 +28,38 @@ export const HALL_SEED: HallSeed[] = [
     pricingMode: "day",
     dayPricePaise: r(500000),
     setupDayPricePaise: r(220000),
+    pencilAllowed: true,
+    showOnWebsite: true,
+    sortOrder: 1,
+  },
+  {
+    slug: "exhibition-hall-a",
+    name: "Exhibition Centre, Hall A",
+    capacity: null,
+    area: "Hall A, about 2,000 sq m",
+    description: "Hall A of the Exhibition Centre on its own. Air conditioned, visitor parking and a cafeteria on site.",
+    layouts: ["Exhibition stalls", "Open floor"],
+    amenities: ["Air conditioning", "Parking", "Cafeteria"],
+    hallType: "exhibition",
+    pricingMode: "day",
+    dayPricePaise: r(400000),
+    setupDayPricePaise: r(170000),
+    pencilAllowed: true,
+    showOnWebsite: true,
+    sortOrder: 1,
+  },
+  {
+    slug: "exhibition-hall-b",
+    name: "Exhibition Centre, Hall B",
+    capacity: null,
+    area: "Hall B, about 1,000 sq m",
+    description: "Hall B of the Exhibition Centre on its own. Air conditioned, visitor parking and a cafeteria on site.",
+    layouts: ["Exhibition stalls", "Open floor"],
+    amenities: ["Air conditioning", "Parking", "Cafeteria"],
+    hallType: "exhibition",
+    pricingMode: "day",
+    dayPricePaise: r(200000),
+    setupDayPricePaise: r(80000),
     pencilAllowed: true,
     showOnWebsite: true,
     sortOrder: 1,
@@ -91,11 +125,19 @@ export const HALL_SEED: HallSeed[] = [
   },
 ];
 
-/** Adds the halls that aren't there yet (by slug). rateNote: e.g. "Sample rates" for the demo. */
+/** Halls that are part of a bigger one (they share its floor): part slug -> bigger hall's slug. */
+export const HALL_PARTS: Record<string, string> = { "exhibition-hall-a": "exhibition-centre", "exhibition-hall-b": "exhibition-centre" };
+
+/** Adds the halls that aren't there yet (by slug), and links a newly added part to its bigger hall. rateNote: e.g. "Sample rates" for the demo. */
 export async function ensureVenueHalls(db: DB | Tx, rateNote: string | null = null) {
-  await db
+  const added = await db
     .insert(venueHalls)
     .values(HALL_SEED.map((h) => ({ ...h, rateNote })))
-    .onConflictDoNothing({ target: venueHalls.slug });
+    .onConflictDoNothing({ target: venueHalls.slug })
+    .returning({ slug: venueHalls.slug });
+  for (const { slug } of added) {
+    const big = HALL_PARTS[slug];
+    if (big) await db.execute(sql`update venue_halls set part_of_hall_id = (select id from venue_halls where slug = ${big}) where slug = ${slug} and part_of_hall_id is null`);
+  }
   return (await db.execute<{ n: number }>(sql`select count(*)::int as n from venue_halls`)).rows[0].n;
 }
