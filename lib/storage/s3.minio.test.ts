@@ -1,11 +1,11 @@
 /**
- * The S3 branch of the file-storage layer against a real S3-compatible server (MinIO), through the same functions the
+ * The S3 branch of the file-storage layer against a real S3-compatible server (Versity S3 Gateway in CI; any S3-compatible server works), through the same functions the
  * app uses: put / head / get / del, a browser upload with one presigned PUT, a multipart browser upload (> 8 MB) and
  * a presigned POST form (website attachments). The browser side is lib/storage/client.ts itself, talking to a tiny
  * local "upload route" that calls handleUpload, exactly as the app's routes do.
  *
- * Skipped unless S3_TEST_ENDPOINT is set, so `npx vitest run` stays green without MinIO. GitHub Actions
- * (.github/workflows/docker-s3.yml) runs it. By hand, with MinIO on this computer:
+ * Skipped unless S3_TEST_ENDPOINT is set, so `npx vitest run` stays green without a test server. GitHub Actions
+ * (.github/workflows/docker-s3.yml) runs it. By hand, with any S3-compatible server on this computer:
  *   S3_TEST_ENDPOINT=http://localhost:9000 S3_TEST_BUCKET=erpone-test AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
  *     npx vitest run lib/storage/s3.minio.test.ts
  */
@@ -18,7 +18,7 @@ const ENDPOINT = process.env.S3_TEST_ENDPOINT?.trim();
 const BUCKET = process.env.S3_TEST_BUCKET?.trim() || "erpone-test";
 const MiB = 1024 * 1024;
 
-describe.skipIf(!ENDPOINT)("S3 storage against MinIO", () => {
+describe.skipIf(!ENDPOINT)("S3 storage against an S3-compatible test server", () => {
   const saved: Record<string, string | undefined> = {};
   const folder = `ci-${Date.now()}`;
   const created: string[] = [];
