@@ -14,6 +14,8 @@ export const PER_VISITOR = {
   enquiry: 5,
   gst: 20,
   upload: 10,
+  /** The later parts of attached files (a 25 MB file is 10 parts of 2.5 MB). */
+  uploadPart: 100,
   booking: 8,
   payment: 10,
 } as const;

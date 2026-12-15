@@ -2,6 +2,8 @@
  * POST /api/public/v1/uploads/sign {fileName, size}: registers a file a visitor is attaching and returns
  * a short-lived upload ticket. The browser uploads straight to private storage with it, then the
  * website sends the returned token with the form. 10 per visitor per 10 minutes.
+ * Kept for a website that hasn't been updated yet: it only works with Vercel Blob. The current website sends
+ * the file through its own server to POST /uploads instead (works with Amazon S3 too).
  */
 import { z } from "zod";
 import { blobConfigured, blobEnv } from "@/lib/blob";
