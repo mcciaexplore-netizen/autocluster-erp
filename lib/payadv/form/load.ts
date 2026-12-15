@@ -8,8 +8,20 @@ import { blobConfigured } from "@/lib/blob";
 import { todayInIst } from "@/lib/payadv/date-time";
 import { documentLabelFor, requestTypeLabelFor } from "@/lib/payadv/document-identity";
 import { emailBrandFor } from "@/lib/payadv/email/templates";
+import { MSME_DOCUMENT_KINDS, MSME_DOCUMENTS, readMsmeDocuments } from "@/lib/payadv/msme-documents";
 import { parseMsmeCc } from "@/lib/payadv/validation/vendor-requests";
-import { documentSlots, type AfterSubmit, type FormEndpoints, type FormRequestType, type RequestFormConfig } from "./config";
+import { documentSlots, type AfterSubmit, type FormEndpoints, type FormRequestType, type MsmeDocumentLink, type RequestFormConfig } from "./config";
+
+/** The MSME reference documents for the vendor request panel: a download link for each one uploaded, the plain message otherwise. */
+export function msmeDocumentLinks(settings: unknown, urlTemplate: string | null): MsmeDocumentLink[] {
+  const docs = readMsmeDocuments(settings);
+  return MSME_DOCUMENT_KINDS.map((kind) => ({
+    kind,
+    label: MSME_DOCUMENTS[kind].label,
+    url: docs[kind] && urlTemplate ? urlTemplate.replace("{kind}", kind) : null,
+    missing: docs[kind] ? null : MSME_DOCUMENTS[kind].missing,
+  }));
+}
 
 /** The addresses the form talks to when the person is signed in. Invoice reading is offered only when the platform switched it on. */
 export function signedInEndpoints(requestPath: string, invoiceAutofill: boolean): FormEndpoints {
@@ -21,6 +33,7 @@ export function signedInEndpoints(requestPath: string, invoiceAutofill: boolean)
     vendorSearch: "/api/payment-desk/vendors/search",
     bankAccounts: "/api/payment-desk/vendors/{id}/bank-accounts",
     msmeEmail: "/api/payment-desk/vendor-requests/msme-email",
+    msmeDocuments: "/api/payment-desk/msme-documents/{kind}",
     invoiceAutofill: invoiceAutofill ? "/api/payment-desk/invoice-autofill" : null,
   };
 }
@@ -36,6 +49,7 @@ export function tokenEndpoints(token: string): FormEndpoints {
     vendorSearch: `${base}/vendors`,
     bankAccounts: `${base}/vendors/{id}/bank-accounts`,
     msmeEmail: `${base}/msme-email`,
+    msmeDocuments: null,
     invoiceAutofill: null,
   };
 }
@@ -74,7 +88,7 @@ export async function buildFormConfig(
     endpoints: input.endpoints,
     afterSubmit: input.afterSubmit,
     authorityPathTemplate: "/pd/authority/{token}",
-    msme: { brand: emailBrandFor(setup.org, null), cc: parseMsmeCc(setup.settings.msmeCc) },
+    msme: { brand: emailBrandFor(setup.org, null), cc: parseMsmeCc(setup.settings.msmeCc), documents: msmeDocumentLinks(setup.org.settings, input.endpoints.msmeDocuments) },
     uploadsConfigured: blobConfigured(),
     isResubmission: input.isResubmission,
   };

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { formatIstDateTime } from "@/lib/payadv/date-time";
 import { renderVendorMsmeRequestEmail, type EmailBrand } from "@/lib/payadv/email/templates";
+import type { MsmeDocumentLink } from "@/lib/payadv/form/config";
 import { computeMsmeRequestDeadline } from "@/lib/payadv/validation/vendor-requests";
 import { Field, SelectBox, TextBox } from "./field";
 import { FileUploadSlot } from "./file-upload-slot";
@@ -56,7 +57,7 @@ export function VendorRequestPanel({
   msmeEmailSentAt: string | null;
   onEmailSent: (sentAt: string, messageId: string | null) => void;
   /** The organisation's letterhead for the preview, and the extra addresses it copies on this email. */
-  msme: { brand: EmailBrand; cc: string[] };
+  msme: { brand: EmailBrand; cc: string[]; documents?: MsmeDocumentLink[] };
   /** Today in India (the deadline is 7 days from it). */
   today: string;
   msmeEmailUrl: string;
@@ -73,7 +74,10 @@ export function VendorRequestPanel({
     [vendorNameForEmail, submitterNameForEmail, today, msme.brand],
   );
 
-  const canSend = vendorEmail.trim().length > 0 && !vendorEmailError;
+  const documents = msme.documents ?? [];
+  // The email attaches both reference documents: until the administrator has uploaded them it can't be sent.
+  const missingDocument = documents.find((d) => d.missing)?.missing ?? null;
+  const canSend = vendorEmail.trim().length > 0 && !vendorEmailError && !missingDocument;
 
   async function sendEmail() {
     setSendError(null);
@@ -144,6 +148,24 @@ export function VendorRequestPanel({
         <p className="text-xs text-muted-foreground">
           This sends the statutory MSME request notice directly to the vendor, with the MCA Notification and Declaration Template attached, CC&apos;d to {ccSentence(msme.cc)} for the record.
         </p>
+        {documents.length ? (
+          <ul className="flex flex-col gap-1 text-sm">
+            {documents.map((d) => (
+              <li key={d.kind}>
+                {d.url ? (
+                  <a href={d.url} className="font-medium text-primary underline underline-offset-2">
+                    Download the {d.label}
+                  </a>
+                ) : d.missing ? (
+                  <span className="text-muted-foreground">
+                    {d.label}: not available yet. {d.missing}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {missingDocument ? <p className="text-sm font-medium text-destructive">The email can&apos;t be sent yet. {missingDocument}</p> : null}
         <div className="flex flex-wrap gap-3">
           <button
             type="button"

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
 import { PageHeader } from "@/components/common/page-header";
+import { MsmeDocumentsForm } from "@/components/payadv/admin/msme-documents-form";
 import { ProfileForm } from "@/components/payadv/admin/profile-form";
 import { SettingsForm } from "@/components/payadv/admin/settings-form";
 import { BackLink } from "@/components/payadv/admin/shared";
@@ -25,7 +26,7 @@ export default function OrganisationPage() {
 }
 
 async function Body() {
-  const { code, profile, settings } = await getOrganisationPage();
+  const { code, profile, settings, msmeDocuments } = await getOrganisationPage();
   return (
     <div className="flex flex-col gap-8">
       <ProfileForm key={JSON.stringify(profile)} code={code} initial={profile} />
@@ -33,6 +34,7 @@ async function Body() {
         <h2 className="mb-3 font-title text-2xl text-primary">Limits and timings</h2>
         <SettingsForm key={JSON.stringify(settings)} initial={settings} />
       </div>
+      <MsmeDocumentsForm documents={msmeDocuments} />
     </div>
   );
 }

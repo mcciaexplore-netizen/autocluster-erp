@@ -18,7 +18,18 @@ import { sectionsFor } from "@/lib/payadv/admin/sections";
 import { settingsToForm } from "@/lib/payadv/admin/settings-fields";
 import { humanizeListKey } from "@/lib/payadv/admin/option-lists";
 import { needPa, paCan } from "@/lib/payadv/context";
+import { MSME_DOCUMENT_KINDS, MSME_DOCUMENTS, readMsmeDocuments } from "@/lib/payadv/msme-documents";
 import { readOrgSettings } from "@/lib/payadv/org-settings";
+
+/** The MSME email documents for the Organisation page: what is uploaded, and what each one is. */
+function msmeDocumentsForSettings(settings: unknown) {
+  const docs = readMsmeDocuments(settings);
+  return MSME_DOCUMENT_KINDS.map((kind) => {
+    const d = MSME_DOCUMENTS[kind];
+    const doc = docs[kind];
+    return { kind, label: d.label, help: d.help, accept: d.accept, uploaded: doc ? { fileName: doc.fileName, size: doc.size, uploadedAt: doc.uploadedAt } : null };
+  });
+}
 
 /** The hub: the sections this person may open. */
 export async function getAdminHub() {
@@ -45,6 +56,7 @@ export async function getOrganisationPage() {
       logoUrl: o.logoUrl ?? "",
     },
     settings: settingsToForm(readOrgSettings(o.settings)),
+    msmeDocuments: msmeDocumentsForSettings(o.settings),
   };
 }
 

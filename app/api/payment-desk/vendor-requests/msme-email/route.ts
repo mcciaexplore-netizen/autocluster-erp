@@ -4,7 +4,7 @@
  * the original's POST /api/vendor-requests/msme-email (which was open to anyone); here the person must be signed in and allowed
  * to submit requests. See lib/payadv/form/msme-email.ts.
  *
- *   POST { vendorName, vendorEmail, submitterName, submitterEmail }  ->  200 { sentAt, messageId } | 400 | 500 | 502 { error }
+ *   POST { vendorName, vendorEmail, submitterName, submitterEmail }  ->  200 { sentAt, messageId } | 400 | 409 (a reference document not uploaded yet) | 500 | 502 { error }
  */
 import { NextResponse } from "next/server";
 import { routeAllowPa } from "@/lib/payadv/context";

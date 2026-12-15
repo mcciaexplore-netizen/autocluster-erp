@@ -105,6 +105,8 @@ export interface FormEndpoints {
   bankAccounts: string;
   /** POST: sends the MSME request email to a new vendor. */
   msmeEmail: string;
+  /** GET; `{kind}` is notification or declaration: downloads that MSME reference document (null: not offered on this page). */
+  msmeDocuments: string | null;
   /** POST { pathname }: reads a Tax Invoice (signed-in pages only, and only when the platform has switched it on). */
   invoiceAutofill: string | null;
 }
@@ -115,6 +117,16 @@ export type AfterSubmit =
   | { kind: "redirect"; pathTemplate: string }
   /** Stay on the page and show the confirmation (the emailed-link page has no sign-in to continue in). */
   | { kind: "inline"; openPathTemplate: string };
+
+/** One MSME reference document as the form shows it: a download link once uploaded, or the plain "ask your administrator" sentence. */
+export interface MsmeDocumentLink {
+  kind: string;
+  label: string;
+  /** Where to download it (null when not uploaded, or when this page has no download route). */
+  url: string | null;
+  /** Set when the administrator hasn't uploaded it yet. */
+  missing: string | null;
+}
 
 export interface RequestFormConfig {
   orgId: string;
@@ -138,7 +150,7 @@ export interface RequestFormConfig {
   /** `{token}` is replaced by an authority token: the link the submitter can share with the authority. */
   authorityPathTemplate: string;
   /** The organisation's letterhead for the MSME email preview, and the extra addresses it copies on that email (its settings). */
-  msme: { brand: EmailBrand; cc: string[] };
+  msme: { brand: EmailBrand; cc: string[]; documents: MsmeDocumentLink[] };
   /** False on a computer without file storage set up (no storage token): the form says so instead of failing at the upload. */
   uploadsConfigured: boolean;
   /** True for a correction of a sent-back request (button reads "Resubmit", payment mode and type are fixed). */
