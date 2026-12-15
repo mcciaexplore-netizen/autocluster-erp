@@ -6,7 +6,8 @@
  * export (CSV). Enquiries become CRM enquiries (source "Website", department by service, stage by
  * status, attachments uploaded to private storage); companies become saved GST details; job openings
  * become ERP job openings (active ones published, the rest retired; one already there with the same
- * title is skipped). Bookings and halls are counted here only.
+ * title is skipped). Hall bookings become Venue hire enquiries (bookingAsEnquiry); every enquiry is routed as a new
+ * website enquiry would be (Settings > Website).
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -18,7 +19,8 @@ import { createLead, moveLead, stagesInOrder } from "@/db/lead-writer";
 import { saveGstCompany } from "@/lib/gst-lookup";
 import { safeFileName, type BlobEnv } from "@/lib/files";
 import { WEBSITE_FILE_TYPES } from "@/lib/website-files";
-import { googleFormEnquiries, mapWebsiteEnquiry, type StageSlot, type WebsiteEnquiry } from "@/lib/website-import";
+import { bookingAsEnquiry, googleFormEnquiries, mapWebsiteEnquiry, type StageSlot, type WebsiteBooking, type WebsiteEnquiry } from "@/lib/website-import";
+import { routeFor } from "@/lib/crm/website-routing";
 
 export interface ImportOptions {
   /** The website's data folder (`.data`, or `.data/db` itself). */
@@ -34,7 +36,7 @@ export interface ImportOptions {
 }
 
 export interface ImportSummary {
-  enquiries: { added: number; already: number; fromCsv: number; skippedRows: number };
+  enquiries: { added: number; already: number; fromCsv: number; fromBookings: number; skippedRows: number };
   attachments: { added: number; missing: number; skippedNoStorage: number };
   companies: { added: number; updated: number; already: number };
   openings: { added: number; already: number };
@@ -94,9 +96,8 @@ function readJson<T>(dir: string, name: string, problems: string[]): T[] {
 }
 
 const LATER: [string, string][] = [
-  ["bookings.json", "with Venues (phase 5)"],
   ["slots.json", "with Venues (phase 5)"],
-  ["halls.json", "with Venues (phase 4)"],
+  ["halls.json", "not imported: the halls are set up in the ERP (only their names are used for the bookings)"],
   ["routing-map.json", "not needed: the routing map is set up in the ERP (phase 3)"],
   ["staff-users.json", "not imported: staff sign in to the ERP with their own ERP accounts"],
   ["audit-log.json", "not imported: the website's history stays with its old data folder"],
@@ -113,7 +114,7 @@ async function ensureNamed(db: DB, table: typeof crmSources | typeof crmLostReas
 export async function importWebsiteData(db: DB, o: ImportOptions): Promise<ImportSummary> {
   const log = o.log ?? (() => {});
   const s: ImportSummary = {
-    enquiries: { added: 0, already: 0, fromCsv: 0, skippedRows: 0 },
+    enquiries: { added: 0, already: 0, fromCsv: 0, fromBookings: 0, skippedRows: 0 },
     attachments: { added: 0, missing: 0, skippedNoStorage: 0 },
     companies: { added: 0, updated: 0, already: 0 },
     openings: { added: 0, already: 0 },
@@ -136,6 +137,13 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
       uploads = readJson<WebsiteUpload>(found.dbDir, "uploads.json", s.problems);
       companies = readJson<WebsiteCompany>(found.dbDir, "companies.json", s.problems);
       openings = readJson<WebsiteOpening>(found.dbDir, "job-openings.json", s.problems);
+      // Hall bookings become Venue hire enquiries (with the hall's name from halls.json).
+      const halls = readJson<{ id?: string; slug?: string; name?: string }>(found.dbDir, "halls.json", s.problems);
+      const hallNames: Record<string, string> = {};
+      for (const h of halls) for (const k of [h.slug, h.id]) if (k && h.name) hallNames[k] = h.name;
+      const bookings = readJson<WebsiteBooking>(found.dbDir, "bookings.json", s.problems).map((b) => bookingAsEnquiry(b, hallNames, o.now));
+      s.enquiries.fromBookings = bookings.length;
+      enquiries = [...enquiries, ...bookings];
       for (const [file, when] of LATER) {
         const n = readJson<unknown>(found.dbDir, file, s.problems).length;
         if (n) s.laterPhase.push({ file, records: n, when });
@@ -245,6 +253,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
   for (const e of todo) {
     const m = mapWebsiteEnquiry(e, o.now);
     try {
+      const route = await routeFor(db, m.topic);
       // Attachments first: stored privately, then linked to the enquiry.
       const attached: { fileId: string; label: string }[] = [];
       for (const a of m.attachments) {
@@ -283,7 +292,9 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
           email: m.email,
           category: m.category,
           isMcciaMember: m.isMcciaMember,
-          deptCodes: m.dept && depts.has(m.dept) ? [m.dept] : [],
+          // Routed as a new website enquiry would be (Settings > Website), department and default person.
+          deptCodes: route.deptCode ? [route.deptCode] : m.dept && depts.has(m.dept) ? [m.dept] : [],
+          assignedTo: route.assigneeId,
           notes: m.notes,
         },
         {
@@ -310,7 +321,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
 export function importSummaryLines(s: ImportSummary, dryRun = false): string[] {
   const will = dryRun ? "would be " : "";
   const lines = [
-    `Enquiries: ${s.enquiries.added} ${will}added, ${s.enquiries.already} already in the ERP${s.enquiries.fromCsv ? ` (${s.enquiries.fromCsv} from the Google Form${s.enquiries.skippedRows ? `, ${s.enquiries.skippedRows} empty rows skipped` : ""})` : ""}.`,
+    `Enquiries: ${s.enquiries.added} ${will}added, ${s.enquiries.already} already in the ERP${s.enquiries.fromBookings ? ` (including ${s.enquiries.fromBookings} hall booking${s.enquiries.fromBookings === 1 ? "" : "s"}, as Venue hire enquiries)` : ""}${s.enquiries.fromCsv ? ` (${s.enquiries.fromCsv} from the Google Form${s.enquiries.skippedRows ? `, ${s.enquiries.skippedRows} empty rows skipped` : ""})` : ""}.`,
     `Attachments: ${s.attachments.added} ${will}stored${s.attachments.missing ? `, ${s.attachments.missing} not found in the uploads folder` : ""}${s.attachments.skippedNoStorage ? `, ${s.attachments.skippedNoStorage} skipped because file storage isn't set up` : ""}.`,
     `Company details (by GSTIN): ${s.companies.added} ${will}added, ${s.companies.updated} ${will}updated, ${s.companies.already} already up to date.`,
     `Job openings: ${s.openings.added} ${will}added, ${s.openings.already} already in the ERP.`,

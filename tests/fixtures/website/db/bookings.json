@@ -1,1 +1,107 @@
-[{"id":"b1","referenceCode":"HB-2026-ZZZZ99"},{"id":"b2","referenceCode":"HB-2026-YYYY88"}]
+[
+  {
+    "id": "b1",
+    "createdAt": "2026-11-20T04:30:00.000Z",
+    "referenceCode": "HB-2026-ZZZZ99",
+    "hallId": "h1",
+    "hallSlug": "exhibition-centre",
+    "date": "2027-01-10",
+    "startTime": null,
+    "endTime": null,
+    "tierLabel": null,
+    "company": {
+      "name": "Pune Auto Expo LLP",
+      "gstin": "27AAKCK1234M1Z9",
+      "address": "Bhosari MIDC",
+      "state": "Maharashtra",
+      "pincode": "411026"
+    },
+    "contact": {
+      "name": "Ritu Kale",
+      "email": "ritu@example.com",
+      "phone": "9822012345"
+    },
+    "event": {
+      "name": "Auto Parts Expo",
+      "description": "Two-day trade show."
+    },
+    "dailySchedule": [
+      {
+        "date": "2027-01-10",
+        "startTime": "09:00",
+        "endTime": "18:00"
+      },
+      {
+        "date": "2027-01-11",
+        "startTime": "09:00",
+        "endTime": "17:00"
+      }
+    ],
+    "expoType": "Trade show",
+    "subtotal": 800000,
+    "gstAmount": 144000,
+    "amount": 944000,
+    "status": "confirmed",
+    "paymentStatus": "paid",
+    "bookingType": "confirmed",
+    "holdExpiresAt": "2026-11-20T04:45:00.000Z",
+    "eventStartDate": "2027-01-10",
+    "eventEndDate": "2027-01-11",
+    "blockedStartDate": "2027-01-09",
+    "blockedEndDate": "2027-01-12",
+    "totalAmount": 944000,
+    "amountPaid": 944000,
+    "payments": [
+      {
+        "purpose": "full",
+        "amount": 944000,
+        "razorpayOrderId": "order_x",
+        "razorpayPaymentId": "pay_ABC123",
+        "paidAt": "2026-11-20T04:40:00.000Z"
+      }
+    ],
+    "pencilExpiresAt": null
+  },
+  {
+    "id": "b2",
+    "createdAt": "2026-11-25T08:00:00.000Z",
+    "referenceCode": "HB-2026-YYYY88",
+    "hallId": "h2",
+    "hallSlug": "auditorium",
+    "date": "2026-12-01",
+    "startTime": "10:00",
+    "endTime": "13:00",
+    "tierLabel": "Half day",
+    "company": {
+      "name": "",
+      "gstin": "",
+      "address": "",
+      "state": "",
+      "pincode": ""
+    },
+    "contact": {
+      "name": "Amol Joshi",
+      "email": "amol@example.com",
+      "phone": "9890011122"
+    },
+    "event": {
+      "name": "Seminar",
+      "description": ""
+    },
+    "dailySchedule": null,
+    "expoType": "",
+    "amount": 59000,
+    "status": "pending-payment",
+    "paymentStatus": "pending",
+    "bookingType": "confirmed",
+    "holdExpiresAt": "2026-11-25T08:15:00.000Z",
+    "eventStartDate": "2026-12-01",
+    "eventEndDate": "2026-12-01",
+    "blockedStartDate": "2026-12-01",
+    "blockedEndDate": "2026-12-01",
+    "totalAmount": 59000,
+    "amountPaid": 0,
+    "payments": [],
+    "pencilExpiresAt": null
+  }
+]

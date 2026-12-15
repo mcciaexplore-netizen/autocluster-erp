@@ -23,7 +23,7 @@ describe.skipIf(skip)("website:import (database)", () => {
 
   it("imports enquiries (stage, department, details, attachment) and companies; a second run adds nothing", async () => {
     const first = await run();
-    expect(first.enquiries).toEqual({ added: 5, already: 0, fromCsv: 1, skippedRows: 0 });
+    expect(first.enquiries).toEqual({ added: 7, already: 0, fromCsv: 1, fromBookings: 2, skippedRows: 0 });
     expect(first.attachments).toEqual({ added: 1, missing: 1, skippedNoStorage: 0 });
     expect(first.companies).toEqual({ added: 1, updated: 0, already: 0 });
     // Job openings: the demo already has "VMC Operator"; an inactive one comes in retired.
@@ -31,8 +31,8 @@ describe.skipIf(skip)("website:import (database)", () => {
     const jobs = await db.select().from(s.jobOpenings);
     expect(jobs.find((j) => j.title === "Lab Assistant — Environmental Lab")?.status).toBe("PUBLISHED");
     expect(jobs.find((j) => j.title === "Accounts Assistant")?.status).toBe("RETIRED");
-    expect(first.laterPhase).toEqual([{ file: "bookings.json", records: 2, when: "with Venues (phase 5)" }]);
-    expect(importSummaryLines(first)[0]).toBe("Enquiries: 5 added, 0 already in the ERP (1 from the Google Form).");
+    expect(first.laterPhase).toEqual([{ file: "halls.json", records: 2, when: "not imported: the halls are set up in the ERP (only their names are used for the bookings)" }]);
+    expect(importSummaryLines(first)[0]).toBe("Enquiries: 7 added, 0 already in the ERP (including 2 hall bookings, as Venue hire enquiries) (1 from the Google Form).");
 
     const refs = ["AC-2026-AAAA11", "AC-2026-BBBB22", "AC-2026-CCCC33", "AC-2026-DDDD44"];
     const rows = await db
@@ -62,11 +62,26 @@ describe.skipIf(skip)("website:import (database)", () => {
     expect((await db.select().from(s.gstCompanies).where(eq(s.gstCompanies.gstin, "27AAKCK1234M1Z9")))[0]).toMatchObject({ source: "website", legalName: "KALE ENGINEERING PRIVATE LIMITED" });
 
     const second = await run();
-    expect(second.enquiries).toMatchObject({ added: 0, already: 5 });
+    expect(second.enquiries).toMatchObject({ added: 0, already: 7 });
     expect(second.openings).toEqual({ added: 0, already: 3 });
     expect(second.companies).toEqual({ added: 0, updated: 0, already: 1 });
     expect(stored).toHaveLength(1);
     expect(await db.select().from(s.leads).where(inArray(s.leads.websiteRef, refs))).toHaveLength(4);
+  });
+
+  it("old-website hall bookings come in as Venue hire enquiries, routed like new ones: paid is won, an abandoned hold is lost", async () => {
+    const rows = await db
+      .select({ ref: s.leads.websiteRef, title: s.leads.title, type: s.crmStages.type, topic: s.leads.websiteTopic, details: s.leads.websiteDetails, assignedTo: s.leads.assignedTo, company: s.leads.companyName })
+      .from(s.leads)
+      .innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId))
+      .where(inArray(s.leads.websiteRef, ["HB-2026-ZZZZ99", "HB-2026-YYYY88"]));
+    const by = (ref: string) => rows.find((r) => r.ref === ref)!;
+    const [route] = await db.select().from(s.websiteRoutes).where(eq(s.websiteRoutes.serviceId, "venue-hire"));
+    expect(rows.every((r) => r.topic === "venue-hire" && r.assignedTo === route.assigneeId)).toBe(true);
+    expect(by("HB-2026-ZZZZ99")).toMatchObject({ type: "WON", company: "Pune Auto Expo LLP", title: "Hall booking: Exhibition Centre (Hall A + B), 2027-01-10 to 2027-01-11 (Auto Parts Expo)" });
+    expect(by("HB-2026-ZZZZ99").details).toMatchObject({ Hall: "Exhibition Centre (Hall A + B)", "Dates blocked (with set-up)": "2027-01-09 to 2027-01-12", "Total (with GST)": "₹9,44,000", Paid: "₹9,44,000", "Booking status on the website": "Confirmed" });
+    expect(by("HB-2026-YYYY88")).toMatchObject({ type: "LOST", company: "Amol Joshi" });
+    expect(by("HB-2026-YYYY88").details).toMatchObject({ Hours: "10:00–13:00", Rate: "Half day", "Booking status on the website": "Waiting for payment" });
   });
 
   it("a dry run counts without saving; a missing folder is reported in plain words", async () => {

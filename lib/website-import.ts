@@ -192,6 +192,99 @@ export function mapWebsiteEnquiry(e: WebsiteEnquiry, now: Date): MappedEnquiry {
   };
 }
 
+// ---- The old website's hall bookings (bookings.json) → Venue hire enquiries ----------------------
+
+/** The old website's booking record (src/server/bookings.ts Booking), as stored in bookings.json: only what is read here. */
+export interface WebsiteBooking {
+  id?: string;
+  createdAt?: string;
+  referenceCode?: string;
+  hallSlug?: string;
+  hallId?: string;
+  date?: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  tierLabel?: string | null;
+  company?: { name?: string; gstin?: string; address?: string; state?: string; pincode?: string };
+  contact?: { name?: string; email?: string; phone?: string };
+  event?: { name?: string; description?: string };
+  dailySchedule?: { date: string; startTime: string; endTime: string }[] | null;
+  expoType?: string;
+  amount?: number;
+  totalAmount?: number;
+  amountPaid?: number;
+  status?: string;
+  paymentStatus?: string;
+  bookingType?: string;
+  holdExpiresAt?: string;
+  pencilExpiresAt?: string | null;
+  eventStartDate?: string;
+  eventEndDate?: string;
+  blockedStartDate?: string;
+  blockedEndDate?: string;
+  payments?: { purpose?: string; amount?: number; razorpayPaymentId?: string; paidAt?: string }[];
+}
+
+const BOOKING_STATUS_LABELS: Record<string, string> = {
+  "pending-payment": "Waiting for payment",
+  pencil: "Pencil booking (dates held)",
+  confirmed: "Confirmed",
+  released: "Released (another booking took the dates)",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  failed: "Payment failed",
+};
+const rupees = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? `₹${n.toLocaleString("en-IN")}` : "");
+
+/**
+ * One old-website hall booking as a website enquiry on the "venue-hire" topic, so it lands in the CRM like any
+ * enquiry (same reference, same routing). Paid and confirmed: won. Waiting for payment past its hold, released,
+ * expired, cancelled or failed: lost. Pencil or still within its hold: new. Nothing is put on the venue calendar.
+ */
+export function bookingAsEnquiry(b: WebsiteBooking, hallNames: Record<string, string>, now: Date): WebsiteEnquiry {
+  const hall = hallNames[b.hallSlug ?? ""] ?? hallNames[b.hallId ?? ""] ?? b.hallSlug ?? "Hall";
+  const from = b.eventStartDate ?? b.date ?? "";
+  const to = b.eventEndDate ?? b.date ?? "";
+  const dates = from && to && from !== to ? `${from} to ${to}` : from;
+  const hours = b.startTime && b.endTime ? `${b.startTime}–${b.endTime}` : "";
+  const st = b.status ?? "";
+  const holdOver = st === "pending-payment" && b.holdExpiresAt && Date.parse(b.holdExpiresAt) < now.getTime();
+  const status = st === "confirmed" ? "won" : ["released", "expired", "cancelled", "failed"].includes(st) || holdOver ? "lost" : "new";
+  const addr = [b.company?.address, b.company?.state, b.company?.pincode].filter(Boolean).join(", ");
+  const fields: Record<string, string | boolean> = {
+    "Hall": hall,
+    "Event dates": dates,
+    ...(hours ? { "Hours": hours } : {}),
+    ...(b.blockedStartDate && b.blockedEndDate && (b.blockedStartDate !== from || b.blockedEndDate !== to) ? { "Dates blocked (with set-up)": `${b.blockedStartDate} to ${b.blockedEndDate}` } : {}),
+    ...(b.tierLabel ? { "Rate": b.tierLabel } : {}),
+    ...(b.expoType ? { "Event type": b.expoType } : {}),
+    "Booking type": b.bookingType === "pencil" ? "Pencil booking" : "Confirmed booking",
+    "Booking status on the website": BOOKING_STATUS_LABELS[st] ?? st,
+    ...(rupees(b.totalAmount ?? b.amount) ? { "Total (with GST)": rupees(b.totalAmount ?? b.amount) } : {}),
+    ...(rupees(b.amountPaid) ? { "Paid": rupees(b.amountPaid) } : {}),
+    ...((b.payments ?? []).length ? { "Payments (Razorpay)": (b.payments ?? []).map((p) => `${rupees(p.amount)} ${p.purpose ?? ""} ${p.razorpayPaymentId ?? ""} ${p.paidAt?.slice(0, 10) ?? ""}`.replace(/\s+/g, " ").trim()).join("; ") } : {}),
+    ...(b.pencilExpiresAt ? { "Pencil hold until": b.pencilExpiresAt } : {}),
+    ...((b.dailySchedule ?? []).length ? { "Daily schedule": (b.dailySchedule ?? []).map((d) => `${d.date} ${d.startTime}–${d.endTime}`).join("; ") } : {}),
+  };
+  return {
+    id: b.id ?? b.referenceCode ?? "",
+    createdAt: b.createdAt ?? now.toISOString(),
+    referenceCode: b.referenceCode ?? "",
+    serviceId: "venue-hire",
+    kind: "venue",
+    name: b.contact?.name ?? "",
+    company: b.company?.name ?? "",
+    companyAddress: addr,
+    gstin: b.company?.gstin ?? "",
+    email: b.contact?.email ?? "",
+    phone: b.contact?.phone ?? "",
+    subject: `Hall booking: ${hall}${dates ? `, ${dates}` : ""}${b.event?.name ? ` (${b.event.name})` : ""}`.slice(0, 150),
+    message: [b.event?.name ? `Event: ${b.event.name}` : "", b.event?.description ?? ""].filter(Boolean).join("\n\n") || "Hall booking made on the old website.",
+    fields,
+    status,
+  };
+}
+
 // ---- The old Google Form export (CSV) -------------------------------------------------------------
 
 /** Splits CSV text into rows (quotes, doubled quotes and line breaks inside quotes handled). */
