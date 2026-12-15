@@ -9,6 +9,34 @@ Take it one part at a time. Each part ends with a check, so you know it worked b
 
 ---
 
+## What has been set up (Part B, 15 December 2026)
+
+Done from the Mac with the AWS command line (profile `autocluster`, IAM user `erpone-setup`), all in **Mumbai (ap-south-1)**, every item tagged `project=erpone`. Nothing in Stockholm (the meal app) was changed.
+
+| Item | Name / setting |
+|---|---|
+| Secret | `erpone/app-env`. So far it holds only `DB_PASSWORD`, made by AWS (40 letters and digits). It went straight from AWS into the secret and from the secret into the database, through a file on the Mac that only the owner can read, deleted at once. Never on screen, in a command or in command history. |
+| Database | `erpone-db`: PostgreSQL **17.12**, db.t4g.micro, Single-AZ, 20 GB gp3 (autoscaling to 100 GB), encrypted, not public, 7-day backups (21:30–22:00 UTC), maintenance Sunday 22:30 UTC, deletion protection on. Database `erpone`, user `erpone_admin`. |
+| Files bucket | `erpone-files-live`: all public access blocked, owner-enforced, versioning on, SSE-S3, CORS for `https://erp.autoclusterpune.org`, lifecycle `remove-old-versions-30-days` (old versions after 30 days, expired delete markers, unfinished uploads after 7 days). |
+| Image store | ECR `erpone`: scan on push, lifecycle (untagged after 1 day; last 10 `main-*` and last 10 `erp-modules-*`). |
+| Logs | `/erpone/app`, kept 30 days. |
+| Server role | `erpone-server-role` (+ instance profile): `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`, and inline `erpone-server` exactly as in Part 5a. |
+| GitHub sign-in | OIDC provider `token.actions.githubusercontent.com`; role `erpone-github-push`, trusted only for `mcciaexplore-netizen/autocluster-erp` on `main` and `erp-modules`, allowed only to push to ECR `erpone`. |
+| Firewalls | `erpone-server-sg`: ports 80 and 443 from anywhere (IPv4 and IPv6), nothing else (no SSH). `erpone-db-sg`: port 5432 from `erpone-server-sg` only. |
+| Server | `erpone-server`: t3a.small, Amazon Linux 2023 x86_64, ap-south-1a, 30 GB gp3 encrypted, standard CPU credits, IMDSv2 only with hop limit 2, termination protection on, no key pair. Its first start installed Docker, the Compose plugin and 2 GB of swap, and made `/opt/erpone`. Session Manager: online. |
+| Fixed IP | Elastic IP `erpone-ip` **13.207.221.176**, attached to `erpone-server`. |
+| Alarm | `erpone-server-recover`: if AWS's hardware check fails for 2 minutes, the server is moved to healthy hardware. |
+
+**Still to do**
+- the DNS record (9a);
+- the rest of the settings in the secret (Part 6, step 1, once the database is available);
+- the GitHub variable `AWS_ECR_ROLE_ARN` (Part 8, step 4);
+- the server files and the first start (9b, waiting for the go-ahead on the certificate step);
+- `setup:fresh`: you type the first admin's password yourself (10a);
+- the budget alert (13): waiting for the two email addresses.
+
+---
+
 ## 1. Which AWS option, and why
 
 AWS has three sensible ways to run ERPOne. We compared them on 11 December 2026.
@@ -159,7 +187,6 @@ The database address for the app is then `postgres://erpone_admin:<password>@<en
 2. Tick these AWS-managed policies:
    - `AmazonSSMManagedInstanceCore` (lets you open the server in the browser; no SSH keys needed)
    - `AmazonEC2ContainerRegistryReadOnly` (lets the server download the app image)
-   - `CloudWatchAgentServerPolicy` (lets the server send its logs)
 3. Name: `erpone-server-role` → **Create role**.
 4. Open the role → **Add permissions** → **Create inline policy** → **JSON**, paste this (replace `erpone-files-live` if you choose another bucket name in Part 7, and `123456789012` with your account number), name it `erpone-server`:
    ```json
@@ -173,10 +200,12 @@ The database address for the app is then `postgres://erpone_admin:<password>@<en
        { "Effect": "Allow", "Action": "s3:DeleteObjectVersion", "Resource": "arn:aws:s3:::erpone-files-live/transfer/*" },
        { "Effect": "Allow", "Action": "secretsmanager:GetSecretValue",
          "Resource": "arn:aws:secretsmanager:ap-south-1:123456789012:secret:erpone/app-env-*" },
-       { "Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "*" }
+       { "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+         "Resource": "arn:aws:logs:ap-south-1:123456789012:log-group:/erpone/*" }
      ]
    }
    ```
+   Also create the log group once (the server may only write to it): CloudWatch → Log groups → **Create log group** `/erpone/app`, retention **30 days**.
    The server can read its settings secret (and no other), use the files bucket, and remove old versions only of the meal transfer file (Part 10d). It can't change or delete the secret.
 
 ### 5b. Start the server

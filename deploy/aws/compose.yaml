@@ -13,7 +13,7 @@ services:
       options:
         awslogs-region: ap-south-1
         awslogs-group: /erpone/app
-        awslogs-create-group: "true"
+        awslogs-create-group: "false" # made in setup, kept 30 days; the server role may only write to it
 
   # The clock for the two scheduled jobs (replaces Vercel Cron; no EventBridge needed). See scheduler.sh.
   scheduler:
