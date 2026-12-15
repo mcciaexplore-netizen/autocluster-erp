@@ -41,6 +41,7 @@ export const DEMO_USERS: DemoUser[] = [
   { name: "Suresh Nair", roles: ["HOD"], depts: ["RPL", "ENV"], tryAs: "HOD" },
   { name: "Pooja Bhide", roles: ["Venue manager"], depts: "all", tryAs: "Venue manager" },
   { name: "Arjun Mehta", roles: ["Training coordinator"], depts: "all", tryAs: "Training coordinator" },
+  { name: "Anjali Pawar", roles: ["HR"], depts: "all", tryAs: "HR" },
   { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
 ];
 
