@@ -16,6 +16,7 @@ export const DEFAULT_ROUTE_ROLE: Record<string, string> = {
   careers: "HR",
   tenders: "Marketing",
   "incubation-centre": "Marketing",
+  "design-centre": "Marketing",
   general: "Marketing",
 };
 

@@ -89,11 +89,11 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     const hr = await personWithRole("Anjali Pawar", "HR", "all");
     await ensureWebsiteRoutes(db);
     const routes = await db.select().from(s.websiteRoutes);
-    expect(routes).toHaveLength(12);
+    expect(routes).toHaveLength(13);
     const by = Object.fromEntries(routes.map((r) => [r.serviceId, r]));
     expect([by["prototype-production"].deptCode, by["rapid-prototyping"].deptCode, by["environmental-testing"].deptCode, by["rubber-polymer-testing"].deptCode, by["metrology-cmm"].deptCode, by["ev-battery-testing"].deptCode]).toEqual(["PPF", "RPT", "ENV", "RPL", "MET", "EV"]);
     expect(by["venue-hire"]).toMatchObject({ deptCode: null, assigneeId: venue.id });
-    expect([by.tenders.assigneeId, by["incubation-centre"].assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id]);
+    expect([by.tenders.assigneeId, by["incubation-centre"].assigneeId, by["design-centre"].assigneeId, by.general.assigneeId]).toEqual([marketing.id, marketing.id, marketing.id, marketing.id]);
     expect(by.careers.assigneeId).toBe(hr.id); // careers applications go to HR
     expect(by["incubation-centre"]).toMatchObject({ label: "Incubation Centre", deptCode: null });
     expect(by.training.assigneeId).toBeNull(); // nobody holds Training coordinator yet
@@ -187,6 +187,26 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     const [ev] = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, lead.id));
     expect(ev.message).toBe("Created via website (Incubation Centre)");
     await expect(receiveWebsiteEnquiry(db, websiteEnquirySchema.parse({ ...REG, pptFileToken: "no-such-token" }), NOW, { notify: false })).rejects.toThrow(/didn't finish uploading/);
+  });
+
+  it("a Design Centre enquiry is its own topic, with the form's answers under their labels", async () => {
+    const marketing = await personWithRole("Kavita Rao", "Marketing", "all");
+    const res = await post(
+      signed(
+        {
+          ...FORM,
+          serviceId: "design-centre",
+          kind: "design",
+          subject: "Bracket redesign",
+          fields: { serviceRequirements: "Reverse Engineering, 3D Modeling", fileInputs: "Photos", output2DFormat: "DWG", output3DFormat: "STEP", needsAssemblyOutputs: true, budgetRange: "₹50,000–1,00,000", msmeType: "Small", ndaRequired: "Yes" },
+        },
+        "form-design01",
+      ),
+    );
+    expect(res.status).toBe(201);
+    const [lead] = await db.select().from(s.leads).where(eq(s.leads.leadNo, (await res.json()).reference));
+    expect(lead).toMatchObject({ websiteTopic: "design-centre", assignedTo: marketing.id });
+    expect(lead.websiteDetails).toMatchObject({ "Service requirements": "Reverse Engineering, 3D Modeling", "2D output format": "DWG", "3D output format": "STEP", "Exploded view / BOM / assembly drawings": true, "NDA / confidentiality required": "Yes" });
   });
 
   it("an HOD sees and works only their departments' enquiries, and ones assigned to them", async () => {

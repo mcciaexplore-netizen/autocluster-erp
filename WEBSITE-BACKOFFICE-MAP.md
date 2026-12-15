@@ -100,6 +100,7 @@ The website's own grouping (testing, prototyping, ev, venue, training, careers, 
 | `training` | none (Part B) | skill@ |
 | `careers` | none (Part B) | customersupport@ |
 | `tenders`, `general` | none, so all departments | customersupport@ |
+| `design-centre` (added 15 Dec 2026: the Design Centre's own form, kind `design`) | none; default person by role Marketing (change it in Settings > Website) | the website's EMAIL_TO_DESIGN |
 
 ### Statuses → CRM stages
 

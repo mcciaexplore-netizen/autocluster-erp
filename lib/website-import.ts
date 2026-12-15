@@ -20,6 +20,7 @@ export const WEBSITE_SERVICES: Record<string, { label: string; dept: string | nu
   careers: { label: "Careers", dept: null },
   tenders: { label: "Tenders and procurement", dept: null },
   "incubation-centre": { label: "Incubation Centre", dept: null },
+  "design-centre": { label: "Design Centre", dept: null },
   general: { label: "General enquiry", dept: null },
 };
 
@@ -71,6 +72,21 @@ export const WEBSITE_FIELD_LABELS: Record<string, string> = {
   problemStatement: "Problem the startup addresses",
   solution: "Solution the startup provides",
   companyDetail: "Startup / company detail",
+  // Design Centre enquiry (website form kind "design").
+  preferredContactMethod: "Preferred contact method",
+  serviceRequirements: "Service requirements",
+  fileInputs: "File inputs / existing data",
+  output2DFormat: "2D output format",
+  output3DFormat: "3D output format",
+  needsAssemblyOutputs: "Exploded view / BOM / assembly drawings",
+  overallDimensions: "Overall dimensions / scale",
+  manufacturingTolerances: "Manufacturing tolerances",
+  units: "Units required",
+  timeline: "Deadline / timeline",
+  budgetRange: "Budget range",
+  msmeType: "MSME / company type",
+  ndaRequired: "NDA / confidentiality required",
+  referralSource: "How they heard about us",
 };
 const APPLICANT_TYPES: Record<string, string> = { student: "Currently studying", graduate: "Fresh graduate", professional: "Working professional" };
 
