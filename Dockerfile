@@ -61,10 +61,10 @@ ENV NODE_ENV=production \
 
 # Amazon RDS certificates: the app checks the database's certificate in full, and Amazon's RDS certificate authority
 # isn't in Node's built-in list, so add Amazon's published bundle (public certificates, no secrets).
+# The slim image has no /etc/ssl: create it openable first, or ADD --chmod=644 makes the folders 644 too and Node,
+# which looks for /etc/ssl/openssl.cnf at every start, fails with "Permission denied" as the app's user.
+RUN mkdir -p -m 755 /etc/ssl /etc/ssl/certs
 ADD --chmod=644 ${RDS_CA_URL} /etc/ssl/certs/rds-global-bundle.pem
-# Node reads the system's TLS settings (/etc/ssl/openssl.cnf) every time it starts, so the app's user must be able
-# to read them (the GitHub Actions build left them unreadable to a non-root user).
-RUN chmod 755 /etc/ssl /etc/ssl/certs && chmod 644 /etc/ssl/openssl.cnf /etc/ssl/certs/rds-global-bundle.pem
 
 # A normal user, not root.
 RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs --no-create-home nextjs
