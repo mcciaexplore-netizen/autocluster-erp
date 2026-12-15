@@ -1,8 +1,6 @@
 # ERPOne behind Caddy: free HTTPS certificate from Let's Encrypt, fetched and renewed by Caddy itself (AWS-SETUP.md 9).
-{
-	# Let's Encrypt writes here about certificate problems. Replace before the first start (AWS-SETUP.md 9b).
-	email CHANGE-ME@autoclusterpune.org
-}
+# Optional: to get Let's Encrypt's emails about certificate problems, add at the top:
+#   { email someone@autoclusterpune.org }
 
 erp.autoclusterpune.org {
 	encode gzip

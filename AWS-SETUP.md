@@ -368,12 +368,13 @@ Set it up once, on the Mac (replace `123456789012` with your account number; the
      "Principal":{"Federated":"arn:aws:iam::'"$ACCOUNT"':oidc-provider/token.actions.githubusercontent.com"},
      "Action":"sts:AssumeRoleWithWebIdentity",
      "Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
-       "token.actions.githubusercontent.com:sub":["repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/main","repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/erp-modules"]}}}]}'
+       "token.actions.githubusercontent.com:sub":["repo:mcciaexplore-netizen@231830723/autocluster-erp@1463680818:ref:refs/heads/main","repo:mcciaexplore-netizen@231830723/autocluster-erp@1463680818:ref:refs/heads/erp-modules","repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/main","repo:mcciaexplore-netizen/autocluster-erp:ref:refs/heads/erp-modules"]}}}]}'
    aws iam put-role-policy --role-name erpone-github-push --policy-name push-erpone --policy-document '{"Version":"2012-10-17","Statement":[
      {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
      {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage"],
       "Resource":"arn:aws:ecr:ap-south-1:'"$ACCOUNT"':repository/erpone"}]}'
    ```
+   GitHub now signs in with the owner's and repository's ID numbers in the name (`mcciaexplore-netizen@231830723/autocluster-erp@1463680818`), so both forms are trusted. If GitHub refuses with "Not authorized to perform sts:AssumeRoleWithWebIdentity", CloudTrail → Event history → `AssumeRoleWithWebIdentity` shows the exact name GitHub sent.
 4. GitHub → the repository → **Settings → Secrets and variables → Actions → Variables** → **New repository variable**: `AWS_ECR_ROLE_ARN` = `arn:aws:iam::123456789012:role/erpone-github-push` (not a secret; it only names the role). Until this variable exists the push step is skipped.
 
 **Check:** push any change (or Actions → **Docker and S3 check** → **Re-run**). All three jobs turn green, and ECR → Repositories → `erpone` shows images tagged `main` (or `erp-modules`) and `tools-…`.
