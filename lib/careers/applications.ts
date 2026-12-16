@@ -23,12 +23,14 @@ export function applicationPrefix(enquiryPrefix: string | null | undefined): str
   return org ? `${org}/JA` : "JA";
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+/** "BDCO: Quotation & ERP Executive" → "quotation and erp executive": a short team code before a colon is left out. */
+const core = (s: string) => norm(s.replace(/^\s*[A-Za-z]{2,6}\s*:\s*/, ""));
 
-/** The opening an applicant means: the same title (ignoring case and punctuation), published ones first. */
+/** The opening an applicant means: the same title (ignoring case, punctuation, "&" or "and", and a team code like "BDCO:"), published ones first. */
 export function matchOpening<T extends { id: string; title: string; status: string }>(position: string, openings: T[]): T | null {
-  const want = norm(position);
+  const want = core(position);
   if (!want) return null;
-  const same = openings.filter((o) => norm(o.title) === want);
+  const same = openings.filter((o) => core(o.title) === want);
   return same.find((o) => o.status === "PUBLISHED") ?? same[0] ?? null;
 }

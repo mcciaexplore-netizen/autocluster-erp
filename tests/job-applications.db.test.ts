@@ -98,7 +98,9 @@ describe.skipIf(skip)("job applications (database)", () => {
     const r = await receiveJobApplication(db, careersForm(cv.token), NOW, { fileExists: exists });
     expect(r.reference).toMatch(/^(.+\/)?JA\/2026-27\/0001$/);
     const [a] = await db.select().from(s.jobApplications).where(eq(s.jobApplications.id, r.applicationId));
-    expect(a).toMatchObject({ name: "Asha Deshmukh", email: "asha@coep.ac.in", collegeOrCompany: "COEP Technological University", applicantType: "Fresh graduate", qualification: "B.E. Mechanical", openingId: opening.id, cvFileId: cv.fileId, status: "NEW" });
+    expect(a).toMatchObject({ name: "Asha Deshmukh", email: "asha@coep.ac.in", collegeOrCompany: "COEP Technological University", applicantType: "Fresh graduate", qualification: "B.E. Mechanical", cvFileId: cv.fileId, status: "NEW" });
+    const [matched] = await db.select().from(s.jobOpenings).where(eq(s.jobOpenings.id, a.openingId!));
+    expect(matched.title.replace(/^BDCO: /, "").replace("&", "and").toLowerCase()).toBe(opening.title.toLowerCase());
     expect((await db.select({ id: s.leads.id }).from(s.leads)).length).toBe(leadsBefore);
 
     // The activity log names the application, never the applicant.
