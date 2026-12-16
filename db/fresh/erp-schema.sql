@@ -318,6 +318,7 @@ CREATE TABLE "holidays" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"date" date NOT NULL,
 	"name" text NOT NULL,
+	"kind" text,
 	CONSTRAINT "holidays_date_unique" UNIQUE("date")
 );
 
@@ -1129,6 +1130,13 @@ CREATE TABLE "venue_days" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "venue_hall_images" (
+	"hall_id" uuid PRIMARY KEY NOT NULL,
+	"mime" text NOT NULL,
+	"bytes" "bytea" NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "venue_halls" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"slug" text NOT NULL,
@@ -1152,6 +1160,7 @@ CREATE TABLE "venue_halls" (
 	"show_on_website" boolean DEFAULT true NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"rate_note" text,
+	"image_url" text,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -2098,6 +2107,7 @@ ALTER TABLE "venue_bookings" ADD CONSTRAINT "venue_bookings_decided_by_user_id_a
 ALTER TABLE "venue_bookings" ADD CONSTRAINT "venue_bookings_created_by_user_id_app_users_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "venue_days" ADD CONSTRAINT "venue_days_hall_id_venue_halls_id_fk" FOREIGN KEY ("hall_id") REFERENCES "public"."venue_halls"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "venue_days" ADD CONSTRAINT "venue_days_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "venue_hall_images" ADD CONSTRAINT "venue_hall_images_hall_id_venue_halls_id_fk" FOREIGN KEY ("hall_id") REFERENCES "public"."venue_halls"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "venue_halls" ADD CONSTRAINT "venue_halls_part_of_hall_id_venue_halls_id_fk" FOREIGN KEY ("part_of_hall_id") REFERENCES "public"."venue_halls"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "venue_payments" ADD CONSTRAINT "venue_payments_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "venue_payments" ADD CONSTRAINT "venue_payments_recorded_by_user_id_app_users_id_fk" FOREIGN KEY ("recorded_by_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;

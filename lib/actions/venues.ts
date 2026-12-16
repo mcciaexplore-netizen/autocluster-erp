@@ -5,11 +5,14 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { UserFacingError } from "@/db/quote-writer";
+import { deleteHoliday } from "@/db/machine-writer";
+import { addVenueHoliday, setHolidayKind } from "@/db/venue-holiday-writer";
 import { saveHall, setVenueDays } from "@/db/venue-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
+import { HOLIDAY_KIND, HOLIDAY_KINDS, type HolidayInput, type HolidayKind } from "@/lib/venues/holidays";
 import { slabText, venuePaymentsSchema, venueSettingsSchema, type DayControlInput, type HallInput, type VenuePaymentsInput, type VenueSettingsInput } from "@/lib/venues/rules";
 import { z } from "zod";
 import { VENUE_EMAIL_DEFAULTS, VENUE_EMAIL_KINDS, type VenueEmailKind, type VenueEmailTemplate } from "@/lib/venues/emails";
@@ -137,5 +140,47 @@ export async function saveVenueEmailsAction(input: { team: string; templates: Re
   const on = VENUE_EMAIL_KINDS.filter((k) => parsed.data.templates[k]?.on ?? VENUE_EMAIL_DEFAULTS[k].on).map((k) => VENUE_EMAIL_DEFAULTS[k].label.toLowerCase());
   await logActivity({ area: "Settings", action: "changed", summary: `Changed venue emails: on for ${on.join(", ") || "none"}; team inbox ${team || "not set"}`, entityType: "settings", entityId: null });
   revalidatePath("/settings/venues");
+  return { ok: true };
+}
+
+// ---- Holidays (Venues > Holidays). The list is the ERP's one holiday list: machines that need an operator skip these days too. ----
+
+/** Adds a holiday with its type (venues.availability). */
+export async function addVenueHolidayAction(input: HolidayInput): Promise<Result<{ id: number }>> {
+  const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  try {
+    const h = await addVenueHoliday(db, input);
+    await logActivity({ area: "Venues", action: "holiday", summary: `Added ${HOLIDAY_KIND[h.kind as HolidayKind].label.toLowerCase()} ${h.name} on ${formatDate(h.date)}`, entityType: "holiday", entityId: String(h.id) });
+    revalidatePath("/venues", "layout");
+    return { ok: true, id: h.id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Changes a holiday's type (venues.availability). */
+export async function setVenueHolidayKindAction(id: number, kind: HolidayKind): Promise<Result> {
+  const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  if (!Number.isInteger(id) || id < 1 || !(HOLIDAY_KINDS as readonly string[]).includes(kind)) return { ok: false, message: "That holiday could not be found. Please reload the page." };
+  try {
+    const h = await setHolidayKind(db, id, kind);
+    await logActivity({ area: "Venues", action: "holiday", summary: `Made ${h.name} (${formatDate(h.date)}) an ${HOLIDAY_KIND[kind].label.toLowerCase()}`, entityType: "holiday", entityId: String(id) });
+    revalidatePath("/venues", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Removes a holiday (venues.availability). */
+export async function deleteVenueHolidayAction(id: number): Promise<Result> {
+  const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  if (!Number.isInteger(id) || id < 1) return { ok: false, message: "That holiday could not be found. Please reload the page." };
+  await deleteHoliday(db, id);
+  await logActivity({ area: "Venues", action: "holiday", summary: "Removed a holiday", entityType: "holiday", entityId: String(id) });
+  revalidatePath("/venues", "layout");
   return { ok: true };
 }

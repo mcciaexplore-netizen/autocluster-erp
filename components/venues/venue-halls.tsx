@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, Globe, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { CalendarDays, Globe, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -17,8 +17,10 @@ import { saveHallAction } from "@/lib/actions/venues";
 import { parseRupees } from "@/lib/money-input";
 import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { HALL_PHOTO_BY_SLUG } from "@/lib/venues/hall-photos";
 import { rupeesText } from "@/lib/venues/rules";
 import type { VenueHallRow, VenueHalls } from "@/lib/venues-data";
+import { applyPhotoChange, HallPhoto, HallPhotoPicker, type PhotoChange } from "./hall-photo";
 
 export function VenueHallsView({ data }: { data: VenueHalls }) {
   const [editing, setEditing] = useState<VenueHallRow | "new" | null>(null);
@@ -33,9 +35,10 @@ export function VenueHallsView({ data }: { data: VenueHalls }) {
       ) : null}
       <ul className="grid gap-4 md:grid-cols-2">
         {data.halls.map((h) => (
-          <li key={h.id} className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-5", !h.isActive && "opacity-70")}>
+          <li key={h.id} className={cn("flex flex-col overflow-hidden rounded-2xl border bg-card", !h.isActive && "opacity-70")}>
+            <HallPhoto src={h.photo} name={h.name} className="aspect-[16/7] w-full border-b" />
+            <div className="flex flex-col gap-3 p-5">
             <div className="flex items-start gap-3">
-              <Building2 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
               <div className="min-w-0 flex-1">
                 <h2 className="text-lg font-semibold text-primary">{h.name}</h2>
                 <p className="text-sm text-muted-foreground">{[h.capacity ? `${h.capacity} people` : null, h.area].filter(Boolean).join(" · ") || "No capacity given"}</p>
@@ -56,9 +59,10 @@ export function VenueHallsView({ data }: { data: VenueHalls }) {
               <Chip on yes={`GST ${h.gstPct}%`} no="" />
             </ul>
             {h.rateNote ? <p className="text-sm text-muted-foreground">{h.rateNote}</p> : null}
-            <Link href={`/venues?hall=${h.slug}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+            <Link href={`/venues/calendar?hall=${h.slug}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
               <CalendarDays className="size-4" aria-hidden /> Calendar
             </Link>
+            </div>
           </li>
         ))}
       </ul>
@@ -139,8 +143,9 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
   const initial = hall ? toForm(hall) : EMPTY;
   const [f, setF] = useState<Form>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [photo, setPhoto] = useState<PhotoChange>({ kind: "none" });
   const [saving, start] = useTransition();
-  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  const dirty = JSON.stringify(f) !== JSON.stringify(initial) || photo.kind !== "none";
   useUnsavedChangesWarning(dirty);
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
   const money = (key: string, text: string, required: boolean, errs: Record<string, string>) => {
@@ -199,7 +204,12 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
         rateNote: f.rateNote,
       });
       if (!r.ok) return void toast.error(r.message);
-      toast.success(hall ? "Hall saved." : "Hall added.");
+      // The hall is saved first; the photo follows (a hall that is new has an id only now).
+      const photoProblem = await applyPhotoChange(r.id, photo);
+      if (photoProblem) {
+        toast.success(hall ? "Hall saved." : "Hall added.");
+        toast.error(`${photoProblem} Open the hall again to add the photo.`);
+      } else toast.success(hall ? "Hall saved." : "Hall added.");
       onClose();
       router.refresh();
     });
@@ -210,9 +220,10 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="border-b p-5 pr-12">
           <SheetTitle className="text-xl">{hall ? `Change ${hall.name}` : "Add a hall"}</SheetTitle>
-          <SheetDescription>What booking needs. Photos and long descriptions stay on the website.</SheetDescription>
+          <SheetDescription>What booking needs, and a photo. Long descriptions stay on the website.</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-4 p-5">
+          <HallPhotoPicker name={f.name} current={hall?.photo ?? null} hasUpload={!!hall?.hasUpload} hasWebsitePhoto={!!HALL_PHOTO_BY_SLUG[f.slug || slugFrom(f.name)] || !!(hall && HALL_PHOTO_BY_SLUG[hall.slug])} change={photo} onChange={setPhoto} />
           <Field label="Name" required error={errors.name}>
             {(p) => <Input {...p} value={f.name} onChange={(e) => set({ name: e.target.value, ...(hall ? {} : { slug: slugFrom(e.target.value) }) })} maxLength={80} />}
           </Field>

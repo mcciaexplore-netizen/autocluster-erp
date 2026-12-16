@@ -3,6 +3,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  customType,
   date,
   index,
   integer,
@@ -1078,6 +1079,11 @@ export const holidays = pgTable("holidays", {
   id: serial("id").primaryKey(),
   date: date("date").notNull().unique(),
   name: text("name").notNull(),
+  /**
+   * AUTO_CLUSTER (the institute's own holiday) or NATIONAL. Null = never chosen: the Venues > Holidays tab then
+   * decides from the name (lib/venues/holidays.ts), so holidays entered before this column existed still sort sensibly.
+   */
+  kind: text("kind"),
 });
 
 export const jobs = pgTable(
@@ -1585,11 +1591,28 @@ export const venueHalls = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     /** Shown beside the rates, e.g. "Sample rates" in the demo. */
     rateNote: text("rate_note"),
+    /**
+     * The hall's photo: the address of an uploaded one (served from venue_hall_images) or null. With null, the website's
+     * own photo for this hall is shown when there is one (lib/venues/hall-photos.ts).
+     */
+    imageUrl: text("image_url"),
     sortOrder: integer("sort_order").notNull().default(0),
     ...timestamps,
   },
   (t) => [uniqueIndex("venue_halls_slug_idx").on(t.slug)],
 );
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** An uploaded hall photo, kept in the database so uploading needs no file-storage set-up. One per hall. */
+export const venueHallImages = pgTable("venue_hall_images", {
+  hallId: uuid("hall_id")
+    .primaryKey()
+    .references(() => venueHalls.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  bytes: bytea("bytes").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * One row per hall per date, only for dates that aren't plain "open at the usual price" (as the

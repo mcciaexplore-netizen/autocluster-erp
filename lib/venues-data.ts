@@ -1,18 +1,20 @@
 /** Venues: what the calendar, the halls page and Settings > Venues show. */
 import "server-only";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { settings, venueBookings, venueHalls } from "@/db/schema";
+import { holidays, settings, venueBookings, venueHalls, venueRefunds } from "@/db/schema";
 import { hallLinks } from "@/db/venue-links";
 import { venueDaysBetween } from "@/db/venue-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { todayInIndia } from "@/lib/tickets";
-import { fromPrice, isDate, monthGrid, priceForDate, weekOf, type DayStatus } from "@/lib/venues/rules";
+import { ACTIVE, type BookingStatus } from "@/lib/venues/booking-rules";
+import { hallPhoto } from "@/lib/venues/hall-photos";
+import { holidayKind, type HolidayKind } from "@/lib/venues/holidays";
+import { isTimelineView, paymentStatusOf, type PayFilter, type TimelineView, windowDays } from "@/lib/venues/home-rules";
+import { fromPrice, isDate, priceForDate, type DayStatus } from "@/lib/venues/rules";
 import { venueTemplates } from "@/lib/venues/emails";
-
-export type CalendarView = "month" | "week";
 
 const hallOut = (h: typeof venueHalls.$inferSelect) => ({
   id: h.id,
@@ -24,9 +26,15 @@ const hallOut = (h: typeof venueHalls.$inferSelect) => ({
   dayPricePaise: h.dayPricePaise,
   setupDayPricePaise: h.setupDayPricePaise,
   hourlyTiers: h.hourlyTiers,
+  openFrom: h.openFrom,
+  openTo: h.openTo,
   showOnWebsite: h.showOnWebsite,
   isActive: h.isActive,
   rateNote: h.rateNote,
+  /** The photo to show: an upload, else the website's photo for this hall. */
+  photo: hallPhoto(h.slug, h.imageUrl),
+  /** A photo was uploaded here (so it can be removed); otherwise the website's photo, if any, is shown. */
+  hasUpload: !!h.imageUrl,
 });
 export type CalendarHall = ReturnType<typeof hallOut>;
 
@@ -46,30 +54,85 @@ export interface CalendarCell {
   via: string | null;
 }
 
+/** A booking on the calendar: one bar on its hall's row (and a lighter one on each hall sharing its floor). */
+export interface TimelineBar {
+  id: string;
+  bookingNo: string;
+  status: BookingStatus;
+  /** The row's hall ("through" a linked hall: the booking's own hall's name). */
+  via: string | null;
+  companyName: string;
+  eventName: string;
+  eventStart: string;
+  eventEnd: string;
+  /** With an exhibition hall's set-up and dismantling days. */
+  blockedStart: string;
+  blockedEnd: string;
+  startTime: string | null;
+  endTime: string | null;
+  schedule: { date: string; from: string; to: string }[] | null;
+  totalPaise: number;
+  paidPaise: number;
+  payStatus: PayFilter;
+}
+export interface TimelineHoliday {
+  date: string;
+  name: string;
+  kind: HolidayKind;
+}
+
+export interface TimelineOptions {
+  hall?: string | null;
+  view?: string | null;
+  date?: string | null;
+}
+
 /**
- * The Venues calendar. One hall: a month (whole weeks) or a week. All halls: a week, one row per hall.
- * Only active halls are shown.
+ * The Venues calendar: one row per hall (or the hall chosen as the location), one column per date, like the machine
+ * timeline in Planning. Only active halls are shown.
  */
-export async function getVenueCalendar(opts: { hall?: string | null; view?: string | null; date?: string | null }) {
+export async function getVenueTimeline(opts: TimelineOptions) {
   await connection();
   const me = await need(["venues.view"]);
   const today = todayInIndia();
   const date = isDate(opts.date) ? opts.date : today;
+  const view: TimelineView = isTimelineView(opts.view) ? opts.view : "week";
+  const days = windowDays(view, date);
+  const first = days[0];
+  const last = days[days.length - 1];
   const all = (await db.select().from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name))).filter((h) => h.isActive);
   const one = opts.hall && opts.hall !== "all" ? all.find((h) => h.slug === opts.hall) : undefined;
-  const view: CalendarView = one && opts.view !== "week" ? "month" : "week";
-  const grid = view === "month" ? monthGrid(date) : null;
-  const days = grid ? grid.days : weekOf(date);
   const halls = one ? [one] : all;
   // Halls sharing the floor (Hall A, Hall B, Hall A + B): their taken dates show on each other.
   const links = await hallLinks(db);
   const shownIds = [...new Set(halls.flatMap((h) => [h.id, ...(links.get(h.id) ?? [])]))];
   const nameOf = new Map(all.map((h) => [h.id, h.name]));
-  const rows = halls.length ? await venueDaysBetween(db, days[0], days[days.length - 1], shownIds) : [];
+  const [rows, bookingRows, holidayRows] = await Promise.all([
+    halls.length ? venueDaysBetween(db, first, last, shownIds) : Promise.resolve([]),
+    halls.length
+      ? db
+          .select({ b: venueBookings })
+          .from(venueBookings)
+          .where(and(inArray(venueBookings.hallId, shownIds), inArray(venueBookings.status, [...ACTIVE, "COMPLETED"]), lte(venueBookings.blockedStart, last), gte(venueBookings.blockedEnd, first)))
+          .orderBy(asc(venueBookings.blockedStart), asc(venueBookings.bookingNo))
+      : Promise.resolve([]),
+    db.select().from(holidays).where(and(gte(holidays.date, first), lte(holidays.date, last))).orderBy(asc(holidays.date)),
+  ]);
+
+  const refundOpen = new Set<string>();
+  if (bookingRows.length) {
+    const ids = bookingRows.map((r) => r.b.id);
+    const open = await db
+      .selectDistinct({ id: venueRefunds.bookingId })
+      .from(venueRefunds)
+      .where(and(inArray(venueRefunds.bookingId, ids), inArray(venueRefunds.status, ["PENDING", "SENDING", "FAILED"])));
+    for (const r of open) refundOpen.add(r.id);
+  }
+
   const byKey = new Map(rows.map((r) => [`${r.hallId}|${r.date}`, r]));
   const bookingIds = [...new Set(rows.map((r) => r.bookingId).filter((x): x is string => !!x))];
-  const bookings = bookingIds.length ? await db.select({ id: venueBookings.id, bookingNo: venueBookings.bookingNo, companyName: venueBookings.companyName, status: venueBookings.status }).from(venueBookings).where(inArray(venueBookings.id, bookingIds)) : [];
-  const bookingById = new Map(bookings.map((b) => [b.id, b]));
+  const dayBookings = bookingIds.length ? await db.select({ id: venueBookings.id, bookingNo: venueBookings.bookingNo, companyName: venueBookings.companyName, status: venueBookings.status }).from(venueBookings).where(inArray(venueBookings.id, bookingIds)) : [];
+  const bookingById = new Map(dayBookings.map((b) => [b.id, b]));
   const cells: Record<string, CalendarCell> = {};
   for (const h of halls) {
     for (const d of days) {
@@ -106,21 +169,50 @@ export async function getVenueCalendar(opts: { hall?: string | null; view?: stri
       };
     }
   }
+
+  const bars: Record<string, TimelineBar[]> = {};
+  for (const h of halls) {
+    const mine = new Set([h.id, ...(links.get(h.id) ?? [])]);
+    bars[h.id] = bookingRows
+      .filter(({ b }) => mine.has(b.hallId))
+      .map(({ b }) => ({
+        id: b.id,
+        bookingNo: b.bookingNo,
+        status: b.status as BookingStatus,
+        via: b.hallId === h.id ? null : (nameOf.get(b.hallId) ?? "a linked hall"),
+        companyName: b.companyName,
+        eventName: b.eventName,
+        eventStart: b.eventStart,
+        eventEnd: b.eventEnd,
+        blockedStart: b.blockedStart,
+        blockedEnd: b.blockedEnd,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        schedule: b.dailySchedule,
+        totalPaise: b.totalPaise,
+        paidPaise: b.amountPaidPaise,
+        payStatus: paymentStatusOf({ totalPaise: b.totalPaise, paidPaise: b.amountPaidPaise, refundOpen: refundOpen.has(b.id) }),
+      }));
+  }
+
   return {
     canEdit: can(me, "venues.availability"),
     canBook: can(me, "venues.bookings"),
     today,
+    /** Now, for what each hall is doing right now. */
+    nowIso: new Date().toISOString(),
     date,
     view,
+    days,
     hall: one ? hallOut(one) : null,
     halls: halls.map(hallOut),
     allHalls: all.map((h) => ({ slug: h.slug, name: h.name })),
-    days,
-    month: grid ? { first: grid.first, last: grid.last } : null,
     cells,
+    bars,
+    holidays: holidayRows.map((h): TimelineHoliday => ({ date: h.date, name: h.name, kind: holidayKind(h) })),
   };
 }
-export type VenueCalendar = Awaited<ReturnType<typeof getVenueCalendar>>;
+export type VenueTimeline = Awaited<ReturnType<typeof getVenueTimeline>>;
 
 /** Venues > Halls: every hall, active or not. */
 export async function getVenueHalls() {

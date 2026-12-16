@@ -38,10 +38,10 @@ describe.skipIf(skip)("Venues setup (database)", () => {
     await db.delete(s.venueDays);
   });
 
-  it("starts with the website's halls (Hall A, Hall B and Hall A + B for the Exhibition Centre); the three extra ones are hidden from the website", async () => {
+  it("starts with the website's halls (Hall A, Hall B and Hall A + B for the Exhibition Centre); the website's meeting rooms are shown and Open Space, which it has no page for, is hidden", async () => {
     const halls = await db.select().from(s.venueHalls);
     expect(halls.map((h) => h.slug).sort()).toEqual(["auditorium", "exhibition-centre", "exhibition-hall-a", "exhibition-hall-b", "meeting-room-1", "meeting-room-2", "open-space", "training-seminar-hall"]);
-    expect((await publicHalls(db)).map((h) => h.slug)).toEqual(["exhibition-centre", "exhibition-hall-a", "exhibition-hall-b", "auditorium", "training-seminar-hall"]);
+    expect((await publicHalls(db)).map((h) => h.slug)).toEqual(["exhibition-centre", "exhibition-hall-a", "exhibition-hall-b", "auditorium", "training-seminar-hall", "meeting-room-1", "meeting-room-2"]);
     const expo = halls.find((h) => h.slug === "exhibition-centre")!;
     expect([expo.dayPricePaise, expo.setupDayPricePaise, expo.pencilAllowed, expo.hallType]).toEqual([50000000, 22000000, true, "exhibition"]);
     expect(halls.find((h) => h.slug === "auditorium")!.hourlyTiers).toEqual([{ hours: 4, pricePaise: 1000000 }, { hours: 8, pricePaise: 1800000 }]);
@@ -113,7 +113,7 @@ describe.skipIf(skip)("Venues setup (database)", () => {
       handlePublicRequest(db, { endpoint: "GET /test", limit: "read" }, async ({ url }) => run(url), signedGet(path), params, new Date(), KEY);
     const halls = await call("/api/public/v1/halls", {}, async () => ok({ halls: await publicHalls(db) }));
     expect(halls.status).toBe(200);
-    expect(((await halls.json()) as { halls: { slug: string }[] }).halls).toHaveLength(5);
+    expect(((await halls.json()) as { halls: { slug: string }[] }).halls).toHaveLength(7);
 
     const avail = async (slug: string, q: string) => {
       const res = await call(`/api/public/v1/halls/${slug}/availability?${q}`, { slug }, async (url) => {
@@ -124,7 +124,7 @@ describe.skipIf(skip)("Venues setup (database)", () => {
     };
     const a = await avail("auditorium", `from=${D(1)}&to=${D(3)}`);
     expect(a.body.days?.map((d) => d.status)).toEqual(["available", "blocked", "available"]);
-    expect(await avail("meeting-room-1", `from=${D(1)}&to=${D(3)}`)).toEqual({ status: 404, body: { error: "That hall isn't available for booking." } });
+    expect(await avail("open-space", `from=${D(1)}&to=${D(3)}`)).toEqual({ status: 404, body: { error: "That hall isn't available for booking." } });
     expect((await avail("auditorium", `from=${D(3)}&to=${D(1)}`)).body.error).toBe("The end date is before the start date.");
     expect((await avail("auditorium", `from=${D(0)}&to=${D(500)}`)).body.error).toBe("Ask for at most 400 days at a time.");
     expect((await avail("auditorium", "from=2026-02-30&to=2026-03-02")).status).toBe(400);

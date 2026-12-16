@@ -2,8 +2,9 @@
  * The halls a new copy of the ERP starts with: the website's bookable venues (same slugs), with the
  * rates of its signed rate card (1 Dec 2026 – 31 Mar 2027). The website shows the Exhibition Centre
  * (Hall A + B, and Hall A and Hall B on their own, which are part of it and share its floor), the
- * Auditorium and the Training and Seminar Hall; Meeting Room 1, Meeting Room 2 and Open Space start
- * hidden ("Show on website" off). Pencil booking (pay later, or part now) is on for every hall.
+ * Auditorium, the Training and Seminar Hall, and Meeting Room 1 and 2 (all with a Book Now button). Open Space has
+ * no page on the website, so it starts hidden ("Show on website" off). Pencil booking (pay later, or part now) is on
+ * for every hall.
  * Added only when missing; staff changes are never overwritten.
  */
 import { sql } from "drizzle-orm";
@@ -97,7 +98,6 @@ export const HALL_SEED: HallSeed[] = [
     layouts: ["Boardroom"],
     pricingMode: "hourly",
     hourlyTiers: tiers([2, 2800], [4, 3500], [8, 5400]),
-    showOnWebsite: false,
     sortOrder: 4,
   },
   {
@@ -108,7 +108,6 @@ export const HALL_SEED: HallSeed[] = [
     layouts: ["Boardroom"],
     pricingMode: "hourly",
     hourlyTiers: tiers([2, 2600], [4, 3300], [8, 5200]),
-    showOnWebsite: false,
     sortOrder: 5,
   },
   {
