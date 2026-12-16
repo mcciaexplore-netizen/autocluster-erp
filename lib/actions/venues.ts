@@ -9,7 +9,8 @@ import { deleteHoliday } from "@/db/machine-writer";
 import { addVenueHoliday, setHolidayKind } from "@/db/venue-holiday-writer";
 import { saveHall, setVenueDays } from "@/db/venue-writer";
 import { logActivity } from "@/lib/activity";
-import { allow } from "@/lib/auth/guard";
+import { can } from "@/lib/auth/can";
+import { allow, denyMessage } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { HOLIDAY_KIND, HOLIDAY_KINDS, type HolidayInput, type HolidayKind } from "@/lib/venues/holidays";
@@ -145,9 +146,21 @@ export async function saveVenueEmailsAction(input: { team: string; templates: Re
 
 // ---- Holidays (Venues > Holidays). The list is the ERP's one holiday list: machines that need an operator skip these days too. ----
 
-/** Adds a holiday with its type (venues.availability). */
-export async function addVenueHolidayAction(input: HolidayInput): Promise<Result<{ id: number }>> {
+/**
+ * Changing a holiday changes every department's machine schedules (Planning), so it needs what Planning's own holiday
+ * buttons need too: planning.machines for all departments. venues.availability alone (e.g. the Enquiries and
+ * bookings role) may see the list but not change it.
+ */
+async function allowHolidayChange(): Promise<Result> {
   const g = await allow("venues.availability");
+  if (!g.ok) return g;
+  if (!can(g.me, "planning.machines", { dept: null })) return { ok: false, message: denyMessage("planning.machines", null) };
+  return { ok: true };
+}
+
+/** Adds a holiday with its type (venues.availability and planning.machines for all departments). */
+export async function addVenueHolidayAction(input: HolidayInput): Promise<Result<{ id: number }>> {
+  const g = await allowHolidayChange();
   if (!g.ok) return g;
   try {
     const h = await addVenueHoliday(db, input);
@@ -159,9 +172,9 @@ export async function addVenueHolidayAction(input: HolidayInput): Promise<Result
   }
 }
 
-/** Changes a holiday's type (venues.availability). */
+/** Changes a holiday's type (venues.availability and planning.machines for all departments). */
 export async function setVenueHolidayKindAction(id: number, kind: HolidayKind): Promise<Result> {
-  const g = await allow("venues.availability");
+  const g = await allowHolidayChange();
   if (!g.ok) return g;
   if (!Number.isInteger(id) || id < 1 || !(HOLIDAY_KINDS as readonly string[]).includes(kind)) return { ok: false, message: "That holiday could not be found. Please reload the page." };
   try {
@@ -174,9 +187,9 @@ export async function setVenueHolidayKindAction(id: number, kind: HolidayKind): 
   }
 }
 
-/** Removes a holiday (venues.availability). */
+/** Removes a holiday (venues.availability and planning.machines for all departments). */
 export async function deleteVenueHolidayAction(id: number): Promise<Result> {
-  const g = await allow("venues.availability");
+  const g = await allowHolidayChange();
   if (!g.ok) return g;
   if (!Number.isInteger(id) || id < 1) return { ok: false, message: "That holiday could not be found. Please reload the page." };
   await deleteHoliday(db, id);

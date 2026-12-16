@@ -20,16 +20,18 @@ import { freshDemoData } from "./helpers";
 import { db, pool } from "./shared-db";
 
 const skip = !!process.env.SKIP_DB_TESTS;
-const venueManager = (): CurrentUser => {
-  const r = DEFAULT_ROLES.find((x) => x.name === "Venue manager")!;
+const withRole = (role: string): CurrentUser => {
+  const r = DEFAULT_ROLES.find((x) => x.name === role)!;
   const grants = buildGrants([{ scopeOwnDepartments: false, permissions: [...r.permissions] }], { allDepartments: true, departments: [] });
-  return { id: "00000000-0000-4000-8000-0000000000ac", authUserId: "t", sessionId: "t", name: "Test Venue", email: "v@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000ad", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [{ id: 1, name: "Venue manager" }], grants };
+  return { id: "00000000-0000-4000-8000-0000000000ac", authUserId: "t", sessionId: "t", name: "Test Venue", email: "v@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000ad", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [{ id: 1, name: role }], grants };
 };
+const venueManager = () => withRole("Venue manager");
 let current: CurrentUser | null = null;
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
 vi.mock("@/db", async () => ({ db: (await import("./shared-db")).db }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 afterAll(() => pool.end());
 
 const TODAY = todayInIndia();
@@ -162,6 +164,33 @@ describe.skipIf(skip)("Venues home: filters, timeline and holidays (database)", 
 
     await deleteHoliday(db, h.id);
     expect((await getVenueHolidays({})).holidays.some((x) => x.id === h.id)).toBe(false);
+  });
+
+  it("changing holidays needs Planning's right too (they move every department's machine schedules): a Venue manager only sees them", async () => {
+    const { addVenueHolidayAction, setVenueHolidayKindAction, deleteVenueHolidayAction } = await import("@/lib/actions/venues");
+    const { getVenueHolidays } = await import("@/lib/venue-holidays-data");
+    const [h] = await db.insert(s.holidays).values({ date: D(320), name: "Stock-taking day", kind: "AUTO_CLUSTER" }).returning();
+    try {
+      current = venueManager();
+      expect((await getVenueHolidays({})).canEdit).toBe(false);
+      expect((await addVenueHolidayAction({ date: D(321), name: "Not allowed", kind: "NATIONAL" })).ok).toBe(false);
+      expect((await setVenueHolidayKindAction(h.id, "NATIONAL")).ok).toBe(false);
+      expect((await deleteVenueHolidayAction(h.id)).ok).toBe(false);
+      const [still] = await db.select().from(s.holidays).where(eq(s.holidays.id, h.id));
+      expect(still.kind).toBe("AUTO_CLUSTER");
+      expect(await db.select().from(s.holidays).where(eq(s.holidays.date, D(321)))).toHaveLength(0);
+
+      current = withRole("Manager");
+      expect((await getVenueHolidays({})).canEdit).toBe(true);
+      const added = await addVenueHolidayAction({ date: D(321), name: "Allowed", kind: "NATIONAL" });
+      expect(added.ok).toBe(true);
+      expect((await setVenueHolidayKindAction(h.id, "NATIONAL")).ok).toBe(true);
+      expect((await deleteVenueHolidayAction(h.id)).ok).toBe(true);
+      if (added.ok) expect((await deleteVenueHolidayAction(added.id)).ok).toBe(true);
+    } finally {
+      current = venueManager();
+      await db.delete(s.holidays).where(eq(s.holidays.id, h.id));
+    }
   });
 
   it("a holiday whose type was never chosen takes it from its name (Planning's holidays before this change)", async () => {

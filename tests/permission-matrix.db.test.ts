@@ -84,6 +84,9 @@ const NEEDS: Record<string, Need[]> = {
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
   // Venues
   saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"), saveVenuePaymentsAction: p("venues.settings"),
+  // Venues > Holidays: the ERP's one holiday list moves every department's machine schedules, so changing it also needs Planning's right.
+  addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
+  deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
   saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"),
   // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
   loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
@@ -156,6 +159,9 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),
   "venues/bookings/export:GET": p("venues.view"),
+  "venues/halls/[id]/image:GET": p("venues.view"),
+  "venues/halls/[id]/image:POST": p("venues.availability"),
+  "venues/halls/[id]/image:DELETE": p("venues.availability"),
   "audio-translation/health:GET": p("audio.use"),
   "audio-translation/uploads/storage-token:POST": p("audio.use"),
   "audio-translation/transcribe:POST": p("audio.use"),

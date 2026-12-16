@@ -26,7 +26,8 @@ export async function getVenueHolidays(opts: { kind?: string | null; past?: stri
   const ofKind = filter === "all" ? rows : rows.filter((h) => h.kind === filter);
   const upcoming = ofKind.filter((h) => h.date >= today);
   return {
-    canEdit: can(me, "venues.availability"),
+    /** Same rule as the actions (lib/actions/venues.ts): holidays move every department's machine schedules too. */
+    canEdit: can(me, "venues.availability") && can(me, "planning.machines", { dept: null }),
     today,
     filter,
     showPast,
