@@ -3,13 +3,25 @@
 #   1. reads the app's settings from AWS Secrets Manager (secret "erpone/app-env", a JSON of NAME -> value) with the
 #      server's own role (no keys on the server), and writes them to /run/erpone/erpone.env: memory only (gone at
 #      shutdown), readable by root only. Nothing is printed: no value ever reaches the screen or a log.
-#   2. signs in to ECR with the same role, pulls the newest images and (re)starts the services.
-#   sudo /opt/erpone/start-erpone.sh            start, or update to the newest image ("pull and restart")
+#   2. signs in to ECR with the same role, pulls the images and (re)starts the services.
+#   sudo /opt/erpone/start-erpone.sh            start, or restart (also after a changed setting)
+#
+# Live always runs ONE fixed version: ERP_IMAGE in /opt/erpone/.env must name a per-commit tag
+# (erpone:<branch>-<40-character commit>), never a branch tag like erpone:erp-modules, which moves with every push.
+# Otherwise any restart (a reboot, AWS moving the server, a changed setting) would install whatever was pushed last,
+# before its database update. A new version is installed only on purpose, with install-version.sh (AWS-SETUP.md 12).
 set -euo pipefail
 umask 077
 REGION=ap-south-1
 SECRET_ID="${SECRET_ID:-erpone/app-env}"
 cd /opt/erpone
+
+image="$(sed -n 's#^ERP_IMAGE=##p' .env)"
+if ! [[ "$image" =~ :[a-z0-9._-]+-[0-9a-f]{40}$ ]]; then
+  echo "Refusing to start: ERP_IMAGE in /opt/erpone/.env is \"${image:-not set}\"." >&2
+  echo "It must be a fixed version, erpone:<branch>-<40-character commit>. Install one with install-version.sh <commit>." >&2
+  exit 1
+fi
 
 mkdir -p /run/erpone && chmod 700 /run/erpone
 tmp="$(mktemp /run/erpone/.env.XXXXXX)"

@@ -31,7 +31,8 @@ Done from the Mac with the AWS command line (profile `autocluster`, IAM user `er
 
 - DNS: `erp` A record → 13.207.221.176 (Hostinger). NS, MX (Mithi), `@` and `www` checked and unchanged.
 - The secret now holds every setting from Part 6 (new `AUTH_SECRET`, `CRON_SECRET` and website key; nothing copied from the Vercel demo). Values went through temporary S3 objects, every version deleted afterwards, never through Session Manager's command history.
-- GitHub builds and pushes to ECR (`erp-modules`, `erp-modules-<sha>`, `tools-erp-modules`). GitHub now signs in with ID numbers in the subject, so the trust policy accepts both forms (Part 8).
+- GitHub builds and pushes to ECR (`erp-modules`, `erp-modules-<sha>`, `tools-erp-modules`, and since 16 Dec `tools-erp-modules-<sha>`). GitHub now signs in with ID numbers in the subject, so the trust policy accepts both forms (Part 8).
+- 16 Dec 2026: live pinned to a fixed version (`ERP_IMAGE=…/erpone:erp-modules-616a3aa…`); before that it followed the moving `erpone:erp-modules` tag, so any restart would have installed the newest push. `start-erpone.sh` now refuses a moving tag; new versions go in with `install-version.sh` (Part 12).
 - Server files in `/opt/erpone`, `erpone.service` enabled; ERP, scheduler and Caddy running. Certificate from Let's Encrypt; `/api/health` answers `{"ok":true}`.
 - `setup:fresh` done: Auto Cluster Development and Research Institute (ACDRI), first admin "MCCIA Admin".
 - Role **Enquiries and bookings** (CRM view/edit, customers view, venues view, bookings and approving bookings; all departments) and one colleague login with it.
@@ -354,7 +355,9 @@ AutoCluster's copy starts empty (Part 10a): nothing is copied from the Vercel de
 
 Nobody builds the app by hand. On every push to `main` or `erp-modules`, GitHub Actions (**Docker and S3 check**, `.github/workflows/docker-s3.yml`):
 1. builds the image for x86 (the t3a server's chip) and tests it against a fresh database: it starts, answers, refuses unsigned job calls, runs as a normal user, and checks the database certificate in full (`scripts/ssl-check.sh`);
-2. only if all of that passes, pushes it to **ECR** in Mumbai as `erpone:<branch>` (what the server runs, e.g. `erpone:main`) and `erpone:<branch>-<commit>` (to go back to), plus the tools image as `erpone:tools-<branch>`.
+2. only if all of that passes, pushes it to **ECR** in Mumbai as `erpone:<branch>-<commit>` (a fixed version: what the server runs) and `erpone:<branch>` (the newest, for reference), plus the tools image as `erpone:tools-<branch>-<commit>` and `erpone:tools-<branch>`.
+
+**A push never changes the live server.** The server runs the one fixed version named in `/opt/erpone/.env` and only changes it when someone runs `install-version.sh` (Part 12), after any database update the version needs.
 
 GitHub signs in to AWS through a **GitHub-to-AWS role (OIDC)**: AWS trusts GitHub's short-lived sign-in token for this one repository and these two branches only. **No AWS keys are stored in GitHub.**
 
@@ -366,7 +369,9 @@ Set it up once, on the Mac (replace `123456789012` with your account number; the
    aws ecr put-lifecycle-policy --region ap-south-1 --repository-name erpone --lifecycle-policy-text '{"rules":[
      {"rulePriority":1,"description":"untagged after 1 day","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},"action":{"type":"expire"}},
      {"rulePriority":2,"description":"last 10 of main","selection":{"tagStatus":"tagged","tagPrefixList":["main-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}},
-     {"rulePriority":3,"description":"last 10 of erp-modules","selection":{"tagStatus":"tagged","tagPrefixList":["erp-modules-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}'
+     {"rulePriority":3,"description":"last 10 of erp-modules","selection":{"tagStatus":"tagged","tagPrefixList":["erp-modules-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}},
+     {"rulePriority":4,"description":"last 10 tools of main","selection":{"tagStatus":"tagged","tagPrefixList":["tools-main-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}},
+     {"rulePriority":5,"description":"last 10 tools of erp-modules","selection":{"tagStatus":"tagged","tagPrefixList":["tools-erp-modules-"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}'
    ```
 2. Let AWS trust GitHub's sign-in (once per AWS account):
    ```zsh
@@ -422,26 +427,27 @@ The server's files are in the code, in `deploy/aws/`:
 | `compose.yaml` | The three services: **erp** (the app), **scheduler** (the clock for the two jobs, Part 11) and **caddy** (HTTPS) |
 | `Caddyfile` | The address and the email Let's Encrypt writes to about certificate problems |
 | `scheduler.sh` | The clock: calls the two job addresses with the `CRON_SECRET` |
-| `start-erpone.sh` | Reads the settings from Secrets Manager into memory (Part 6), pulls the newest images and starts everything |
+| `start-erpone.sh` | Reads the settings from Secrets Manager into memory (Part 6), pulls the images and starts everything. Refuses to start unless `.env` names a fixed version (`erpone:<branch>-<commit>`) |
+| `install-version.sh` | Installs one fixed version on purpose (Part 12): pulls it first, keeps a copy of `.env`, writes the new version, restarts |
 | `erpone.service` | Runs `start-erpone.sh` at every boot |
 
 1. Put them on the server, from the Mac (Session Manager's "send command"; no SSH). In the ERPOne folder:
    ```zsh
    ID=$(aws ec2 describe-instances --region ap-south-1 --filters Name=tag:Name,Values=erpone-server Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
-   B64=$(tar -C deploy/aws -czf - compose.yaml Caddyfile scheduler.sh start-erpone.sh erpone.service | base64)
+   B64=$(tar -C deploy/aws -czf - compose.yaml Caddyfile scheduler.sh start-erpone.sh install-version.sh erpone.service | base64)
    aws ssm send-command --region ap-south-1 --instance-ids "$ID" --document-name AWS-RunShellScript \
-     --parameters "{\"commands\":[\"mkdir -p /opt/erpone && cd /opt/erpone && echo $B64 | base64 -d | tar -xzf - && chown -R root:root . && chmod 755 start-erpone.sh scheduler.sh && cp erpone.service /etc/systemd/system/ && systemctl daemon-reload\"]}" \
+     --parameters "{\"commands\":[\"mkdir -p /opt/erpone && cd /opt/erpone && echo $B64 | base64 -d | tar -xzf - && chown -R root:root . && chmod 755 start-erpone.sh install-version.sh scheduler.sh && cp erpone.service /etc/systemd/system/ && systemctl daemon-reload\"]}" \
      --query Command.CommandId --output text
    ```
-2. On the server (Part 5c): set the app image and the certificate email, then start (replace `123456789012` with your account number, and the email with the address AutoCluster chose):
+2. On the server (Part 5c): set the app image and the certificate email, then start (replace `123456789012` with your account number, `<commit>` with the full 40-character commit GitHub built (ECR → `erpone` → the `main-<commit>` tag), and the email with the address AutoCluster chose):
    ```bash
    cd /opt/erpone
-   echo "ERP_IMAGE=123456789012.dkr.ecr.ap-south-1.amazonaws.com/erpone:main" | sudo tee .env
+   echo "ERP_IMAGE=123456789012.dkr.ecr.ap-south-1.amazonaws.com/erpone:main-<commit>" | sudo tee .env
    sudo sed -i 's/CHANGE-ME@autoclusterpune.org/it@autoclusterpune.org/' Caddyfile
    sudo systemctl enable --now erpone
    sudo docker compose ps
    ```
-   Before `main` has the AWS version, use `erpone:erp-modules` in the first line.
+   Before `main` has the AWS version, use `erpone:erp-modules-<commit>` in the first line. Never a tag without the commit (`erpone:main`, `erpone:erp-modules`): it moves with every push, and `start-erpone.sh` refuses it.
 
 How HTTPS works here: **Caddy** sits in front of the app. Because the Caddyfile names the address (`erp.autoclusterpune.org`), Caddy gets a free certificate from Let's Encrypt by itself within a minute of starting, and **renews it by itself** well before it runs out (about a month early). Nobody has to do anything, ever. Ordinary `http://` visits are sent to `https://`. The certificate is kept in the `caddy_data` storage, so restarts and new app versions keep it. (AWS's own certificates, ACM, only work with an AWS load balancer, which would add about $20 a month.)
 
@@ -480,7 +486,7 @@ After fixing, restart Caddy so it tries again at once: `cd /opt/erpone && sudo d
 ### 10a. Create the tables and the first admin (once)
 
 The database is private, so we run the set-up from the server, using the **tools** image from Part 8.
-On the server (`TOOLS` is the tools image of the same branch as the app):
+On the server (`TOOLS` is the tools image of the same version as the app):
 ```bash
 TOOLS="$(sed -n 's/^ERP_IMAGE=\(.*\):\(.*\)$/\1:tools-\2/p' /opt/erpone/.env)"
 sudo docker pull "$TOOLS"
@@ -601,23 +607,29 @@ A plain test that the jobs are protected: in Terminal on the Mac, `curl -i https
 
 ---
 
-## 12. Installing a new version ("pull and restart")
+## 12. Installing a new version
 
-1. GitHub has already built and tested the new version when the change was pushed (Part 8): Actions → **Docker and S3 check** must be green for that commit.
-2. If the developer says this version changes the database, first take a manual snapshot (Part 4), then run the SQL file(s) they name, on the server (`TOOLS` as in Part 10a; pull it first so it is the new version):
+Live only changes when you do this: a push to GitHub builds the new version in ECR, but the server keeps running the fixed version in `/opt/erpone/.env` (`ERP_IMAGE=…/erpone:<branch>-<commit>`), across reboots and restarts too.
+
+1. GitHub has already built and tested the new version when the change was pushed (Part 8): Actions → **Docker and S3 check** must be green for that commit. Note its full 40-character commit (`git rev-parse <short commit>` on the Mac).
+2. If the developer says this version changes the database, first take a manual snapshot (Part 4) and wait until it is **Available**. Then run the SQL file(s) they name, from the tools image **of that same commit** (the app keeps running on the old version; db/manual files only add, so the old version ignores them):
    ```bash
+   C=<the 40-character commit>
+   TOOLS="$(sed -n 's/^ERP_IMAGE=\(.*\):\([a-z0-9._-]*\)-[0-9a-f]\{40\}$/\1:tools-\2/p' /opt/erpone/.env)-$C"
    sudo docker pull "$TOOLS"
    sudo docker run --rm --env-file /run/erpone/erpone.env "$TOOLS" \
      sh -c 'psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/<the file>.sql'
    ```
-3. Choose a quiet time (evening). On the server:
+3. Install it (about 30 seconds away; the new image is downloaded first, while the app still runs):
    ```bash
-   sudo /opt/erpone/start-erpone.sh
+   sudo /opt/erpone/install-version.sh <the 40-character commit>
    ```
-   It reads the settings again, pulls the newest image and restarts what changed (about 30 seconds away). The same command applies a changed setting in the secret.
+   It prints the version it replaced (`Was:`). To move from `erp-modules` to `main`, put `BRANCH=main` in front.
 4. **Check:** `https://erp.autoclusterpune.org/api/health` shows `{"ok":true}`; sign in and open a few pages.
 
-**Going back to the previous version:** ECR → `erpone` → find the previous `main-<commit>` tag; on the server put it in `/opt/erpone/.env` (`ERP_IMAGE=…/erpone:main-<commit>`) and run step 3. Put `:main` back when the fix is out.
+**Going back to the previous version:** `sudo /opt/erpone/install-version.sh <the commit printed as "Was:">`. A db/manual update stays: it only added things, so the older version works with it.
+
+A changed setting in the secret (Part 6) needs only a restart, which keeps the same version: `sudo /opt/erpone/start-erpone.sh`.
 
 Once a month, also update the server itself: `sudo dnf upgrade -y` then reboot it from the EC2 console (about 1 minute away; `erpone.service` starts everything again).
 

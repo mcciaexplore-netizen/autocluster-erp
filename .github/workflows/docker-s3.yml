@@ -8,7 +8,8 @@
 #   ecr     after both checks pass, builds the same images again from the cache and pushes them to Amazon ECR (Mumbai),
 #           for the AWS server to pull (AWS-SETUP.md 8). It signs in to AWS through GitHub's OIDC and the IAM role in the
 #           repository variable AWS_ECR_ROLE_ARN: no AWS keys are stored in GitHub. Skipped while that variable is empty.
-#           Tags: <branch> (what the server pulls, e.g. :main) and <branch>-<commit>; the tools image as tools-<branch>.
+#           Tags: <branch>-<commit> (the fixed version the server runs: AWS-SETUP.md 12; a push never changes the server)
+#           and <branch> (newest, for reference only); the tools image as tools-<branch>-<commit> and tools-<branch>.
 # Needs no secrets: every password here is made up inside the job and thrown away with it.
 name: Docker and S3 check
 
@@ -200,5 +201,7 @@ jobs:
           platforms: linux/amd64
           push: true
           provenance: false
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}-${{ github.sha }}
           cache-from: type=gha,scope=erpone-amd64
