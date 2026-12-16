@@ -38,9 +38,13 @@ export async function receiveJobApplication(db: DB, body: WebsiteEnquiryBody, no
   const confirmed = body.resumeFileToken ? await confirmWebsiteFiles(db, [body.resumeFileToken], now, o.fileExists) : [];
   const cvFileId = confirmed[0]?.fileId ?? null;
   const f = body.fields ?? {};
-  const position = clip(f.position, 200) || clip(body.subject, 200);
   const openings = await db.select({ id: jobOpenings.id, title: jobOpenings.title, status: jobOpenings.status }).from(jobOpenings);
-  const opening = matchOpening(position, openings);
+  // "Apply for this role" on the website sends the opening's id: that decides, whatever the title says now. Without one
+  // (a general application, or an older website) the role typed is matched to an opening's title.
+  const sentId = clip(f.openingId, 36).toLowerCase();
+  const byId = /^[0-9a-f-]{36}$/.test(sentId) ? (openings.find((o) => o.id === sentId) ?? null) : null;
+  const position = clip(f.position, 200) || clip(body.subject, 200) || (byId?.title ?? "");
+  const opening = byId ?? matchOpening(position, openings);
 
   const app = await db.transaction(async (tx) => {
     const no = await nextApplicationNo(tx, now);

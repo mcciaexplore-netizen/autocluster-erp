@@ -113,6 +113,20 @@ describe.skipIf(skip)("job applications (database)", () => {
     expect((await listWebsiteRoutes(db)).map((x) => x.serviceId)).not.toContain("careers");
   });
 
+  it("\"Apply for this role\" sends the opening's id: it files there even after the title changes; a bad id falls back to the title", async () => {
+    const [vmc] = await db.insert(s.jobOpenings).values({ title: "VMC Setter (night shift)", summary: "Sets up the VMC.", status: "PUBLISHED", updatedBy: "Test" }).returning();
+    await db.update(s.jobOpenings).set({ title: "VMC Setter" }).where(eq(s.jobOpenings.id, vmc.id));
+    const form = (fields: Record<string, string>) => ({ ...careersForm(), fields: { applicantType: "graduate", ...fields } }) as unknown as WebsiteEnquiryBody;
+    const one = async (fields: Record<string, string>) => {
+      const r = await receiveJobApplication(db, form(fields), NOW);
+      return (await db.select().from(s.jobApplications).where(eq(s.jobApplications.id, r.applicationId)))[0];
+    };
+    expect(await one({ position: "VMC Setter (night shift)", openingId: vmc.id })).toMatchObject({ openingId: vmc.id, position: "VMC Setter (night shift)" });
+    expect(await one({ position: "", openingId: vmc.id.toUpperCase() })).toMatchObject({ openingId: vmc.id, position: "VMC Setter" });
+    expect((await one({ position: "VMC Setter", openingId: "not-an-id" })).openingId).toBe(vmc.id);
+    expect((await one({ position: "Graduate trainee", openingId: "00000000-0000-4000-8000-000000000000" })).openingId).toBeNull();
+  });
+
   it("only HR and Admin may open a CV; other website files stay with the CRM enquiry they belong to", async () => {
     const cv = await uploadedCv();
     await receiveJobApplication(db, careersForm(cv.token), NOW, { fileExists: exists });
