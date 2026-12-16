@@ -18,6 +18,7 @@ import { todayInIndia } from "@/lib/tickets";
 import { redirect } from "next/navigation";
 import { can } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
+import { settingsLanding } from "@/lib/settings-tabs";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -34,13 +35,14 @@ export default function SettingsPage() {
   );
 }
 
-/** Someone who may only see Settings > Website or Venues (e.g. Marketing, Venue manager) lands there from the Settings menu. */
+/**
+ * Someone who may not open General lands on their first Settings tab from the Settings menu (lib/settings-tabs.ts):
+ * Website for Marketing, Venues for a Venue manager, Job openings for HR, Users for a users-only administrator.
+ */
 async function WebsiteOnly({ children }: { children: React.ReactNode }) {
   const me = await signedInUser();
-  if (me && !can(me, "settings.edit") && !can(me, "users.manage")) {
-    if (can(me, "crm.routing.view")) redirect("/settings/website");
-    if (can(me, "venues.view")) redirect("/settings/venues");
-  }
+  const landing = me ? settingsLanding((p) => can(me, p)) : null;
+  if (landing) redirect(landing);
   return children;
 }
 

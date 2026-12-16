@@ -18,7 +18,7 @@ Done from the Mac with the AWS command line (profile `autocluster`, IAM user `er
 | Secret | `erpone/app-env`. So far it holds only `DB_PASSWORD`, made by AWS (40 letters and digits). It went straight from AWS into the secret and from the secret into the database, through a file on the Mac that only the owner can read, deleted at once. Never on screen, in a command or in command history. |
 | Database | `erpone-db`: PostgreSQL **17.12**, db.t4g.micro, Single-AZ, 20 GB gp3 (autoscaling to 100 GB), encrypted, not public, 7-day backups (21:30–22:00 UTC), maintenance Sunday 22:30 UTC, deletion protection on. Database `erpone`, user `erpone_admin`. |
 | Files bucket | `erpone-files-live`: all public access blocked, owner-enforced, versioning on, SSE-S3, CORS for `https://erp.autoclusterpune.org`, lifecycle `remove-old-versions-30-days` (old versions after 30 days, expired delete markers, unfinished uploads after 7 days). |
-| Image store | ECR `erpone`: scan on push, lifecycle (untagged after 1 day; last 10 `main-*` and last 10 `erp-modules-*`). |
+| Image store | ECR `erpone`: scan on push, lifecycle (untagged after 1 day; last 10 each of `main-*`, `erp-modules-*`, `tools-main-*` and `tools-erp-modules-*`; the two tools rules added 16 Dec 2026). |
 | Logs | `/erpone/app`, kept 30 days. |
 | Server role | `erpone-server-role` (+ instance profile): `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`, and inline `erpone-server` exactly as in Part 5a. |
 | GitHub sign-in | OIDC provider `token.actions.githubusercontent.com`; role `erpone-github-push`, trusted only for `mcciaexplore-netizen/autocluster-erp` on `main` and `erp-modules`, allowed only to push to ECR `erpone`. |
@@ -427,7 +427,7 @@ The server's files are in the code, in `deploy/aws/`:
 | `compose.yaml` | The three services: **erp** (the app), **scheduler** (the clock for the two jobs, Part 11) and **caddy** (HTTPS) |
 | `Caddyfile` | The address and the email Let's Encrypt writes to about certificate problems |
 | `scheduler.sh` | The clock: calls the two job addresses with the `CRON_SECRET` |
-| `start-erpone.sh` | Reads the settings from Secrets Manager into memory (Part 6), pulls the images and starts everything. Refuses to start unless `.env` names a fixed version (`erpone:<branch>-<commit>`) |
+| `start-erpone.sh` | Reads the settings from Secrets Manager into memory (Part 6), pulls the images and starts everything. Refuses to start unless `.env` names a fixed version (`erpone:<branch>-<commit>`). If that version is no longer in ECR (only the last 10 are kept), it starts the copy already on the server |
 | `install-version.sh` | Installs one fixed version on purpose (Part 12): pulls it first, keeps a copy of `.env`, writes the new version, restarts |
 | `erpone.service` | Runs `start-erpone.sh` at every boot |
 

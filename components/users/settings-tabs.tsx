@@ -3,26 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCan } from "@/components/auth/permissions-provider";
-import type { Permission } from "@/lib/auth/permissions";
+import { SETTINGS_TABS as TABS } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
-const TABS: { href: string; label: string; perm: Permission }[] = [
-  { href: "/settings", label: "General", perm: "settings.edit" },
-  { href: "/settings/users", label: "Users", perm: "users.manage" },
-  { href: "/settings/roles", label: "Roles", perm: "users.manage" },
-  { href: "/settings/lists", label: "Lists", perm: "settings.edit" },
-  { href: "/settings/modules", label: "Modules", perm: "settings.edit" },
-  { href: "/settings/activity", label: "Activity log", perm: "users.manage" },
-  { href: "/settings/website", label: "Website", perm: "crm.routing.view" },
-  { href: "/settings/venues", label: "Venues", perm: "venues.view" },
-  { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
-  // One tab per module, holding its set-up screens.
-  { href: "/settings/payment-desk", label: "Payment Desk", perm: "payadv.setup" },
-  { href: "/settings/approvals", label: "Approvals", perm: "approvals.setup" },
-  { href: "/settings/hr", label: "HR", perm: "hr.setup" },
-  { href: "/settings/meals", label: "Meals", perm: "settings.edit" },
-  { href: "/settings/connections", label: "Connections", perm: "settings.edit" },
-];
 
 /**
  * Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box.

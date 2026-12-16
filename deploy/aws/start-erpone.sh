@@ -36,7 +36,13 @@ mv -f "$tmp" /run/erpone/erpone.env
 
 registry="$(sed -n 's#^ERP_IMAGE=\([^/]*\)/.*#\1#p' .env)"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry" >/dev/null
-docker compose pull --quiet
+# ECR keeps only the last 10 versions of each branch (AWS-SETUP.md 8): after many pushes without an install, the version
+# pinned here may be gone from ECR. Then start the copy already on this server instead of not starting at all.
+docker compose pull --quiet --ignore-pull-failures || true
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  echo "Refusing to start: $image is neither in ECR nor on this server. Install a version that is (install-version.sh)." >&2
+  exit 1
+fi
 docker compose up -d --remove-orphans
 docker image prune -f >/dev/null
 echo "ERPOne started: $(docker compose ps --format '{{.Service}} {{.State}}' | tr '\n' ' ')"
