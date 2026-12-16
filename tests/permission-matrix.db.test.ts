@@ -58,8 +58,8 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
-  // Careers applications from the website go to HR; HR also runs HR Studio and the job openings.
-  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve"],
+  // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
+  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -87,7 +87,7 @@ const NEEDS: Record<string, Need[]> = {
   // Venues > Holidays: the ERP's one holiday list moves every department's machine schedules, so changing it also needs Planning's right.
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
-  saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"),
+  saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
   // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
   loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
   createStaffBookingAction: p("venues.bookings"), extendVenueHoldAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10"] }], cancelVenuePreviewAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],

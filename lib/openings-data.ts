@@ -1,19 +1,20 @@
-/** Settings > Job openings: every opening (drafts, published, retired), and how many applications came in for careers. */
+/** Settings > Job openings: every opening (drafts, published, retired), and (for HR and Admin) how many job applications came in. */
 import "server-only";
 import { asc, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { jobOpenings } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
+import { can } from "@/lib/auth/can";
+import { applicationCounts } from "@/lib/job-applications-data";
 
 export async function getOpenings() {
   await connection();
-  await need(["openings.manage"]);
+  const me = await need(["openings.manage"]);
   const rows = await db.select().from(jobOpenings).orderBy(sql`case ${jobOpenings.status} when 'PUBLISHED' then 0 when 'DRAFT' then 1 else 2 end`, asc(jobOpenings.sortOrder), asc(jobOpenings.title));
-  // Applications are careers enquiries in the CRM (the website's careers form).
-  const [apps] = (await db.execute<{ total: number; recent: number }>(sql`select count(*)::int as total, count(*) filter (where created_at > now() - interval '30 days')::int as recent from leads where website_topic = 'careers'`)).rows;
+  // Job applications (the website's careers form) are for HR and Admin only: nobody else even sees the count.
   return {
-    applications: { total: apps?.total ?? 0, last30Days: apps?.recent ?? 0 },
+    applications: can(me, "careers.applications") ? await applicationCounts() : null,
     openings: rows.map((o) => ({
       id: o.id,
       title: o.title,

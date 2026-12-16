@@ -11,6 +11,7 @@ import { createLead } from "../../db/lead-writer";
 import { activityLog, crmSources, customers } from "../../db/schema";
 import { lookupGstin, saveGstCompany, GSTIN_RE, type GstLookup } from "../gst-lookup";
 import { MOBILE_REGEX } from "../india";
+import { CAREERS_SERVICE_ID } from "../careers/applications";
 import { confirmWebsiteFiles } from "../website-files";
 import { mapWebsiteEnquiry, WEBSITE_SERVICES, type WebsiteEnquiry } from "../website-import";
 import { EMAIL_RE, normalizeMobile } from "./contact";
@@ -65,6 +66,8 @@ export interface ReceiveOptions {
 }
 
 export async function receiveWebsiteEnquiry(db: DB, body: WebsiteEnquiryBody, now: Date, o: ReceiveOptions = {}) {
+  // Job applications are not sales enquiries: they never go into the CRM (db/job-application-writer.ts).
+  if (body.serviceId === CAREERS_SERVICE_ID) throw new Error("A careers application can't become a CRM enquiry: use receiveJobApplication.");
   // Attachments must really be in storage before the enquiry is saved.
   const tokens = [body.cadFileToken, body.resumeFileToken, body.pptFileToken].filter((t): t is string => !!t);
   const confirmed = await confirmWebsiteFiles(db, tokens, now, o.fileExists);

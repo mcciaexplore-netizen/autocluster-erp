@@ -88,7 +88,7 @@ export const WEBSITE_FIELD_LABELS: Record<string, string> = {
   ndaRequired: "NDA / confidentiality required",
   referralSource: "How they heard about us",
 };
-const APPLICANT_TYPES: Record<string, string> = { student: "Currently studying", graduate: "Fresh graduate", professional: "Working professional" };
+export const APPLICANT_TYPES: Record<string, string> = { student: "Currently studying", graduate: "Fresh graduate", professional: "Working professional" };
 
 /** The form's extra answers with the website's labels; empty answers are left out. */
 export function websiteDetails(fields: Record<string, unknown> | null | undefined): Record<string, string | boolean> {

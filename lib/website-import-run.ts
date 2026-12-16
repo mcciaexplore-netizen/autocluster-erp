@@ -19,6 +19,7 @@ import { createLead, moveLead, stagesInOrder } from "@/db/lead-writer";
 import { saveGstCompany } from "@/lib/gst-lookup";
 import { safeFileName, type BlobEnv } from "@/lib/files";
 import { WEBSITE_FILE_TYPES } from "@/lib/website-files";
+import { CAREERS_SERVICE_ID } from "@/lib/careers/applications";
 import { bookingAsEnquiry, googleFormEnquiries, mapWebsiteEnquiry, type StageSlot, type WebsiteBooking, type WebsiteEnquiry } from "@/lib/website-import";
 import { routeFor } from "@/lib/crm/website-routing";
 
@@ -226,6 +227,11 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
     }
     if (done.has(e.referenceCode)) {
       s.enquiries.already++;
+      return false;
+    }
+    // Job applications are not sales enquiries: they never go into the CRM (only HR and Admin may see them).
+    if (e.serviceId === CAREERS_SERVICE_ID) {
+      s.problems.push(`Job application ${e.referenceCode} was not imported: applications don't go into the CRM.`);
       return false;
     }
     done.add(e.referenceCode); // the same reference twice in the files: once only

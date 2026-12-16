@@ -4,9 +4,10 @@
  * with EV for battery testing and people picked by role for topics without a department.
  * Plain Node: used by the website API, the scheduled job, scripts and tests.
  */
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { DB } from "../../db/client";
 import { appUsers, departments, roles, teamMembers, userRoles, websiteRoutes } from "../../db/schema";
+import { CAREERS_SERVICE_ID } from "../careers/applications";
 import { WEBSITE_SERVICES } from "../website-import";
 
 /** Who gets a topic that has no department (decision 4). */
@@ -65,11 +66,13 @@ export async function ensureWebsiteRoutes(db: DB): Promise<void> {
   }
 }
 
+/** Every enquiry topic's route. Not careers: job applications go to HR's Job applications list, never into the CRM. */
 export async function listWebsiteRoutes(db: DB): Promise<WebsiteRoute[]> {
   await ensureWebsiteRoutes(db);
   return db
     .select({ serviceId: websiteRoutes.serviceId, label: websiteRoutes.label, deptCode: websiteRoutes.deptCode, assigneeId: websiteRoutes.assigneeId, notifyEmail: websiteRoutes.notifyEmail })
     .from(websiteRoutes)
+    .where(ne(websiteRoutes.serviceId, CAREERS_SERVICE_ID))
     .orderBy(asc(websiteRoutes.sortOrder), asc(websiteRoutes.serviceId));
 }
 

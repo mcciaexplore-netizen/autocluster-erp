@@ -27,7 +27,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
   { key: "ratecard", label: "Rate Card", description: "Lab service rates.", permissions: ["ratecard."] },
   { key: "venues", label: "Venues", description: "Hall and event bookings, from the website and the desk.", permissions: ["venues."] },
-  { key: "openings", label: "Job openings", description: "The website's Careers page.", permissions: ["openings."] },
+  { key: "openings", label: "Job openings", description: "The website's Careers page and the job applications from it.", permissions: ["openings.", "careers."] },
   { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
   { key: "approvals", label: "Approvals", description: "HR, spending and budget approvals.", permissions: ["approvals."] },
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },

@@ -31,3 +31,4 @@
 2026-12-online-payments.sql
 2026-12-go-live-halls.sql
 2026-12-venues-holidays-photos.sql
+2026-12-job-applications.sql

@@ -504,6 +504,36 @@ CREATE TABLE "invoices" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "job_application_counters" (
+	"fy" text PRIMARY KEY NOT NULL,
+	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "job_applications" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"application_no" text NOT NULL,
+	"fy" text NOT NULL,
+	"seq" integer NOT NULL,
+	"opening_id" uuid,
+	"position" text DEFAULT '' NOT NULL,
+	"name" text NOT NULL,
+	"email" text DEFAULT '' NOT NULL,
+	"phone" text DEFAULT '' NOT NULL,
+	"college_or_company" text DEFAULT '' NOT NULL,
+	"applicant_type" text DEFAULT '' NOT NULL,
+	"qualification" text DEFAULT '' NOT NULL,
+	"message" text DEFAULT '' NOT NULL,
+	"cv_file_id" uuid,
+	"status" text DEFAULT 'NEW' NOT NULL,
+	"status_changed_at" timestamp with time zone,
+	"status_changed_by" text,
+	"consent_at" timestamp with time zone,
+	"came_from" text,
+	"moved_from" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "job_bookings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"job_id" uuid NOT NULL,
@@ -2049,6 +2079,8 @@ ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_supplier_id_
 ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_opening_id_job_openings_id_fk" FOREIGN KEY ("opening_id") REFERENCES "public"."job_openings"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_cv_file_id_files_id_fk" FOREIGN KEY ("cv_file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "job_bookings" ADD CONSTRAINT "job_bookings_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "job_bookings" ADD CONSTRAINT "job_bookings_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "job_bookings" ADD CONSTRAINT "job_bookings_operator_id_team_members_id_fk" FOREIGN KEY ("operator_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
@@ -2249,6 +2281,10 @@ CREATE INDEX "inv_movements_document_idx" ON "inv_movements" USING btree ("docum
 CREATE INDEX "inv_suppliers_name_idx" ON "inv_suppliers" USING btree ("name");
 CREATE UNIQUE INDEX "invoices_number_idx" ON "invoices" USING btree ("invoice_number");
 CREATE INDEX "invoices_customer_idx" ON "invoices" USING btree ("customer_id");
+CREATE UNIQUE INDEX "job_applications_no_idx" ON "job_applications" USING btree ("application_no");
+CREATE UNIQUE INDEX "job_applications_fy_seq_idx" ON "job_applications" USING btree ("fy","seq");
+CREATE INDEX "job_applications_opening_idx" ON "job_applications" USING btree ("opening_id");
+CREATE INDEX "job_applications_created_idx" ON "job_applications" USING btree ("created_at");
 CREATE INDEX "job_bookings_machine_idx" ON "job_bookings" USING btree ("machine_id","start_at");
 CREATE INDEX "job_bookings_job_idx" ON "job_bookings" USING btree ("job_id");
 CREATE INDEX "job_events_job_idx" ON "job_events" USING btree ("job_id","created_at");

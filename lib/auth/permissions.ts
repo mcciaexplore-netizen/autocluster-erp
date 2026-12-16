@@ -56,6 +56,7 @@ export const PERMISSIONS = {
   "venues.payments.record": { area: "Venues", label: "Record venue payments and refunds (not together with approving bookings)" },
 
   "openings.manage": { area: "Website", label: "Add, publish and retire job openings (the website's Careers page)" },
+  "careers.applications": { area: "Website", label: "See job applications from the website's Careers page, with their CVs, and set their status" },
   // Rate Card
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
@@ -195,6 +196,6 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HR",
     description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
   },
 ];

@@ -36,11 +36,15 @@ export function OpeningsView({ data }: { data: Openings }) {
         </Button>
         <p className="text-sm text-muted-foreground">
           {live === 1 ? "1 opening is" : `${live} openings are`} on the website.{" "}
-          <Link href="/crm?q=Careers" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-            <Inbox className="size-4" aria-hidden />
-            {data.applications.total} applications in the CRM
-          </Link>
-          {data.applications.last30Days ? ` (${data.applications.last30Days} in the last 30 days)` : ""}.
+          {data.applications ? (
+            <>
+              <Link href="/settings/openings/applications" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                <Inbox className="size-4" aria-hidden />
+                {data.applications.total === 1 ? "1 application" : `${data.applications.total} applications`}
+              </Link>
+              {data.applications.fresh ? ` (${data.applications.fresh} new)` : ""}.
+            </>
+          ) : null}
         </p>
       </div>
       {data.openings.length ? (
@@ -143,7 +147,7 @@ function OpeningSheet({ opening, onClose }: { opening: OpeningRow | null; onClos
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="border-b p-5 pr-12">
           <SheetTitle className="text-xl">{opening ? `Change "${opening.title}"` : "Add a job opening"}</SheetTitle>
-          <SheetDescription>What the website&apos;s Careers page shows. Applicants send their résumé with the careers form; it arrives in the CRM.</SheetDescription>
+          <SheetDescription>What the website&apos;s Careers page shows. Applicants send their CV with the careers form; HR and Admin see it under Job applications, never in the CRM.</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-4 p-5">
           <Field label="Job title" required error={error.title}>

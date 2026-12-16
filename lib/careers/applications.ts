@@ -1,0 +1,34 @@
+/**
+ * Job applications from the website's careers form (no database): statuses, numbers, and which opening an application
+ * is for. Applications are not sales enquiries: they never go into the CRM (lib/crm/website-enquiry.ts sends them here).
+ */
+
+export const APPLICATION_STATUSES = ["NEW", "SHORTLISTED", "REJECTED", "HIRED"] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+export const isApplicationStatus = (v: unknown): v is ApplicationStatus => typeof v === "string" && (APPLICATION_STATUSES as readonly string[]).includes(v);
+
+export const APPLICATION_STATUS: Record<ApplicationStatus, { label: string; cls: string }> = {
+  NEW: { label: "New", cls: "bg-sky-100 text-sky-900 border-sky-200 dark:bg-sky-950 dark:text-sky-100 dark:border-sky-800" },
+  SHORTLISTED: { label: "Shortlisted", cls: "bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-950 dark:text-amber-100 dark:border-amber-800" },
+  REJECTED: { label: "Rejected", cls: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700" },
+  HIRED: { label: "Hired", cls: "bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-100 dark:border-emerald-800" },
+};
+
+/** The website's careers form id (serviceId). */
+export const CAREERS_SERVICE_ID = "careers";
+
+/** "ACDRI/EN" (the enquiry prefix) → "ACDRI/JA": applications are numbered like enquiries, in their own series. */
+export function applicationPrefix(enquiryPrefix: string | null | undefined): string {
+  const org = (enquiryPrefix ?? "").split("/")[0]?.trim();
+  return org ? `${org}/JA` : "JA";
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** The opening an applicant means: the same title (ignoring case and punctuation), published ones first. */
+export function matchOpening<T extends { id: string; title: string; status: string }>(position: string, openings: T[]): T | null {
+  const want = norm(position);
+  if (!want) return null;
+  const same = openings.filter((o) => norm(o.title) === want);
+  return same.find((o) => o.status === "PUBLISHED") ?? same[0] ?? null;
+}

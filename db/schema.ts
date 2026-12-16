@@ -1810,7 +1810,7 @@ export const venueBookingEvents = pgTable(
 
 // ---- Job openings (website /careers) -------------------------------------------------------------
 
-/** A job opening. The website's /careers page shows the published ones; applications arrive as "careers" enquiries in the CRM. */
+/** A job opening. The website's /careers page shows the published ones; applications arrive in job_applications (not the CRM). */
 export const jobOpenings = pgTable("job_openings", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
@@ -1827,3 +1827,49 @@ export const jobOpenings = pgTable("job_openings", {
   updatedBy: text("updated_by"),
   ...timestamps,
 });
+
+/** Numbers for job applications per financial year (ACDRI/JA/2026-27/0001), like lead_counters. */
+export const jobApplicationCounters = pgTable("job_application_counters", {
+  fy: text("fy").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/**
+ * A job application from the website's careers form. Kept apart from the CRM: only careers.applications (HR and Admin)
+ * may see it, its CV included (app/api/files/[id]). Status: NEW, SHORTLISTED, REJECTED, HIRED.
+ */
+export const jobApplications = pgTable(
+  "job_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationNo: text("application_no").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    /** The opening applied for, when the role typed matches one; position keeps what the applicant wrote. */
+    openingId: uuid("opening_id").references(() => jobOpenings.id, { onDelete: "set null" }),
+    position: text("position").notNull().default(""),
+    name: text("name").notNull(),
+    email: text("email").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    /** College (students, freshers) or current company (working professionals). */
+    collegeOrCompany: text("college_or_company").notNull().default(""),
+    applicantType: text("applicant_type").notNull().default(""),
+    qualification: text("qualification").notNull().default(""),
+    message: text("message").notNull().default(""),
+    cvFileId: uuid("cv_file_id").references(() => files.id),
+    status: text("status").notNull().default("NEW"),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
+    statusChangedBy: text("status_changed_by"),
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    cameFrom: text("came_from"),
+    /** The CRM enquiry number it was moved from (applications that arrived before this table existed). */
+    movedFrom: text("moved_from"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("job_applications_no_idx").on(t.applicationNo),
+    uniqueIndex("job_applications_fy_seq_idx").on(t.fy, t.seq),
+    index("job_applications_opening_idx").on(t.openingId),
+    index("job_applications_created_idx").on(t.createdAt),
+  ],
+);
