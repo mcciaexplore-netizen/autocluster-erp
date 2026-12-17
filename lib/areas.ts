@@ -30,6 +30,10 @@ const AREAS: [RegExp, string][] = [
   [/^\/quotations/, "Quotations"],
   [/^\/orders/, "Orders & Billing"],
   [/^\/rate-card/, "the Rate Card"],
+  [/^\/events\/new/, "registering events"],
+  [/^\/events\/[^/]+\/edit/, "changing events"],
+  [/^\/events\/[^/]+\/content/, "writing event pages"],
+  [/^\/events/, "Events"],
 ];
 
 export function areaForPath(pathname: string | null | undefined): string {

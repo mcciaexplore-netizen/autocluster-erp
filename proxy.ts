@@ -12,7 +12,8 @@ import { authEnabled, SESSION_COOKIE, verifySessionToken } from "@/lib/auth/demo
 import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
 
 /** Pages and endpoints that work before signing in. */
-const OPEN = ["/sign-in", "/api/auth", "/floor"];
+// /website: the public Events page(s) the main website can show; only events switched on for the website are shown (the demo password still applies on the demo site).
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/website"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -20,6 +21,10 @@ export function proxy(request: NextRequest) {
 
   // Vercel Cron: no cookies; the route itself refuses anyone without the cron secret.
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
+
+  // The website's events feed is read by another site's server or browser: it can't hold this site's demo password.
+  // Read only, and only events switched on for the website are ever returned.
+  if (pathname.startsWith("/api/public/")) return NextResponse.next();
 
   if (authEnabled()) {
     const passedGate = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, Date.now());

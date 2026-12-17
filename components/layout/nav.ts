@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { CalendarClock, FileText, Handshake, Home, Package, Settings, SquareKanban, Tags, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, CalendarDays, FileText, Handshake, Home, Package, Settings, SquareKanban, Tags, Users, type LucideIcon } from "lucide-react";
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -15,6 +15,8 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
+  // Events: registered here, shown automatically on the main website's Events page (public feed /api/public/events, public page /website/events).
+  { href: "/events", label: "Events", icon: CalendarDays, perms: ["events.view"] },
   { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage"] },
 ];
 

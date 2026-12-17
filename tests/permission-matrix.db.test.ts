@@ -31,19 +31,21 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
 // ---- Section 3.1, written out ------------------------------------------------------------------
-const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
+const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "events.view"];
+// Every role may see the events; Admin and Manager register them.
+const EVENTS_SEE: Permission[] = ["events.view"];
 const INSIGHTS: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
 const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing", "orders.payments", "orders.cancel"];
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
-  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs", "events.view", "events.edit"],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", ...EVENTS_SEE],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...EVENTS_SEE],
+  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...EVENTS_SEE],
+  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...EVENTS_SEE],
+  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...EVENTS_SEE],
   Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
 };
 
@@ -88,6 +90,9 @@ const NEEDS: Record<string, Need[]> = {
   deleteBlockAction: p("planning.blocks"), addHolidayAction: p("planning.machines"), deleteHolidayAction: p("planning.machines"), importHolidaysAction: p("planning.machines"),
   startJobAction: p("planning.operate"), pauseJobAction: p("planning.operate"), holdJobAction: p("planning.operate", "planning.book"), finishJobAction: p("planning.operate"),
   handOverAction: p("planning.operate"), readySentAction: p("planning.operate"),
+  // Events
+  saveEventAction: p("events.edit"), setEventWebsiteAction: p("events.edit"), setEventCancelledAction: p("events.edit"), deleteEventAction: p("events.edit"),
+  saveEventPageAction: p("events.edit"),
   // Rate Card
   updateRates: p("ratecard.rates"), setServiceActive: p("ratecard.rates"), setNoMaterialsNeeded: p("ratecard.time_materials"), saveServiceTimeAction: p("ratecard.time_materials"), setServiceMaterialsAction: p("ratecard.time_materials"),
   // Inventory
@@ -131,6 +136,9 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
 const ROUTE_EXEMPT: Record<string, string> = {
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
   "auth/[...all]:POST": "Better Auth itself (sign-in, sessions)",
+  "public/events:GET": "open to everyone on purpose: only events switched on for the website are returned (tests/events.db.test.ts)",
+  "public/events/[slug]:GET": "open to everyone on purpose: only events switched on for the website are returned (tests/events.db.test.ts)",
+  "public/events/[slug]/page:GET": "open to everyone on purpose: only the cleaned page of an event switched on for the website is returned (tests/event-pages.db.test.ts)",
   "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",
   "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
 };

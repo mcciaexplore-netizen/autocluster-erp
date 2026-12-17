@@ -47,6 +47,9 @@ export const PERMISSIONS = {
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
   "ratecard.time_materials": { area: "Rate Card", label: "Change time needed and materials lists" },
+  // Events
+  "events.view": { area: "Events", label: "See the events" },
+  "events.edit": { area: "Events", label: "Register, change, cancel and delete events, write their website pages, and choose which show on the website" },
   // Insights
   "insights.crm": { area: "Insights", label: "CRM Insights" },
   "insights.orders": { area: "Insights", label: "Orders and money Insights" },
@@ -68,8 +71,10 @@ export const AREAS = [...new Set(ALL_PERMISSIONS.map((p) => PERMISSIONS[p].area)
 /** The Admin role always keeps these. */
 export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 
-const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
+const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "events.view"];
 const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
+/** Every role may see the events; registering them and writing their pages is for Admin and Manager (a role can be given "events.edit" in Settings > Roles). */
+const EVENTS_SEE: Permission = "events.view";
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -86,37 +91,37 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...pick("events.")],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", EVENTS_SEE],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", EVENTS_SEE],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", EVENTS_SEE],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", EVENTS_SEE],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", EVENTS_SEE],
   },
   { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
 ];

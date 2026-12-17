@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/vercel-events-db.mjs && next build",
   "regions": ["sin1"],
   "crons": [{ "path": "/api/cron/clean-up", "schedule": "0 21 * * *" }]
 }
