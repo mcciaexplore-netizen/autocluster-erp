@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Register event" };
 
 export default function NewEventPage() {
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeader title="Register event" description="Once saved, it appears on the website's Events page unless you switch that off." />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Form />
@@ -29,5 +29,5 @@ async function Form() {
   const g = await allow("events.edit");
   if (!g.ok) forbidden();
   const [categories, { org }] = await Promise.all([listEventCategories(), getEventPageContent(null)]);
-  return <EventForm eventId={null} initial={EMPTY_EVENT_FORM} categories={categories} org={org} page={null} />;
+  return <EventForm eventId={null} initial={EMPTY_EVENT_FORM} categories={categories} org={org} page={null} poster={null} />;
 }

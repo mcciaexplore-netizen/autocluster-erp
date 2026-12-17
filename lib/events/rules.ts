@@ -21,6 +21,8 @@ export interface EventLike {
   venue: string | null;
   address: string | null;
   posterUrl: string | null;
+  /** Whole rupees: null = no fee shown, 0 = Free. */
+  price: number | null;
   registrationUrl: string | null;
   status: string;
 }
@@ -92,10 +94,49 @@ export function timeRangeLabel(start: string | null | undefined, end: string | n
 /** The venue and address on one line, e.g. "Exhibition Centre, H-Block, Chinchwad". */
 export const placeLabel = (e: Pick<EventLike, "venue" | "address">) => [e.venue, e.address].filter(Boolean).join(", ");
 
+// --- What an event's card on the website shows (the same wording in the ERP's preview and on the website) ---
+
+/** "Free", "₹4000" or "" (no fee shown). From 10,000 up the digits are grouped the Indian way: "₹12,500", "₹1,25,000". */
+export function priceLabel(price: number | null | undefined): string {
+  if (price === null || price === undefined || !Number.isFinite(price) || price < 0) return "";
+  if (price === 0) return "Free";
+  const s = String(Math.trunc(price));
+  if (s.length < 5) return `₹${s}`;
+  const last3 = s.slice(-3);
+  const rest = s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return `₹${rest},${last3}`;
+}
+
+/** The date on the card, without the year: "18 Dec", "18–20 Dec" or "30 Dec – 2 Jan". */
+export function cardDateLabel(startDate: string, endDate: string): string {
+  if (!startDate) return "";
+  const a = day(startDate);
+  const b = day(endDate || startDate);
+  if (startDate === endDate || !endDate) return `${a.d} ${MONTHS[a.m - 1]}`;
+  if (a.y === b.y && a.m === b.m) return `${a.d}–${b.d} ${MONTHS[a.m - 1]}`;
+  return `${a.d} ${MONTHS[a.m - 1]} – ${b.d} ${MONTHS[b.m - 1]}`;
+}
+
+/** "11:00 AM to 5:00 PM", "11:00 AM" or "". */
+export function cardTimeLabel(start: string | null | undefined, end: string | null | undefined): string {
+  const f = (t: string | null | undefined) => timeLabel(t).replace(" am", " AM").replace(" pm", " PM");
+  const a = f(start);
+  const b = f(end);
+  return a && b ? `${a} to ${b}` : a;
+}
+
+/** The place on the card: the venue ("SB Road", "Online"), else the address. */
+export const cardPlaceLabel = (e: Pick<EventLike, "venue" | "address">) => e.venue || e.address || "";
+
+/** "2027-01" and "January 2027": the month an event starts in, for the website's month tabs. */
+export const monthKey = (iso: string) => iso.slice(0, 7);
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthName = (key: string) => (/^\d{4}-\d{2}$/.test(key) ? `${MONTHS_LONG[+key.slice(5, 7) - 1]} ${key.slice(0, 4)}` : "");
+
 /** Cleans what the form sent for storing: trimmed, empty -> null, a missing end date = the start date. */
 export function eventColumns(v: {
   title: string; category: string; summary: string; description: string; startDate: string; endDate: string; startTime: string; endTime: string;
-  venue: string; address: string; posterUrl: string; registrationUrl: string; showOnWebsite: boolean;
+  venue: string; address: string; posterUrl: string; registrationUrl: string; showOnWebsite: boolean; feeKind: "none" | "free" | "paid"; feeAmount: string;
 }) {
   const n = (s: string) => (s.trim() === "" ? null : s.trim());
   return {
@@ -112,7 +153,16 @@ export function eventColumns(v: {
     posterUrl: n(v.posterUrl),
     registrationUrl: n(v.registrationUrl),
     showOnWebsite: v.showOnWebsite,
+    price: priceFromForm(v.feeKind, v.feeAmount),
   };
+}
+
+/** The form's fee choice as stored: none -> null, free -> 0, paid -> the whole rupees typed (null when it is not a number). */
+export function priceFromForm(kind: "none" | "free" | "paid", amount: string): number | null {
+  if (kind === "free") return 0;
+  if (kind !== "paid") return null;
+  const t = amount.replace(/[,\s₹]/g, "");
+  return /^\d{1,7}$/.test(t) && Number(t) > 0 ? Number(t) : null;
 }
 
 /** One event as the website receives it. Nothing internal (ids of people, created or changed times, whether it is hidden). */
@@ -129,8 +179,11 @@ export interface PublicEvent {
   endTime: string | null;
   venue: string | null;
   address: string | null;
+  /** A web address, or (uploaded in the ERP) a path on this site; the feed makes it a full address. */
   posterUrl: string | null;
   registrationUrl: string | null;
+  /** Whole rupees: null = no fee shown, 0 = Free. */
+  price: number | null;
   status: "scheduled" | "cancelled";
   /** upcoming, today (going on now) or past, worked out for India's today when the feed is read. */
   timing: EventTiming;
@@ -140,6 +193,14 @@ export interface PublicEvent {
   timeLabel: string;
   /** Where it is, as one line ("" when none was given). */
   placeLabel: string;
+  /** What the event's card shows: "Free", "₹4000" or "" when no fee is shown. */
+  priceLabel: string;
+  /** The date as on the card, without the year: "18 Dec", "18–20 Dec". */
+  cardDate: string;
+  /** The time as on the card: "11:00 AM to 5:00 PM". */
+  cardTime: string;
+  /** The place as on the card: the venue ("SB Road", "Online"), else the address. */
+  cardPlace: string;
 }
 
 export function toPublicEvent(e: EventLike, today: string): PublicEvent {
@@ -158,10 +219,15 @@ export function toPublicEvent(e: EventLike, today: string): PublicEvent {
     address: e.address,
     posterUrl: e.posterUrl,
     registrationUrl: e.registrationUrl,
+    price: e.price,
     status: e.status === "CANCELLED" ? "cancelled" : "scheduled",
     timing: timingOf(e, today),
     dateLabel: dateRangeLabel(e.startDate, e.endDate),
     timeLabel: timeRangeLabel(e.startTime, e.endTime),
     placeLabel: placeLabel(e),
+    priceLabel: priceLabel(e.price),
+    cardDate: cardDateLabel(e.startDate, e.endDate),
+    cardTime: cardTimeLabel(e.startTime, e.endTime),
+    cardPlace: cardPlaceLabel(e),
   };
 }

@@ -47,13 +47,18 @@ with the website's code has to connect it. Two ways, pick one:
        "startDate": "2027-01-12", "endDate": "2027-01-14", "startTime": "10:00", "endTime": "17:00",
        "venue": "Exhibition Centre", "address": "H-Block, Chinchwad",
        "posterUrl": "https://…", "registrationUrl": "https://…",
+       "price": 4000,                    // whole rupees: null = no fee shown, 0 = Free
        "status": "scheduled",            // or "cancelled"
        "timing": "upcoming",             // "upcoming" | "today" (going on now) | "past", worked out for India's today
-       "dateLabel": "12–14 Jan 2027", "timeLabel": "10:00 am – 5:00 pm", "placeLabel": "Exhibition Centre, H-Block, Chinchwad"
+       "dateLabel": "12–14 Jan 2027", "timeLabel": "10:00 am – 5:00 pm", "placeLabel": "Exhibition Centre, H-Block, Chinchwad",
+       // what an event card shows (the same wording as the ERP's own Events page):
+       "priceLabel": "₹4000",          // "Free", "₹4000" or "" (no fee shown)
+       "cardDate": "12–14 Jan", "cardTime": "10:00 AM to 5:00 PM", "cardPlace": "Exhibition Centre"
    } ] }
    ```
 
-   Dates are calendar days (YYYY-MM-DD) and times are "HH:MM", all India time. `dateLabel`, `timeLabel` and `placeLabel` are ready to print.
+   Dates are calendar days (YYYY-MM-DD) and times are "HH:MM", all India time. `dateLabel`, `timeLabel` and `placeLabel` are ready to print, and so are the card fields (`priceLabel`, `cardDate`, `cardTime`, `cardPlace`) if the website draws cards like the ERP's own public page (`/website/events`: poster, title, program tag = `category`, date, time, place, fee).
+   `posterUrl` is always a full address: either a link staff typed, or a picture they uploaded in the ERP, which is served at `/api/public/events/{slug}/poster`.
    Answers may be kept for a minute by a CDN (`Cache-Control: public, s-maxage=60, stale-while-revalidate=300`), so keep the website's own cache at a
    minute too, or a new event shows later than it needs to.
 
@@ -119,7 +124,7 @@ The permission matrix test lists the new actions and routes. (Its "every route i
 
 ## Not included (ask if you want any of these)
 
-- **Poster upload.** The poster is a web address (link). The ERP's file storage is private (served only after sign-in), so a public poster needs its own storage first.
+- **Poster upload** is done (Register / Change event: "Poster picture"): the picture is made small in the browser and kept in the database (table `event_posters`, about 100 KB each), because the ERP's own file storage is private (served only after sign-in). A poster web address can still be typed instead.
 - **Visitor registration.** "Register" opens the link staff entered (a form on the website, Google Form, etc.). The ERP does not collect attendees.
 - **Venue bookings as events.** Hall bookings (the Venues module, on another branch) are not shown on the Events page; only events registered here are.
 - **Connecting the website itself.** See "How the main website gets the events": it needs the website's code.

@@ -18,6 +18,11 @@ export const FEED_CACHE = "public, s-maxage=60, stale-while-revalidate=300";
 export const feedHeaders = (extra: Record<string, string> = {}) => ({ ...FEED_CORS, "Cache-Control": FEED_CACHE, ...extra });
 export const feedErrorHeaders = { ...FEED_CORS, "Cache-Control": "no-store" } as const;
 
+/** A poster uploaded in the ERP is a path on this site ("/api/public/events/…/poster?v=…"); the website that reads the feed needs the full address. */
+export function withFullPosterUrl<T extends { posterUrl: string | null }>(event: T, origin: string): T {
+  return event.posterUrl && event.posterUrl.startsWith("/") ? { ...event, posterUrl: origin + event.posterUrl } : event;
+}
+
 /** `?limit=` as a whole number from 1 to 500, or undefined (the loader then uses its default). */
 export function parseLimit(v: string | null): number | undefined {
   if (!v || !/^\d{1,4}$/.test(v)) return undefined;

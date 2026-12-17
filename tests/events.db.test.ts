@@ -135,6 +135,65 @@ describe.skipIf(skip)("events", () => {
     expect(row).toMatchObject({ title: "A better name", startDate: "2031-06-01", endDate: "2031-06-01" });
   });
 
+  it("keeps the fee and a poster picture uploaded with the event, and serves the picture to the website", async () => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
+    const day = addDays(today(), 40);
+    const a = await createEvent(db, form({ title: "Poster fair", startDate: day, feeKind: "paid", feeAmount: "4000" }), userId, { kind: "set", contentType: "image/png", data: png.toString("base64") });
+    let [row] = await db.select().from(s.events).where(eq(s.events.id, a.id));
+    expect(row.price).toBe(4000);
+    expect(row.posterUrl).toMatch(new RegExp(`^/api/public/events/${a.slug}/poster\\?v=\\d+$`));
+
+    // The feed gives a full address for it, with the fee as a label; the picture is served to anyone.
+    const { body } = await feed();
+    const inFeed = body.events.find((e) => e.slug === a.slug) as unknown as { posterUrl: string; priceLabel: string; cardDate: string };
+    expect(inFeed.posterUrl).toBe(`http://localhost${row.posterUrl}`);
+    expect(inFeed.priceLabel).toBe("₹4000");
+    const { GET } = await import("@/app/api/public/events/[slug]/poster/route");
+    const res = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ slug: a.slug }) } as never);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await res.arrayBuffer()).equals(png)).toBe(true);
+
+    // Saving the event again without touching the picture keeps it (even though the form's link box is empty).
+    await updateEvent(db, a.id, form({ title: "Poster fair", startDate: day, feeKind: "free" }));
+    [row] = await db.select().from(s.events).where(eq(s.events.id, a.id));
+    expect(row.price).toBe(0);
+    expect(row.posterUrl).toContain("/poster?v=");
+    expect(await db.select().from(s.eventPosters).where(eq(s.eventPosters.eventId, a.id))).toHaveLength(1);
+
+    // A typed link replaces the uploaded picture (and drops it).
+    await updateEvent(db, a.id, form({ title: "Poster fair", startDate: day, posterUrl: "https://example.com/p.jpg" }));
+    [row] = await db.select().from(s.events).where(eq(s.events.id, a.id));
+    expect(row.posterUrl).toBe("https://example.com/p.jpg");
+    expect(row.price).toBeNull();
+    expect(await db.select().from(s.eventPosters).where(eq(s.eventPosters.eventId, a.id))).toHaveLength(0);
+
+    // Upload again, then remove it: no poster at all.
+    await updateEvent(db, a.id, form({ title: "Poster fair", startDate: day }), { kind: "set", contentType: "image/png", data: png.toString("base64") });
+    await updateEvent(db, a.id, form({ title: "Poster fair", startDate: day }), { kind: "remove" });
+    [row] = await db.select().from(s.events).where(eq(s.events.id, a.id));
+    expect(row.posterUrl).toBeNull();
+    expect(await db.select().from(s.eventPosters).where(eq(s.eventPosters.eventId, a.id))).toHaveLength(0);
+    const gone = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ slug: a.slug }) } as never);
+    expect(gone.status).toBe(404);
+
+    // A hidden event's uploaded picture is not served; deleting the event takes the picture with it.
+    const b = await createEvent(db, form({ title: "Hidden poster", startDate: day, showOnWebsite: false }), userId, { kind: "set", contentType: "image/png", data: png.toString("base64") });
+    expect((await GET(new Request("http://localhost/x"), { params: Promise.resolve({ slug: b.slug }) } as never)).status).toBe(404);
+    await deleteEvent(db, b.id);
+    expect(await db.select().from(s.eventPosters).where(eq(s.eventPosters.eventId, b.id))).toHaveLength(0);
+  });
+
+  it("refuses a poster that is not a real picture and saves nothing", async () => {
+    current = as("Admin");
+    const { saveEventAction } = await import("@/lib/actions/events");
+    const before = (await db.select().from(s.events)).length;
+    const r = await saveEventAction(null, form({ title: "Bad poster" }), "data:image/png;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+");
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining("not a real") });
+    expect((await db.select().from(s.events)).length).toBe(before);
+  });
+
   it("two events saved at the same moment both get an address", async () => {
     const made = await Promise.all([1, 2, 3].map(() => createEvent(db, form({ title: "Rush", startDate: "2032-01-01" }), userId)));
     expect(new Set(made.map((m) => m.slug)).size).toBe(3);

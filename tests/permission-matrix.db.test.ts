@@ -213,6 +213,9 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "webhooks/razorpay:POST": "Razorpay only, by webhook signature (tested in venue-payments.db.test.ts)",
   "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
   "cron/approvals-cleanup-uploads:GET": "Vercel Cron only, by secret (isVercelCron)",
+  "public/events/[slug]/poster:GET": "open to everyone on purpose: only the uploaded poster of an event switched on for the website is returned (tests/events.db.test.ts)",
+  "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",
+  "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
 };
 
 /**

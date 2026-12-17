@@ -1,19 +1,18 @@
 /**
- * Runs while Vercel builds the PREVIEW of the branch "feature/events-page-editor": adds what the Events module and its page editor
- * need to that preview's database (the tables `events` and `event_pages`, and the Events permissions for the default roles).
- * It only adds things, it never changes or removes anything, and it is safe to run again: the three SQL files it runs
- * (drizzle/events/0001..0003) say IF NOT EXISTS / ON CONFLICT DO NOTHING everywhere, and all of it happens in one transaction.
- * If anything fails the build stops, so no half-working preview is published.
+ * Runs while Vercel builds a PRODUCTION version of the live site with Events: adds what the Events module and its page editor
+ * need to the live database (the tables `events`, `event_pages` and `event_posters`, the fee column on `events`, and the Events permissions for the default roles).
+ * It only adds things, it never changes or removes anything, and it is safe to run again: the four SQL files it runs
+ * (drizzle/events/0001..0004) say IF NOT EXISTS / ON CONFLICT DO NOTHING everywhere, and all of it happens in one transaction.
+ * If anything fails the build stops, so no half-working version is published.
  *
- * Skipped everywhere else: your computer, the live (production) build, other branches' previews, and the AWS image build.
+ * Skipped everywhere else: your computer and Vercel previews.
  * Remove this file, and "buildCommand" in vercel.json, once the Events tables are in the database for good.
  */
 import { readFileSync } from "node:fs";
 import pg from "pg";
 
-const BRANCH = "feature/events-page-editor";
-if (process.env.VERCEL_ENV !== "preview" || process.env.VERCEL_GIT_COMMIT_REF !== BRANCH) {
-  console.log("Events database changes: skipped (only the preview build of the Events branch runs them).");
+if (process.env.VERCEL_ENV !== "production") {
+  console.log("Events database changes: skipped (not a production build).");
   process.exit(0);
 }
 
@@ -27,7 +26,7 @@ url = url.replace(/([?&]sslmode=)(require|prefer|verify-ca)\b/, "$1verify-full")
 const local = ["localhost", "127.0.0.1", "::1", ""].includes(new URL(url).hostname);
 const client = new pg.Client({ connectionString: url, ...(!local && !/[?&]sslmode=/.test(url) ? { ssl: true } : {}), connectionTimeoutMillis: 20_000 });
 
-const FILES = ["0001_events.sql", "0002_events_permissions.sql", "0003_event_pages.sql"];
+const FILES = ["0001_events.sql", "0002_events_permissions.sql", "0003_event_pages.sql", "0004_event_cards.sql"];
 
 try {
   await client.connect();

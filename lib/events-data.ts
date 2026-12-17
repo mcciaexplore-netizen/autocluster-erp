@@ -7,7 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { events, settings } from "@/db/schema";
+import { eventPosters, events, settings } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
 import { timingOf, toPublicEvent, type EventTiming, type PublicEvent } from "@/lib/events/rules";
 import { todayInIndia } from "@/lib/tickets";
@@ -76,6 +76,15 @@ export async function getEvent(eventId: string) {
   return row ?? null;
 }
 
+/** The picture uploaded for an event, as a data address the form can show (null when the event has none). */
+export async function getEventPosterDataUrl(eventId: string): Promise<string | null> {
+  await connection();
+  await need("events.view");
+  if (!/^[0-9a-f-]{36}$/i.test(eventId)) return null;
+  const [row] = await db.select({ contentType: eventPosters.contentType, data: eventPosters.data }).from(eventPosters).where(eq(eventPosters.eventId, eventId));
+  return row ? `data:${row.contentType};base64,${row.data}` : null;
+}
+
 /** The distinct types already used, so the form can suggest them. */
 export async function listEventCategories(): Promise<string[]> {
   await connection();
@@ -113,6 +122,18 @@ export async function publicOrgName(): Promise<string> {
   await connection();
   const [row] = await db.select({ name: settings.orgName }).from(settings).where(eq(settings.id, 1));
   return row?.name ?? "";
+}
+
+/** The uploaded poster of an event that is switched on for the website (null when there is none). */
+export async function publicEventPoster(slug: string): Promise<{ contentType: string; data: string } | null> {
+  await connection();
+  if (!/^[a-z0-9-]{1,120}$/.test(slug)) return null;
+  const [row] = await db
+    .select({ contentType: eventPosters.contentType, data: eventPosters.data })
+    .from(eventPosters)
+    .innerJoin(events, eq(events.id, eventPosters.eventId))
+    .where(and(shown, eq(events.slug, slug)));
+  return row ?? null;
 }
 
 /** One event by its website address, if it is switched on for the website. */
