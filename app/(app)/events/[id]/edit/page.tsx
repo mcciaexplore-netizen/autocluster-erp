@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { EventForm } from "@/components/events/event-form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { allow } from "@/lib/auth/guard";
+import { getEventPageContent } from "@/lib/event-pages-data";
 import { getEvent, listEventCategories } from "@/lib/events-data";
 import type { EventFormValues } from "@/lib/validation/events";
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: "Change event" };
 
 export default function EditEventPage({ params }: PageProps<"/events/[id]/edit">) {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-5xl">
       <PageHeader title="Change event" />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Form params={params} />
@@ -28,7 +29,7 @@ async function Form({ params }: { params: PageProps<"/events/[id]/edit">["params
   const { id } = await params;
   const g = await allow("events.edit");
   if (!g.ok) forbidden();
-  const [e, categories] = await Promise.all([getEvent(id), listEventCategories()]);
+  const [e, categories, { page, org }] = await Promise.all([getEvent(id), listEventCategories(), getEventPageContent(id)]);
   if (!e) notFound();
   const initial: EventFormValues = {
     title: e.title,
@@ -45,5 +46,5 @@ async function Form({ params }: { params: PageProps<"/events/[id]/edit">["params
     registrationUrl: e.registrationUrl ?? "",
     showOnWebsite: e.showOnWebsite,
   };
-  return <EventForm eventId={e.id} initial={initial} categories={categories} />;
+  return <EventForm eventId={e.id} initial={initial} categories={categories} org={org} page={page} />;
 }

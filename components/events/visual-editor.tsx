@@ -621,6 +621,7 @@ function LinkMenu({ onApply }: { onApply: (url: string, newTab: boolean) => bool
           className="flex flex-col gap-2.5"
           onSubmit={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             if (onApply(url, newTab)) {
               setOpen(false);
               setUrl("");
@@ -728,6 +729,7 @@ function TableMenu({ onInsert }: { onInsert: (rows: number, cols: number) => voi
           className="flex flex-col gap-2.5"
           onSubmit={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             onInsert(rows, cols);
             setOpen(false);
           }}

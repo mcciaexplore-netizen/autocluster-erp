@@ -5,19 +5,17 @@ import type { PublicEvent } from "@/lib/events/rules";
 import { cn } from "@/lib/utils";
 
 /**
- * One event's own page as visitors see it: the event's details on top, then the page staff wrote for it. Used by the
- * public page (/website/events/{slug}) and by the editor's Preview, so they cannot drift apart.
+ * One event's own page as visitors see it: the event's details on top, then the page staff wrote for it.
+ * Used by the public page (/website/events/{slug}).
  */
-export function EventDetailView({ event: e, html, org, preview = false }: { event: PublicEvent; html: string; org: string; preview?: boolean }) {
+export function EventDetailView({ event: e, html, org }: { event: PublicEvent; html: string; org: string }) {
   const cancelled = e.status === "cancelled";
   const canRegister = !!e.registrationUrl && !cancelled && e.timing !== "past";
   return (
     <article>
-      {preview ? null : (
-        <Link href="/website/events" className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-          <ArrowLeft className="size-4" aria-hidden /> All events
-        </Link>
-      )}
+      <Link href="/website/events" className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+        <ArrowLeft className="size-4" aria-hidden /> All events
+      </Link>
       <header className="mb-6">
         {org ? <p className="text-sm font-medium tracking-wide text-muted-foreground uppercase">{org}</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">

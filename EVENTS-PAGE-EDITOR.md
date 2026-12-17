@@ -1,20 +1,24 @@
 # Events: the page editor (write the event's website page inside the ERP)
 
 Status: built and tested on localhost only (branch `feature/payment-advice-integration`, **not committed, not pushed**). Nothing has been changed
-on `main` or on any live site. It adds to the Events module described in `EVENTS-INTEGRATION.md`; the existing event form, list, rules and feed were not changed.
+on `main` or on any live site. It adds to the Events module described in `EVENTS-INTEGRATION.md`; the event form now also carries the editor (see below); the list, rules and feed were not changed.
 
 ## What it does
 
 Each event can now have a **page**: the text, pictures and layout a visitor reads on the website's event page (the part the Django site calls
 "Program Details", which its back office edits with Summernote and stores as HTML). Staff write it in the ERP instead of in the website's back office.
 
-Open **Events**, then **Page** on an event's row (`/events/{id}/content`). Three tabs:
+The editor is part of the event form itself: **Events → Register event** (and **Change event** on an existing event) has a **Website page** section under "On the website".
+Write the page there and press **Register event** / **Save event**: the event and its page are saved together. (If the event saves but the page does not, the form stays open and says
+so, and saving again does not register the event twice. After a successful registration the form is cleared.) The template button uses what is typed in the form above, so the date, venue
+and time do not have to be typed twice.
+
+The separate screen is still there too: **Page** on an event's row (`/events/{id}/content`) opens the same editor on its own, full width. Two tabs:
 
 | Tab | What it is |
 |---|---|
 | **Visual editor** | Write the page like in a word processor: headings, bold, italic, underline, strike, superscript, font, size, text and highlight colour, alignment, lists, links, pictures, tables, divider lines, clear formatting, full screen. Pasting from Word keeps the formatting that is allowed and drops the rest. |
 | **HTML code** | Type or paste HTML, with a live preview beside it. Anything that is not allowed (see below) is left out, and a notice says what. |
-| **Preview** | The page as visitors see it, as on a computer, tablet or phone, including changes not saved yet. |
 
 **Start from a template** fills the page from the event's own data (name, dates, time, venue). The default one follows the layout of the MCCIA course pages
 (organisation, "Present", programme line, green title, bold date, blue venue, highlighted time, dashed dividers, "Program is best suited for", "Program
@@ -55,17 +59,8 @@ New: `lib/events/page-html.ts` (cleaner, with `page-html.test.ts`), `page-docume
 `app/(app)/events/[id]/content/page.tsx`; `app/website/events/[slug]/page.tsx`; `app/api/public/events/[slug]/page/route.ts`;
 `drizzle/events/0003_event_pages.sql`; `tests/event-pages.db.test.ts`.
 
-Existing files touched (small additions only): `db/schema.ts` (the `events` and `event_pages` tables), `components/layout/nav.ts` (the Events menu item),
-`lib/auth/permissions.ts` (`events.view` for every role, `events.edit` for Admin and Manager), `lib/modules.ts` (Events as a module under Settings > Modules; it is not in the
-"AutoCluster go-live" preset, so that preset switches it off), `lib/areas.ts`, `lib/activity.ts`, `lib/activity-data.ts`, `proxy.ts` (`/website` opens without sign-in; `/api/public/` already did),
-`vercel.json` (buildCommand, see below), and two tests (`permission-matrix`, `users`) plus `lib/modules.test.ts`. No new npm packages.
-
-## Vercel preview of this branch
-
-Branch `feature/events-page-editor` is based on `erp-modules` and holds only the Events module and the page editor. Vercel builds it as a **Preview** deployment of the
-`erpone` project (its own address, not the live site). `scripts/vercel-events-db.mjs`, run by `buildCommand` in `vercel.json`, adds the Events tables and permissions to the
-Preview database during that build (the three SQL files above, one transaction, create-if-missing only). It does nothing for production, other branches or the AWS image build.
-Remove the script and the `buildCommand` line when the Events tables are in the database for good.
+Existing files touched (additions only): `db/schema.ts` (the `eventPages` table), `components/events/events-list.tsx` (a **Page** button on each row),
+`tests/permission-matrix.db.test.ts` (lists the new action and route). No new npm packages.
 
 ## Not included
 

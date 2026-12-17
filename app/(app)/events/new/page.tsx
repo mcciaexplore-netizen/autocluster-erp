@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { EventForm } from "@/components/events/event-form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { allow } from "@/lib/auth/guard";
+import { getEventPageContent } from "@/lib/event-pages-data";
 import { listEventCategories } from "@/lib/events-data";
 import { forbidden } from "next/navigation";
 import { EMPTY_EVENT_FORM } from "@/lib/validation/events";
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: "Register event" };
 
 export default function NewEventPage() {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-5xl">
       <PageHeader title="Register event" description="Once saved, it appears on the website's Events page unless you switch that off." />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Form />
@@ -27,5 +28,6 @@ export default function NewEventPage() {
 async function Form() {
   const g = await allow("events.edit");
   if (!g.ok) forbidden();
-  return <EventForm eventId={null} initial={EMPTY_EVENT_FORM} categories={await listEventCategories()} />;
+  const [categories, { org }] = await Promise.all([listEventCategories(), getEventPageContent(null)]);
+  return <EventForm eventId={null} initial={EMPTY_EVENT_FORM} categories={categories} org={org} page={null} />;
 }

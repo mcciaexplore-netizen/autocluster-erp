@@ -1,29 +1,68 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CalendarDays, Globe, Loader2, MapPin, Save } from "lucide-react";
+import { CalendarDays, FileText, Globe, Loader2, MapPin, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { PageEditor, type PageEditorHandle } from "@/components/events/page-editor";
 import { Field, FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
+import { saveEventPageAction } from "@/lib/actions/event-pages";
 import { saveEventAction } from "@/lib/actions/events";
+import { previewEventFromForm } from "@/lib/events/preview-event";
 import { EVENT_CATEGORY_SUGGESTIONS, eventFormSchema, type EventFormValues } from "@/lib/validation/events";
 
-/** Register a new event (eventId null) or change one. A registered event goes to the website's Events page by itself. */
-export function EventForm({ eventId, initial, categories }: { eventId: string | null; initial: EventFormValues; categories: string[] }) {
+/**
+ * Register a new event (eventId null) or change one. A registered event goes to the website's Events page by itself.
+ * The "Website page" section holds the page editor (visual, HTML code, preview); the page is saved together with the event.
+ */
+export function EventForm({
+  eventId,
+  initial,
+  categories,
+  org,
+  page,
+}: {
+  eventId: string | null;
+  initial: EventFormValues;
+  categories: string[];
+  org: string;
+  /** The page written so far (none for a new event). */
+  page: { mode: "visual" | "html"; html: string } | null;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
+  const editor = useRef<PageEditorHandle>(null);
+  // Once a new event is saved but its page is not (for example the page was too long), the form stays open: saving again changes that event instead of registering a second one.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const savedId = eventId ?? createdId;
+  // The app keeps a form it has shown alive in the background, so a finished registration clears the form (and the editor, by remounting it)
+  // instead of leaving the last event's details for the next "Register event".
+  const [editorKey, setEditorKey] = useState(0);
   const form = useForm<EventFormValues>({ resolver: zodResolver(eventFormSchema), defaultValues: initial, mode: "onTouched" });
   const { register, control, handleSubmit, formState } = form;
   const e = formState.errors;
   useUnsavedChangesWarning(formState.isDirty);
   const onWebsite = useWatch({ control, name: "showOnWebsite" });
+  const [wTitle, wCategory, wSummary, wDescription, wStart, wEnd, wStartTime, wEndTime, wVenue, wAddress, wPoster, wRegister] = useWatch({
+    control,
+    name: ["title", "category", "summary", "description", "startDate", "endDate", "startTime", "endTime", "venue", "address", "posterUrl", "registrationUrl"],
+  });
+  const preview = useMemo(
+    () =>
+      previewEventFromForm(
+        { title: wTitle, category: wCategory, summary: wSummary, description: wDescription, startDate: wStart, endDate: wEnd, startTime: wStartTime, endTime: wEndTime, venue: wVenue, address: wAddress, posterUrl: wPoster, registrationUrl: wRegister },
+        savedId ?? "new",
+      ),
+    [wTitle, wCategory, wSummary, wDescription, wStart, wEnd, wStartTime, wEndTime, wVenue, wAddress, wPoster, wRegister, savedId],
+  );
   const suggestions = [...new Set([...EVENT_CATEGORY_SUGGESTIONS, ...categories])];
 
   const onSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
@@ -31,10 +70,33 @@ export function EventForm({ eventId, initial, categories }: { eventId: string | 
     return handleSubmit(
       (v) =>
         start(async () => {
-          const r = await saveEventAction(eventId, v);
+          const pg = editor.current?.getValue();
+          if (pg?.tooLong) return void toast.error("The website page is too long to save. Remove some text or smaller pictures, then save again.");
+          const r = await saveEventAction(savedId, v);
           if (!r.ok) return void toast.error(r.message);
           form.reset(v);
-          toast.success(eventId ? `Event “${r.data.title}” saved` : v.showOnWebsite ? `Event “${r.data.title}” registered. It is now on the website's Events page.` : `Event “${r.data.title}” registered`);
+          if (!savedId) setCreatedId(r.data.id);
+          let pageNote = "";
+          if (pg?.dirty) {
+            const pr = await saveEventPageAction(r.data.id, pg.mode, pg.html);
+            if (!pr.ok) {
+              router.refresh();
+              return void toast.error(`Event “${r.data.title}” was saved, but its website page was not: ${pr.message}`);
+            }
+            editor.current?.markSaved(pr.data.html);
+            pageNote = pr.data.removed.length ? ` The page was saved too. ${pr.data.removed[0]}` : " Its website page is saved too.";
+          }
+          const done = savedId
+            ? `Event “${r.data.title}” saved.${pageNote}`
+            : v.showOnWebsite
+              ? `Event “${r.data.title}” registered. It is now on the website's Events page.${pageNote}`
+              : `Event “${r.data.title}” registered.${pageNote}`;
+          toast.success(done);
+          if (!eventId) {
+            form.reset(initial);
+            setCreatedId(null);
+            setEditorKey((k) => k + 1);
+          }
           router.push("/events");
           router.refresh();
         }),
@@ -43,7 +105,7 @@ export function EventForm({ eventId, initial, categories }: { eventId: string | 
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
+    <form ref={formRef} onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
       <FormSection title="Event" icon={<CalendarDays className="size-5" />}>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <Field label="Event name" required error={e.title?.message} helper="e.g. Design Expo 2027" className="md:col-span-2">
@@ -115,13 +177,31 @@ export function EventForm({ eventId, initial, categories }: { eventId: string | 
         </div>
       </FormSection>
 
+      <FormSection
+        title="Website page"
+        description="The full page visitors read when they open this event on the website: write it here like in a word processor, or paste HTML code and see it beside the code. It is saved together with the event. Fill in the event details above first: the templates use them."
+        icon={<FileText className="size-5" />}
+      >
+        <PageEditor
+          key={editorKey}
+          ref={editor}
+          embedded
+          eventId={savedId}
+          preview={preview}
+          org={org}
+          initialHtml={page?.html ?? ""}
+          initialMode={page?.mode ?? "visual"}
+          onSaveShortcut={() => formRef.current?.requestSubmit()}
+        />
+      </FormSection>
+
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={() => router.back()}>
           Cancel
         </Button>
         <Button type="submit" disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
-          {eventId ? "Save event" : "Register event"}
+          {savedId ? "Save event" : "Register event"}
         </Button>
       </div>
     </form>
