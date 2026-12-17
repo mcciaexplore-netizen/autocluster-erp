@@ -83,7 +83,7 @@ export class Store {
           FOREIGN KEY(org_id,job_id) REFERENCES records(org_id,id)
         );
         CREATE INDEX records_kind ON records(org_id,kind,created_at);
-        CREATE UNIQUE INDEX employee_email ON records(org_id,lower(json_extract(data,'$.email'))) WHERE kind='employees';
+        CREATE UNIQUE INDEX employee_email ON records(org_id,lower(json_extract(data,'$.email'))) WHERE kind='employees' AND coalesce(json_extract(data,'$.email'),'')<>'';
         CREATE UNIQUE INDEX asset_serial ON records(org_id,lower(json_extract(data,'$.serialNumber'))) WHERE kind='assets';
         CREATE TABLE users(
           id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id), name TEXT NOT NULL, email TEXT NOT NULL,
@@ -117,6 +117,24 @@ export class Store {
           );
           PRAGMA user_version=3;
         COMMIT;`);
+      // An employee's email is optional: the unique index must ignore empty values. Databases created before that rule carry the
+      // old index, so it is replaced once on open (schema only, no row is touched; a no-op when the index is already right).
+      const emailIndex = () =>
+        db
+          .prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='employee_email'")
+          .get() as { sql?: string } | undefined;
+      if (emailIndex() && !String(emailIndex()!.sql).includes("<>''")) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          if (!String(emailIndex()?.sql).includes("<>''"))
+            db.exec(`DROP INDEX employee_email;
+              CREATE UNIQUE INDEX employee_email ON records(org_id,lower(json_extract(data,'$.email'))) WHERE kind='employees' AND coalesce(json_extract(data,'$.email'),'')<>'';`);
+          db.exec("COMMIT");
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      }
       this.db = new SQLiteDatabase(db);
     } catch (error) {
       db.close();

@@ -139,11 +139,7 @@ export function AuthView({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             </div>
           </div>
         </div>
-        <p className="auth-story-footer">
-          Mahratta Chamber of Commerce,
-          <br />
-          Industries and Agriculture
-        </p>
+        <p className="auth-story-footer">HR Studio</p>
       </section>
       <section className="auth-form-side">
         <div className="auth-mobile-brand">
@@ -151,7 +147,7 @@ export function AuthView({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         </div>
         <div className="auth-form-content">
           <div className="auth-heading">
-            <p className="eyebrow">MCCIA HR STUDIO</p>
+            <p className="eyebrow">HR STUDIO</p>
             <h1>{register ? "Make room for your team." : "Welcome back."}</h1>
             <p>
               {register
@@ -537,8 +533,8 @@ export function SettingsView({
                           !users.some((u) => u.employeeId === emp.id),
                       )
                       .map((emp) => (
-                        <option value={emp.id} key={emp.id}>
-                          {emp.name} — {emp.email}
+                        <option value={emp.id} key={emp.id} disabled={!emp.email}>
+                          {emp.name} — {emp.email || "no email address; add one in their profile first"}
                         </option>
                       ))}
                   </select>

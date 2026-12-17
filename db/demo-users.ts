@@ -11,6 +11,7 @@ import type { DB } from "./client";
 import { ensureDefaultRoles, setUserRoles } from "./role-writer";
 import { activityLog, appUsers, crmActivities, invDocuments, jobs, leadEvents, leads, teamMembers, tickets, userDepartments } from "./schema";
 import { createSignInUser, ensureAppUsersForTeam } from "./user-writer";
+import { setUpDemoHr } from "./demo-hr";
 
 /** Shown on the demo shop-floor screen only (DEMO_MODE=true). */
 export const DEMO_PIN = "2580";
@@ -92,6 +93,8 @@ export async function setUpDemoUsers(db: DB, auth: Auth, opts: { now: Date; log?
 
   await addDemoActivity(db, ids, now);
   log("Added a few days of Activity log entries.");
+  // Attendance (managers, a few days of punches, two leave requests) and Recruitment (one job, three candidates): see db/demo-hr.ts.
+  await setUpDemoHr(db, ids, { now, log });
   return ids;
 }
 

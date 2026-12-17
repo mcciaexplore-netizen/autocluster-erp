@@ -55,6 +55,17 @@ export const PERMISSIONS = {
   // Money
   "money.sale_prices": { area: "Money", label: "See sale prices: rates, quotation and ticket values, kept after materials, earnings" },
   "money.stock_costs": { area: "Money", label: "See stock costs: purchase rates, average cost, stock value" },
+  // Attendance (ported from the App Hub). "attendance.use" is the App Hub's Attendance application (staff: check in and out, leave, work from
+  // home, regularization, comp-off, time, requests; managers decide the requests sent to them); "attendance.admin" is its HR admin (Attendance Admin).
+  // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
+  "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
+  "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
+  // Recruitment (ported from the App Hub). "recruitment.use" is the App Hub's Recruitment tile: it opens the module (a department manager
+  // sees only the departments they are listed for in Recruitment > Settings); "recruitment.admin" is the hub's
+  // HR Admin: every department, and Settings (departments, managers, round names, email templates). The App Hub's super admin is ERP1's
+  // Admin role (users.manage): it implies both. Neither is in any default role except Admin.
+  "recruitment.use": { area: "Recruitment", label: "Use Recruitment as a department manager: jobs, candidates, interviews and offers of the departments they manage" },
+  "recruitment.admin": { area: "Recruitment", label: "Run Recruitment as HR: every department, plus its settings (departments, managers, email templates)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -71,6 +82,8 @@ export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
 const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
+/** Everyone is an employee: every default role can use Attendance (check in, leave, time). Only Admin also runs it as HR. */
+const ATTENDANCE_USE: Permission[] = ["attendance.use"];
 
 export interface DefaultRole {
   name: string;
@@ -86,37 +99,37 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...ATTENDANCE_USE],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices", ...ATTENDANCE_USE],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...ATTENDANCE_USE],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...ATTENDANCE_USE],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...ATTENDANCE_USE],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs"],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", ...ATTENDANCE_USE],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...ATTENDANCE_USE] },
 ];

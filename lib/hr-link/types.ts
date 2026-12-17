@@ -1,0 +1,31 @@
+import type { SkipReason } from "./rules";
+
+export type SyncState = "created" | "updated" | "removed" | "unchanged" | "skipped" | "not-complete" | "not-approved";
+
+export interface Outcome {
+  kind: "attendance" | "leave";
+  /** att_attendance.id or att_leave_requests.id */
+  sourceId: string;
+  personId: string;
+  personName: string;
+  /** The day, or the first day of the leave. */
+  date: string;
+  state: SyncState;
+  reason?: SkipReason;
+  detail?: string;
+  /** The HR Studio record that was written (or found). */
+  hrRecordId?: string;
+}
+
+export interface PushOptions {
+  /** Write the Activity log line for each skipped item (default true). The script writes one summary line instead. */
+  trace?: boolean;
+  /** Do every check but save nothing. */
+  dryRun?: boolean;
+}
+
+/** Which ERP1 modules HR Studio may draw a tab for (lib/hr-link/access.ts decides; the tab bar only asks). */
+export interface ErpLinks {
+  recruitment: boolean;
+  attendanceAdmin: boolean;
+}

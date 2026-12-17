@@ -36,6 +36,8 @@ export interface ErpIdentity {
   demoRole?: HrRole;
   /** The company name, read only when the workspace has to be created. */
   companyName: () => Promise<string>;
+  /** The organisation profile's address, phone and e-mail, read only when a payslip is opened (HR Studio has no such fields of its own). */
+  companyProfile?: () => Promise<{ address: string; phone: string; email: string }>;
 }
 
 export const WORKSPACE_SLUG = "erpone";
@@ -88,7 +90,9 @@ async function currentAccount(store: Store, token: string) {
 
 /** The directory record with this email that no account uses yet (HR Studio allows one account per employee). */
 async function employeeFor(store: Store, orgId: string, email: string) {
-  const employee = (await store.list(orgId, "employees")).find((e) => lower(String(e.email)) === email);
+  // An employee's email is optional: an empty address never matches (neither side), so a person without one is never linked by mistake.
+  if (!email) return null;
+  const employee = (await store.list(orgId, "employees")).find((e) => !!e.email && lower(String(e.email)) === email);
   if (!employee) return null;
   const taken = await store.db.prepare("SELECT 1 FROM users WHERE org_id=? AND employee_id=?").get(orgId, employee.id);
   return taken ? null : employee;
@@ -141,6 +145,9 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
 
   // 2. The browser already holds a session for this person's account.
   if (have && have.slug === WORKSPACE_SLUG && lower(String(have.email)) === email) return { ok: true, token: null };
+
+  // A person is matched to an account (and an account to an employee) by email: without one there is nothing to match.
+  if (!email) return { ok: false, status: 403, message: NO_ACCOUNT };
 
   // 3. Find (or, for an Admin, create) the company workspace and the person's account in it.
   let org = await store.db.prepare("SELECT id FROM organizations WHERE slug=?").get(WORKSPACE_SLUG);

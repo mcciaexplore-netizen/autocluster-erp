@@ -133,7 +133,7 @@ export async function populateDemoSamples(store: Store) {
     );
     for (const actor of [actors.hr, actors.employee]) {
       const content = Buffer.from(
-        `SAMPLE EMPLOYEE DOCUMENT\n\nPrepared for ${actor.name}.\nThis fictional joining guide demonstrates document downloads. It is not a contract or an official MCCIA document.\n`,
+        `SAMPLE EMPLOYEE DOCUMENT\n\nPrepared for ${actor.name}.\nThis fictional joining guide demonstrates document downloads. It is not a contract or an official company document.\n`,
       );
       await store.save(owner, "documents", {
         employeeId: actor.employeeId,
@@ -193,7 +193,7 @@ export async function populateDemoSamples(store: Store) {
       status: "Published",
       dueDate: nextDate(10),
       content:
-        "DEMO POLICY ONLY. Submit the expense date, amount, category and business purpose. HR reviews the request before reimbursement. These instructions and limits are illustrative and are not an official MCCIA policy.",
+        "DEMO POLICY ONLY. Submit the expense date, amount, category and business purpose. HR reviews the request before reimbursement. These instructions and limits are illustrative and are not an official company policy.",
     });
     const nextMonth = new Date(
       Date.UTC(Number(baseDate.slice(0, 4)), Number(baseDate.slice(5, 7)), 1),

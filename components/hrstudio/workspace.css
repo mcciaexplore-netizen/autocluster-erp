@@ -1,6 +1,6 @@
 /* ERP1 integration: HR Studio's workspace.css, scoped under .hrs-root so ERP1's own pages are not affected. Rules unchanged apart from the scope
    (:root/html/body/#root became .hrs-root), the colour and font variables just below, and the ERP1 look block at the end of the file. */
-/* MCCIA workspace design. Brand assets and the linked web fonts are self-hosted. */
+/* HR Studio workspace design. Brand assets and the linked web fonts are self-hosted. */
 .hrs-root {
   /* ERP1 look: HR Studio's own colours and fonts are replaced by ERP1's design tokens (app/globals.css). */
   --canvas: var(--background);

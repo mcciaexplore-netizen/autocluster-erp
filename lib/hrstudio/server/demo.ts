@@ -31,7 +31,7 @@ export async function createDemoWorkspace(store: Store) {
       mustChangePassword: false,
     };
     const company = companySettings({
-      name: "MCCIA Demo — Fictional Company",
+      name: "Demo — Fictional Company",
       timezone: "Asia/Kolkata",
       departments: [
         "Management",
@@ -324,7 +324,7 @@ export async function createDemoWorkspace(store: Store) {
       feedback: "Fictional review for exploring the performance workflow.",
     });
     const guide = Buffer.from(
-      "DEMO DOCUMENT\nThis is a fictional employee onboarding note for demonstration only. It is not an employment contract or an official MCCIA document.\n",
+      "DEMO DOCUMENT\nThis is a fictional employee onboarding note for demonstration only. It is not an employment contract or an official company document.\n",
     );
     await store.save(actor, "documents", {
       employeeId: employees[7].id,

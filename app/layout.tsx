@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Serif_Display, Outfit } from "next/font/google";
+import Script from "next/script";
+import { EMBED_SCRIPT } from "@/components/hr-link/embed";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -32,6 +34,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${outfit.variable} ${dmSerif.variable} h-full antialiased`}>
       <body className="min-h-full bg-page font-sans text-foreground">
+        {/* HR Studio shows some ERP1 pages in a frame it names; there, and only there, this hides ERP1's own header and menus (components/hr-link/embed.ts). */}
+        <Script id="erp-embed" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: EMBED_SCRIPT }} />
         <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
         <Toaster position="top-center" richColors closeButton />
       </body>

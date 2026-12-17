@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { CalendarClock, FileText, Handshake, Home, Package, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarClock, FileText, Handshake, Home, Package, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -17,6 +17,9 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
   // HR Studio (copied from the MCCIA HR Studio): everyone signed in to ERP1 can open it; what they see inside is their HR Studio access (owner, HR or employee).
   { href: "/hr", label: "HR Studio", short: "HR", icon: UsersRound, perms: [] },
+  // Attendance (ported from the MCCIA App Hub): check in and out, leave, time. Everyone with the "Use Attendance" permission; HR gets more inside.
+  { href: "/attendance", label: "Attendance", icon: CalendarCheck, perms: ["attendance.use", "attendance.admin"] },
+  // Recruitment has no entry of its own: it lives inside HR Studio (its Recruitment tab shows the module, components/hr-link). /recruitment still opens by its address, with its own permissions.
   { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage"] },
 ];
 

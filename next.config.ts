@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: { "/api/hr/[[...path]]": ["./lib/hrstudio/server/excel-worker.cjs", "./lib/hrstudio/database/schema.sql"] },
   // forbidden(): the friendly no-access page (app/(app)/forbidden.tsx) instead of an error.
   experimental: { authInterrupts: true },
+  // Attendance asks the phone for its location at check-in, so geolocation is allowed for its own pages only (nothing else is changed).
+  async headers() {
+    return [{ source: "/attendance/:path*", headers: [{ key: "Permissions-Policy", value: "geolocation=(self)" }] }];
+  },
   turbopack: {
     root: path.resolve(__dirname),
     rules: {

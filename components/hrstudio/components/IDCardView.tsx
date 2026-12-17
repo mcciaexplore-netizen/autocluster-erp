@@ -33,9 +33,9 @@ export default function IDCardView({
   const [orientation, setOrientation] = useState<"vertical" | "horizontal">("vertical");
   const [cardTheme, setCardTheme] = useState<"modern-dark" | "clean-light" | "executive-gradient">("modern-dark");
   
-  // Default to official branding logo with fallback
-  const [customLogo, setCustomLogo] = useState<string | null>("/hrstudio/branding/mccia/logo.png");
-  const [cardCompanyName, setCardCompanyName] = useState<string>(companyName || "MCCIA");
+  // No logo by default: the card shows the company's own name; a logo can be uploaded below
+  const [customLogo, setCustomLogo] = useState<string | null>(null);
+  const [cardCompanyName, setCardCompanyName] = useState<string>(companyName || "Company");
   const [customPhotoOverrides, setCustomPhotoOverrides] = useState<{ [empId: string]: string }>({});
   const [exporting, setExporting] = useState(false);
 
@@ -332,11 +332,11 @@ export default function IDCardView({
                 <span className="text-[10px] uppercase font-mono text-slate-400 font-semibold">
                   Company Logo
                 </span>
-                {customLogo && customLogo !== "/hrstudio/branding/mccia/logo.png" && (
+                {customLogo && (
                   <button
-                    onClick={() => setCustomLogo("/hrstudio/branding/mccia/logo.png")}
+                    onClick={() => setCustomLogo(null)}
                     className="text-rose-500 hover:text-rose-600 p-0.5 rounded text-[10px] flex items-center gap-0.5 cursor-pointer"
-                    title="Reset to default MCCIA brand logo"
+                    title="Remove the uploaded logo"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -803,7 +803,7 @@ export default function IDCardView({
                             : "bg-slate-900/90 border-slate-800 text-slate-400"
                         }`}
                       >
-                        <span className="truncate max-w-[200px]">{selectedEmp.email}</span>
+                        <span className="truncate max-w-[200px]">{selectedEmp.email || ""}</span>
                         <span className="font-bold text-emerald-400">● ACTIVE DIRECTORY</span>
                       </div>
                     </div>
@@ -899,9 +899,11 @@ export default function IDCardView({
                       <span className="text-[9.5px] font-bold block truncate">
                         {displayName}
                       </span>
-                      <span className="text-[8px] opacity-75 block truncate">
-                        {selectedEmp.email}
-                      </span>
+                      {selectedEmp.email && (
+                        <span className="text-[8px] opacity-75 block truncate">
+                          {selectedEmp.email}
+                        </span>
+                      )}
                       <span className="text-[8px] opacity-75 block truncate">
                         {selectedEmp.contact || "+1 (555) 019-2834"}
                       </span>

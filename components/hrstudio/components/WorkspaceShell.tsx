@@ -28,10 +28,12 @@ const order = [
   "dashboard",
   "employees",
   "leaves",
+  "attendanceadmin", // ERP1 link: the Attendance admin screens (components/hr-link)
   "payroll",
   // People operations
   "operations",
   "recruitment",
+  "recruitmentmodule", // ERP1 link: the Recruitment module (components/hr-link)
   "performance",
   "orgchart",
   // Resources
