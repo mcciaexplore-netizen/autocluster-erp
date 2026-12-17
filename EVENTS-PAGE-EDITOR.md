@@ -13,6 +13,10 @@ Write the page there and press **Register event** / **Save event**: the event an
 so, and saving again does not register the event twice. After a successful registration the form is cleared.) The template button uses what is typed in the form above, so the date, venue
 and time do not have to be typed twice.
 
+Beside the first sections of the form, a card shows **how the event will look on the website's Events page** (poster, title, program tag, date, time, place, fee) and changes as you type.
+The **Fee** (Not shown / Free / Paid + amount) and the **Poster picture** (chosen from the computer, made small in the browser) belong to that card; the program tag is the event's **Type**.
+The public page `/website/events` draws the same cards (month tabs, Venue and Program tags filters); one-time database step for existing databases: `drizzle/events/0004_event_cards.sql`.
+
 The separate screen is still there too: **Page** on an event's row (`/events/{id}/content`) opens the same editor on its own, full width. Two tabs:
 
 | Tab | What it is |

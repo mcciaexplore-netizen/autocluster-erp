@@ -7,6 +7,7 @@ import { createEvent, deleteEvent, setEventStatus, setEventWebsite, updateEvent 
 import { UserFacingError } from "@/db/quote-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
+import { parsePosterInput } from "@/lib/events/poster";
 import { eventFormSchema, type EventFormValues } from "@/lib/validation/events";
 
 type Result<T> = { ok: true; data: T } | { ok: false; message: string };
@@ -28,16 +29,21 @@ async function run<T>(fn: (me: { id: string }) => Promise<T>): Promise<Result<T>
   }
 }
 
-/** Registers a new event (eventId null) or changes one. A registered event is on the website's Events page straight away. */
-export async function saveEventAction(eventId: string | null, values: EventFormValues) {
+/**
+ * Registers a new event (eventId null) or changes one. A registered event is on the website's Events page straight away.
+ * `poster`: "" leaves the poster as it is, "remove" takes the uploaded picture away, or a new picture (a data address).
+ */
+export async function saveEventAction(eventId: string | null, values: EventFormValues, poster: string = "") {
   return run(async (me) => {
     const v = eventFormSchema.parse(values);
+    const p = parsePosterInput(poster);
+    if (!p.ok) throw new UserFacingError(p.message);
     if (eventId) {
-      const e = await updateEvent(db, id.parse(eventId), v);
+      const e = await updateEvent(db, id.parse(eventId), v, p.change);
       await logActivity({ area: "Events", action: "changed", summary: `Changed event ${e.title}`, entityType: "event", entityId: e.id });
       return { id: e.id, title: e.title };
     }
-    const e = await createEvent(db, v, me.id);
+    const e = await createEvent(db, v, me.id, p.change);
     await logActivity({ area: "Events", action: "created", summary: `Registered event ${e.title}${v.showOnWebsite ? " (shown on the website)" : " (not shown on the website)"}`, entityType: "event", entityId: e.id });
     return { id: e.id, title: e.title };
   });

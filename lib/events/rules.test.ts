@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_EVENT_FORM, eventFormSchema, isRealDate, isWebAddress } from "@/lib/validation/events";
-import { dateRangeLabel, eventColumns, eventSlugBase, freeSlug, isUpcoming, slugify, timeLabel, timeRangeLabel, timingOf, toPublicEvent, type EventLike } from "./rules";
+import { parsePosterInput, POSTER_MAX_BYTES } from "./poster";
+import { cardDateLabel, cardPlaceLabel, cardTimeLabel, dateRangeLabel, eventColumns, eventSlugBase, freeSlug, isUpcoming, monthKey, monthName, priceFromForm, priceLabel, slugify, timeLabel, timeRangeLabel, timingOf, toPublicEvent, type EventLike } from "./rules";
 
 const ev = (over: Partial<EventLike> = {}): EventLike => ({
   id: "11111111-1111-4111-8111-111111111111", slug: "design-expo-2027-2027-01-12", title: "Design Expo 2027", category: "Exhibition", summary: "Three days of design.", description: null,
-  startDate: "2027-01-12", endDate: "2027-01-14", startTime: "10:00", endTime: "16:00", venue: "Exhibition Centre", address: "H-Block, Chinchwad", posterUrl: null, registrationUrl: "https://example.com/register", status: "SCHEDULED", ...over,
+  startDate: "2027-01-12", endDate: "2027-01-14", startTime: "10:00", endTime: "16:00", venue: "Exhibition Centre", address: "H-Block, Chinchwad", posterUrl: null, price: null, registrationUrl: "https://example.com/register", status: "SCHEDULED", ...over,
 });
 
 describe("event slugs", () => {
@@ -61,6 +62,91 @@ describe("what the website is given", () => {
   });
   it("marks a cancelled event as cancelled", () => {
     expect(toPublicEvent(ev({ status: "CANCELLED" }), "2027-01-01").status).toBe("cancelled");
+  });
+});
+
+describe("what an event's card shows", () => {
+  it("words the fee: nothing, Free, or the rupees (grouped the Indian way from 10,000)", () => {
+    expect(priceLabel(null)).toBe("");
+    expect(priceLabel(undefined)).toBe("");
+    expect(priceLabel(0)).toBe("Free");
+    expect(priceLabel(4000)).toBe("₹4000");
+    expect(priceLabel(9999)).toBe("₹9999");
+    expect(priceLabel(12500)).toBe("₹12,500");
+    expect(priceLabel(125000)).toBe("₹1,25,000");
+    expect(priceLabel(12345678)).toBe("₹1,23,45,678");
+  });
+  it("words the date, the time and the place like the website's cards", () => {
+    expect(cardDateLabel("2026-12-18", "2026-12-18")).toBe("18 Dec");
+    expect(cardDateLabel("2026-12-18", "2026-12-20")).toBe("18–20 Dec");
+    expect(cardDateLabel("2026-12-30", "2027-01-02")).toBe("30 Dec – 2 Jan");
+    expect(cardDateLabel("", "")).toBe("");
+    expect(cardTimeLabel("11:00", "17:00")).toBe("11:00 AM to 5:00 PM");
+    expect(cardTimeLabel("15:30", null)).toBe("3:30 PM");
+    expect(cardTimeLabel(null, null)).toBe("");
+    expect(cardPlaceLabel({ venue: "SB Road", address: "Pune" })).toBe("SB Road");
+    expect(cardPlaceLabel({ venue: null, address: "Pune" })).toBe("Pune");
+    expect(cardPlaceLabel({ venue: null, address: null })).toBe("");
+  });
+  it("gives the public event the card's wording and the fee", () => {
+    const p = toPublicEvent(ev({ price: 4000, venue: "SB Road", startDate: "2026-12-18", endDate: "2026-12-18", startTime: "11:00", endTime: "17:00" }), "2026-12-01");
+    expect(p).toMatchObject({ price: 4000, priceLabel: "₹4000", cardDate: "18 Dec", cardTime: "11:00 AM to 5:00 PM", cardPlace: "SB Road" });
+    expect(toPublicEvent(ev({ price: 0 }), "2027-01-01").priceLabel).toBe("Free");
+    expect(toPublicEvent(ev(), "2027-01-01")).toMatchObject({ price: null, priceLabel: "" });
+  });
+  it("names the months for the month tabs", () => {
+    expect(monthKey("2027-01-12")).toBe("2027-01");
+    expect(monthName("2027-01")).toBe("January 2027");
+    expect(monthName("nonsense")).toBe("");
+  });
+});
+
+describe("the fee in the form", () => {
+  it("is stored as whole rupees: none = nothing, free = 0, paid = the amount", () => {
+    expect(priceFromForm("none", "4000")).toBeNull();
+    expect(priceFromForm("free", "4000")).toBe(0);
+    expect(priceFromForm("paid", "4000")).toBe(4000);
+    expect(priceFromForm("paid", "₹ 12,500")).toBe(12500);
+    expect(priceFromForm("paid", "")).toBeNull();
+    expect(priceFromForm("paid", "abc")).toBeNull();
+    expect(eventColumns({ ...EMPTY_EVENT_FORM, title: "x", startDate: "2027-03-05", feeKind: "paid", feeAmount: "4000" }).price).toBe(4000);
+  });
+  it("asks for a real amount when the event is paid", () => {
+    const ok = { ...EMPTY_EVENT_FORM, title: "Design Expo 2027", startDate: "2027-01-12" };
+    expect(eventFormSchema.safeParse({ ...ok, feeKind: "paid", feeAmount: "4000" }).success).toBe(true);
+    expect(eventFormSchema.safeParse({ ...ok, feeKind: "free" }).success).toBe(true);
+    for (const feeAmount of ["", "abc", "0", "-5", "1.5"]) {
+      const r = eventFormSchema.safeParse({ ...ok, feeKind: "paid", feeAmount });
+      expect(r.success, feeAmount).toBe(false);
+      if (!r.success) expect(r.error.issues[0].path[0]).toBe("feeAmount");
+    }
+    // The amount is ignored unless the event is paid.
+    expect(eventFormSchema.safeParse({ ...ok, feeKind: "free", feeAmount: "abc" }).success).toBe(true);
+  });
+});
+
+describe("the poster picture", () => {
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const jpeg = Buffer.from("ffd8ffe000104a464946", "hex");
+  const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBPVP8 ")]);
+  const url = (type: string, b: Buffer) => `data:${type};base64,${b.toString("base64")}`;
+  it("keeps, removes or sets", () => {
+    expect(parsePosterInput("")).toEqual({ ok: true, change: { kind: "keep" } });
+    expect(parsePosterInput(undefined)).toEqual({ ok: true, change: { kind: "keep" } });
+    expect(parsePosterInput("remove")).toEqual({ ok: true, change: { kind: "remove" } });
+    expect(parsePosterInput(url("image/png", png))).toMatchObject({ ok: true, change: { kind: "set", contentType: "image/png" } });
+    expect(parsePosterInput(url("image/jpeg", jpeg))).toMatchObject({ ok: true, change: { kind: "set", contentType: "image/jpeg" } });
+    expect(parsePosterInput(url("image/webp", webp))).toMatchObject({ ok: true, change: { kind: "set", contentType: "image/webp" } });
+  });
+  it("refuses anything that is not a small, real JPEG, PNG or WebP", () => {
+    expect(parsePosterInput(url("image/png", jpeg)).ok).toBe(false); // says PNG, is a JPEG
+    expect(parsePosterInput(url("image/jpeg", Buffer.from("<svg onload=alert(1)>"))).ok).toBe(false);
+    expect(parsePosterInput("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=").ok).toBe(false);
+    expect(parsePosterInput("data:text/html;base64,PGgxPmhpPC9oMT4=").ok).toBe(false);
+    expect(parsePosterInput("https://example.com/poster.png").ok).toBe(false);
+    expect(parsePosterInput("data:image/png;base64,").ok).toBe(false);
+    const big = Buffer.concat([jpeg, Buffer.alloc(POSTER_MAX_BYTES)]);
+    expect(parsePosterInput(url("image/jpeg", big)).ok).toBe(false);
   });
 });
 

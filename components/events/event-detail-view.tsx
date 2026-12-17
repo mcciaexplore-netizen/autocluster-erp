@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Clock, MapPin } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock, IndianRupee, MapPin } from "lucide-react";
 import Link from "next/link";
 import { PageFrame } from "@/components/events/page-frame";
 import type { PublicEvent } from "@/lib/events/rules";
@@ -39,6 +39,11 @@ export function EventDetailView({ event: e, html, org }: { event: PublicEvent; h
           {e.placeLabel ? (
             <li className="flex items-center gap-2">
               <MapPin className="size-4 shrink-0" aria-hidden /> {e.placeLabel}
+            </li>
+          ) : null}
+          {e.priceLabel ? (
+            <li className="flex items-center gap-2 font-medium">
+              <IndianRupee className="size-4 shrink-0" aria-hidden /> {e.priceLabel === "Free" ? "Free" : `Fee ${e.priceLabel}`}
             </li>
           ) : null}
         </ul>

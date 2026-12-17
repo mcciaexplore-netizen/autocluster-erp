@@ -1339,8 +1339,10 @@ export const events = pgTable(
     endTime: text("end_time"),
     venue: text("venue"),
     address: text("address"),
-    /** Link to the poster or banner image (https). */
+    /** The poster or banner on the event's card: a web address (https), or "/api/public/events/{slug}/poster?v=…" for a picture uploaded in the ERP (table event_posters). */
     posterUrl: text("poster_url"),
+    /** The fee in whole rupees: null = no fee is shown, 0 = Free, otherwise the amount. */
+    price: integer("price"),
     /** Where visitors register or find out more (https). */
     registrationUrl: text("registration_url"),
     showOnWebsite: boolean("show_on_website").notNull().default(true),
@@ -1370,4 +1372,19 @@ export const eventPages = pgTable("event_pages", {
 });
 
 export type EventPageRow = typeof eventPages.$inferSelect;
+
+/**
+ * A poster picture uploaded in the Events form, kept in the database so the public website can show it without a
+ * sign-in (the ERP's own file storage is private). One row per event; `data` is the picture as base64 (already
+ * made small in the browser, at most about 400 KB), `contentType` is image/jpeg, image/png or image/webp.
+ * Served by /api/public/events/{slug}/poster. Deleted together with its event.
+ */
+export const eventPosters = pgTable("event_posters", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => events.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  data: text("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 

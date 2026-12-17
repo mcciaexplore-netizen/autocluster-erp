@@ -45,12 +45,21 @@ export const eventFormSchema = z
     posterUrl: link("The poster link"),
     registrationUrl: link("The registration link"),
     showOnWebsite: z.boolean(),
+    /** none = no fee shown on the card, free = "Free", paid = the amount in feeAmount (whole rupees). */
+    feeKind: z.enum(["none", "free", "paid"]),
+    feeAmount: z.string().trim().max(12),
   })
   .superRefine((v, ctx) => {
     if (v.endDate && isRealDate(v.startDate) && isRealDate(v.endDate) && v.endDate < v.startDate) {
       ctx.addIssue({ code: "custom", path: ["endDate"], message: "The end date is before the start date." });
     }
     if (v.endTime && !v.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: "Add the start time too, or clear the end time." });
+    if (v.feeKind === "paid" && !/^\d{1,7}$/.test(v.feeAmount.replace(/[,\s₹]/g, ""))) {
+      ctx.addIssue({ code: "custom", path: ["feeAmount"], message: "Enter the fee in rupees, e.g. 4000 (or choose Free)." });
+    }
+    if (v.feeKind === "paid" && /^\d{1,7}$/.test(v.feeAmount.replace(/[,\s₹]/g, "")) && Number(v.feeAmount.replace(/[,\s₹]/g, "")) === 0) {
+      ctx.addIssue({ code: "custom", path: ["feeAmount"], message: "A fee of 0 is Free. Choose Free instead." });
+    }
     const sameDay = !v.endDate || v.endDate === v.startDate;
     if (sameDay && v.startTime && v.endTime && TIME.test(v.startTime) && TIME.test(v.endTime) && v.endTime <= v.startTime) {
       ctx.addIssue({ code: "custom", path: ["endTime"], message: "The end time should be after the start time." });
@@ -72,6 +81,8 @@ export const EMPTY_EVENT_FORM: EventFormValues = {
   posterUrl: "",
   registrationUrl: "",
   showOnWebsite: true,
+  feeKind: "none",
+  feeAmount: "",
 };
 
 /** Suggestions offered in the "Type" box. Any other word can be typed. */
