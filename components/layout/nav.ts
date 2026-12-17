@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { AudioLines, Building2, UtensilsCrossed, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, Building2, UtensilsCrossed, CalendarClock, CalendarDays, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
 export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup"];
@@ -20,6 +20,8 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
   { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
+  // Events: registered here, shown automatically on the main website's Events page (public feed /api/public/events, public page /website/events).
+  { href: "/events", label: "Events", icon: CalendarDays, perms: ["events.view"] },
   { href: "/payment-desk", label: "Payment Desk", short: "Payments", icon: ReceiptText, perms: ["payadv.access", "payadv.platform"] },
   // Approval System: every role has approvals.use (the forms); what a person may do inside is the module's role, given by the approvals.*
   // permissions (lib/approvals/host-adapter.ts).

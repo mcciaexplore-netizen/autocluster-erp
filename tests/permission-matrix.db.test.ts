@@ -42,11 +42,12 @@ const PAYDESK: Permission[] = ["payadv.access"];
 // has this one permission. An admin can untick it per role under Settings > Roles.
 const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
-const DOORS: Permission[] = ["approvals.use", "hr.use"];
+// Every role may see the events (Admin and Manager also register them).
+const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage"],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
   Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
   Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
@@ -85,6 +86,9 @@ const NEEDS: Record<string, Need[]> = {
   // Venues
   saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"), saveVenuePaymentsAction: p("venues.settings"),
   // Venues > Holidays: the ERP's one holiday list moves every department's machine schedules, so changing it also needs Planning's right.
+  // Events
+  saveEventAction: p("events.edit"), setEventWebsiteAction: p("events.edit"), setEventCancelledAction: p("events.edit"), deleteEventAction: p("events.edit"),
+  saveEventPageAction: p("events.edit"),
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
   saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
@@ -186,6 +190,9 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "health:GET": "hosting health check: answers only {ok:true|false}, no data, no sign-in",
   "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
   // The website's server, by signature, never a signed-in person (tested in public-api.db.test.ts).
+  "public/events:GET": "open to everyone on purpose: only events switched on for the website are returned (tests/events.db.test.ts)",
+  "public/events/[slug]:GET": "open to everyone on purpose: only events switched on for the website are returned (tests/events.db.test.ts)",
+  "public/events/[slug]/page:GET": "open to everyone on purpose: only the cleaned page of an event switched on for the website is returned (tests/event-pages.db.test.ts)",
   "public/v1/ping:GET": "website API: signed requests only",
   "public/v1/gst/[gstin]:GET": "website API: signed requests only",
   "public/v1/uploads/sign:POST": "website API: signed requests only",
