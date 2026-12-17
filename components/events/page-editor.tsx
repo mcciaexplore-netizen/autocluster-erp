@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowLeft, Code2, ExternalLink, Eye, FileText, LayoutTemplate, Loader2, Monitor, RotateCcw, Save, Smartphone, Tablet, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Code2, ExternalLink, FileText, LayoutTemplate, Loader2, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
-import { EventDetailView } from "@/components/events/event-detail-view";
 import { PageFrame } from "@/components/events/page-frame";
 import { VisualEditor, type VisualEditorHandle } from "@/components/events/visual-editor";
 import {
@@ -28,39 +27,51 @@ import type { PublicEvent } from "@/lib/events/rules";
 import { whenLabel } from "@/lib/events/when-label";
 import { cn } from "@/lib/utils";
 
-type Mode = "visual" | "html" | "preview";
-type Device = "desktop" | "tablet" | "mobile";
+type Mode = "visual" | "html";
 
 const TABS: { mode: Mode; label: string; hint: string; icon: typeof FileText }[] = [
   { mode: "visual", label: "Visual editor", hint: "Write and format like in a word processor", icon: FileText },
   { mode: "html", label: "HTML code", hint: "Type or paste HTML code and see it beside the code", icon: Code2 },
-  { mode: "preview", label: "Preview", hint: "See the page as visitors will", icon: Eye },
 ];
-const WIDTH: Record<Device, string> = { desktop: "max-w-4xl", tablet: "max-w-[768px]", mobile: "max-w-[390px]" };
+
+/** What the Register / Change event form asks the embedded editor for when it saves. */
+export interface PageEditorHandle {
+  /** The page as it stands now, which editor wrote it, whether it differs from what was last saved, and whether it is too long to store. */
+  getValue: () => { html: string; mode: "visual" | "html"; dirty: boolean; tooLong: boolean };
+  /** Tells the editor this is now the saved page (so it is no longer "changed"). */
+  markSaved: (html: string) => void;
+}
 
 interface Props {
-  eventId: string;
-  slug: string;
-  title: string;
-  showOnWebsite: boolean;
+  /** The event the page belongs to; null while the event is still being registered (the form then saves the page with the event). */
+  eventId: string | null;
   /** The event as the website words it (dates, times, place). */
   preview: PublicEvent;
   org: string;
   initialHtml: string;
   initialMode: "visual" | "html";
+  /** Inside the Register / Change event form: no heading, address banner or Save buttons; the form saves the page together with the event. */
+  embedded?: boolean;
+  /** Ctrl+S inside the embedded editor (the form saves). */
+  onSaveShortcut?: () => void;
+  /** The standalone screen only. */
+  slug?: string;
+  title?: string;
+  showOnWebsite?: boolean;
   /** When the page was last saved ("" when it never was), worded on the server. */
-  savedLabel: string;
+  savedLabel?: string;
 }
 
-/** The editor for the page of one event: a visual (word-processor) editor, an HTML code editor with a live preview, and a preview of the whole page. */
-export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, initialHtml, initialMode, savedLabel }: Props) {
+/** The editor for the page of one event: a visual (word-processor) editor and an HTML code editor with a live preview. */
+export const PageEditor = forwardRef<PageEditorHandle, Props>(function PageEditor(
+  { eventId, slug = "", title = "", showOnWebsite = false, preview, org, initialHtml, initialMode, savedLabel = "", embedded = false, onSaveShortcut },
+  ref,
+) {
   const visual = useRef<VisualEditorHandle>(null);
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [lastEdit, setLastEdit] = useState<"visual" | "html">(initialMode);
   const [html, setHtml] = useState(initialHtml);
   const [savedHtml, setSavedHtml] = useState(initialHtml);
   const [saved, setSaved] = useState(savedLabel);
-  const [device, setDevice] = useState<Device>("desktop");
   const [templateOpen, setTemplateOpen] = useState(false);
   const [ask, setAsk] = useState<null | { title: string; text: string; yes: string; run: () => void }>(null);
   const [pending, start] = useTransition();
@@ -83,15 +94,26 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
     if (next === "visual") h = visual.current?.setHtml(h) ?? h;
     setHtml(h);
     setMode(next);
-    if (next !== "preview") setLastEdit(next);
   };
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      getValue: () => {
+        const h = current();
+        return { html: h, mode, dirty: sanitizeEventHtml(h).html !== savedHtml, tooLong: h.length > MAX_PAGE_HTML };
+      },
+      markSaved: (h: string) => setSavedHtml(h),
+    }),
+    [current, mode, savedHtml],
+  );
+
   const save = useCallback(() => {
-    if (pending) return;
+    if (pending || !eventId) return;
     const h = current();
     if (h.length > MAX_PAGE_HTML) return void toast.error("This page is too long. Remove some text or smaller pictures.");
     start(async () => {
-      const r = await saveEventPageAction(eventId, mode === "preview" ? lastEdit : mode, h);
+      const r = await saveEventPageAction(eventId, mode, h);
       if (!r.ok) return void toast.error(r.message);
       setSavedHtml(r.data.html);
       setSaved(whenLabel(r.data.updatedAt));
@@ -101,10 +123,11 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
       if (r.data.removed.length) toast.warning(`Saved. ${r.data.removed[0]}`);
       else toast.success(showOnWebsite ? "Page saved. It shows on the website within about a minute." : "Page saved. It will show on the website once Website is switched on for this event.");
     });
-  }, [pending, current, eventId, mode, lastEdit, showOnWebsite]);
+  }, [pending, current, eventId, mode, showOnWebsite]);
 
-  // Ctrl+S saves (inside the visual editor it is handled by the editor itself)
+  // Ctrl+S saves (inside the visual editor it is handled by the editor itself). Embedded: the form saves.
   useEffect(() => {
+    if (embedded) return;
     const onKey = (ev: KeyboardEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
@@ -113,7 +136,7 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save]);
+  }, [save, embedded]);
 
   const applyTemplate = (t: PageTemplate | null) => {
     const h = t ? t.build({ title: preview.title, dateLabel: preview.dateLabel, timeLabel: preview.timeLabel, placeLabel: preview.placeLabel, org }) : "";
@@ -143,6 +166,8 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
 
   return (
     <div>
+      {embedded ? null : (
+      <>
       <PageHeader
         title="Event page"
         description={
@@ -157,7 +182,7 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
                 <ArrowLeft aria-hidden /> Events
               </Link>
             </Button>
-            <Button onClick={save} disabled={pending || tooLong}>
+            <Button type="button" onClick={save} disabled={pending || tooLong}>
               {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />} Save page
             </Button>
           </>
@@ -183,6 +208,8 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
           </span>
         )}
       </div>
+      </>
+      )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="How to edit the page" className="flex flex-wrap gap-2">
@@ -208,7 +235,7 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
         <div className="flex flex-wrap items-center gap-2">
           <Popover open={templateOpen} onOpenChange={setTemplateOpen}>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button type="button" variant="outline" size="sm">
                 <LayoutTemplate aria-hidden /> Start from a template
               </Button>
             </PopoverTrigger>
@@ -225,16 +252,16 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
               </button>
             </PopoverContent>
           </Popover>
-          <Button variant="ghost" size="sm" onClick={revert} disabled={!dirty}>
+          <Button type="button" variant="ghost" size="sm" onClick={revert} disabled={!dirty}>
             <RotateCcw aria-hidden /> Undo changes
           </Button>
         </div>
       </div>
 
       <div id="panel-visual" role="tabpanel" aria-labelledby="tab-visual" hidden={mode !== "visual"}>
-        <VisualEditor ref={visual} initialHtml={initialHtml} onChange={onVisualChange} onSave={save} />
+        <VisualEditor ref={visual} initialHtml={initialHtml} onChange={onVisualChange} onSave={embedded ? (onSaveShortcut ?? (() => {})) : save} />
         <p className="mt-2 text-sm text-muted-foreground">
-          Tip: you can paste straight from Word or another web page; the formatting comes along and anything unsafe is dropped. Ctrl+S saves.
+          Tip: you can paste straight from Word or another web page; the formatting comes along and anything unsafe is dropped.{embedded ? "" : " Ctrl+S saves."}
         </p>
       </div>
 
@@ -274,41 +301,22 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
         </div>
       </div>
 
-      <div id="panel-preview" role="tabpanel" aria-labelledby="tab-preview" hidden={mode !== "preview"}>
-        {mode === "preview" ? (
-          <>
-            <div className="mb-3 flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Show as on</span>
-              {(
-                [
-                  ["desktop", Monitor, "a computer"],
-                  ["tablet", Tablet, "a tablet"],
-                  ["mobile", Smartphone, "a phone"],
-                ] as const
-              ).map(([d, Icon, label]) => (
-                <Button key={d} variant={device === d ? "default" : "outline"} size="sm" aria-pressed={device === d} onClick={() => setDevice(d)}>
-                  <Icon aria-hidden /> {label.replace("a ", "")}
-                </Button>
-              ))}
-            </div>
-            <div className="rounded-2xl border bg-muted/40 p-4 md:p-8">
-              <div className={cn("mx-auto rounded-2xl bg-background p-4 md:p-8", WIDTH[device])}>
-                <EventDetailView event={preview} html={shown} org={org} preview />
-              </div>
-            </div>
-            <p className="mt-2 text-sm text-muted-foreground">This is the page as it stands now, including changes you have not saved yet.</p>
-          </>
-        ) : null}
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {tooLong ? <span className="font-medium text-destructive">This page is too long to save. Remove some text or smaller pictures.</span> : dirty ? <span className="font-medium text-amber-700">You have changes that are not saved.</span> : saved ? `Saved ${saved}.` : "Not saved yet."}
-        </p>
-        <Button onClick={save} disabled={pending || tooLong}>
-          {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />} Save page
-        </Button>
-      </div>
+      {embedded ? (
+        tooLong ? (
+          <p className="mt-3 text-sm font-medium text-destructive" role="alert">
+            This page is too long to save. Remove some text or smaller pictures.
+          </p>
+        ) : null
+      ) : (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {tooLong ? <span className="font-medium text-destructive">This page is too long to save. Remove some text or smaller pictures.</span> : dirty ? <span className="font-medium text-amber-700">You have changes that are not saved.</span> : saved ? `Saved ${saved}.` : "Not saved yet."}
+          </p>
+          <Button type="button" onClick={save} disabled={pending || tooLong}>
+            {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />} Save page
+          </Button>
+        </div>
+      )}
 
       <AlertDialog open={!!ask} onOpenChange={(o) => !o && setAsk(null)}>
         <AlertDialogContent>
@@ -331,4 +339,4 @@ export function PageEditor({ eventId, slug, title, showOnWebsite, preview, org, 
       </AlertDialog>
     </div>
   );
-}
+});

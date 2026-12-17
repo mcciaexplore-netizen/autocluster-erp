@@ -64,3 +64,16 @@ export async function publicEventPage(slug: string): Promise<PublicEventPage | n
   const html = row.p ? sanitizeEventHtml(row.p.html).html : "";
   return { event: toPublicEvent(row.e, todayInIndia()), html: hasPageContent(html) ? html : "", updatedAt: row.p?.updatedAt ?? null, org: row.org ?? "" };
 }
+
+/**
+ * What the Register / Change event form needs for the page editor inside it: the page written so far (none for a new event)
+ * and the organisation's name (the templates use it). Signed-in staff only.
+ */
+export async function getEventPageContent(eventId: string | null): Promise<{ page: { mode: "visual" | "html"; html: string } | null; org: string }> {
+  await connection();
+  await need("events.view");
+  const [org] = await db.select({ name: settings.orgName }).from(settings).where(eq(settings.id, 1));
+  if (!eventId || !/^[0-9a-f-]{36}$/i.test(eventId)) return { page: null, org: org?.name ?? "" };
+  const [p] = await db.select().from(eventPages).where(eq(eventPages.eventId, eventId));
+  return { page: p ? { mode: p.mode === "html" ? "html" : "visual", html: sanitizeEventHtml(p.html).html } : null, org: org?.name ?? "" };
+}
