@@ -35,13 +35,13 @@ export function stepDate(view: TimelineView, date: string, dir: 1 | -1): string 
 
 // ---- The two record tabs -------------------------------------------------------------------------------
 
-/** Hall bookings: every booking. Registration: the bookings that are registered, i.e. money has come in (advance or full) or the event is done. */
+/** Hall bookings: every booking. Registration: the bookings that are registered, i.e. the hall is booked (no approval is needed) or the event is done. */
 export const RECORD_TABS = ["bookings", "registration"] as const;
 export type RecordTab = (typeof RECORD_TABS)[number];
 export const RECORD_TAB_LABEL: Record<RecordTab, string> = { bookings: "Hall bookings", registration: "Registration" };
 export const RECORD_TAB_HELP: Record<RecordTab, string> = {
-  bookings: "Every booking: requests, holds, payments and confirmations.",
-  registration: "Registered bookings: an advance or the full payment is in, or the event is over.",
+  bookings: "Every booking, with its payment status. Bookings need no approval.",
+  registration: "Registered bookings: the hall is booked (an advance or the full payment may be in), or the event is over.",
 };
 export const REGISTERED_STATUSES: BookingStatus[] = ["ADVANCE_PAID", "CONFIRMED", "COMPLETED"];
 export const isRecordTab = (v: string | null | undefined): v is RecordTab => !!v && (RECORD_TABS as readonly string[]).includes(v);

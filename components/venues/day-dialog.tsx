@@ -15,9 +15,11 @@ import { formatDate } from "@/lib/format";
 import { parseRupees } from "@/lib/money-input";
 import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { BOOKING_STATUS } from "@/lib/venues/booking-rules";
 import { addDaysTo, DAY_STATUS, rupeesText, STAFF_STATUSES, type StaffStatus } from "@/lib/venues/rules";
-import type { CalendarCell, CalendarHall, VenueTimeline } from "@/lib/venues-data";
-import { useParamPatch } from "./booking-bits";
+import { freeSlots, slotLabel } from "@/lib/venues/slots";
+import type { CalendarCell, CalendarHall, TimelineBar, VenueTimeline } from "@/lib/venues-data";
+import { StatusBadge, useParamPatch } from "./booking-bits";
 
 /** The controls for one date of one hall: block it, hold it for our own use, give it its own price, or book it. Opened from the calendar. */
 const STATUS_CHOICE: Record<StaffStatus, { label: string; help: string }> = {
@@ -26,7 +28,7 @@ const STATUS_CHOICE: Record<StaffStatus, { label: string; help: string }> = {
   STAFF_HOLD: { label: "Staff hold", help: "Kept for our own event. Shown as unavailable on the website." },
 };
 
-export function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, onClose }: { hall: CalendarHall; date: string; cell: CalendarCell; canEdit: boolean; canBook: boolean; today: string; onBook: () => void; onClose: () => void }) {
+export function DayDialog({ hall, date, cell, slots, canEdit, canBook, today, onBook, onOpenBooking, onClose }: { hall: CalendarHall; date: string; cell: CalendarCell; slots: TimelineBar[]; canEdit: boolean; canBook: boolean; today: string; onBook: () => void; onOpenBooking: (id: string) => void; onClose: () => void }) {
   const router = useRouter();
   const [saving, start] = useTransition();
   const booked = !(STAFF_STATUSES as readonly string[]).includes(cell.status);
@@ -85,6 +87,8 @@ export function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, o
         </DialogHeader>
 
         <PriceLines hall={hall} cell={cell} />
+
+        {slots.length ? <SlotList hall={hall} slots={slots} onOpenBooking={onOpenBooking} /> : null}
 
         {cell.via ? (
           <p className="text-base">This date is taken on the {cell.via}, which shares this floor, so it can&apos;t be booked here. Change it from the {cell.via}.</p>
@@ -146,7 +150,7 @@ export function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, o
           </Button>
           {canBook && cell.status === "OPEN" && !cell.via && date >= today ? (
             <Button variant="outline" onClick={onBook}>
-              <CalendarPlus aria-hidden /> Book this date
+              <CalendarPlus aria-hidden /> {hourly ? "Book a time on this date" : "Book this date"}
             </Button>
           ) : null}
           {editable ? (
@@ -157,6 +161,29 @@ export function DayDialog({ hall, date, cell, canEdit, canBook, today, onBook, o
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** An hourly hall: the bookings that share this date, each with its time, and the time that is still free. */
+function SlotList({ hall, slots, onOpenBooking }: { hall: CalendarHall; slots: TimelineBar[]; onOpenBooking: (id: string) => void }) {
+  const times = slots.filter((b) => b.startTime && b.endTime).map((b) => ({ from: b.startTime!, to: b.endTime! }));
+  const free = freeSlots({ from: hall.openFrom, to: hall.openTo }, times);
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+      <p className="text-base font-medium">Booked on this date</p>
+      <ul className="flex flex-col gap-1.5">
+        {slots.map((b) => (
+          <li key={b.id}>
+            <button type="button" onClick={() => onOpenBooking(b.id)} className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-card p-2 text-left hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title={BOOKING_STATUS[b.status].help}>
+              <span className="font-medium">{b.startTime && b.endTime ? slotLabel(b.startTime, b.endTime) : "Whole day"}</span>
+              <span className="min-w-0 flex-1 truncate">{b.companyName} · {b.bookingNo}</span>
+              <StatusBadge status={b.status} className="text-xs" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground">{free.length ? `Still free: ${free.map((f) => slotLabel(f.from, f.to)).join(", ")}` : "Nothing is free on this date."}</p>
+    </div>
   );
 }
 
@@ -195,6 +222,11 @@ export function useDayDialog(data: VenueTimeline, onOpenBooking: (id: string) =>
       hall={open.hall}
       date={open.date}
       cell={data.cells[`${open.hall.id}|${open.date}`]}
+      slots={open.hall.pricingMode === "hourly" ? (data.bars[open.hall.id] ?? []).filter((b) => b.eventStart <= open.date && b.eventEnd >= open.date) : []}
+      onOpenBooking={(id) => {
+        setOpen(null);
+        onOpenBooking(id);
+      }}
       canEdit={data.canEdit}
       canBook={data.canBook}
       today={data.today}

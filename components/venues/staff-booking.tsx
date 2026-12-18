@@ -6,6 +6,7 @@ import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,12 +15,23 @@ import { checkRangeAction, createStaffBookingAction, loadBookingFormHalls } from
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import type { BookingFormHall } from "@/lib/venue-bookings-data";
-import { addDaysTo, DAY_STATUS, isDate, type DayStatus } from "@/lib/venues/rules";
+import { DAY_STATUS, isDate, type DayStatus } from "@/lib/venues/rules";
+import { freeSlots, fromMin, isSlotHall, lengthText, slotLabel, timeLabel, toMin } from "@/lib/venues/slots";
 import { rupees } from "./booking-bits";
 
 type Check = Awaited<ReturnType<typeof checkRangeAction>> extends infer R ? (R extends { ok: true; check: infer C } ? C : never) : never;
 
-/** A phone or walk-in booking. The dates are held (pencil) until the date picked; payments are recorded on the booking. */
+/** The end of a slot that starts here, when staff haven't chosen one: the hall's shortest duration (or the closing time, if that comes first). */
+const defaultEnd = (h: BookingFormHall, start: string) => {
+  const shortest = Math.min(...h.hourlyTiers.map((t) => t.hours * 60), 120);
+  return fromMin(Math.min(toMin(start) + shortest, toMin(h.openTo)));
+};
+
+/**
+ * A phone or walk-in booking. It is booked straight away: no approval, no hold. An hourly hall is booked for a time slot
+ * (from and to times; other bookings can share the date as long as the times don't overlap). Payments are recorded on the
+ * booking afterwards. If a meal is included, staff are taken to Meal management once the booking is made.
+ */
 export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hallSlug: string | null; date: string | null; onClose: () => void; onBooked: (id: string) => void }) {
   const router = useRouter();
   const today = todayInIndia();
@@ -28,9 +40,10 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
   const [hallId, setHallId] = useState("");
   const [start, setStart] = useState(isDate(date) && date >= today ? date : today);
   const [end, setEnd] = useState(isDate(date) && date >= today ? date : today);
-  const [tier, setTier] = useState<number | null>(null);
   const [startTime, setStartTime] = useState("");
-  const [holdUntil, setHoldUntil] = useState(addDaysTo(today, 2));
+  const [endTime, setEndTime] = useState("");
+  const [meal, setMeal] = useState<"yes" | "no">("no");
+  const [canOpenMeals, setCanOpenMeals] = useState(false);
   const [f, setF] = useState({ companyName: "", gstin: "", contactName: "", phone: "", email: "", eventName: "", layout: "", guests: "", needs: "", notes: "" });
   const [check, setCheck] = useState<Check | null>(null);
   const [saving, startSave] = useTransition();
@@ -40,20 +53,23 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
     loadBookingFormHalls().then((r) => {
       if (!r.ok) return setLoadError(r.message);
       setHalls(r.halls);
+      setCanOpenMeals(r.canOpenMeals);
       const h = r.halls.find((x) => x.slug === hallSlug) ?? r.halls[0];
       if (h) {
         setHallId(h.id);
-        setTier(h.hourlyTiers[0]?.hours ?? null);
         setStartTime(h.openFrom);
+        setEndTime(defaultEnd(h, h.openFrom));
       }
     });
   }, [hallSlug]);
+
+  const slot = !!hall && isSlotHall(hall);
 
   useEffect(() => {
     if (!hall || !isDate(start) || !isDate(end)) return;
     let live = true;
     const t = setTimeout(() => {
-      checkRangeAction(hall.id, start, end, hall.pricingMode === "hourly" ? tier : null).then((r) => {
+      checkRangeAction(hall.id, start, end, null, slot ? startTime || null : null, slot ? endTime || null : null).then((r) => {
         if (live && r.ok) setCheck(r.check);
       });
     }, 250);
@@ -61,9 +77,8 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
       live = false;
       clearTimeout(t);
     };
-  }, [hall, start, end, tier]);
+  }, [hall, slot, start, end, startTime, endTime]);
 
-  const lastHold = check ? addDaysTo(check.blockedStart, -1) : null;
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const save = () => {
@@ -73,9 +88,10 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
         hallId: hall.id,
         eventStart: start,
         eventEnd: end,
-        tierHours: hall.pricingMode === "hourly" ? tier : null,
-        startTime: hall.pricingMode === "hourly" ? startTime : null,
-        holdUntil,
+        tierHours: null,
+        startTime: slot ? startTime : null,
+        endTime: slot ? endTime : null,
+        mealIncluded: meal === "yes",
         customerId: null,
         companyName: f.companyName,
         gstin: f.gstin.trim().toUpperCase(),
@@ -89,8 +105,13 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
         notes: f.notes,
       });
       if (!r.ok) return void toast.error(r.message);
-      toast.success(`Booked ${r.bookingNo}. The dates are held until ${formatDate(holdUntil)}.`);
       router.refresh();
+      if (meal === "yes" && canOpenMeals) {
+        toast.success(`Booked ${r.bookingNo}. A meal is included, so Meal management is opening.`);
+        router.push("/meals");
+        return;
+      }
+      toast.success(meal === "yes" ? `Booked ${r.bookingNo}. A meal is included: ask someone who can open Meals to arrange it.` : `Booked ${r.bookingNo}.`);
       onBooked(r.id);
     });
   };
@@ -100,7 +121,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>New booking</DialogTitle>
-          <DialogDescription>For a phone call or a walk-in. The dates are held as a pencil until the date you pick; record payments on the booking.</DialogDescription>
+          <DialogDescription>For a phone call or a walk-in. It is booked straight away, with no approval; record payments on the booking.</DialogDescription>
         </DialogHeader>
         {loadError ? (
           <p className="text-base">{loadError}</p>
@@ -117,8 +138,10 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                   onValueChange={(v) => {
                     setHallId(v);
                     const h = halls.find((x) => x.id === v);
-                    setTier(h?.hourlyTiers[0]?.hours ?? null);
-                    if (h) setStartTime(h.openFrom);
+                    if (h) {
+                      setStartTime(h.openFrom);
+                      setEndTime(defaultEnd(h, h.openFrom));
+                    }
                   }}
                 >
                   <SelectTrigger {...p} className="w-full">
@@ -135,7 +158,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                 </Select>
               )}
             </Field>
-            <Field label="Event starts" required>
+            <Field label="Event from date" required>
               {(p) => (
                 <Input
                   {...p}
@@ -149,29 +172,34 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                 />
               )}
             </Field>
-            <Field label="Event ends" required>
+            <Field label="Event to date" required>
               {(p) => <Input {...p} type="date" min={start} value={end} onChange={(e) => setEnd(e.target.value)} />}
             </Field>
-            {hall?.pricingMode === "hourly" ? (
+            {slot && hall ? (
               <>
-                <Field label="Duration" required>
+                <Field label="From time" required helper={`Open ${timeLabel(hall.openFrom)} to ${timeLabel(hall.openTo)}`}>
                   {(p) => (
-                    <Select value={tier ? String(tier) : ""} onValueChange={(v) => setTier(Number(v))}>
-                      <SelectTrigger {...p} className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {hall.hourlyTiers.map((t) => (
-                          <SelectItem key={t.hours} value={String(t.hours)}>
-                            {t.hours} hours ({rupees(t.pricePaise)})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input
+                      {...p}
+                      type="time"
+                      step={900}
+                      min={hall.openFrom}
+                      max={hall.openTo}
+                      value={startTime}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setStartTime(v);
+                        // Keep the slot's length when the start moves, as long as it still ends inside the opening hours.
+                        if (v && startTime && endTime && toMin(endTime) > toMin(startTime)) {
+                          const next = toMin(v) + (toMin(endTime) - toMin(startTime));
+                          if (next <= toMin(hall.openTo)) setEndTime(fromMin(next));
+                        }
+                      }}
+                    />
                   )}
                 </Field>
-                <Field label="Starts at" required helper={`Open ${hall.openFrom} to ${hall.openTo}`}>
-                  {(p) => <Input {...p} type="time" step={1800} value={startTime} onChange={(e) => setStartTime(e.target.value)} />}
+                <Field label="To time" required helper={startTime && endTime && toMin(endTime) > toMin(startTime) ? `That is ${lengthText(toMin(endTime) - toMin(startTime))} each day` : "The slot's end"}>
+                  {(p) => <Input {...p} type="time" step={900} min={hall.openFrom} max={hall.openTo} value={endTime} onChange={(e) => setEndTime(e.target.value)} />}
                 </Field>
               </>
             ) : null}
@@ -181,25 +209,27 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                 {check.blockedStart !== start || check.blockedEnd !== end ? <p>The hall is held {formatDate(check.blockedStart)} to {formatDate(check.blockedEnd)}, with a set-up day before and a dismantling day after.</p> : null}
                 {check.conflicts.length ? (
                   <p className="font-medium text-destructive">
-                    Not free: {check.conflicts.map((c) => `${formatDate(c.date)}${c.role === "event" ? "" : ` (${c.role} day)`}, ${DAY_STATUS[c.status as DayStatus]?.label.toLowerCase() ?? c.status}`).join("; ")}.
+                    Not free:{" "}
+                    {check.conflicts
+                      .map((c) => (c.clash ? `${formatDate(c.date)}, ${slotLabel(c.clash.from, c.clash.to)} is already booked` : `${formatDate(c.date)}${c.role === "event" ? "" : ` (${c.role} day)`}, ${DAY_STATUS[c.status as DayStatus]?.label.toLowerCase() ?? c.status}`))
+                      .join("; ")}
+                    .
                   </p>
                 ) : check.problem ? (
                   <p className="font-medium text-destructive">{check.problem}</p>
                 ) : (
-                  <p className="font-medium text-emerald-800 dark:text-emerald-200">These dates are free.</p>
+                  <p className="font-medium text-emerald-800 dark:text-emerald-200">{slot ? "This time is free." : "These dates are free."}</p>
                 )}
+                {slot && hall ? <BookedSlots hall={hall} booked={check.booked} /> : null}
                 {check.quote ? (
                   <p>
+                    {check.times ? `Charged at the ${check.times.tierHours} hour price. ` : ""}
                     {rupees(check.quote.subtotalPaise)} + GST {rupees(check.quote.gstPaise)}
                     {check.quote.securityDepositPaise ? ` + security deposit ${rupees(check.quote.securityDepositPaise)}` : ""} = <strong>{rupees(check.quote.totalPaise)}</strong>
                   </p>
                 ) : null}
               </div>
             ) : null}
-
-            <Field label="Hold the dates until" required helper="The hold ends at midnight of this date. Before the first booked day." className="sm:col-span-2">
-              {(p) => <Input {...p} type="date" min={today} max={lastHold ?? undefined} value={holdUntil} onChange={(e) => setHoldUntil(e.target.value)} />}
-            </Field>
 
             <Field label="Company or organiser" required>
               {(p) => <Input {...p} value={f.companyName} onChange={set("companyName")} maxLength={200} />}
@@ -239,6 +269,23 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
             <Field label="Guests" optional>
               {(p) => <Input {...p} inputMode="numeric" value={f.guests} onChange={set("guests")} maxLength={6} />}
             </Field>
+            <fieldset className="flex flex-col gap-2 sm:col-span-2">
+              <legend className="mb-1 text-sm font-medium">Meal</legend>
+              <div className="flex flex-wrap gap-3">
+                {(
+                  [
+                    ["yes", "Meal included"],
+                    ["no", "Meal not included"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 ${meal === k ? "border-primary bg-secondary" : "bg-card"}`}>
+                    <Checkbox checked={meal === k} onCheckedChange={() => setMeal(k)} aria-label={label} />
+                    <span className="text-base font-medium">{label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-sm text-muted-foreground">{meal === "yes" ? (canOpenMeals ? "After you book, you are taken to Meal management to arrange the meal." : "You can't open Meal management. Ask someone who can to arrange the meal.") : "No meal is arranged with this booking."}</p>
+            </fieldset>
             <Field label="What they need" optional helper="e.g. Projector, tea twice" className="sm:col-span-2">
               {(p) => <Textarea {...p} rows={2} value={f.needs} onChange={set("needs")} maxLength={1000} />}
             </Field>
@@ -252,10 +299,35 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
             Cancel
           </Button>
           <Button onClick={save} disabled={saving || !hall || !!check?.conflicts.length || !!check?.problem}>
-            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null} Book and hold
+            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null} Book
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** An hourly hall: the slots already booked on the chosen dates, and what is still free, so staff can pick a time that fits. */
+function BookedSlots({ hall, booked }: { hall: BookingFormHall; booked: Check["booked"] }) {
+  if (!booked.length) return null;
+  const dates = [...new Set(booked.map((b) => b.date))].sort();
+  const shown = dates.slice(0, 4);
+  return (
+    <div className="mt-2 rounded-lg border bg-card p-2.5">
+      <p className="font-medium">Already booked in this hall</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {shown.map((d) => {
+          const mine = booked.filter((b) => b.date === d);
+          const free = freeSlots({ from: hall.openFrom, to: hall.openTo }, mine);
+          return (
+            <li key={d}>
+              <span className="font-medium">{formatDate(d)}:</span> {mine.map((b) => `${slotLabel(b.from, b.to)} (${b.companyName})`).join(", ")}
+              <span className="block text-muted-foreground">{free.length ? `Free: ${free.map((f) => slotLabel(f.from, f.to)).join(", ")}` : "Nothing free this day"}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {dates.length > shown.length ? <p className="mt-1 text-muted-foreground">and {dates.length - shown.length} more date{dates.length - shown.length === 1 ? "" : "s"} with bookings</p> : null}
+    </div>
   );
 }

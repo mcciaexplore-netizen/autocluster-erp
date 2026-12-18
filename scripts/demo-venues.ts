@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import type { DB, Tx } from "../db/client";
 import { settings, venueBookings, venueDays, venueHalls, venuePayments } from "../db/schema";
-import { approveBooking, cancelBooking, completeBooking, createStaffBooking, createWebsiteBooking, declineBooking } from "../db/venue-booking-writer";
+import { cancelBooking, completeBooking, createStaffBooking, createWebsiteBooking } from "../db/venue-booking-writer";
 import { confirmOnlinePayment, recordOfflinePayment } from "../db/venue-payment-writer";
 import { venueEvery15Minutes } from "../lib/venues/jobs";
 import { todayInIndia } from "../lib/tickets";
@@ -37,9 +37,9 @@ export async function loadVenueDemo(db: DB | Tx, company: DemoCompany, today = t
 /**
  * Venue bookings in every status, made through the real booking and payment code (so the history,
  * emails and calendar match what staff will see): website pencils, a deposit, full payments (one
- * taking over another visitor's pencil), approval-mode requests (requested, approved, advance paid,
- * declined), staff bookings, a cancellation with a refund, an expired hold and a completed event.
- * Online payments are recorded as the webhook would; no money moves.
+ * taking over another visitor's pencil), bookings made without approval (website and staff; some with a part
+ * payment), two time slots sharing a day in one hall, a cancellation with a refund, an expired hold and a completed
+ * event. Online payments are recorded as the webhook would; no money moves.
  */
 export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()) {
   const db = dbx as DB;
@@ -86,8 +86,8 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
     const [p] = await db.update(venuePayments).set({ razorpayOrderId: order }).where(eq(venuePayments.id, paymentId)).returning();
     await confirmOnlinePayment(db, { orderId: order, paymentId: `pay_demo_${String(orderNo).padStart(3, "0")}`, amountPaise: p.amountPaise, currency: "INR" }, when);
   };
-  const staff = (hall: string, start: string, end: string, holdUntil: string, who: Who, event: string, extra: { tierHours?: number; startTime?: string } = {}, when = now) =>
-    createStaffBooking(db, { hallId: halls.get(hall)!, eventStart: start, eventEnd: end, tierHours: extra.tierHours ?? null, startTime: extra.startTime ?? null, holdUntil, customerId: null, companyName: who.company, gstin: who.gstin ?? "", contactName: who.contact, email: who.email, phone: who.phone, eventName: event, layout: "", guests: null, needs: "", notes: "Called the venue desk" }, STAFF, when);
+  const staff = (hall: string, start: string, end: string, who: Who, event: string, extra: { tierHours?: number; startTime?: string; endTime?: string; meal?: boolean } = {}, when = now) =>
+    createStaffBooking(db, { hallId: halls.get(hall)!, eventStart: start, eventEnd: end, tierHours: extra.tierHours ?? null, startTime: extra.startTime ?? null, endTime: extra.endTime ?? null, mealIncluded: extra.meal ?? false, customerId: null, companyName: who.company, gstin: who.gstin ?? "", contactName: who.contact, email: who.email, phone: who.phone, eventName: event, layout: "", guests: null, needs: "", notes: "Called the venue desk" }, STAFF, when);
 
   // Completed: an auditorium seminar three weeks ago, paid in full online.
   const past = d(-21);
@@ -112,25 +112,25 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   const aud = await web("auditorium", d(14), d(14), "full", SAHYADRI, "Quality circle convention", { tierHours: 4, startTime: "10:00", guests: 120, layout: "Theatre" });
   await payOnline(aud.payment!.paymentId, at(today, "09:40"));
 
-  // Staff bookings: a phone booking still on hold, and one cancelled after an advance (refund to pay back).
-  await staff("auditorium", d(7), d(7), d(3), EVCLUB, "Members' evening", { tierHours: 4, startTime: "14:00" });
-  const cancelMe = await staff("training-seminar-hall", d(33), d(33), d(6), TOOLING, "Operator training", { tierHours: 8, startTime: "09:00" });
+  // Staff bookings: booked straight away (no approval). One includes a meal; one is cancelled after an advance (refund to pay back).
+  await staff("auditorium", d(7), d(7), EVCLUB, "Members' evening", { startTime: "14:00", endTime: "16:30", meal: true });
+  const cancelMe = await staff("training-seminar-hall", d(33), d(33), TOOLING, "Operator training", { tierHours: 8, startTime: "09:00" });
   await recordOfflinePayment(db, cancelMe.id, { amountPaise: 500000, method: "UPI", reference: "UPI 4029 1183 7712", paidOn: today, note: "Advance" }, ACCOUNTS, now);
   await cancelBooking(db, cancelMe.id, { reason: "Training moved to their own premises", refundPaise: null }, STAFF, now);
-  await staff("meeting-room-1", d(2), d(2), d(1), DECCAN, "Board meeting", { tierHours: 4, startTime: "10:00" });
+  // Time slots: Meeting Room 1 takes two bookings on the same day, as long as their times don't overlap (10:00 to 12:00 and 2:30 to 3:30 pm).
+  await staff("meeting-room-1", d(2), d(2), DECCAN, "Board meeting", { startTime: "10:00", endTime: "12:00" });
+  await staff("meeting-room-1", d(2), d(2), SAHYADRI, "Vendor review", { startTime: "14:30", endTime: "15:30" });
 
-  // Approval mode (the setting is switched on just for these, then back): requested, approved, advance paid, declined.
+  // No approval: when payment comes after the booking (the setting is switched on just for these, then back), a website
+  // booking is booked straight away; its balance is paid afterwards.
   const [s0] = await db.select({ mode: settings.venuePaymentMode }).from(settings).where(eq(settings.id, 1));
   await db.update(settings).set({ venuePaymentMode: "AFTER_APPROVAL" }).where(eq(settings.id, 1));
   await web("training-seminar-hall", d(18), d(18), "full", INST, "Faculty development programme", { tierHours: 8, startTime: "09:00", guests: 40 });
-  const appr = await web("auditorium", d(21), d(21), "full", EXPO, "Exhibitor briefing", { tierHours: 4, startTime: "15:00", guests: 90 });
-  await approveBooking(db, appr.booking.id, ADMIN, now);
   const adv = await web("training-seminar-hall", d(28), d(28), "full", SAHYADRI, "Supplier quality workshop", { tierHours: 8, startTime: "09:00", guests: 35 });
-  await approveBooking(db, adv.booking.id, ADMIN, now);
   const [advB] = await db.select({ total: venueBookings.totalPaise }).from(venueBookings).where(eq(venueBookings.id, adv.booking.id));
   await recordOfflinePayment(db, adv.booking.id, { amountPaise: Math.ceil(advB.total / 2 / 100) * 100, method: "BANK", reference: "NEFT UTIB0000412 88123", paidOn: today, note: "" }, ACCOUNTS, now);
-  const dec = await web("exhibition-centre", d(50), d(51), "full", EVCLUB, "EV test drive weekend");
-  await declineBooking(db, dec.booking.id, "Those dates are kept for our annual expo set-up.", ADMIN, now);
+  const dropped = await web("exhibition-centre", d(50), d(51), "full", EVCLUB, "EV test drive weekend");
+  await cancelBooking(db, dropped.booking.id, { reason: "Those dates are kept for our annual expo set-up.", refundPaise: null }, ADMIN, now);
   await db.update(settings).set({ venuePaymentMode: s0.mode }).where(eq(settings.id, 1));
 
   // The 15-minute job: the five-day-old pencil lapses (and nothing else is due yet).

@@ -45,11 +45,11 @@ export async function publicBookingRules(db: DB) {
 }
 
 /** Before booking: free or not (per date), and the price. */
-export async function publicRangeCheck(db: DB, slug: string, start: string | null, end: string | null, tierHours: number | null, now: Date) {
+export async function publicRangeCheck(db: DB, slug: string, start: string | null, end: string | null, tierHours: number | null, now: Date, times: { startTime?: string | null; endTime?: string | null } = {}) {
   const [hall] = await db.select().from(venueHalls).where(and(eq(venueHalls.slug, slug), eq(venueHalls.isActive, true), eq(venueHalls.showOnWebsite, true)));
   if (!hall) return { ok: false as const, status: 404, error: "That hall isn't available for booking." };
   if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { ok: false as const, status: 400, error: "Give the dates as start=YYYY-MM-DD and end=YYYY-MM-DD." };
-  const r = await checkRange(db, hall, { eventStart: start, eventEnd: end, tierHours }, now);
+  const r = await checkRange(db, hall, { eventStart: start, eventEnd: end, tierHours, startTime: times.startTime ?? null, endTime: times.endTime ?? null }, now);
   // Pencilled dates can only be taken by paying in full online: with online payments off they're simply taken.
   const [s] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
   if (!s.online) r.conflicts = r.conflicts.map((c) => ({ ...c, pencilled: false }));
@@ -62,7 +62,7 @@ export async function publicRangeCheck(db: DB, slug: string, start: string | nul
     /** available: book any way; pencilled: only by paying in full (someone holds it unpaid); unavailable: pick other dates. */
     state: blocking.length ? "unavailable" : r.conflicts.length ? "pencilled" : "available",
     pencilAllowed: hall.pencilAllowed,
-    dates: r.conflicts.map((c) => ({ date: c.date, role: c.role, state: c.pencilled ? "pencilled" : "unavailable" })),
+    dates: r.conflicts.map((c) => ({ date: c.date, role: c.role, state: c.pencilled ? "pencilled" : "unavailable", ...(c.clash ? { from: c.clash.from, to: c.clash.to } : {}) })),
     problem: r.problem,
     quote: r.quote ? { lines: r.quote.lines, subtotalPaise: r.quote.subtotalPaise, gstPct: r.quote.gstPct, gstPaise: r.quote.gstPaise, securityDepositPaise: r.quote.securityDepositPaise, totalPaise: r.quote.totalPaise } : null,
   };
@@ -130,7 +130,16 @@ export async function publicBooking(db: DB, code: string) {
     code: b.code,
     status,
     statusLabel: BOOKING_STATUS[status].label,
-    statusHelp: offline && status === "APPROVED" ? "Approved. Please pay by bank transfer, UPI or cheque to confirm it; the bank details are below and in your approval email." : offline && status === "REQUESTED" ? "Waiting for approval. We hold your dates while we check your request." : BOOKING_STATUS[status].help,
+    statusHelp:
+      offline && status === "APPROVED"
+        ? "Approved. Please pay by bank transfer, UPI or cheque to confirm it; the bank details are below and in your approval email."
+        : offline && status === "REQUESTED"
+          ? "Waiting for approval. We hold your dates while we check your request."
+          : status === "CONFIRMED"
+            ? due > 0
+              ? "Your booking is confirmed. The balance is still to be paid."
+              : "Your booking is confirmed and paid in full."
+            : BOOKING_STATUS[status].help,
     hall: { slug: hall.slug, name: hall.name },
     eventStart: b.eventStart,
     eventEnd: b.eventEnd,
