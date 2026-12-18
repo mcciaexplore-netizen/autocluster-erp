@@ -16,22 +16,23 @@ Last checked: 18 December 2026. Update this file whenever any of it changes.
 
 ## Which modules may be on, on AWS
 
-**Rule (Pratik, 18 December 2026): on AWS only the modules Pratik has approved for ACDRI may be on. Everything else stays on Vercel only.**
+**Rule (Pratik, 18 December 2026): going live on AWS means copying, never moving.** `main` is the same code in both places.
+- **The Vercel demo keeps every module switched on**, for testing and changes. Nothing is removed or switched off on the demo because it went to AWS.
+- **AWS switches on only the modules Pratik has approved for ACDRI.** Everything else is off there (still in the code, just switched off).
 
 Approved today, the "AutoCluster go-live" set (`AUTOCLUSTER_GO_LIVE_ON` in `lib/modules.ts`):
 
-| On, on AWS | Off, on AWS (Vercel only) |
+| On, on AWS | Off, on AWS (on the Vercel demo only) |
 |---|---|
 | Venues (hall and event booking), CRM (website enquiries), Job openings (careers), Meals (the meal app link), Payment Desk, Approvals, HR | Customers, Quotations, Orders & Billing, Planning, Inventory, Rate Card, Audio Translation |
 
 The switches are in Settings → Modules on the real ERP (stored in `settings.disabled_modules`, the list of modules that are off).
 
 For every AWS install:
-1. **New modules arrive switched off on live, and only Pratik switches them on.** A pull request that adds a module says so in its description, and the install switches it off on AWS (Settings → Modules) before anyone can use it.
+1. **New modules arrive switched off on live, and only Pratik switches them on.** A pull request that adds a module says so in its description. On AWS it is off by itself (see 3 below); on the Vercel demo it is on straight after the merge.
 2. **Before each install, show Pratik which modules are on now and which will be on after the install, and wait for Pratik's OK.** "On now" is read from the live database (read only); "after" is the same list plus any module the new version adds, which must be off.
 3. A module that is off is refused everywhere, not just hidden from the menu: its pages, actions and downloads (its permissions are dropped for everyone: `lib/auth/access.ts`) and its website endpoints (`lib/public-api/server.ts`).
-   Not yet covered (only matters if an on module is switched off; being fixed in its own pull request): the scheduled jobs (`/api/cron/*`: venue holds and reminders, website-enquiry reminders, upload clean-ups), the Payment Desk links sent by email (`/pd/*`, `/api/pd-token/*`), the Razorpay webhook and the website upload endpoint still run whatever the switches say.
-   Also not yet covered: the database stores the modules that are *off*, so a brand-new module is on by default until someone switches it off. The same pull request makes a module the live database has never seen count as off on AWS until Pratik switches it on.
+   Since the module-switch fix (pull request "Switched-off modules are blocked everywhere"), the same goes for the scheduled jobs (`/api/cron/*`), the Payment Desk links sent by email (`/pd/*`, `/api/pd-token/*`), the Razorpay webhook (Venues) and the website upload endpoint (CRM and Job openings). On AWS (`APP_ENV=live`) a module the database has never been asked about (not in `settings.known_modules`) counts as off, so a new module arrives switched off by itself; switching it on in Settings → Modules records it. That fix must be installed on AWS before any version that adds a module.
 
 ## Branches
 
