@@ -1,7 +1,7 @@
 /**
  * Venue booking emails to the visitor: editable in Settings > Venues. On by default (decision of
- * 2 Dec 2026): booking received, payment received, booking confirmed (sent when a booking is made: no approval),
- * hold expiring, hold expired,
+ * 2 Dec 2026): booking received (a booking paid later, a staff booking or a request: waiting for approval),
+ * payment received, booking confirmed, hold expiring, hold expired,
  * cancelled / refunded (and released, a refund too). The others are available but off.
  * "Send payment link" on a booking always sends the payment-link email, whatever its switch.
  * With online payments off (Settings > Website), approving sends "approved_offline" instead: the
@@ -54,7 +54,7 @@ export const VENUE_EMAIL_DEFAULTS: Record<VenueEmailKind, VenueEmailTemplate & {
   },
   confirmed: {
     label: "Booking confirmed",
-    when: "A booking is made (no approval is needed)",
+    when: "The booking is paid in full",
     on: true,
     subject: "Booking confirmed: {booking_no}",
     body: "Dear {contact_name},\n\nYour booking of {hall} for {when} ({event}) is confirmed.\n\nTotal: {total}\nPaid so far: {paid}\nBalance: {amount_due}\n\n{pay_line}\n\nSee your booking and download the confirmation: {manage_link}" + SIGN,

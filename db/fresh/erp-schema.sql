@@ -1135,6 +1135,7 @@ CREATE TABLE "venue_bookings" (
 	"tier_hours" integer,
 	"start_time" text,
 	"end_time" text,
+	"meal_included" boolean DEFAULT false NOT NULL,
 	"event_name" text NOT NULL,
 	"event_description" text,
 	"expo_type" text,

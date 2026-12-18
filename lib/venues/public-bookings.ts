@@ -133,8 +133,10 @@ export async function publicBooking(db: DB, code: string) {
     statusHelp:
       offline && status === "APPROVED"
         ? "Approved. Please pay by bank transfer, UPI or cheque to confirm it; the bank details are below and in your approval email."
-        : offline && status === "REQUESTED"
-          ? "Waiting for approval. We hold your dates while we check your request."
+        : status === "REQUESTED"
+          ? b.pencilExpiresAt
+            ? "Waiting for approval. We hold your dates while we check your request."
+            : "Waiting for approval."
           : status === "CONFIRMED"
             ? due > 0
               ? "Your booking is confirmed. The balance is still to be paid."

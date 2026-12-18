@@ -66,13 +66,13 @@ export async function checkRangeAction(hallId: string, eventStart: string, event
   return { ok: true, check: await checkRange(db, hall, { eventStart, eventEnd, tierHours, startTime, endTime }, new Date()) };
 }
 
-/** A phone or walk-in booking, booked straight away: no approval, no hold (venues.bookings). */
+/** A phone or walk-in booking: a request held until an Admin approves it (venues.bookings). */
 export async function createStaffBookingAction(input: StaffBookingInput): Promise<Result<{ id: string; bookingNo: string }>> {
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   try {
     const b = await createStaffBooking(db, input, actor(g.me), new Date());
-    await log("created", b.id, `Booked ${b.bookingNo} for ${b.companyName}: ${b.eventName}, ${formatDate(b.eventStart)}${b.eventEnd !== b.eventStart ? ` to ${formatDate(b.eventEnd)}` : ""}${b.startTime && b.endTime ? `, ${slotLabel(b.startTime, b.endTime)}` : ""}${b.mealIncluded ? "; meal included" : ""}`);
+    await log("created", b.id, `Requested ${b.bookingNo} (waiting for approval) for ${b.companyName}: ${b.eventName}, ${formatDate(b.eventStart)}${b.eventEnd !== b.eventStart ? ` to ${formatDate(b.eventEnd)}` : ""}${b.startTime && b.endTime ? `, ${slotLabel(b.startTime, b.endTime)}` : ""}${b.mealIncluded ? "; meal included" : ""}; held until ${formatDate(b.pencilExpiresAt!)}`);
     refresh();
     return { ok: true, id: b.id, bookingNo: b.bookingNo };
   } catch (e) {

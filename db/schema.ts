@@ -1653,8 +1653,8 @@ export type VenuePriceLine = { date: string; label: string; paise: number };
 
 /**
  * A hall booking. Statuses (lib/venues/booking-rules.ts): PAYING (in online checkout, dates held a
- * few minutes), PENCIL, REQUESTED and APPROVED (the older approval flow), ADVANCE_PAID, CONFIRMED (shown as "Booked":
- * a booking needs no approval, payments are recorded on it), COMPLETED, DECLINED, CANCELLED, EXPIRED, RELEASED
+ * few minutes), PENCIL, REQUESTED (waiting for an Admin's approval: pay-later, staff and approval-mode bookings),
+ * APPROVED (awaiting payment), ADVANCE_PAID, CONFIRMED (shown as "Booked"), COMPLETED, DECLINED, CANCELLED, EXPIRED, RELEASED
  * (taken over by a full payment), FAILED. An hourly hall's booking holds its time slot, not the whole date (no venue_days row).
  */
 export const venueBookings = pgTable(
@@ -1671,7 +1671,7 @@ export const venueBookings = pgTable(
       .references(() => venueHalls.id),
     /** WEBSITE or STAFF (phone, walk-in). */
     source: text("source").notNull(),
-    /** LATER (pay later), PART (deposit now), FULL, DIRECT (website, online payments off: booked straight away), REQUEST (older bookings that waited for approval), STAFF. */
+    /** LATER (pay later: a request), PART (deposit now), FULL, REQUEST (approval mode or online payments off), STAFF. */
     paymentChoice: text("payment_choice").notNull(),
     status: text("status").notNull(),
     eventStart: date("event_start").notNull(),

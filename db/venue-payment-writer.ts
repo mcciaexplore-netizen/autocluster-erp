@@ -19,7 +19,7 @@ import { UserFacingError } from "./quote-writer";
 import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { addEvent, freeDays, markDays, planRefunds, SYSTEM, type Actor, type Booking } from "./venue-booking-writer";
 import { formatDate } from "@/lib/format";
-import { balanceDueAt, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
+import { balanceDueAt, canBeTakenOver, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
 import { notifyBooking } from "@/lib/venues/notify";
 import { isSlotHall } from "@/lib/venues/slots";
 import { gateway } from "@/lib/venues/razorpay";
@@ -139,8 +139,9 @@ class DatesGone extends Error {}
 
 /**
  * A full payment's dates: its own held dates, free dates, and dates another visitor only pencilled
- * (that pencil is released and refunded). Anything else (blocked, a staff hold, booked, a request or
- * someone paying right now) means the dates are gone. All or nothing (a savepoint).
+ * (that pencil, or a pay-later request still waiting for approval, is released and refunded). Anything else
+ * (blocked, a staff hold, booked, a staff or approval-mode request, or someone paying right now) means the dates
+ * are gone. All or nothing (a savepoint).
  */
 async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; id: string }[]): Promise<boolean> {
   await lockHallGroup(tx, b.hallId);
@@ -156,7 +157,7 @@ async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; 
       const rows = await sp.select().from(venueDays).where(and(eq(venueDays.hallId, b.hallId), inArray(venueDays.date, dates))).for("update");
       const owners = [...new Set(rows.filter((r) => r.bookingId && r.bookingId !== b.id).map((r) => r.bookingId!))];
       const others = owners.length ? await sp.select().from(venueBookings).where(inArray(venueBookings.id, owners)).for("update") : [];
-      const pencil = new Set(others.filter((o) => o.status === "PENCIL").map((o) => o.id));
+      const pencil = new Set(others.filter(canBeTakenOver).map((o) => o.id));
       for (const r of rows) {
         if (r.bookingId === b.id || r.status === "OPEN") continue;
         if (r.status === "PENCILLED" && r.bookingId && pencil.has(r.bookingId)) continue;

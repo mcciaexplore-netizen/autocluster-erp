@@ -32,6 +32,11 @@ export const BOOKING_SHOWS = { "ending-today": "Holds and payment windows ending
 
 export const ACTIVE: BookingStatus[] = ["PAYING", "PENCIL", "REQUESTED", "APPROVED", "ADVANCE_PAID", "CONFIRMED"];
 export const isActive = (s: string) => (ACTIVE as string[]).includes(s);
+/**
+ * An unpaid hold that another visitor can take over by paying in full online: a pencil, or a pay-later (pencil)
+ * request still waiting for approval. A staff request, or anything approved or paid, can't be taken over.
+ */
+export const canBeTakenOver = (b: { status: string; paymentChoice: string }) => b.status === "PENCIL" || (b.status === "REQUESTED" && b.paymentChoice === "LATER");
 /** Bookings a visitor still owes money on. */
 export const AWAITING_PAYMENT: BookingStatus[] = ["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"];
 
@@ -187,7 +192,7 @@ export const websiteBookingSchema = z.object({
 });
 export type WebsiteBookingInput = z.infer<typeof websiteBookingSchema>;
 
-/** A phone or walk-in booking made by staff: booked straight away, no approval and no hold. */
+/** A phone or walk-in booking made by staff: a request held for the request hold days until an Admin approves it. */
 export const staffBookingSchema = z.object({
   hallId: z.string().uuid(),
   eventStart: z.string().refine(isDate, "Choose the event's from date."),

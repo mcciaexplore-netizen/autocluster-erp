@@ -28,9 +28,9 @@ const defaultEnd = (h: BookingFormHall, start: string) => {
 };
 
 /**
- * A phone or walk-in booking. It is booked straight away: no approval, no hold. An hourly hall is booked for a time slot
+ * A phone or walk-in booking. It is a request: its dates (or time slot) are held while an Admin approves it. An hourly hall is booked for a time slot
  * (from and to times; other bookings can share the date as long as the times don't overlap). Payments are recorded on the
- * booking afterwards. If a meal is included, staff are taken to Meal management once the booking is made.
+ * booking once it is approved. If a meal is included, staff are taken to Meal management once the booking is made.
  */
 export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hallSlug: string | null; date: string | null; onClose: () => void; onBooked: (id: string) => void }) {
   const router = useRouter();
@@ -107,11 +107,11 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
       if (!r.ok) return void toast.error(r.message);
       router.refresh();
       if (meal === "yes" && canOpenMeals) {
-        toast.success(`Booked ${r.bookingNo}. A meal is included, so Meal management is opening.`);
+        toast.success(`Requested ${r.bookingNo}: waiting for approval. A meal is included, so Meal management is opening.`);
         router.push("/meals");
         return;
       }
-      toast.success(meal === "yes" ? `Booked ${r.bookingNo}. A meal is included: ask someone who can open Meals to arrange it.` : `Booked ${r.bookingNo}.`);
+      toast.success(meal === "yes" ? `Requested ${r.bookingNo}: waiting for approval. A meal is included: ask someone who can open Meals to arrange it.` : `Requested ${r.bookingNo}: waiting for approval.`);
       onBooked(r.id);
     });
   };
@@ -121,7 +121,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>New booking</DialogTitle>
-          <DialogDescription>For a phone call or a walk-in. It is booked straight away, with no approval; record payments on the booking.</DialogDescription>
+          <DialogDescription>For a phone call or a walk-in. The dates are held and the booking waits for approval by an Admin; record payments on it once it is approved.</DialogDescription>
         </DialogHeader>
         {loadError ? (
           <p className="text-base">{loadError}</p>
