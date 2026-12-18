@@ -858,6 +858,7 @@ CREATE TABLE "settings" (
 	"logo_url" text,
 	"show_org_name" boolean DEFAULT true NOT NULL,
 	"disabled_modules" text[] DEFAULT '{}'::text[] NOT NULL,
+	"known_modules" text[] DEFAULT '{}'::text[] NOT NULL,
 	"meals_admin_url" text,
 	"meals_scanner_url" text,
 	"member_discount_pct" numeric(5, 2) DEFAULT '10' NOT NULL,

@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import type { DB, Tx } from "@/db/client";
 import { appUsers, rolePermissions, roles, settings, userDepartments, userRoles } from "@/db/schema";
 import { approvalsEnabled } from "@/lib/approvals/flags";
-import { withoutOffModules } from "@/lib/modules";
+import { effectiveOff, isLiveCopy, withoutOffModules } from "@/lib/modules";
 import { buildGrants, type Grants } from "./can";
 import { isDemoMode } from "./demo-mode";
 
@@ -41,7 +41,7 @@ async function accessFor(conn: DB | Tx, u: typeof appUsers.$inferSelect): Promis
     conn.select({ code: userDepartments.deptCode }).from(userDepartments).where(eq(userDepartments.userId, u.id)),
     conn.select({ id: roles.id, name: roles.name, scope: roles.scopeOwnDepartments }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(eq(userRoles.userId, u.id)).orderBy(roles.sortOrder),
     conn.select({ roleId: rolePermissions.roleId, permission: rolePermissions.permission }).from(rolePermissions).innerJoin(userRoles, eq(userRoles.roleId, rolePermissions.roleId)).where(eq(userRoles.userId, u.id)),
-    conn.select({ off: settings.disabledModules }).from(settings).where(eq(settings.id, 1)),
+    conn.select({ off: settings.disabledModules, known: settings.knownModules }).from(settings).where(eq(settings.id, 1)),
   ]);
   const departments = depts.map((d) => d.code);
   const grants = buildGrants(
@@ -49,6 +49,6 @@ async function accessFor(conn: DB | Tx, u: typeof appUsers.$inferSelect): Promis
     { allDepartments: u.allDepartments, departments },
   );
   // Settings > Modules: a module switched off takes its permissions with it (hidden, not deleted), for everyone, until it is back on.
-  const off = [...(switches[0]?.off ?? []), ...(approvalsEnabled() ? [] : ["approvals"])];
+  const off = [...effectiveOff(switches[0], isLiveCopy()), ...(approvalsEnabled() ? [] : ["approvals"])];
   return { user: u, departments, roles: rs.map((r) => ({ id: r.id, name: r.name })), grants: withoutOffModules(grants, off) };
 }

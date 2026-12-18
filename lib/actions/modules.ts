@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
-import { isModuleKey, MODULES, offFor, type ModuleKey } from "@/lib/modules";
+import { effectiveOff, isLiveCopy, isModuleKey, MODULE_KEYS, MODULES, offFor, type ModuleKey } from "@/lib/modules";
 
 export async function saveModulesAction(on: string[]): Promise<{ ok: true } | { ok: false; message: string }> {
   const g = await allow("settings.edit");
@@ -15,9 +15,10 @@ export async function saveModulesAction(on: string[]): Promise<{ ok: true } | { 
   if (!Array.isArray(on) || on.some((k) => typeof k !== "string" || !isModuleKey(k))) return { ok: false, message: "Please choose from the list of modules." };
   const off = offFor(on as ModuleKey[]);
   try {
-    const [before] = await db.select({ off: settings.disabledModules }).from(settings).where(eq(settings.id, 1));
-    await db.update(settings).set({ disabledModules: off }).where(eq(settings.id, 1));
-    const was = new Set(before?.off ?? []);
+    const [before] = await db.select({ off: settings.disabledModules, known: settings.knownModules }).from(settings).where(eq(settings.id, 1));
+    // Saving records every module as known: from now on each is on or off exactly as chosen here.
+    await db.update(settings).set({ disabledModules: off, knownModules: [...MODULE_KEYS] }).where(eq(settings.id, 1));
+    const was = new Set<string>(effectiveOff(before, isLiveCopy()));
     const name = (k: string) => MODULES.find((m) => m.key === k)?.label ?? k;
     const turnedOff = off.filter((k) => !was.has(k)).map(name);
     const turnedOn = [...was].filter((k) => !off.includes(k as ModuleKey)).map(name);

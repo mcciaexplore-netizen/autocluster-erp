@@ -7,11 +7,13 @@ import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
 import { sendWebsiteNudges } from "@/lib/crm/website-notify";
 import { venueEvery15Minutes } from "@/lib/venues/jobs";
+import { moduleOn } from "@/lib/module-switches";
 
 export async function GET(request: Request) {
   if (!isVercelCron(request)) return Response.json({ error: "Not allowed." }, { status: 401 });
   const now = new Date();
-  const nudges = await sendWebsiteNudges(db, now);
-  const venues = await venueEvery15Minutes(db, now);
+  // Settings > Modules: a job of a switched-off module doesn't run.
+  const nudges = (await moduleOn("crm")) ? await sendWebsiteNudges(db, now) : { reminded: 0 };
+  const venues = (await moduleOn("venues")) ? await venueEvery15Minutes(db, now) : "skipped: Venues is switched off";
   return Response.json({ ok: true, websiteReminders: nudges.reminded, venues }, { headers: { "Cache-Control": "no-store" } });
 }

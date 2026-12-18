@@ -13,7 +13,7 @@ import type { ZodType } from "zod";
 import { and, eq, isNull } from "drizzle-orm";
 import { db as defaultDb, type DB } from "@/db";
 import { apiRequests, settings } from "@/db/schema";
-import { moduleOfPublicPath } from "@/lib/modules";
+import { effectiveOff, isLiveCopy, modulesOfPublicPath } from "@/lib/modules";
 import { UserFacingError } from "@/db/quote-writer";
 import { countHit, PER_KEY, PER_VISITOR, secondsLeft, type LimitKind } from "./limits";
 import { HEADER, MAX_SKEW_SECONDS, signatureMatches } from "./signing";
@@ -105,10 +105,11 @@ export async function handlePublicRequest<T>(
   if (!signature || !signatureMatches(key.secret, signed, signature)) return refused;
 
   // Settings > Modules: a call for a module that is switched off (Venues, CRM, Job openings) answers as if it didn't exist.
-  const mod = moduleOfPublicPath(url.pathname.replace(/^\/api\/public\/v1/, ""));
-  if (mod) {
-    const [sw] = await db.select({ off: settings.disabledModules }).from(settings).where(eq(settings.id, 1));
-    if ((sw?.off ?? []).includes(mod)) return respond(fail(404, "This isn't available."));
+  const mods = modulesOfPublicPath(url.pathname.replace(/^\/api\/public\/v1/, ""));
+  if (mods.length) {
+    const [sw] = await db.select({ off: settings.disabledModules, known: settings.knownModules }).from(settings).where(eq(settings.id, 1));
+    const off = effectiveOff(sw, isLiveCopy());
+    if (mods.every((m) => off.includes(m))) return respond(fail(404, "This isn't available."));
   }
 
   if (opts.create && !IDEMPOTENCY_KEY.test(idempotencyKey)) return respond(fail(400, "This request is missing its request key."));
