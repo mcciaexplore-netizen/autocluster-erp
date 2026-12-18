@@ -36,8 +36,8 @@ export const eventFormSchema = z
     category: text("the type", 60),
     summary: text("the short description", 240),
     description: text("the details", 5000),
-    startDate: z.string().refine(isRealDate, { message: "Please choose the start date." }),
-    endDate: z.string().refine((v) => v === "" || isRealDate(v), { message: "Please choose a valid end date, or leave it empty for a one-day event." }),
+    startDate: z.string().refine(isRealDate, { message: "Please choose the event from date." }),
+    endDate: z.string().refine((v) => v === "" || isRealDate(v), { message: "Please choose a valid event to date, or leave it empty for a one-day event." }),
     startTime: time,
     endTime: time,
     venue: text("the venue", 150),
@@ -51,7 +51,7 @@ export const eventFormSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.endDate && isRealDate(v.startDate) && isRealDate(v.endDate) && v.endDate < v.startDate) {
-      ctx.addIssue({ code: "custom", path: ["endDate"], message: "The end date is before the start date." });
+      ctx.addIssue({ code: "custom", path: ["endDate"], message: "The event to date is before the event from date." });
     }
     if (v.endTime && !v.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: "Add the start time too, or clear the end time." });
     if (v.feeKind === "paid" && !/^\d{1,7}$/.test(v.feeAmount.replace(/[,\s₹]/g, ""))) {
