@@ -88,6 +88,9 @@ async function main() {
     "/approvals/requests/[id]": NONE,
     "/approvals/[...slug]": "review/hr/pending",
     "/pd/authority/[token]": await one(sql`select authority_token as id from pa_requests where authority_approved_at is null and authority_token is not null limit 1`),
+    // Events: a real event when the database has one, otherwise an id/address that matches nothing (the page must answer "not found").
+    "/events/[id]": (await one(sql`select id from events limit 1`)) ?? NONE,
+    "/website/events/[slug]": (await one(sql`select slug as id from events where show_on_website limit 1`)) ?? "no-such-event",
     "/pd/edit/[token]": (await one(sql`select edit_token as id from pa_requests where edit_token is not null limit 1`)) ?? "no-such-link",
   };
   const urls: string[] = [];
