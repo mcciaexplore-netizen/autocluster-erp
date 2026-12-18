@@ -7,7 +7,7 @@
  * uploaded to exactly those paths, each retried a few times.
  */
 import { randomBytes } from "node:crypto";
-import { del, put } from "@vercel/blob";
+import { del, put } from "../lib/storage";
 import { blobAuth, blobConfigured } from "../lib/blob";
 import { uploadPath, type BlobEnv, type FileKindName } from "../lib/files";
 

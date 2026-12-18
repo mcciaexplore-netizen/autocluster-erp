@@ -26,6 +26,7 @@ import {
   leadCounters,
   leadDepartments,
   leadEvents,
+  leadFiles,
   leads,
   leadServices,
   leadTags,
@@ -124,7 +125,7 @@ async function cleanInput(tx: Tx, input: LeadInput) {
   }
   const deptCodes = [...new Set(input.deptCodes ?? [])];
   if (deptCodes.length) {
-    const found = await tx.select({ code: departments.code }).from(departments).where(inArray(departments.code, deptCodes));
+    const found = await tx.select({ code: departments.code }).from(departments).where(and(inArray(departments.code, deptCodes), eq(departments.isLab, true)));
     if (found.length !== deptCodes.length) throw new UserFacingError("One of the departments could not be found.");
   }
   const serviceIds = [...new Set(input.serviceIds ?? [])];
@@ -174,7 +175,18 @@ async function defaultSourceId(tx: Tx): Promise<string> {
 
 // ---- create ----------------------------------------------------------------------------
 
-export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string } = {}) {
+/** What the website's enquiry form adds to an enquiry (saved with it, shown on the enquiry page). */
+export interface WebsiteExtras {
+  websiteRef?: string | null;
+  websiteTopic?: string | null;
+  websiteDetails?: Record<string, string | boolean> | null;
+  consentAt?: Date | null;
+  cameFrom?: string | null;
+  /** Already-stored files (website attachments) to attach. */
+  files?: { fileId: string; label: string }[];
+}
+
+export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string; createdBy?: string; website?: WebsiteExtras } = {}) {
   return db.transaction(async (tx) => {
     const { row, deptCodes, serviceIds, tagIds } = await cleanInput(tx, input);
     const stages = await stagesInOrder(tx);
@@ -205,12 +217,19 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
         stageChangedAt: createdAt,
         createdAt,
         updatedAt: createdAt,
+        websiteRef: opts.website?.websiteRef ?? null,
+        websiteTopic: opts.website?.websiteTopic ?? null,
+        websiteDetails: opts.website?.websiteDetails ?? null,
+        consentAt: opts.website?.consentAt ?? null,
+        cameFrom: opts.website?.cameFrom ?? null,
       })
       .returning();
+    const attached = opts.website?.files ?? [];
+    if (attached.length) await tx.insert(leadFiles).values(attached.map((a) => ({ leadId: lead.id, fileId: a.fileId, label: a.label, addedAt: createdAt })));
     if (deptCodes.length) await tx.insert(leadDepartments).values(deptCodes.map((deptCode) => ({ leadId: lead.id, deptCode })));
     if (serviceIds.length) await tx.insert(leadServices).values(serviceIds.map((serviceId) => ({ leadId: lead.id, serviceId })));
     if (tagIds.length) await tx.insert(leadTags).values(tagIds.map((tagId) => ({ leadId: lead.id, tagId })));
-    await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: await actorName(), createdAt });
+    await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: opts.createdBy ?? (await actorName()), createdAt });
     await reportActivity(tx, { area: "CRM", action: "created", summary: opts.createdMessage ?? `Enquiry created in ${stage.name}`, entityType: "lead", entityId: lead.id });
     return lead;
   });

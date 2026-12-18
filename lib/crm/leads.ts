@@ -84,15 +84,15 @@ export interface LeadFilters {
   activity?: ActivityFilter;
   close?: CloseFilter;
   stage?: string;
-  /** Home page cards: "thisMonth" */
-  created?: "thisMonth";
+  /** Home page cards: "thisMonth", or "today" (New website enquiries today, with the Website source) */
+  created?: "thisMonth" | "today";
   state?: "open" | "won" | "lost";
   won?: "thisMonth";
 }
 
 /** Labels for the home-card filters, shown as removable chips on the board and list. */
 export const CARD_FILTERS = {
-  created: { thisMonth: "New this month" },
+  created: { thisMonth: "New this month", today: "New today" },
   state: { open: "Open enquiries", won: "Won", lost: "Lost" },
   won: { thisMonth: "Won this month" },
 } as const;
@@ -113,7 +113,7 @@ export function filtersFromParams(p: { get(k: string): string | null }): LeadFil
     activity: pick<ActivityFilter>("activity", Object.keys(ACTIVITY_FILTERS)),
     close: pick<CloseFilter>("close", Object.keys(CLOSE_FILTERS)),
     stage: pick("stage"),
-    created: pick<"thisMonth">("created", ["thisMonth"]),
+    created: pick<"thisMonth" | "today">("created", ["thisMonth", "today"]),
     state: pick<"open" | "won" | "lost">("state", ["open", "won", "lost"]),
     won: pick<"thisMonth">("won", ["thisMonth"]),
   };
@@ -133,6 +133,7 @@ export function matchesFilters(l: FilterableLead, f: LeadFilters, today: string 
   if (f.stage && l.stageId !== f.stage) return false;
   if (f.state && l.stageType !== f.state.toUpperCase()) return false;
   if (f.created === "thisMonth" && indiaMonth(l.createdAt) !== monthOf(today)) return false;
+  if (f.created === "today" && todayInIndia(new Date(l.createdAt)) !== today) return false;
   if (f.won === "thisMonth" && !(l.stageType === "WON" && l.wonAt && indiaMonth(l.wonAt) === monthOf(today))) return false;
   if (f.assigned && (f.assigned === "none" ? l.assignedToId : l.assignedToId !== f.assigned)) return false;
   if (f.source && l.sourceId !== f.source) return false;

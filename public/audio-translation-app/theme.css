@@ -1,0 +1,111 @@
+/*
+  Audio Translation, dressed as the rest of ERP1: the same fonts (Outfit for text, DM Serif Display for page
+  titles), the same colours, corners, shadows and sizes as the ERP's own pages and components.
+  The tokens below are the ERP's (app/globals.css); change them there and here together.
+*/
+
+/* ERP1's own font files (the same ones next/font serves for the rest of the app). */
+@font-face {
+  font-family: "Outfit";
+  src: url("/audio-translation-app/assets/fonts/outfit-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Outfit";
+  src: url("/audio-translation-app/assets/fonts/outfit-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "DM Serif Display";
+  src: url("/audio-translation-app/assets/fonts/dm-serif-display-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "DM Serif Display";
+  src: url("/audio-translation-app/assets/fonts/dm-serif-display-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Hindi and Marathi (Devanagari): the ERP fonts have no Devanagari letters, so these take over for them. */
+@font-face {
+  font-family: "Hind";
+  src: url("/audio-translation-app/assets/fonts/Hind-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hind";
+  src: url("/audio-translation-app/assets/fonts/Hind-Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+
+  /* ERP1 design tokens (light theme) */
+  --page: #F7F8FA;
+  --foreground: #111827;
+  --card: #FFFFFF;
+  --primary: #0B1F3A;
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #3C4C61; /* the ERP's primary button on hover: primary at 80% */
+  --secondary: #EEF1F6;
+  --muted: #F1F3F6;
+  --muted-soft: #F8F9FB; /* muted at 50%: panels inside a card */
+  --muted-foreground: #6B7280;
+  --border: #E5E7EB;
+  --input: #D1D5DB;
+  --ring: #2563EB;
+  --destructive: #DC2626;
+  --success: #2E8B57;
+  --highlight: #E8A33D;
+
+  --radius-lg: 0.75rem;     /* rounded-lg: small buttons */
+  --radius-md: 0.6rem;      /* rounded-md: tabs */
+  --radius-xl: 1.05rem;     /* rounded-xl: buttons, inputs, panels */
+  --radius-2xl: 1.35rem;    /* rounded-2xl: cards, dialogs */
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 3px rgba(11, 31, 58, 0.06), 0 4px 16px rgba(11, 31, 58, 0.04);
+
+  --title: "DM Serif Display", "DM Serif Display Fallback", Georgia, "Nirmala UI", serif;
+  --sans: "Outfit", "Hind", "Nirmala UI", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; font-size: 16px; -webkit-text-size-adjust: 100%; }
+body {
+  min-height: 100vh;
+  margin: 0;
+  color: var(--foreground);
+  background: var(--page);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { color: var(--primary); }
+button, input, select, textarea { font: inherit; }
+button { color: inherit; }
+button, a, label { -webkit-tap-highlight-color: transparent; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--primary); }
+::selection { color: #fff; background: var(--primary); }
+
+.skip-link { position: fixed; top: 12px; left: 12px; z-index: 70; transform: translateY(-150%); padding: 8px 16px; border-radius: var(--radius-lg); color: var(--primary-foreground); background: var(--primary); text-decoration: none; }
+.skip-link:focus { transform: translateY(0); }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }

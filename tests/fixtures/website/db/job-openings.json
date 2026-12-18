@@ -1,0 +1,5 @@
+[
+  { "id": "jo1", "createdAt": "2026-06-01T05:00:00.000Z", "updatedAt": "2026-06-01T05:00:00.000Z", "title": "Lab Assistant — Environmental Lab", "qualification": "B.Sc (Physics)", "experience": "Fresher", "summary": "Runs climatic chamber tests under supervision.", "vacancies": 2, "active": true },
+  { "id": "jo2", "createdAt": "2026-05-01T05:00:00.000Z", "updatedAt": "2026-07-01T05:00:00.000Z", "title": "Accounts Assistant", "qualification": "B.Com", "experience": "1–2 years", "summary": "Books invoices and follows up payments.", "vacancies": null, "active": false },
+  { "id": "jo3", "createdAt": "2026-04-01T05:00:00.000Z", "updatedAt": "2026-04-01T05:00:00.000Z", "title": "VMC Operator", "qualification": "ITI (NCVT) / Diploma", "experience": "3–5 years", "summary": "Sets up and runs VMC machines.", "vacancies": 2, "active": true }
+]

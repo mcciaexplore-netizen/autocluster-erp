@@ -45,7 +45,7 @@ async function itemRow(tx: Tx, v: ItemFormValues) {
   }
   const depts = [...new Set(v.deptCodes)];
   if (depts.length) {
-    const found = await tx.select({ code: departments.code }).from(departments).where(inArray(departments.code, depts));
+    const found = await tx.select({ code: departments.code }).from(departments).where(and(inArray(departments.code, depts), eq(departments.isLab, true)));
     if (found.length !== depts.length) throw new UserFacingError("One of the departments could not be found.");
   }
   return {

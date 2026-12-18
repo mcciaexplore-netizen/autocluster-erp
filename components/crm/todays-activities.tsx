@@ -3,6 +3,9 @@
 import { Check, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import { toast } from "sonner";
+import { setTodayViewAction } from "@/lib/actions/crm";
 import { Button } from "@/components/ui/button";
 import type { TodaysActivity } from "@/lib/crm-data";
 import { ACTIVITY_TYPES, activityDueLabel, activityStatus, todayInIndia } from "@/lib/crm/leads";
@@ -12,19 +15,24 @@ import { ACTIVITY_ICONS } from "./activity-dialogs";
 import { useActivityFlow } from "./use-activity-flow";
 
 /** Home page: planned activities due today (and overdue), each with "Mark done". */
-export function TodaysActivities({ items, team }: { items: TodaysActivity[]; team: { id: string; name: string }[] }) {
+export function TodaysActivities({ items, team, view }: { items: TodaysActivity[]; team: { id: string; name: string }[]; view: { canSwitch: boolean; everyone: boolean } }) {
   const router = useRouter();
   const flow = useActivityFlow({ team, onChanged: () => router.refresh() });
   const today = todayInIndia();
+  const switcher = view.canSwitch ? <TodayViewSwitch everyone={view.everyone} /> : null;
   if (!items.length) {
     return (
-      <p className="flex items-center gap-2 rounded-2xl border border-dashed bg-card p-5 text-muted-foreground">
-        <CheckCircle2 className="size-5 text-success" aria-hidden /> Nothing due today. Well done.
-      </p>
+      <>
+        {switcher}
+        <p className="flex items-center gap-2 rounded-2xl border border-dashed bg-card p-5 text-muted-foreground">
+          <CheckCircle2 className="size-5 text-success" aria-hidden /> {view.everyone ? "Nothing due today for anyone." : "Nothing of yours due today."} Well done.
+        </p>
+      </>
     );
   }
   return (
     <>
+      {switcher}
       {flow.elements}
       <ul className="divide-y rounded-2xl border bg-card">
         {items.map((a) => {
@@ -56,5 +64,38 @@ export function TodaysActivities({ items, team }: { items: TodaysActivity[]; tea
         })}
       </ul>
     </>
+  );
+}
+
+/** "Mine / Everyone" above the list (Admin and Manager). Saved for the person, so it stays as they left it. */
+function TodayViewSwitch({ everyone }: { everyone: boolean }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const choose = (next: "MINE" | "EVERYONE") =>
+    start(async () => {
+      const r = await setTodayViewAction(next);
+      if (!r.ok) toast.error(r.message);
+      else router.refresh();
+    });
+  const options = [
+    { value: "MINE" as const, label: "Mine", on: !everyone, title: "Only tasks assigned to you" },
+    { value: "EVERYONE" as const, label: "Everyone", on: everyone, title: "Every open task on the enquiries you can see" },
+  ];
+  return (
+    <div role="group" aria-label="Whose tasks to show" className="mb-3 inline-flex rounded-full border bg-card p-0.5 text-sm">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.on}
+          title={o.title}
+          disabled={busy || o.on}
+          onClick={() => choose(o.value)}
+          className={cn("rounded-full px-3 py-1 font-medium transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", o.on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground disabled:opacity-60")}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }

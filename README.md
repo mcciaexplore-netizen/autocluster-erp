@@ -62,7 +62,7 @@ npm run dev
 | `AUTH_SECRET` | Long random text that signs the sign-in cookie. At least 32 characters. Make one with the command below. |
 | `DEMO_MODE` | `true` on the demo site (and locally): demo users, "Try it as..." and `db:reset` / `db:seed`. Anything else is real use: individual sign-in only, and resets refuse to run. |
 | `DEMO_COMPANY` | Which company the demo data shows, for `db:reset` / `db:seed`. `generic` (default): "Demo Manufacturing Co., Pune", numbers like DMC/QT/…, and the company line under the ERPOne logo hidden. `acdri`: the AutoCluster (ACDRI) profile and ACDRI/ numbers. Machines, rate card and stories are the same. Example: `DEMO_COMPANY=acdri npm run db:reset`. |
-| `CRON_SECRET` | Vercel only: long random text that lets Vercel's nightly clean-up (`/api/cron/clean-up`) run. Make one with the command below. |
+| `CRON_SECRET` | Vercel only: long random text that lets Vercel's scheduled jobs run (the nightly clean-up, `/api/cron/clean-up`, and the 15-minute job, `/api/cron/every-15-minutes`). Make one with the command below. |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob store's read-write token (Vercel > Storage > your Blob store). Needed to upload and view PO copies and tax invoices, and for the sample PDFs in the demo data. |
 
 ```zsh
@@ -127,6 +127,85 @@ node scripts/embed-fonts.mjs   # only if you change the PDF fonts in assets/font
 
 ---
 
+## The AutoCluster website (back office in the ERP)
+
+The website keeps its public pages, forms and booking calendar; every record lives in the ERP. Its server calls the ERP at `/api/public/v1/...`, and only it can: each request is signed with a shared secret (`lib/public-api/signing.ts`), refused if older than 5 minutes or seen before, limited per visitor connection, and every create call carries a request key so a double-submitted form makes one record. See `WEBSITE-BACKOFFICE-MAP.md` for what moved where.
+
+- **Connection settings (ERP):** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` (the website has the same two as `ERP_API_KEY_ID` / `ERP_API_SECRET`, plus `ERP_API_URL`). GST lookup: `GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`.
+- **Which ERP the website talks to:** the website's **test copy** talks to the ERP **Preview** copy, reset with `DEMO_COMPANY=acdri`, so the live ERP demo stays generic. The **live website** connects later to a real ERP copy with demo mode off (`DEMO_MODE` not `true`); that copy isn't built yet.
+- **Endpoints so far:** `GET /ping` (connection check), `GET /halls` (the halls the website shows, prices in paise), `GET /halls/{slug}/availability?from=&to=` (each date: available, blocked, held, pencilled or booked, with that date's price; up to 400 days), `GET /gst/{gstin}` (ERP customers first, then details found before, then the GST service), `POST /uploads/sign` (a visitor's attachment, up to 25 MB, goes straight to private storage), `POST /enquiries` (the contact form).
+- **Preview copies:** a Preview copy is behind Vercel's own login, so the website's **test copy** also sends the header `x-vercel-protection-bypass` (website setting `ERP_VERCEL_BYPASS`; test copy only, never the live website). The website API (`/api/public/*`) and webhooks (`/api/webhooks/*`) are never behind the demo-password screen; each checks its own signature.
+
+### Website enquiries (CRM)
+- A website enquiry becomes a CRM enquiry with source **Website**, the visitor's topic, their answers ("From the website" on the enquiry), attachments, the time they agreed to be contacted, and the page they came from. A GSTIN links the ERP customer with that GSTIN and adds the registered name and address. Its history says **Created via website**, and the Activity log shows it as done by "Website".
+- **Where it goes:** **Settings > Website** (permission "See where website enquiries go"; changing it needs "Change where website enquiries go"). Each topic has a department, a person it's assigned to, and an optional team inbox. It starts as the website's own map: prototype production PPF, rapid prototyping RPT, environmental testing ENV, rubber and polymer testing RPL, metrology MET, EV and battery testing **EV** (the sixth department, "EV - Battery & Cell Testing"); venue hire to the first Venue manager, training to the first Training coordinator, and careers, tenders, Incubation Centre registrations (topic `incubation-centre`, with the pitch deck attached) and general enquiries to the first person in Marketing.
+- **HODs** (role "HOD", limited to their own departments) see and work only their departments' enquiries, and enquiries assigned to them. This uses the ERP's existing department limits.
+- **Emails** (Resend: `RESEND_API_KEY`, `EMAIL_FROM`; see `.env.example`):
+  - to the visitor: the acknowledgement with the ERP enquiry number (on), and an email when the enquiry changes stage (off; Won reads "confirmed", Lost "closed"). Both are editable in Settings > Website.
+  - to the team: a new-enquiry email to the topic's team inbox and the assigned person, and a reminder when a website enquiry is still in the first stage 48 hours later (Settings > Website; checked every 15 minutes, once per enquiry).
+  - Every email is listed in `email_log`. Demo and test addresses (`…example`, `example.com`) never get real email.
+  - **Until Resend is set up** (no `RESEND_API_KEY` / `EMAIL_FROM`), nothing fails: enquiries are saved as normal, and each email that would have gone out shows in the enquiry's history as, for example, "Acknowledgement to the visitor not sent: email not set up (name@company.com)". Settings > Website says emails aren't set up.
+- **Website statuses → CRM stages** (used by the import; staff now move enquiries in the CRM):
+
+  | Website | ERP |
+  |---|---|
+  | new, assigned | the first stage (with the person assigned) |
+  | contacted | the second stage |
+  | quoted | the last open stage (Negotiation) |
+  | won | Won |
+  | lost | Lost, reason "Other" |
+  | spam | Lost, reason "Spam" |
+
+- **Home:** the card "New website enquiries today" opens the board with today's website enquiries.
+
+### Venues (halls)
+
+- **Venues** in the menu (permission "See the Venues calendar and halls") replaces the Venue Booking "Coming soon" page.
+- **Calendar:** one hall by month or week, or all halls by week. Each date is Free, Pencil, Paying now, Booked, Blocked or Staff hold, with its lowest price; a tag marks a date with its own price. People who may set up halls ("Set up halls and rates; block, hold or re-price dates": Admin, Manager, Venue manager) pick a date from today on to block it (with a reason), hold it for our own use, or give it its own price, optionally for every date up to a later one. A date a booking holds is never changed from the calendar. The website sees blocked dates and staff holds as unavailable.
+- **Halls** (Venues > Halls): name, web address name (the website's slug), capacity, size, layouts, amenities, kind (an exhibition hall also blocks and charges a set-up day before and after each event), priced by the day or by duration (hourly halls still take the whole date), GST, security deposit, pencil booking, "Show on website" and active. It starts with the website's six halls and its rate card; Meeting Room 1, Meeting Room 2 and Open Space start hidden from the website. Photos and long descriptions stay on the website.
+- **Settings > Venues** (changing it needs "Change the booking rules": Admin, Manager): when payment is taken (at booking, as the website does; or after approval), the paying window, pencil hold and its reminder, smallest deposit, balance due, security deposit refund, event reminder, cancellation refund rows (from 30 days before 90%, 15 days 50%, under that 0%), booking number prefix and terms. "Online payments" shows test mode or live from the Razorpay keys in the server settings.
+
+### Venue bookings
+
+- **Venues > Bookings:** a board (Requested, Pencil, Approved awaiting payment, Advance paid, Confirmed, Completed, Closed) or a list, filtered by hall, status, event dates or a search, with an Excel download. Clicking a booking (or a booked date on the calendar) opens its side panel: dates, customer, price, payments, refunds, the emails sent (or "not sent" and why) and the full history.
+- **New booking** (staff, for a phone call or walk-in; "Make and manage venue bookings": Admin, Manager, Venue manager): from the board or "Book this date" on the calendar. It shows the price and any clashing dates before saving, and holds the dates as a pencil until the date picked.
+- **From the website:** pay later (a pencil, only on halls with pencil booking on), pay a deposit, or pay in full. A full payment takes over dates another visitor only pencilled (theirs is released and refunded). A payment that arrives after its booking closed is refunded, never double-booked. In **approval mode** (Settings > Venues) every website booking is a request: approve it (the payment link goes out) or decline it with a reason the visitor sees ("Approve or decline venue bookings": Admin, Manager, Venue manager).
+- **Payments:** online through Razorpay (keys in the server settings; a demo copy without keys uses a simulated Razorpay where no money moves). Accounts records bank transfer, UPI, cheque or cash ("Record venue payments": Accounts only) and marks refunds as paid back. Approval and payment are kept apart: no role may hold both permissions, and nobody records a payment on a booking they approved or declined.
+- **Holds run out on their own:** every 15 minutes the paying windows, pencils and approvals that weren't paid in time are released (anything paid is refunded), and "hold expiring soon" goes out once. Event and balance reminders go out daily.
+- **Cancelling** shows the refund the policy gives (the slab's % of the hire charges, plus the security deposit in full); staff can change it, and the change and its reason are kept. Confirmation and receipt PDFs come from the booking.
+- **Settings > Venues > Emails:** the team inbox (gets a copy of each confirmed booking) and each visitor email's switch, subject and text.
+- **Home page:** for anyone who can see Venues, four cards (holds ending today, waiting for approval, money to collect, events this week), each opening the board with that filter.
+- **Venues > Insights:** how full each hall was (set-up and dismantling days count), money received and refunded per month, how bookings ended (website and staff), and how many pencil holds were paid.
+- **The website** (the `erp-connect` branch of the website repo) reads halls, dates and prices from here and sends enquiries, files and bookings here with signed calls; it keeps no data of its own. On a demo copy (no Razorpay keys) it shows a "test payment" step instead of Razorpay.
+
+### Job openings
+
+- **Settings > Job openings** ("Add, publish and retire job openings": Admin, Manager, Marketing): add a role as a draft or straight onto the website, change it, take it off the website, or retire it. Nothing is deleted.
+- **The website's Careers page** lists the published ones (signed `GET /api/public/v1/openings`). Applications still come through the careers form with the résumé, as "Careers" enquiries in the CRM; the page shows how many arrived.
+
+### Still needed before go-live
+
+- **Email:** a Resend API key and a verified sending domain (`RESEND_API_KEY`, `EMAIL_FROM`). Until then, emails show in the enquiry history as "not sent: email not set up".
+- **GST lookup:** a GST lookup key (`GST_VERIFY_API_URL`, `GST_VERIFY_API_KEY`). Until then the website asks visitors to type the company details.
+- **Team inboxes:** an address for each topic in **Settings > Website**, so the team gets new-enquiry and "no update" emails, and the venue team inbox in **Settings > Venues > Emails**.
+- **Razorpay:** live keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`) and the webhook secret (`RAZORPAY_WEBHOOK_SECRET`), with the webhook pointed at `/api/webhooks/razorpay` (payment.captured, order.paid, payment.failed). Without keys, a real copy has online payments off.
+- **Website address:** `WEBSITE_URL` on the ERP, so booking emails link to the visitor's "manage booking" page.
+- **The website's key pair:** `WEBSITE_API_KEY_ID` and `WEBSITE_API_SECRET` here, and the same values as `ERP_API_KEY_ID` and `ERP_API_SECRET` (with `ERP_API_URL`) on the website.
+
+### Database changes for this module
+The local database uses `npm run db:push`. Neon databases (Preview, later live) get the checked, additive SQL in `db/manual/` (safe to run twice), applied in one transaction:
+
+```zsh
+psql "<the database's direct connection string>" --single-transaction -v ON_ERROR_STOP=1 -f db/manual/2026-12-website-phase3.sql
+```
+
+Then `db/manual/2026-12-website-phase3b-bat-to-ev.sql`, `db/manual/2026-12-website-phase4.sql` (Venues) and `db/manual/2026-12-website-phase5.sql` (venue bookings and payments) and `db/manual/2026-12-website-phase9-openings.sql` (job openings) the same way. It renames the sixth department from BAT to EV where an earlier copy of the Phase 3 file added BAT (Preview); anywhere else it does nothing.
+- **One-time import** of the old website's data folder and/or its Google Form export (safe to run twice; asks you to type IMPORT; `--dry-run` only counts):
+
+  ```zsh
+  npm run website:import -- ~/path/to/website/.data --csv ~/Downloads/google-form.csv --dry-run
+  ```
+
 ## Deployment (Vercel + Neon)
 
 ### 1. Neon database
@@ -138,7 +217,7 @@ node scripts/embed-fonts.mjs   # only if you change the PDF fonts in assets/font
 6. In `vercel.json`, set `"regions"` to `["bom1"]` for Mumbai or `["sin1"]` for Singapore.
 
 ```zsh
-npm run db:push
+ALLOW_REMOTE_DB_CHANGES=yes npm run db:push   # a new, empty Neon database only
 npm run db:seed
 npm run build
 npm run start      # test at http://localhost:3000 against Neon
@@ -174,6 +253,8 @@ cp .env.local.localdb .env.local   # use the local database again
 
 ### Database updates: switch to migration files before real use
 For the demo, table changes are applied with `npm run db:push`, which compares the code with the database and applies the difference straight away.
+
+**Safety lock:** `db:push`, and any `drizzle-kit` command that changes a database (`push`, `migrate`, `drop`, `up`), refuses to run unless the database is on this computer. To change a Neon database on purpose, type `ALLOW_REMOTE_DB_CHANGES=yes` in front of that one command. Putting it in an `.env` file doesn't count. Prefer checked, additive SQL for the live and Preview databases.
 
 **Known quirk:** on Neon, every `db:push` shows the primary keys of the link tables as changed, and drops and re-adds them with the same name and columns. These are `customer_services`, `customer_departments`, `lead_departments`, `lead_services`, `lead_tags`, `inv_item_departments`, `inv_service_materials` and `inv_supplier_items`.
 - No data is affected; the key is put back within the same update.

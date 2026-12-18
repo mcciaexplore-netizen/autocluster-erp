@@ -1,6 +1,6 @@
 /** Roles and their permissions (Module 7). */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { ADMIN_LOCKED, ALL_PERMISSIONS, DEFAULT_ROLES } from "../lib/auth/permissions";
+import { ADMIN_LOCKED, ALL_PERMISSIONS, DEFAULT_ROLES, SPLIT_MESSAGE, SPLIT_PAIR } from "../lib/auth/permissions";
 import { UserFacingError } from "./quote-writer";
 import type { DB, Tx } from "./client";
 import { rolePermissions, roles, userRoles } from "./schema";
@@ -41,7 +41,9 @@ function cleanRole(v: RoleInput) {
   if (name.length < 2) throw new UserFacingError("Please enter the role's name.");
   if (name.length > 40) throw new UserFacingError("Keep the role's name under 40 characters.");
   const known = new Set<string>(ALL_PERMISSIONS);
-  return { name, description: v.description.trim().slice(0, 200), permissions: [...new Set(v.permissions.filter((p) => known.has(p)))] };
+  const permissions = [...new Set(v.permissions.filter((p) => known.has(p)))];
+  if (SPLIT_PAIR.every((p) => permissions.includes(p))) throw new UserFacingError(SPLIT_MESSAGE);
+  return { name, description: v.description.trim().slice(0, 200), permissions };
 }
 
 /** Saves a role. Returns what changed (for the Activity log); applies to everyone's next action. */

@@ -3,6 +3,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  customType,
   date,
   index,
   integer,
@@ -34,13 +35,19 @@ import {
   DEFAULT_ORDER_WHATSAPP_TEMPLATE,
 } from "../lib/inventory/templates";
 import { DEFAULT_READY_WHATSAPP_TEMPLATE } from "../lib/planning/templates";
+import {
+  DEFAULT_WEBSITE_ACK_BODY,
+  DEFAULT_WEBSITE_ACK_SUBJECT,
+  DEFAULT_WEBSITE_STAGE_BODY,
+  DEFAULT_WEBSITE_STAGE_SUBJECT,
+} from "../lib/crm/website-emails";
 
 export const categoryEnum = pgEnum("company_category", ["OEM", "TIER1", "TIER2", "MSME"]);
 export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]);
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
-export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB"]);
+export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE"]);
 export const paymentModeEnum = pgEnum("payment_mode", ["BANK", "UPI", "CHEQUE", "CASH"]);
 export const followUpMethodEnum = pgEnum("follow_up_method", ["CALL", "WHATSAPP", "EMAIL", "VISIT", "OTHER"]);
 export const exportMethodEnum = pgEnum("export_method", ["EXCEL_MANUAL", "TALLY"]);
@@ -67,6 +74,34 @@ export const departments = pgTable("departments", {
   name: text("name").notNull(),
   description: text("description").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Shared lists: switched off = left out of new choices in every module (Settings > Lists). Never deleted. */
+  isActive: boolean("is_active").notNull().default(true),
+  /**
+   * A lab department offers tests and services (RPT, PPF, ENV, ...): only these appear in the lab screens (quotations, rate card,
+   * planning, CRM routing). Office departments (Admin, Finance, HR) are for people, HR, Approvals and Payment Desk.
+   */
+  isLab: boolean("is_lab").notNull().default(false),
+});
+
+/**
+ * Shared lists (Settings > Lists): the ERP's branches and designations are the single source for every module
+ * (Payment Desk, HR Studio, Approvals). Switched off, never deleted.
+ */
+export const branches = pgTable("branches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  code: text("code"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const designations = pgTable("designations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const services = pgTable(
@@ -261,6 +296,11 @@ export const settings = pgTable("settings", {
   logoUrl: text("logo_url"),
   /** "Show company name under the logo": off for general demos, so only ERPOne shows in the header. */
   showOrgName: boolean("show_org_name").notNull().default(true),
+  /** Settings > Modules: the modules an admin switched off (hidden, never deleted). Keys from lib/modules.ts. */
+  disabledModules: text("disabled_modules").array().notNull().default(sql`'{}'::text[]`),
+  /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
+  mealsAdminUrl: text("meals_admin_url"),
+  mealsScannerUrl: text("meals_scanner_url"),
   memberDiscountPct: numeric("member_discount_pct", { precision: 5, scale: 2 }).notNull().default("10"),
   applyDiscountToNonMsme: boolean("apply_discount_to_non_msme").notNull().default(true),
   gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
@@ -311,6 +351,50 @@ export const settings = pgTable("settings", {
   /** "Machines one person can run at once" (day-and-night machines don't count). Each person can have their own. */
   maxMachinesPerPerson: integer("max_machines_per_person").notNull().default(4),
   readyWhatsappTemplate: text("ready_whatsapp_template").notNull().default(DEFAULT_READY_WHATSAPP_TEMPLATE),
+  // Website enquiries (Settings > Website): emails to the visitor, and the "no update" reminder to the team.
+  websiteAckEnabled: boolean("website_ack_enabled").notNull().default(true),
+  websiteAckSubject: text("website_ack_subject").notNull().default(DEFAULT_WEBSITE_ACK_SUBJECT),
+  websiteAckBody: text("website_ack_body").notNull().default(DEFAULT_WEBSITE_ACK_BODY),
+  websiteStageEmailsEnabled: boolean("website_stage_emails_enabled").notNull().default(false),
+  websiteStageSubject: text("website_stage_subject").notNull().default(DEFAULT_WEBSITE_STAGE_SUBJECT),
+  websiteStageBody: text("website_stage_body").notNull().default(DEFAULT_WEBSITE_STAGE_BODY),
+  websiteNudgeEnabled: boolean("website_nudge_enabled").notNull().default(true),
+  websiteNudgeHours: integer("website_nudge_hours").notNull().default(48),
+  // Venues (Settings > Venues): the booking rules. Nothing about bookings is hard-coded.
+  /** "AT_BOOKING" (the website's self-service flow) or "AFTER_APPROVAL" (request, approval, then a payment link). */
+  venuePaymentMode: text("venue_payment_mode").notNull().default("AT_BOOKING"),
+  venuePencilHoldHours: integer("venue_pencil_hold_hours").notNull().default(48),
+  venuePencilRemindHours: integer("venue_pencil_remind_hours").notNull().default(24),
+  venueCheckoutHoldMinutes: integer("venue_checkout_hold_minutes").notNull().default(15),
+  venueDepositMinPct: integer("venue_deposit_min_pct").notNull().default(50),
+  venueBalanceDueDays: integer("venue_balance_due_days").notNull().default(7),
+  venueApprovalPayDays: integer("venue_approval_pay_days").notNull().default(3),
+  venueSecurityRefundDays: integer("venue_security_refund_days").notNull().default(7),
+  venueEventReminderDays: integer("venue_event_reminder_days").notNull().default(2),
+  /** Cancellation refunds: [{ minDays, pct }], most days first. The first row whose minDays fits applies. */
+  venueRefundSlabs: jsonb("venue_refund_slabs")
+    .$type<{ minDays: number; pct: number }[]>()
+    .notNull()
+    .default(sql`'[{"minDays":30,"pct":90},{"minDays":15,"pct":50},{"minDays":0,"pct":0}]'::jsonb`),
+  venueTerms: text("venue_terms").notNull().default(""),
+  venueBookingPrefix: text("venue_booking_prefix").notNull().default("VB"),
+  /** The venue team's inbox: gets a copy of each confirmed booking. */
+  venueTeamEmail: text("venue_team_email"),
+  /** Visitor email templates by kind ({ on, subject, body }); missing kinds use the defaults in lib/venues/emails.ts. */
+  venueEmails: jsonb("venue_emails").$type<Record<string, { on: boolean; subject: string; body: string }>>().notNull().default(sql`'{}'::jsonb`),
+  /**
+   * Settings > Website: online payments for hall bookings. Off: every website booking is a request
+   * (dates held for venueRequestHoldDays), staff approve it and record the payment received; the
+   * visitor sees the bank details below. On: as before, driven by venuePaymentMode.
+   */
+  venueOnlinePayments: boolean("venue_online_payments").notNull().default(false),
+  venueRequestHoldDays: integer("venue_request_hold_days").notNull().default(3),
+  venueBankAccountName: text("venue_bank_account_name"),
+  venueBankName: text("venue_bank_name"),
+  venueBankBranch: text("venue_bank_branch"),
+  venueBankAccountNo: text("venue_bank_account_no"),
+  venueBankIfsc: text("venue_bank_ifsc"),
+  venueUpiId: text("venue_upi_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`)
@@ -598,10 +682,23 @@ export const leads = pgTable(
     lostAt: timestamp("lost_at", { withTimezone: true }),
     stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // From the website's enquiry form (empty for enquiries added in the ERP).
+    /** The website's own reference (e.g. AC-2026-7K9QXM on imported enquiries, GF-… for the Google Form). */
+    websiteRef: text("website_ref"),
+    /** The website service the visitor chose (e.g. "rubber-polymer-testing"). */
+    websiteTopic: text("website_topic"),
+    /** The form's extra answers (part name, sample count…), shown with the website's labels. */
+    websiteDetails: jsonb("website_details").$type<Record<string, string | boolean>>(),
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    /** The website page the visitor came from. */
+    cameFrom: text("came_from"),
+    /** When the "no update" reminder was sent to the team (once per enquiry). */
+    websiteNudgedAt: timestamp("website_nudged_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("leads_lead_no_idx").on(t.leadNo),
+    uniqueIndex("leads_website_ref_idx").on(t.websiteRef),
     uniqueIndex("leads_fy_seq_idx").on(t.fy, t.seq),
     index("leads_stage_idx").on(t.stageId),
     index("leads_customer_idx").on(t.customerId),
@@ -982,6 +1079,11 @@ export const holidays = pgTable("holidays", {
   id: serial("id").primaryKey(),
   date: date("date").notNull().unique(),
   name: text("name").notNull(),
+  /**
+   * AUTO_CLUSTER (the institute's own holiday) or NATIONAL. Null = never chosen: the Venues > Holidays tab then
+   * decides from the name (lib/venues/holidays.ts), so holidays entered before this column existed still sort sensibly.
+   */
+  kind: text("kind"),
 });
 
 export const jobs = pgTable(
@@ -1205,11 +1307,16 @@ export const appUsers = pgTable("app_users", {
   mobile: text("mobile"),
   canSignIn: boolean("can_sign_in").notNull().default(false),
   allDepartments: boolean("all_departments").notNull().default(true),
+  /** Shared lists: the person's branch and designation (Settings > Lists), used by Payment Desk, HR Studio and Approvals. */
+  branchId: uuid("branch_id").references(() => branches.id),
+  designationId: uuid("designation_id").references(() => designations.id),
   /** This person's own "Machines one person can run at once" (empty = the Settings > Planning number). */
   maxMachines: integer("max_machines"),
   pinHash: text("pin_hash"),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   /** Demo accounts ("Try it as..."): only exist when DEMO_MODE is true. */
+  /** Home "Today's activities": MINE (tasks assigned to them) or EVERYONE (for people who may switch). */
+  todayView: text("today_view").notNull().default("MINE"),
   isDemo: boolean("is_demo").notNull().default(false),
   deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
   lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
@@ -1311,3 +1418,458 @@ export const signInAttempts = pgTable(
 
 export type AppUser = typeof appUsers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Website back office: the website's server talks to the ERP through /api/public/v1
+// ---------------------------------------------------------------------------
+
+/**
+ * Every signed request from the website: refuses replays (the same signature twice) and remembers
+ * the answer to each create call by its request key, so a double-submitted form makes one record.
+ * Cleaned up each night.
+ */
+export const apiRequests = pgTable(
+  "api_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    keyId: text("key_id").notNull(),
+    signature: text("signature").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    endpoint: text("endpoint").notNull(),
+    /** Null while the request is still being handled. */
+    status: integer("status"),
+    response: jsonb("response"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("api_requests_signature_idx").on(t.keyId, t.signature),
+    uniqueIndex("api_requests_idempotency_idx").on(t.keyId, t.idempotencyKey),
+    index("api_requests_created_idx").on(t.createdAt),
+  ],
+);
+
+/** Request counts per visitor connection / website key, in fixed windows. Cleaned up each night. */
+export const apiRateHits = pgTable(
+  "api_rate_hits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bucket: text("bucket").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [uniqueIndex("api_rate_hits_bucket_idx").on(t.bucket, t.windowStart), index("api_rate_hits_window_idx").on(t.windowStart)],
+);
+
+/** Company details found by GSTIN (from the GST lookup service or imported from the website), so each is looked up once. */
+export const gstCompanies = pgTable("gst_companies", {
+  gstin: text("gstin").primaryKey(),
+  legalName: text("legal_name").notNull().default(""),
+  tradeName: text("trade_name").notNull().default(""),
+  address: text("address").notNull().default(""),
+  state: text("state").notNull().default(""),
+  pincode: text("pincode").notNull().default(""),
+  gstStatus: text("gst_status").notNull().default(""),
+  /** "lookup" (the GST service) or "website" (imported). */
+  source: text("source").notNull(),
+  lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Files a website visitor attaches (drawings, résumés). The website gets only this random token;
+ * the file itself is a private `files` row (kind WEBSITE). Confirmed once the upload is seen in storage.
+ */
+export const websiteFiles = pgTable(
+  "website_files",
+  {
+    token: text("token").primaryKey(),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("website_files_file_idx").on(t.fileId)],
+);
+
+/** Files attached to an enquiry (from the website form or the import). */
+export const leadFiles = pgTable(
+  "lead_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id),
+    /** "Drawing / CAD file" or "Résumé". */
+    label: text("label").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lead_files_lead_file_idx").on(t.leadId, t.fileId)],
+);
+
+/**
+ * Settings > Website > Routing: each website topic goes to a department and a default person,
+ * with an optional team inbox that also gets the new-enquiry notice. Replaces the website's routing map.
+ */
+export const websiteRoutes = pgTable("website_routes", {
+  /** The website's service id, e.g. "rubber-polymer-testing". */
+  serviceId: text("service_id").primaryKey(),
+  label: text("label").notNull(),
+  deptCode: text("dept_code").references(() => departments.code),
+  assigneeId: uuid("assignee_id").references(() => teamMembers.id),
+  notifyEmail: text("notify_email"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Every email the ERP sends (or couldn't send). dedupe_key makes "send once" emails safe to try twice. */
+export const emailLog = pgTable(
+  "email_log",
+  {
+    id: serial("id").primaryKey(),
+    /** "website-ack", "website-team", "website-stage", "website-nudge" */
+    kind: text("kind").notNull(),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    bookingId: uuid("booking_id").references((): AnyPgColumn => venueBookings.id, { onDelete: "set null" }),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject").notNull(),
+    /** SENT, FAILED or SKIPPED (email isn't set up on this copy). */
+    status: text("status").notNull(),
+    detail: text("detail"),
+    providerId: text("provider_id"),
+    dedupeKey: text("dedupe_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("email_log_dedupe_idx").on(t.dedupeKey), index("email_log_lead_idx").on(t.leadId), index("email_log_booking_idx").on(t.bookingId), index("email_log_created_idx").on(t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Venues (hall & event bookings, from the website's back office)
+// ---------------------------------------------------------------------------
+
+/** A duration price for hourly halls, e.g. 4 hours for ₹10,000 (paise). */
+export type VenueTier = { hours: number; pricePaise: number };
+
+export const venueHalls = pgTable(
+  "venue_halls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The website's slug, e.g. "exhibition-centre". */
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    /** People; null when only a floor area is published (Exhibition Centre). */
+    capacity: integer("capacity"),
+    area: text("area"),
+    description: text("description"),
+    layouts: text("layouts").array().notNull().default(sql`'{}'::text[]`),
+    amenities: text("amenities").array().notNull().default(sql`'{}'::text[]`),
+    /** "exhibition": blocks and charges one set-up day before and after the event. Else "standard". */
+    hallType: text("hall_type").notNull().default("standard"),
+    /** "day" or "hourly". Hourly halls still take the whole date (one booking per hall per date). */
+    pricingMode: text("pricing_mode").notNull().default("day"),
+    /** Day-priced halls: the day rate (paise). Exhibition halls: the event-day rate. */
+    dayPricePaise: bigint("day_price_paise", { mode: "number" }),
+    /** Exhibition halls: the set-up day rate (paise). */
+    setupDayPricePaise: bigint("setup_day_price_paise", { mode: "number" }),
+    hourlyTiers: jsonb("hourly_tiers").$type<VenueTier[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Hourly halls: the earliest start and latest end, India time. */
+    openFrom: text("open_from").notNull().default("08:00"),
+    openTo: text("open_to").notNull().default("20:00"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
+    securityDepositPaise: bigint("security_deposit_paise", { mode: "number" }).notNull().default(0),
+    /** Pencil booking (pay later, or a deposit) allowed. On for every bookable hall unless staff turn it off. */
+    pencilAllowed: boolean("pencil_allowed").notNull().default(true),
+    /**
+     * Part of a bigger hall that shares the same floor (Hall A and Hall B are part of the Exhibition Centre,
+     * "Hall A + B"). Booking a part takes the bigger hall too; booking the bigger hall takes every part. Two
+     * parts don't affect each other, so Hall A and Hall B can go to different customers on the same day.
+     */
+    partOfHallId: uuid("part_of_hall_id").references((): AnyPgColumn => venueHalls.id, { onDelete: "set null" }),
+    showOnWebsite: boolean("show_on_website").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    /** Shown beside the rates, e.g. "Sample rates" in the demo. */
+    rateNote: text("rate_note"),
+    /**
+     * The hall's photo: the address of an uploaded one (served from venue_hall_images) or null. With null, the website's
+     * own photo for this hall is shown when there is one (lib/venues/hall-photos.ts).
+     */
+    imageUrl: text("image_url"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("venue_halls_slug_idx").on(t.slug)],
+);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** An uploaded hall photo, kept in the database so uploading needs no file-storage set-up. One per hall. */
+export const venueHallImages = pgTable("venue_hall_images", {
+  hallId: uuid("hall_id")
+    .primaryKey()
+    .references(() => venueHalls.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  bytes: bytea("bytes").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One row per hall per date, only for dates that aren't plain "open at the usual price" (as the
+ * website's calendar). The unique (hall, date) row is the lock: a date can only be claimed once.
+ * status: OPEN (only a price override), BLOCKED, STAFF_HOLD; bookings (Phase 5) add HELD,
+ * PENCILLED and BOOKED.
+ */
+export const venueDays = pgTable(
+  "venue_days",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hallId: uuid("hall_id")
+      .notNull()
+      .references(() => venueHalls.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    status: text("status").notNull().default("OPEN"),
+    reason: text("reason"),
+    /** Day-priced halls: this date's day rate (paise); exhibition halls: the event-day rate. */
+    pricePaise: bigint("price_paise", { mode: "number" }),
+    /** Hourly halls: this date's tier prices. */
+    tierPrices: jsonb("tier_prices").$type<VenueTier[]>(),
+    priceNote: text("price_note"),
+    bookingId: uuid("booking_id").references((): AnyPgColumn => venueBookings.id, { onDelete: "set null" }),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("venue_days_hall_date_idx").on(t.hallId, t.date), index("venue_days_date_idx").on(t.date)],
+);
+
+/** Running booking number per financial year. */
+export const venueCounters = pgTable("venue_counters", {
+  fy: text("fy").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** One line of a booking's price (before GST), e.g. "Event day, 12 Jan 2027". */
+export type VenuePriceLine = { date: string; label: string; paise: number };
+
+/**
+ * A hall booking. Statuses (lib/venues/booking-status.ts): PAYING (in online checkout, dates held a
+ * few minutes), PENCIL, REQUESTED, APPROVED (awaiting payment), ADVANCE_PAID, CONFIRMED, COMPLETED,
+ * DECLINED, CANCELLED, EXPIRED, RELEASED (taken over by a full payment), FAILED.
+ */
+export const venueBookings = pgTable(
+  "venue_bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingNo: text("booking_no").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    /** Private code in the visitor's "manage booking" link (the number alone can't open a booking). */
+    code: text("code").notNull(),
+    hallId: uuid("hall_id")
+      .notNull()
+      .references(() => venueHalls.id),
+    /** WEBSITE or STAFF (phone, walk-in). */
+    source: text("source").notNull(),
+    /** LATER (pay later), PART (deposit now), FULL, REQUEST (approval mode), STAFF. */
+    paymentChoice: text("payment_choice").notNull(),
+    status: text("status").notNull(),
+    eventStart: date("event_start").notNull(),
+    eventEnd: date("event_end").notNull(),
+    /** With an exhibition hall's set-up days. */
+    blockedStart: date("blocked_start").notNull(),
+    blockedEnd: date("blocked_end").notNull(),
+    tierHours: integer("tier_hours"),
+    startTime: text("start_time"),
+    endTime: text("end_time"),
+    eventName: text("event_name").notNull(),
+    eventDescription: text("event_description"),
+    expoType: text("expo_type"),
+    layout: text("layout"),
+    guests: integer("guests"),
+    needs: text("needs"),
+    dailySchedule: jsonb("daily_schedule").$type<{ date: string; from: string; to: string }[]>(),
+    customerId: uuid("customer_id").references(() => customers.id),
+    companyName: text("company_name").notNull(),
+    gstin: text("gstin"),
+    companyAddress: text("company_address"),
+    companyState: text("company_state"),
+    pincode: text("pincode"),
+    contactName: text("contact_name").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    priceLines: jsonb("price_lines").$type<VenuePriceLine[]>().notNull(),
+    subtotalPaise: bigint("subtotal_paise", { mode: "number" }).notNull(),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull(),
+    gstPaise: bigint("gst_paise", { mode: "number" }).notNull(),
+    securityDepositPaise: bigint("security_deposit_paise", { mode: "number" }).notNull().default(0),
+    totalPaise: bigint("total_paise", { mode: "number" }).notNull(),
+    amountPaidPaise: bigint("amount_paid_paise", { mode: "number" }).notNull().default(0),
+    /** While paying online: dates held until then. */
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    /** Pencil: lapses then unless paid (pay later: hold time; deposit paid: balance due date). Request: lapses then unless approved. */
+    pencilExpiresAt: timestamp("pencil_expires_at", { withTimezone: true }),
+    /** Approved, or advance paid: pay by then. */
+    payByAt: timestamp("pay_by_at", { withTimezone: true }),
+    decidedByUserId: uuid("decided_by_user_id").references(() => appUsers.id),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    declinedReason: text("declined_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    /** Refund promised on cancelling, release or expiry (paise). */
+    refundDuePaise: bigint("refund_due_paise", { mode: "number" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    releasedByBookingId: uuid("released_by_booking_id"),
+    securityRefundedAt: timestamp("security_refunded_at", { withTimezone: true }),
+    expiringSentAt: timestamp("expiring_sent_at", { withTimezone: true }),
+    balanceReminderAt: timestamp("balance_reminder_at", { withTimezone: true }),
+    eventReminderAt: timestamp("event_reminder_at", { withTimezone: true }),
+    notes: text("notes"),
+    createdBy: text("created_by").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => appUsers.id),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("venue_bookings_no_idx").on(t.bookingNo),
+    uniqueIndex("venue_bookings_code_idx").on(t.code),
+    index("venue_bookings_hall_idx").on(t.hallId, t.blockedStart),
+    index("venue_bookings_status_idx").on(t.status),
+  ],
+);
+
+/** Money received for a booking: online (Razorpay) or recorded by Accounts. */
+export const venuePayments = pgTable(
+  "venue_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id),
+    /** DEPOSIT, BALANCE, FULL (online), or PAYMENT (recorded). */
+    purpose: text("purpose").notNull(),
+    /** ONLINE, BANK, UPI, CHEQUE, CASH. */
+    method: text("method").notNull(),
+    /** CREATED (online order opened), PAID, FAILED. */
+    status: text("status").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    razorpayOrderId: text("razorpay_order_id"),
+    razorpayPaymentId: text("razorpay_payment_id"),
+    reference: text("reference"),
+    note: text("note"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    recordedBy: text("recorded_by"),
+    recordedByUserId: uuid("recorded_by_user_id").references(() => appUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("venue_payments_order_idx").on(t.razorpayOrderId), uniqueIndex("venue_payments_payment_idx").on(t.razorpayPaymentId), index("venue_payments_booking_idx").on(t.bookingId)],
+);
+
+/** Money returned: against an online payment (Razorpay refund) or recorded as paid back offline. */
+export const venueRefunds = pgTable(
+  "venue_refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id),
+    paymentId: uuid("payment_id").references(() => venuePayments.id),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** CANCELLED, RELEASED, EXPIRED, LATE_PAYMENT, SECURITY. */
+    reason: text("reason").notNull(),
+    note: text("note"),
+    /** ONLINE (Razorpay) or OFFLINE. */
+    method: text("method").notNull(),
+    /** PENDING (to be paid back by hand), DONE, FAILED. */
+    status: text("status").notNull(),
+    razorpayRefundId: text("razorpay_refund_id"),
+    reference: text("reference"),
+    createdBy: text("created_by").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => appUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [index("venue_refunds_booking_idx").on(t.bookingId), uniqueIndex("venue_refunds_razorpay_idx").on(t.razorpayRefundId)],
+);
+
+/** A booking's history. */
+export const venueBookingEvents = pgTable(
+  "venue_booking_events",
+  {
+    id: serial("id").primaryKey(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => venueBookings.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    by: text("by").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("venue_booking_events_booking_idx").on(t.bookingId, t.createdAt)],
+);
+
+// ---- Job openings (website /careers) -------------------------------------------------------------
+
+/** A job opening. The website's /careers page shows the published ones; applications arrive in job_applications (not the CRM). */
+export const jobOpenings = pgTable("job_openings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  qualification: text("qualification").notNull().default(""),
+  experience: text("experience").notNull().default(""),
+  summary: text("summary").notNull().default(""),
+  /** Number of posts; null when not stated. */
+  vacancies: integer("vacancies"),
+  /** DRAFT (not on the website yet), PUBLISHED, RETIRED (kept for history, off the website). */
+  status: text("status").notNull().default("DRAFT"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  retiredAt: timestamp("retired_at", { withTimezone: true }),
+  updatedBy: text("updated_by"),
+  ...timestamps,
+});
+
+/** Numbers for job applications per financial year (ACDRI/JA/2026-27/0001), like lead_counters. */
+export const jobApplicationCounters = pgTable("job_application_counters", {
+  fy: text("fy").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/**
+ * A job application from the website's careers form. Kept apart from the CRM: only careers.applications (HR and Admin)
+ * may see it, its CV included (app/api/files/[id]). Status: NEW, SHORTLISTED, REJECTED, HIRED.
+ */
+export const jobApplications = pgTable(
+  "job_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationNo: text("application_no").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    /** The opening applied for, when the role typed matches one; position keeps what the applicant wrote. */
+    openingId: uuid("opening_id").references(() => jobOpenings.id, { onDelete: "set null" }),
+    position: text("position").notNull().default(""),
+    name: text("name").notNull(),
+    email: text("email").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    /** College (students, freshers) or current company (working professionals). */
+    collegeOrCompany: text("college_or_company").notNull().default(""),
+    applicantType: text("applicant_type").notNull().default(""),
+    qualification: text("qualification").notNull().default(""),
+    message: text("message").notNull().default(""),
+    cvFileId: uuid("cv_file_id").references(() => files.id),
+    status: text("status").notNull().default("NEW"),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
+    statusChangedBy: text("status_changed_by"),
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    cameFrom: text("came_from"),
+    /** The CRM enquiry number it was moved from (applications that arrived before this table existed). */
+    movedFrom: text("moved_from"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("job_applications_no_idx").on(t.applicationNo),
+    uniqueIndex("job_applications_fy_seq_idx").on(t.fy, t.seq),
+    index("job_applications_opening_idx").on(t.openingId),
+    index("job_applications_created_idx").on(t.createdAt),
+  ],
+);

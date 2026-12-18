@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { Building2, FileCheck2, FlaskConical, Globe, GraduationCap, LayoutDashboard, Lightbulb, RefreshCw, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
+import { FileCheck2, FlaskConical, Globe, GraduationCap, LayoutDashboard, Lightbulb, RefreshCw, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -122,15 +122,6 @@ export const COMING_SOON: ComingSoonModule[] = [
     bullets: ["Course calendar and batches", "Online registration and fees", "QR attendance", "Certificates generated automatically"],
     worksWith: [CRM, CUSTOMERS],
     sketch: "batches",
-  },
-  {
-    slug: "venue-booking",
-    name: "Venue Booking",
-    icon: Building2,
-    summary: "Book the Exhibition Centre, Auditorium and Seminar Hall.",
-    bullets: ["Availability calendar for each venue", "Booking requests with rates and quotation", "Advance payment and confirmation", "Uses the same booking engine as machines"],
-    worksWith: [QUOTATIONS, PLANNING],
-    sketch: "venues",
   },
   {
     slug: "rnd-projects",

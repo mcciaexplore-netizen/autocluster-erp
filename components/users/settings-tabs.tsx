@@ -3,21 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCan } from "@/components/auth/permissions-provider";
-import type { Permission } from "@/lib/auth/permissions";
+import { SETTINGS_TABS as TABS } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
-const TABS: { href: string; label: string; perm: Permission }[] = [
-  { href: "/settings", label: "General", perm: "settings.edit" },
-  { href: "/settings/users", label: "Users", perm: "users.manage" },
-  { href: "/settings/roles", label: "Roles", perm: "users.manage" },
-  { href: "/settings/activity", label: "Activity log", perm: "users.manage" },
-];
 
-/** Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box. */
-export function SettingsTabs() {
+/**
+ * Settings' tabs, only the ones the person can open. On phones the strip scrolls inside its own box.
+ * `paSetup`: the person may set up their Payment Desk organisation through the organisation's own roles (not only payadv.setup).
+ */
+export function SettingsTabs({ paSetup = false, hidden = [] }: { paSetup?: boolean; hidden?: readonly string[] }) {
   const pathname = usePathname();
   const can = useCan();
-  const tabs = TABS.filter((t) => can(t.perm));
+  const tabs = TABS.filter((t) => !hidden.includes(t.href) && (can(t.perm) || (paSetup && t.href === "/settings/payment-desk")));
   if (tabs.length < 2) return null;
   const active = (href: string) => (href === "/settings" ? pathname === "/settings" : pathname === href || pathname.startsWith(`${href}/`));
   return (

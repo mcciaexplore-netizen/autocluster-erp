@@ -1,4 +1,7 @@
-/** Vercel Cron sends "Authorization: Bearer <CRON_SECRET>". Anyone else is refused. */
+/**
+ * Scheduled jobs are plain addresses (/api/cron/...) any scheduler can call with "Authorization: Bearer <CRON_SECRET>": Vercel Cron
+ * now (vercel.json), and on AWS the small scheduler service in compose.yaml (deploy/aws/scheduler.sh). Anyone else is refused.
+ */
 import { timingSafeEqual } from "node:crypto";
 
 export function isVercelCron(request: Request, secret: string | undefined = process.env.CRON_SECRET): boolean {

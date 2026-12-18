@@ -1,0 +1,207 @@
+# Checks the AWS pieces on every push to erp-modules (and on demand from the Actions tab):
+#   docker  builds the production image, sets up a real (empty) database with `npm run setup:fresh` from the tools
+#           image, then runs scripts/docker-check.sh against it (health, sign-in page, cron refuses, not root).
+#   s3      runs the file-storage layer (STORAGE_PROVIDER=s3) against a throwaway S3-compatible server (Versity S3 Gateway; MinIO's free images and downloads were withdrawn in 2025-26):
+#           lib/storage/s3.minio.test.ts (put/head/get/del, presigned PUT, multipart > 8 MB, presigned POST).
+#           Then scripts/ssl-check.sh: the database certificate is checked in full (sslmode=verify-full) by the app and
+#           the tools image, and the RDS certificate bundle (with the Mumbai roots) is in the image.
+#   ecr     after both checks pass, builds the same images again from the cache and pushes them to Amazon ECR (Mumbai),
+#           for the AWS server to pull (AWS-SETUP.md 8). It signs in to AWS through GitHub's OIDC and the IAM role in the
+#           repository variable AWS_ECR_ROLE_ARN: no AWS keys are stored in GitHub. Skipped while that variable is empty.
+#           Tags: <branch>-<commit> (the fixed version the server runs: AWS-SETUP.md 12; a push never changes the server)
+#           and <branch> (newest, for reference only); the tools image as tools-<branch>-<commit> and tools-<branch>.
+# Needs no secrets: every password here is made up inside the job and thrown away with it.
+name: Docker and S3 check
+
+on:
+  push:
+    branches: [erp-modules, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-s3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Docker image (amd64) against a fresh database
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # A throwaway database inside this job only: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: erpone
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/erpone
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          tags: erpone:ci
+          load: true
+          cache-from: type=gha,scope=erpone-amd64
+          cache-to: type=gha,scope=erpone-amd64,mode=max
+
+      - name: Build the tools image (reuses the build above)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          tags: erpone-tools:ci
+          load: true
+          cache-from: type=gha,scope=erpone-amd64
+
+      - name: Set up the empty database with npm run setup:fresh
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 18)"
+          echo "::add-mask::$admin_password"
+          env_file="$(mktemp)"
+          chmod 600 "$env_file"
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "AUTH_SECRET=$(openssl rand -hex 32)"
+          } > "$env_file"
+          # Answers, one per line: name, short code, address, GSTIN, phone, email, admin name, admin email, password twice.
+          printf '%s\n' "CI Check Organisation" "CICHECK" "" "" "" "" "CI Admin" "ci-admin@example.com" "$admin_password" "$admin_password" \
+            | docker run -i --rm --network host --env-file "$env_file" erpone-tools:ci npm run setup:fresh
+          rm -f "$env_file"
+          admins="$(docker run --rm --network host erpone-tools:ci psql "$DATABASE_URL?sslmode=disable" -tAc 'select count(*) from auth_users')"
+          echo "Sign-in users in the new database: $admins"
+          test "$admins" = "1"
+
+      - name: Run scripts/docker-check.sh against the image
+        env:
+          SKIP_BUILD: "1"
+          IMAGE: erpone:ci
+        run: bash scripts/docker-check.sh
+
+      - name: Database SSL (sslmode=verify-full) from the app and tools images
+        env:
+          IMAGE: erpone:ci
+          TOOLS_IMAGE: erpone-tools:ci
+        run: bash scripts/ssl-check.sh
+
+  s3:
+    name: File storage on S3 (Versity S3 Gateway)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      S3_TEST_ENDPOINT: http://localhost:9000
+      S3_TEST_BUCKET: erpone-test
+      S3_TEST_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # A service container can't be given a command, and the gateway needs one, so start it here.
+      - name: Start the S3 test server with made-up keys
+        run: |
+          set -euo pipefail
+          user="ci$(openssl rand -hex 8)"
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$user"
+          echo "::add-mask::$pass"
+          echo "AWS_ACCESS_KEY_ID=$user" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=$pass" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/s3data"
+          docker run -d --name s3test -p 9000:7070 -v "$RUNNER_TEMP/s3data:/data" \
+            -e ROOT_ACCESS_KEY="$user" -e ROOT_SECRET_KEY="$pass" -e VGW_REGION=us-east-1 \
+            versity/versitygw:v1.12.0 posix /data
+          for _ in $(seq 1 60); do
+            # Any HTTP answer (even 403 for an unsigned request) means it is up.
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:9000/ || true)
+            [ "$code" != "000" ] && exit 0
+            sleep 1
+          done
+          docker logs s3test
+          exit 1
+
+      - name: Create the test bucket
+        run: aws --endpoint-url "$S3_TEST_ENDPOINT" s3 mb "s3://$S3_TEST_BUCKET"
+
+      - name: Storage tests (unit, then against the S3 test server)
+        run: npx vitest run --project unit lib/storage
+
+      - name: The S3 test server's messages (only when something failed)
+        if: failure()
+        run: docker logs --tail 100 s3test
+
+  ecr:
+    name: Push the images to Amazon ECR (Mumbai)
+    needs: [docker, s3]
+    if: github.event_name == 'push' && vars.AWS_ECR_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # GitHub's sign-in token for AWS (OIDC); the role only trusts this repository's main and erp-modules
+    env:
+      AWS_REGION: ap-south-1
+      REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY || 'erpone' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to AWS with the GitHub role (no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sign in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push the app image (x86, for the t3a server)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:${{ github.ref_name }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:${{ github.ref_name }}-${{ github.sha }}
+          cache-from: type=gha,scope=erpone-amd64
+
+      - name: Push the tools image (setup:fresh, psql, the SQL updates)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}:tools-${{ github.ref_name }}-${{ github.sha }}
+          cache-from: type=gha,scope=erpone-amd64

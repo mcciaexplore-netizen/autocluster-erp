@@ -44,3 +44,8 @@ next-env.d.ts
 
 # database backups (may contain customer data)
 backups/
+
+# Local screenshots for review (never committed)
+/screenshots/
+# HR Studio local SQLite database (DATABASE_PATH)
+/var/

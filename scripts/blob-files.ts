@@ -3,7 +3,7 @@
  * Safety rule: we only ever delete files that are LISTED in the database being reset.
  * We never list or empty the whole store, so local and live files can't affect each other.
  */
-import { del } from "@vercel/blob";
+import { del } from "../lib/storage";
 import type { DB, Tx } from "../db/client";
 import { files } from "../db/schema";
 import { blobAuth, blobConfigured } from "../lib/blob";

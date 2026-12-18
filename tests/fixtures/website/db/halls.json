@@ -1,0 +1,12 @@
+[
+  {
+    "id": "h1",
+    "slug": "exhibition-centre",
+    "name": "Exhibition Centre (Hall A + B)"
+  },
+  {
+    "id": "h2",
+    "slug": "auditorium",
+    "name": "Auditorium"
+  }
+]

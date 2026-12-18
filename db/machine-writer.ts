@@ -26,7 +26,7 @@ export async function nextMachineCode(db: DB | Tx): Promise<string> {
 }
 
 async function checkRow(tx: Tx, v: MachineFormValues) {
-  const [d] = await tx.select({ code: departments.code }).from(departments).where(eq(departments.code, v.deptCode));
+  const [d] = await tx.select({ code: departments.code }).from(departments).where(and(eq(departments.code, v.deptCode), eq(departments.isLab, true)));
   if (!d) throw new UserFacingError("Please choose the department.");
   const ids = [...new Set(v.serviceIds)];
   if (ids.length) {

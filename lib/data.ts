@@ -42,7 +42,8 @@ export async function getOrgName() {
 export async function getDepartments() {
   await connection();
   await need();
-  return db.select().from(departments).orderBy(asc(departments.sortOrder));
+  // Lab screens (customers, orders, rate card, quotations): only lab departments, never office ones (Settings > Lists).
+  return db.select().from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder));
 }
 
 export async function getServices(opts: { activeOnly?: boolean } = {}) {

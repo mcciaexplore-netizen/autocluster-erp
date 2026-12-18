@@ -1,8 +1,11 @@
+import { approvalsEnabled } from "@/lib/approvals/flags";
+import { siteOrigin } from "@/lib/site-url";
 import Link from "next/link";
 import { Suspense } from "react";
 import { NavLinkList, NavLinks } from "./nav-links";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { mealsMenuAddress } from "@/lib/meals";
 import { navFor } from "./nav";
 import { UserMenu } from "./user-menu";
 import { FloorBar } from "@/components/floor/floor-context";
@@ -63,7 +66,12 @@ async function LiveUserMenu() {
 /** Only the areas the signed-in person can view. */
 async function LiveNav({ variant }: { variant: "side" | "bottom" }) {
   const me = await getCurrentUser();
-  return <NavLinks variant={variant} allowed={me ? navFor(me.grants) : ["/"]} />;
+  // Remembers this site's own address for emails sent outside a request, where APP_URL isn't set (lib/site-url.ts).
+  await siteOrigin();
+  const allowed = me ? navFor(me.grants, approvalsEnabled() ? [] : ["/approvals"]) : ["/"];
+  // Meals opens the meal app in a new tab once it is linked (never in demo mode).
+  const meals = allowed.includes("/meals") ? await mealsMenuAddress() : null;
+  return <NavLinks variant={variant} allowed={allowed} external={meals ? { "/meals": meals } : undefined} />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {

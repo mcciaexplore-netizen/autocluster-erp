@@ -1,6 +1,6 @@
 "use server";
 
-import { head } from "@vercel/blob";
+import { head } from "@/lib/storage";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";

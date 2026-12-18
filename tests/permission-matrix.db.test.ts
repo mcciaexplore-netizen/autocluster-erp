@@ -27,7 +27,7 @@ let current: CurrentUser | null = null;
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
 vi.mock("@/db", () => ({ db }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, updateTag: () => {}, unstable_cache: <T,>(fn: T) => fn, cacheLife: () => {}, cacheTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
 // ---- Section 3.1, written out ------------------------------------------------------------------
@@ -36,15 +36,30 @@ const INSIGHTS: Permission[] = ["insights.crm", "insights.orders", "insights.pla
 const ORDERS_FULL: Permission[] = ["orders.view", "orders.po", "orders.billing", "orders.payments", "orders.cancel"];
 const PLANNING_FULL: Permission[] = ["planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines"];
 const INVENTORY_FULL: Permission[] = ["inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.reorder", "inventory.items", "inventory.suppliers"];
+// Every role may open the Payment Desk; inside it, the person's organisation role decides (tests/payadv-*.db.test.ts).
+const PAYDESK: Permission[] = ["payadv.access"];
+// Audio Translation (the meeting-documentation tool) is open to every default role, so every role
+// has this one permission. An admin can untick it per role under Settings > Roles.
+const AUDIO: Permission = "audio.use";
+// Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
+const DOORS: Permission[] = ["approvals.use", "hr.use"];
 const ROLE_TABLE: Record<string, Permission[]> = {
-  Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "ratecard.view", "insights.crm", "money.sale_prices"],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning"],
-  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs"],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs"],
-  Viewer: [...VIEW_ALL, ...INSIGHTS, "money.sale_prices", "money.stock_costs"],
+  // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
+  Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage"],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
+  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
+  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
+  Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...PAYDESK, AUDIO, ...DOORS],
+  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS],
+  Viewer: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "approvals.view_all"],
+  // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
+  Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...PAYDESK, AUDIO, ...DOORS],
+  HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
+  "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
+  "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
+  // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
+  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -58,12 +73,27 @@ const NEEDS: Record<string, Need[]> = {
   bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.edit"), restoreLeadsAction: p("crm.edit"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
   updateLeadAction: p("crm.edit"), addLeadNoteAction: p("crm.edit"), logLeadContactAction: p("crm.edit"), findDuplicatesAction: p("crm.view"), createTagAction: p("crm.edit"),
   planActivityAction: p("crm.edit"), markActivityDoneAction: p("crm.edit"), cancelActivityAction: p("crm.edit"), linkLeadToCustomerAction: p("crm.edit"),
-  setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
+  setTodayViewAction: p("crm.stages"), setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
   addStageAction: p("crm.stages"), reorderStagesAction: p("crm.stages"), moveStageAction: p("crm.stages"), deleteStageAction: p("crm.stages"),
   previewImportAction: p("crm.import"), importLeadsAction: p("crm.import"), problemRowsAction: p("crm.import"),
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
   saveSettings: p("settings.edit"),
+  saveListItemAction: p("settings.edit"), moveListItemAction: p("settings.edit"), saveMealsLinksAction: p("settings.edit"), saveModulesAction: p("settings.edit"),
+  // Settings > Website
+  saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
+  // Venues
+  saveHallAction: p("venues.availability"), setVenueDaysAction: p("venues.availability"), saveVenueSettingsAction: p("venues.settings"), saveVenueEmailsAction: p("venues.settings"), saveVenuePaymentsAction: p("venues.settings"),
+  // Venues > Holidays: the ERP's one holiday list moves every department's machine schedules, so changing it also needs Planning's right.
+  addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
+  deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
+  saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
+  // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
+  loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
+  createStaffBookingAction: p("venues.bookings"), extendVenueHoldAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10"] }], cancelVenuePreviewAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],
+  cancelVenueBookingAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", { reason: "test", refundPaise: null }] }], completeBookingAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }], sendPaymentLinkAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],
+  approveBookingAction: [{ any: ["venues.bookings.approve"], args: ["00000000-0000-4000-8000-000000000000"] }], declineBookingAction: [{ any: ["venues.bookings.approve"], args: ["00000000-0000-4000-8000-000000000000", "test reason"] }],
+  recordVenuePaymentAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000", { amountPaise: 100, method: "CASH", reference: "", paidOn: "2026-12-01", note: "" }] }], markRefundPaidAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000", "REF123"] }], refundSecurityAction: [{ any: ["venues.payments.record"], args: ["00000000-0000-4000-8000-000000000000"] }],
   // Customers and quotations
   saveCustomerDetails: p("customers.edit"), saveCustomerLinks: p("customers.edit"), deleteCustomer: p("customers.edit"), restoreCustomer: p("customers.edit"),
   saveQuotation: p("quotes.edit"), duplicateQuotation: p("quotes.edit"),
@@ -115,6 +145,9 @@ const EXEMPT: Record<string, string> = {
 const ROUTE_NEEDS: Record<string, Need[]> = {
   "billing-export:POST": p("orders.billing"),
   "activity/export:GET": p("users.manage"),
+  // Settings > Users > Import from Excel (the onboarding workbook).
+  "settings/onboarding-template:GET": p("users.manage"),
+  "settings/onboarding-import:POST": p("users.manage"),
   "crm/import-template:GET": p("crm.import"),
   "crm/export:GET": p("crm.view"),
   "planning/insights:GET": p("insights.planning"),
@@ -125,15 +158,67 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),
+  "venues/bookings/export:GET": p("venues.view"),
+  "venues/halls/[id]/image:GET": p("venues.view"),
+  "venues/halls/[id]/image:POST": p("venues.availability"),
+  "venues/halls/[id]/image:DELETE": p("venues.availability"),
+  "audio-translation/health:GET": p("audio.use"),
+  "audio-translation/uploads/storage-token:POST": p("audio.use"),
+  "audio-translation/transcribe:POST": p("audio.use"),
+  "audio-translation/import/fireflies:POST": p("audio.use"),
+  "audio-translation/generate:POST": p("audio.use"),
+  "audio-translation/document/followup:POST": p("audio.use"),
+  "audio-translation/pdf:POST": p("audio.use"),
   // Who may see a document depends on its kind (filled in with real files below).
   "files/[id]:GET": [],
+  // Payment Desk: ERP1 only decides who may open the module. What a person may do inside an organisation is
+  // checked per organisation (tests/payadv-*.db.test.ts). Someone with no organisation gets 404, never data.
+  "payment-desk/staff/search:GET": p("payadv.access"),
+  "payment-desk/vendors/search:GET": p("payadv.access"),
+  "payment-desk/vendors/[id]/bank-accounts:GET": p("payadv.access"),
+  "payment-desk/staff/import-template:GET": p("payadv.access"),
+  "payment-desk/vendors/import-template:GET": p("payadv.access"),
 };
 const ROUTE_EXEMPT: Record<string, string> = {
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
   "auth/[...all]:POST": "Better Auth itself (sign-in, sessions)",
   "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",
+  "health:GET": "hosting health check: answers only {ok:true|false}, no data, no sign-in",
   "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
+  // The website's server, by signature, never a signed-in person (tested in public-api.db.test.ts).
+  "public/v1/ping:GET": "website API: signed requests only",
+  "public/v1/gst/[gstin]:GET": "website API: signed requests only",
+  "public/v1/uploads/sign:POST": "website API: signed requests only",
+  "public/v1/uploads:POST": "website API: signed requests only (tested in website-uploads.db.test.ts)",
+  "public/v1/uploads/parts:POST": "website API: signed requests only (tested in website-uploads.db.test.ts)",
+  "public/v1/halls:GET": "website API: signed requests only (tested in venues.db.test.ts)",
+  "public/v1/halls/[slug]/availability:GET": "website API: signed requests only (tested in venues.db.test.ts)",
+  "public/v1/enquiries:POST": "website API: signed requests only (tested in website-enquiries.db.test.ts)",
+  "public/v1/booking-rules:GET": "website API: signed requests only",
+  "public/v1/openings:GET": "website API: signed requests only (tested in openings.db.test.ts)",
+  "public/v1/halls/[slug]/range:GET": "website API: signed requests only",
+  "public/v1/hall-bookings:POST": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]:GET": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]/confirmation:GET": "website API: signed requests only (tested in venue-bookings.db.test.ts)",
+  "public/v1/hall-bookings/[code]/payment-order:POST": "website API: signed requests only",
+  "public/v1/hall-bookings/[code]/verify:POST": "website API: signed requests only",
+  "public/v1/hall-bookings/[code]/simulate-payment:POST": "website API: signed requests only; demo copies only (tested in venue-bookings.db.test.ts)",
+  "webhooks/razorpay:POST": "Razorpay only, by webhook signature (tested in venue-payments.db.test.ts)",
+  "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
+  "cron/approvals-cleanup-uploads:GET": "Vercel Cron only, by secret (isVercelCron)",
 };
+
+/**
+ * Module routes whose access is decided by the module's own roles, not by an ERP permission (the module's own tests
+ * cover them). The Payment Desk ones that only need the door permission are in ROUTE_NEEDS above.
+ */
+const MODULE_ROUTES: [RegExp, string][] = [
+  [/^payment-desk\//, "Payment Desk: the person's organisation role decides (routeAllowPa; tests/payadv-*.db.test.ts)"],
+  [/^pd-token\//, "Payment Desk emailed link: the secret token is the key (tests/payadv-approvals.db.test.ts)"],
+  [/^approvals\//, "Approval System: its own roles (lib/approvals/guard.ts route())"],
+  [/^hr\//, "HR Studio: its own sign-in and roles (lib/hrstudio)"],
+];
+const moduleExempt = (key: string) => MODULE_ROUTES.some(([re]) => re.test(key));
 
 // ---- Helpers ---------------------------------------------------------------------------------------
 const ROLES = Object.keys(ROLE_TABLE);
@@ -233,6 +318,7 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
         if (typeof fn !== "function") continue;
         const key = `${r}:${method}`;
         if (ROUTE_EXEMPT[key]) continue;
+        if (!ROUTE_NEEDS[key] && moduleExempt(key)) continue;
         const needs = key === "files/[id]:GET" ? fileNeeds : ROUTE_NEEDS[key];
         if (!needs) {
           unlisted.push(key);

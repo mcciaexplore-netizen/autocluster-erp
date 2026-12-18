@@ -1,0 +1,219 @@
+/*
+ * Approval System styling. It uses the hub's own theme, carried into ERP by approvals-theme.css (the hub's tokens, buttons (.btn), inputs
+ * (.input), tables (.table-wrap), badges, alerts and colours, all scoped to .apr-root). Only the pieces the hub does not have live here: the
+ * label-and-input form rows, the searchable dropdown, the timeline and the budget bars. Everything is scoped to .apr-root and reads the hub's
+ * colour tokens, so a change to the hub's colours changes this too. (Ported unchanged from the hub's src/components/approvals/approvals.css,
+ * apart from this comment; the hub's dark mode, which sat in globals.css, is not carried over.)
+ */
+.apr-root {
+  --z-accent: var(--c-primary);
+  --z-tint: var(--c-blue-tint);
+  --z-line: var(--c-border);
+  --z-border: var(--c-border);
+  --z-text: var(--c-text);
+  --z-label: var(--c-text);
+  --z-muted: var(--c-subtle);
+  --z-addon: var(--c-alt);
+  --z-red: var(--c-red);
+  --z-red-tint: var(--c-red-tint);
+  --z-green: var(--c-green-text);
+  --z-green-tint: var(--c-green-tint);
+  --z-amber: #b7791f;
+  --z-amber-tint: #fff7e6;
+  --z-amber-line: #f2d28a;
+}
+.apr-root h2 { font-size: 1.1rem; }
+
+/* ------------------------------------------------------------------ badges and notices the hub does not have */
+.apr-root .badge-amber { background: var(--z-amber-tint); border-color: var(--z-amber-line); color: var(--z-amber); }
+.apr-root .badge-over { background: #fff; border-color: var(--z-red); color: var(--z-red); }
+.apr-root .apr-notice {
+  padding: 0.75rem 1rem; border-radius: var(--radius-md); font-size: 0.88rem;
+  background: var(--z-amber-tint); border: 1px solid var(--z-amber-line); color: #6b4a07;
+}
+.apr-root .apr-notice-red { background: var(--z-red-tint); border-color: var(--c-red-tint-border); color: #8f2a26; }
+.apr-root .apr-link { color: var(--c-primary); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+
+/* ------------------------------------------------------------------ forms: label column, input column */
+.apr-root .zf { max-width: 52rem; }
+.apr-root .zf-row { display: flex; gap: 1.2rem; align-items: flex-start; margin-bottom: 1.15rem; }
+.apr-root .zf-label { flex: 0 0 11.9rem; padding-top: 0.6rem; font-weight: 600; font-size: 0.9rem; color: var(--z-label); }
+.apr-root .zf-req { color: var(--z-red); margin-left: 0.15rem; }
+.apr-root .zf-field { flex: 1 1 auto; min-width: 0; max-width: 21rem; }
+.apr-root .zf-field-wide { max-width: 28rem; }
+/* The Budget form's income and expense rows: a name, an amount and Remove side by side need more room than one box. */
+.apr-root .zf-field:has(> .apr-line-rows) { max-width: 44rem; }
+.apr-root .zf-control { display: flex; align-items: stretch; width: 100%; }
+.apr-root .zf-control > .zf-addon {
+  flex: 0 0 auto; display: grid; place-items: center; min-width: 2.4rem; padding: 0 0.6rem; border: 1px solid var(--z-border); border-left: 0;
+  background: var(--z-addon); color: var(--c-muted); font-size: 0.9rem; border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+.apr-root .zf-control > .zf-addon:is(button):hover { background: var(--c-blue-tint); color: var(--c-primary); }
+.apr-root .zf-control > .input:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.apr-root .zf-ro { background: var(--z-addon); color: var(--c-muted); }
+.apr-root .zf-neg { color: var(--z-red); font-weight: 700; }
+.apr-root .zf-hint { margin-top: 0.25rem; font-size: 0.78rem; color: var(--z-muted); }
+.apr-root .zf-error { margin-top: 0.25rem; font-size: 0.82rem; color: var(--z-red); }
+.apr-root .zf-names { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.apr-root .zf-sub { display: block; margin-top: 0.15rem; font-size: 0.74rem; color: var(--z-muted); }
+.apr-root .zf-actions { display: flex; gap: 0.7rem; margin-top: 1.6rem; padding-top: 1.1rem; border-top: 1px solid var(--z-line); padding-left: 13.1rem; }
+.apr-root .zf-invalid { border-color: var(--z-red) !important; }
+
+@media (max-width: 640px) {
+  .apr-root .zf-row { flex-direction: column; gap: 0.3rem; }
+  .apr-root .zf-label { flex: none; padding-top: 0; }
+  .apr-root .zf-field, .apr-root .zf-field-wide { max-width: none; width: 100%; }
+  .apr-root .zf-actions { padding-left: 0; }
+}
+
+/* searchable dropdown */
+.apr-root .zd { position: relative; }
+.apr-root .zd-btn { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; text-align: left; }
+.apr-root .zd-btn .zd-ph { color: var(--z-muted); }
+.apr-root .zd-pop {
+  position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 4px); min-width: 14rem; background: #fff;
+  border: 1px solid var(--z-border); border-radius: var(--radius-md); box-shadow: var(--shadow-card-hover); overflow: hidden;
+}
+.apr-root .zd-search { display: flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--z-line); color: var(--z-muted); }
+.apr-root .zd-search input { flex: 1; min-width: 0; border: 0; outline: 0; font-size: 0.9rem; color: var(--z-text); background: transparent; }
+.apr-root .zd-list { max-height: 14rem; overflow-y: auto; }
+.apr-root .zd-opt { display: block; width: 100%; text-align: left; padding: 0.45rem 0.8rem; font-size: 0.9rem; cursor: pointer; }
+.apr-root .zd-opt[data-hot="true"] { background: var(--c-primary); color: #fff; }
+.apr-root .zd-opt[aria-selected="true"]:not([data-hot="true"]) { background: var(--z-tint); font-weight: 600; }
+/* "Add department: …" at the bottom of a list: set apart from the items above it. */
+.apr-root .zd-quick-add { border-top: 1px solid var(--z-line); color: var(--c-primary); }
+.apr-root .zd-quick-add[data-hot="true"] { color: #fff; }
+.apr-root .zd-empty { padding: 0.6rem 0.8rem; color: var(--z-muted); font-size: 0.88rem; }
+.apr-root .zd-foot { border-top: 1px solid var(--z-line); background: var(--c-alt); }
+.apr-root .zd-add { display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.55rem 0.8rem; font-size: 0.88rem; font-weight: 600; color: var(--c-primary); }
+.apr-root .zd-add:hover { background: var(--z-tint); }
+
+/* file input */
+.apr-root .zfile-name { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; font-size: 0.86rem; color: var(--z-text); }
+.apr-root .zfile-bar { height: 4px; background: var(--z-line); border-radius: 2px; overflow: hidden; margin-top: 0.3rem; }
+.apr-root .zfile-bar > span { display: block; height: 100%; background: var(--c-primary); transition: width 0.15s; }
+
+/* ------------------------------------------------------------------ detail, timeline, bars */
+.apr-root .zdl { display: grid; grid-template-columns: 12rem 1fr; gap: 0.5rem 1.2rem; }
+.apr-root .zdl dt { font-weight: 600; color: var(--z-label); }
+.apr-root .zdl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .apr-root .zdl { grid-template-columns: 1fr; gap: 0.1rem; } .apr-root .zdl dd { margin-bottom: 0.7rem; } }
+
+.apr-root .zt { position: relative; padding-left: 1.6rem; }
+.apr-root .zt::before { content: ""; position: absolute; left: 0.43rem; top: 0.4rem; bottom: 0.4rem; width: 2px; background: var(--z-line); }
+.apr-root .zt-item { position: relative; padding-bottom: 1.1rem; }
+.apr-root .zt-dot { position: absolute; left: -1.6rem; top: 0.25rem; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--z-line); background: #aab0b8; }
+.apr-root .zt-dot[data-kind="submitted"] { background: var(--c-primary); }
+.apr-root .zt-dot[data-kind="approved"] { background: var(--z-green); }
+.apr-root .zt-dot[data-kind="rejected"] { background: var(--z-red); }
+.apr-root .zt-dot[data-kind="withdrawn"] { background: #8a9099; }
+.apr-root .zt-dot[data-kind="assigned"] { background: #7f8fa4; }
+
+.apr-root .zbar { height: 0.55rem; background: var(--c-alt); border-radius: 99px; overflow: hidden; min-width: 5rem; }
+.apr-root .zbar > span { display: block; height: 100%; background: var(--c-green); }
+.apr-root .zbar[data-level="warn"] > span { background: var(--z-amber); }
+.apr-root .zbar[data-level="over"] > span { background: var(--z-red); }
+.apr-root tr[data-level="warn"] { background: var(--z-amber-tint); }
+.apr-root tr[data-level="over"] { background: var(--z-red-tint); }
+
+.apr-root .zth-sort { display: inline-flex; align-items: center; gap: 0.2rem; font-weight: 700; color: inherit; }
+.apr-root .zth-sort:hover { color: var(--c-primary); }
+
+/* ------------------------------------------------------------------ status pills (one look everywhere a request's status is shown) */
+.apr-root .apr-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 0.15rem 0.65rem; font-size: 0.74rem; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.apr-root .apr-pill-pending { background: #fff8e1; color: #b45309; }
+.apr-root .apr-pill-dg { background: #f3e8ff; color: #7c3aed; }
+.apr-root .apr-pill-approved { background: #dcfce7; color: #15803d; }
+.apr-root .apr-pill-rejected { background: #fee2e2; color: #b91c1c; }
+.apr-root .apr-pill-returned { background: #fff7ed; color: #c2410c; }
+.apr-root .apr-pill-withdrawn, .apr-root .apr-pill-draft { background: #f3f4f6; color: #6b7280; }
+/* An archived ticket imported from an older system: a cool slate-blue, unlike any live status. */
+.apr-root .apr-pill-historical { background: #e8eef7; color: #334e73; border: 1px dashed #8aa2c2; }
+
+/* ------------------------------------------------------------------ dashboards on the Approval System page */
+.apr-root .apr-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; border-radius: var(--radius-md); padding: 0.9rem 1.1rem; font-size: 0.92rem; }
+.apr-root .apr-banner-amber { background: #fff8e1; color: #92400e; }
+.apr-root .apr-banner-green { background: #dcfce7; color: #166534; }
+.apr-root .apr-banner-purple { background: #f3e8ff; color: #6b21a8; }
+.apr-root .apr-banner-red { background: #b91c1c; color: #fff; }
+.apr-root .apr-banner a { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.apr-root .apr-dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; }
+.apr-root .apr-strip { border-radius: var(--radius-sm); background: #fee2e2; color: #b91c1c; padding: 0.3rem 0.6rem; font-size: 0.8rem; font-weight: 700; }
+.apr-root .apr-empty { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; border: 1px dashed var(--z-line); border-radius: var(--radius-md); background: var(--c-alt); padding: 2.2rem 1rem; text-align: center; }
+
+/* ------------------------------------------------------------------ motion */
+@keyframes pill-pop {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+.apr-root .status-pill { animation: pill-pop 0.2s ease-out forwards; }
+.apr-root .apr-table tbody tr { transition: background 0.12s ease; }
+.apr-root .apr-table tbody tr:hover { background: var(--z-hover, #f9fafb); }
+
+/* The version of a budget in force, in its history table. */
+.apr-root .apr-table tr.apr-budget-active td { background: var(--color-green-tint, #ecfdf5); }
+.apr-root .apr-table tr.apr-budget-active td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
+
+/* ------------------------------------------------------------------ printing a request (the Print button on its page, or Ctrl+P)
+   Only the request (.apr-printable) goes on paper, sized to fit one A4 page: everything on the page that does not hold it (the hub's top bar,
+   the sidebar, the module heading, the controls and the timeline, marked .apr-no-print) is left out, in black on white. Scoped by :has and a
+   named page, so printing any other page is unchanged. The named page has no margin, which also drops the browser's own header and footer
+   (the address, the page numbers); the margin is put back as padding. */
+.apr-print-only { display: none; }
+@page apr-request { size: A4; margin: 0; }
+@media print {
+  body:has(.apr-printable) { background: #fff !important; }
+  body:has(.apr-printable) :not(:has(.apr-printable), .apr-printable, .apr-printable *) { display: none !important; }
+  body:has(.apr-printable) :has(.apr-printable) {
+    display: block !important; position: static !important; margin: 0 !important; padding: 0 !important; min-height: 0 !important; width: auto !important;
+    background: #fff !important; animation: none !important; opacity: 1 !important; transform: none !important;
+  }
+  .apr-printable .apr-no-print { display: none !important; }
+  .apr-printable .apr-print-only { display: block; }
+
+  .apr-printable { page: apr-request; padding: 10mm 12mm !important; font-size: 11px; line-height: 1.35; }
+  .apr-printable, .apr-printable * { color: #000 !important; background: transparent !important; box-shadow: none !important; animation: none !important; }
+  .apr-printable > * { margin-block: 0 !important; }
+  .apr-printable > * + * { margin-top: 0.55rem !important; }
+  .apr-printable .max-w-2xl, .apr-printable .max-w-3xl { max-width: none; }
+  .apr-printable h2 { font-size: 12px !important; font-weight: 700; margin: 0 0 0.2rem !important; border-bottom: 1px solid #000; padding-bottom: 0.1rem; break-after: avoid; }
+  .apr-printable .text-xs, .apr-printable .text-sm { font-size: 10px; }
+  .apr-printable li, .apr-printable .apr-notice { break-inside: avoid; }
+  .apr-printable .zdl { grid-template-columns: 9.5rem 1fr; gap: 0.05rem 0.8rem; }
+  .apr-printable .apr-pill { border: 1px solid #000; padding: 0 0.35rem; font-size: 9px; }
+  .apr-printable .apr-notice { padding: 0.3rem 0.5rem; border: 1px solid #000; }
+  .apr-printable .divide-y > * { border-color: #999 !important; padding: 0.1rem 0.4rem; }
+  .apr-printable .divide-y { border-color: #999 !important; }
+
+  .apr-printable .apr-print-head { padding-bottom: 0.35rem !important; border-bottom: 1.5px solid #000; }
+  .apr-printable .apr-print-head img { display: block; height: 1.7rem; width: auto; margin-bottom: 0.3rem; }
+  .apr-printable .apr-print-head h1 { font-size: 13px; font-weight: 700; margin: 0 0 0.25rem; }
+  .apr-printable .apr-print-chain li { margin: 0.05rem 0; }
+  .apr-printable .apr-print-foot { margin-top: 0.7rem !important; padding-top: 0.2rem; border-top: 1px solid #000; font-size: 9px; }
+  /* A budget's history: a compact table, the version in force in bold. */
+  .apr-printable .table-wrap { overflow: visible !important; border: 0 !important; }
+  .apr-printable .apr-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+  .apr-printable .apr-table th, .apr-printable .apr-table td { border: 1px solid #999; padding: 0.1rem 0.3rem; text-align: left; }
+  .apr-printable .apr-table tr.apr-budget-active td { font-weight: 700; box-shadow: none; }
+  .apr-printable .badge { border: 1px solid #000; padding: 0 0.3rem; font-size: 8.5px; }
+
+  /*
+   * Clear black on white, on paper and in a saved PDF: every colour (greys, the green Surplus, the red Deficit, blue links, badges) prints
+   * pure black, nothing is faded (no opacity, filters or shadows), and the light screen font weight is made heavier with slightly larger
+   * text, so thin grey-looking strokes come out solid. Labels, headings, totals and figures are bold.
+   */
+  .apr-printable, .apr-printable * {
+    color: #000 !important; opacity: 1 !important; filter: none !important; text-shadow: none !important;
+    -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+  }
+  .apr-printable { font-size: 11.5px; font-weight: 500; -webkit-font-smoothing: auto; }
+  .apr-printable .text-xs, .apr-printable .text-sm { font-size: 10.5px; }
+  .apr-printable h1, .apr-printable h2, .apr-printable h3, .apr-printable h4, .apr-printable dt, .apr-printable th,
+  .apr-printable b, .apr-printable strong, .apr-printable .font-bold, .apr-printable .font-semibold { font-weight: 700 !important; }
+  .apr-printable a { text-decoration: none !important; }
+  .apr-printable .badge, .apr-printable .apr-pill { border: 1px solid #000 !important; font-weight: 700; }
+  .apr-printable .apr-table th, .apr-printable .apr-table td, .apr-printable .apr-budget-lines tr { border-color: #000 !important; }
+  .apr-printable .divide-y > *, .apr-printable .divide-y, .apr-printable .apr-versions { border-color: #000 !important; }
+  /* "View details" opens on screen only. */
+  .apr-printable details > summary { display: none !important; }
+}

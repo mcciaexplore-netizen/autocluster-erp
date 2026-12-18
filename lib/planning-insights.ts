@@ -3,7 +3,7 @@
  * hours are decimal hours, dates are India dates.
  */
 import "server-only";
-import { asc, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { departments } from "@/db/schema";
 import { chooseDept, inScope, PLANNING_DEPT_COOKIE, planningScope } from "@/lib/planning/dept-scope";
@@ -51,7 +51,7 @@ export async function planningInsightFiltersFromParams(sp: Record<string, string
   let from = DATE_RE.test(one("from")) ? one("from") : dayPlus(today, -30);
   let to = DATE_RE.test(one("to")) ? one("to") : today;
   if (from > to) [from, to] = [to, from];
-  const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder));
+  const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder));
   const remembered = (await cookies()).get(PLANNING_DEPT_COOKIE)?.value;
   const dept = chooseDept(planningScope(me), depts, one("dept") || null, remembered, { allByDefault: true }).chosen;
   return { from, to, dept };

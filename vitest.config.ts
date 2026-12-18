@@ -16,6 +16,7 @@ export default defineConfig({
           name: "db",
           include: ["tests/**/*.db.test.ts"],
           globalSetup: ["tests/db-setup.ts"],
+          setupFiles: ["tests/payadv-reset.ts"],
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

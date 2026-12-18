@@ -51,7 +51,8 @@ describe.skipIf(skip)("jobs and booking machine time (database)", () => {
     ]);
     // the job uses the ticket number
     const m = await createMachine(db, { ...EMPTY_MACHINE_FORM, name: "Thermal Shock Test Chamber", deptCode: "ENV", runsNonstop: true });
-    await bookTime(db, { jobId: js[0].job.id, machineId: m.id, start: at("2026-11-30", "10:00"), hours: 48 }, { now: NOW });
+    // A year ahead: cancelling frees only bookings that haven't ended by the real clock, so a near date goes stale.
+    await bookTime(db, { jobId: js[0].job.id, machineId: m.id, start: at("2027-11-29", "10:00"), hours: 48 }, { now: NOW });
     expect((await db.select().from(s.jobs).where(eq(s.jobs.id, js[0].job.id)))[0].status).toBe("PLANNED");
     await cancelTicket(db, js[0].ticket.id, "Customer postponed the test");
     expect((await db.select().from(s.jobs).where(eq(s.jobs.id, js[0].job.id)))[0].status).toBe("CANCELLED");

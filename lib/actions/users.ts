@@ -8,6 +8,7 @@ import { UserFacingError } from "@/db/quote-writer";
 import { copyRole, deleteRole, saveRole } from "@/db/role-writer";
 import { deactivateUser, reactivateUser, resetUserPassword, saveUser, signOutUserEverywhere } from "@/db/user-writer";
 import { logActivity } from "@/lib/activity";
+import { syncSharedListsAfter } from "@/lib/shared-lists/after-change";
 import { allow } from "@/lib/auth/guard";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { temporaryPassword } from "@/lib/auth/password-rules";
@@ -50,6 +51,8 @@ const userSchema = z.object({
   allDepartments: z.boolean(),
   deptCodes: z.array(z.string().max(10)).max(20),
   maxMachines: z.number().nullable().optional(),
+  branchId: z.string().uuid().nullable().optional(),
+  designationId: z.string().uuid().nullable().optional(),
 });
 
 /** Add or change a person. A temporary password, when one was made, is returned once and never stored. */
@@ -60,6 +63,8 @@ export async function saveUserAction(id: string | null, input: z.input<typeof us
     if (r.created || r.changes.length) {
       await logActivity({ area: "Users", action: r.created ? "created" : "changed", entityType: "user", entityId: r.id, summary: r.created ? `Added ${v.name.trim()}${v.canSignIn ? " (can sign in)" : " (name only)"}` : `Changed ${v.name.trim()}: ${r.changes.join(", ")}` });
     }
+    // Every ERP user is an HR employee and a Payment Desk staff member (lib/shared-lists).
+    syncSharedListsAfter();
     return { id: r.id, tempPassword: r.tempPassword };
   });
 }
@@ -76,6 +81,7 @@ export async function deactivateUserAction(id: string) {
   return run(async () => {
     const name = await deactivateUser(db, uuid.parse(id));
     await logActivity({ area: "Users", action: "deactivated", entityType: "user", entityId: id, summary: `Deactivated ${name} (signed out of all devices)` });
+    syncSharedListsAfter();
     return { name };
   });
 }
@@ -84,6 +90,7 @@ export async function reactivateUserAction(id: string) {
   return run(async () => {
     const name = await reactivateUser(db, uuid.parse(id));
     await logActivity({ area: "Users", action: "reactivated", entityType: "user", entityId: id, summary: `Reactivated ${name}` });
+    syncSharedListsAfter();
     return { name };
   });
 }

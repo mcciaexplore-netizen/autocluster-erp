@@ -102,7 +102,7 @@ export async function saveCustomerLinks(
         .where(and(eq(customers.id, id), isNull(customers.deletedAt)));
       if (!c) return { ok: false as const, message: "This customer could not be found. It may have been deleted." };
 
-      const validDepts = (await tx.select({ code: departments.code }).from(departments).where(inArray(departments.code, deptCodes))).map(
+      const validDepts = (await tx.select({ code: departments.code }).from(departments).where(and(inArray(departments.code, deptCodes), eq(departments.isLab, true)))).map(
         (d) => d.code,
       );
       // Only keep services that belong to the chosen departments.

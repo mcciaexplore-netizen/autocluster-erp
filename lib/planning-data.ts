@@ -30,7 +30,7 @@ import { isOutOfUse, liveStatus, type LiveStatus } from "@/lib/planning/live-sta
 export async function planningDeptChoice(asked: string | null | undefined, opts: { allByDefault: boolean } = { allByDefault: true }): Promise<DeptChoice> {
   await connection();
   const me = await need(["planning.view"]);
-  const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder));
+  const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder));
   const remembered = (await cookies()).get(PLANNING_DEPT_COOKIE)?.value;
   return chooseDept(planningScope(me), depts, asked, remembered ? decodeURIComponent(remembered) : null, opts);
 }
@@ -64,7 +64,7 @@ export async function listHolidays() {
 export async function listDepartments() {
   await connection();
   await need();
-  return db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder));
+  return db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder));
 }
 
 /** What the machine form chooses from: departments, the whole rate card, and the next code. */
@@ -72,7 +72,7 @@ export async function getMachineFormOptions() {
   await connection();
   await need(["planning.machines"]);
   const [depts, svcs, nextCode] = await Promise.all([
-    db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
     db.select({ id: services.id, name: services.name, deptCode: services.deptCode, unitLabel: services.unitLabel, isActive: services.isActive }).from(services).orderBy(asc(services.sortOrder)),
     nextMachineCode(db),
   ]);
@@ -217,7 +217,7 @@ export async function listMachines() {
     getPlanningSettings(),
     db.select().from(machines).orderBy(asc(machines.sortOrder), asc(machines.name)),
     db.select({ machineId: machineServices.machineId, serviceId: services.id, name: services.name }).from(machineServices).innerJoin(services, eq(services.id, machineServices.serviceId)),
-    db.select().from(departments).orderBy(asc(departments.sortOrder)),
+    db.select().from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
     bookingsBetween(week.start, week.end),
     blocksBetween(week.start, week.end),
     bookingsBetween(now, new Date(now.getTime() + 120 * 86_400_000)),
@@ -438,7 +438,7 @@ export async function getBookingOptions() {
       .where(eq(machines.isActive, true))
       .orderBy(asc(machines.sortOrder), asc(machines.name)),
     db.select().from(machineServices),
-    db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
     peopleWith("planning.operate"),
     getPlanningSettings(),
   ]);

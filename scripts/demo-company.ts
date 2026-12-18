@@ -20,6 +20,7 @@ export interface CompanyProfile {
   invInPrefix: string;
   invOutPrefix: string;
   invAdjPrefix: string;
+  venueBookingPrefix: string;
 }
 
 /** Prefix of the sample tax invoices (they are uploaded documents, not numbered by ERPOne). */
@@ -45,6 +46,7 @@ export const COMPANY_PROFILES: Record<DemoCompany, CompanyProfile> = {
     invInPrefix: "DMC/IN",
     invOutPrefix: "DMC/OUT",
     invAdjPrefix: "DMC/ADJ",
+    venueBookingPrefix: "DMC/VB",
   },
   acdri: {
     orgName: "Auto Cluster Development and Research Institute (ACDRI)",
@@ -59,6 +61,7 @@ export const COMPANY_PROFILES: Record<DemoCompany, CompanyProfile> = {
     invInPrefix: "ACDRI/IN",
     invOutPrefix: "ACDRI/OUT",
     invAdjPrefix: "ACDRI/ADJ",
+    venueBookingPrefix: "ACDRI/VB",
   },
 };
 

@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { buildGrants, can } from "@/lib/auth/can";
+import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { SETTINGS_PERMS } from "@/components/layout/nav";
+import { SETTINGS_TABS, settingsLanding } from "./settings-tabs";
+
+const asRole = (name: string) => {
+  const r = DEFAULT_ROLES.find((x) => x.name === name)!;
+  const grants = buildGrants([{ scopeOwnDepartments: false, permissions: [...r.permissions] }], { allDepartments: true, departments: [] });
+  return (p: Parameters<typeof can>[1]) => can({ grants }, p);
+};
+
+describe("Settings landing (/settings)", () => {
+  it("sends each role without General to its first tab", () => {
+    expect(settingsLanding(asRole("Admin"))).toBeNull();
+    expect(settingsLanding(asRole("HR"))).toBe("/settings/openings");
+    expect(settingsLanding(asRole("Marketing"))).toBe("/settings/website");
+    expect(settingsLanding(asRole("Venue manager"))).toBe("/settings/venues");
+  });
+
+  it("every default role whose menu shows Settings can open the page it lands on", () => {
+    for (const r of DEFAULT_ROLES) {
+      const may = asRole(r.name);
+      if (!SETTINGS_PERMS.some(may)) continue;
+      const href = settingsLanding(may) ?? "/settings";
+      const tab = SETTINGS_TABS.find((t) => t.href === href)!;
+      expect(may(tab.perm), `${r.name} lands on ${href}`).toBe(true);
+    }
+  });
+
+  it("every permission that shows the Settings menu has a tab of its own", () => {
+    const tabPerms = new Set(SETTINGS_TABS.map((t) => t.perm));
+    expect(SETTINGS_PERMS.filter((p) => !tabPerms.has(p))).toEqual([]);
+  });
+});

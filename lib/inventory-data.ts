@@ -61,7 +61,7 @@ export async function getInvLists() {
     list(invPurposes),
     list(invAdjustReasons),
     db.select({ id: teamMembers.id, name: teamMembers.name, isActive: teamMembers.isActive }).from(teamMembers).orderBy(asc(teamMembers.sortOrder), asc(teamMembers.name)),
-    db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
   ]);
   return { categories, units, purposes, reasons, team, departments: depts };
 }

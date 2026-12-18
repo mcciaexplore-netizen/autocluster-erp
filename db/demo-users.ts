@@ -36,6 +36,12 @@ export const DEMO_USERS: DemoUser[] = [
   { name: "Priya Shah", roles: ["Operator"], depts: ["ENV", "RPL"] },
   { name: "Sanjay More", roles: ["Store"], depts: "all", tryAs: "Store" },
   { name: "Board Member", roles: ["Viewer"], depts: "all", tryAs: "Viewer" },
+  // The website's roles (website enquiries now; venues and training in later phases).
+  { name: "Kavita Rao", roles: ["Marketing"], depts: "all", tryAs: "Marketing" },
+  { name: "Suresh Nair", roles: ["HOD"], depts: ["RPL", "ENV"], tryAs: "HOD" },
+  { name: "Pooja Bhide", roles: ["Venue manager"], depts: "all", tryAs: "Venue manager" },
+  { name: "Arjun Mehta", roles: ["Training coordinator"], depts: "all", tryAs: "Training coordinator" },
+  { name: "Anjali Pawar", roles: ["HR"], depts: "all", tryAs: "HR" },
   { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
 ];
 

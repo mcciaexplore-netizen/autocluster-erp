@@ -1,10 +1,14 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { CalendarClock, FileText, Handshake, Home, Package, Settings, SquareKanban, Tags, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, Building2, UtensilsCrossed, CalendarClock, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+
+/** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup"];
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
- * the rest are under "More" there. The sidebar shows all of them in this order.
+ * the rest are under "More" there. The sidebar shows all of them in this order. One entry per module, for daily work:
+ * each module's set-up screens are under Settings.
  */
 export const NAV: { href: string; label: string; short?: string; icon: LucideIcon; bar?: boolean; perms: Permission[] }[] = [
   { href: "/", label: "Home", icon: Home, bar: true, perms: [] },
@@ -14,13 +18,23 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/orders", label: "Orders & Billing", short: "Orders", icon: SquareKanban, bar: true, perms: ["orders.view"] },
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
+  { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
-  { href: "/settings", label: "Settings", icon: Settings, perms: ["settings.edit", "users.manage"] },
+  { href: "/payment-desk", label: "Payment Desk", short: "Payments", icon: ReceiptText, perms: ["payadv.access", "payadv.platform"] },
+  // Approval System: every role has approvals.use (the forms); what a person may do inside is the module's role, given by the approvals.*
+  // permissions (lib/approvals/host-adapter.ts).
+  { href: "/approvals", label: "Approvals", short: "Approvals", icon: ClipboardCheck, perms: ["approvals.use", "approvals.hr_approve", "approvals.spend_approve", "approvals.final", "approvals.view_all"] },
+  // HR Studio: every role has hr.use; the HR Studio access level (owner, HR, employee) follows hr.setup / hr.manage (lib/hrstudio/sso.ts).
+  { href: "/hr", label: "HR", short: "HR", icon: UsersRound, perms: ["hr.use", "hr.manage", "hr.setup"] },
+  // Meals: opens the meal management app in a new tab once it is linked (Settings > Meals); until then the ERPOne Meals page.
+  { href: "/meals", label: "Meals", icon: UtensilsCrossed, perms: ["meals.open"] },
+  { href: "/audio-translation", label: "Audio Translation", short: "Audio", icon: AudioLines, perms: ["audio.use"] },
+  { href: "/settings", label: "Settings", icon: Settings, perms: SETTINGS_PERMS },
 ];
 
-/** The menu for someone with these grants: only the areas they can view. */
-export function navFor(grants: Grants): string[] {
-  return NAV.filter((n) => !n.perms.length || n.perms.some((p) => can({ grants }, p))).map((n) => n.href);
+/** The menu for someone with these grants: only the areas they can view, without the modules that are switched off. */
+export function navFor(grants: Grants, hidden: readonly string[] = []): string[] {
+  return NAV.filter((n) => !hidden.includes(n.href) && (!n.perms.length || n.perms.some((p) => can({ grants }, p)))).map((n) => n.href);
 }
 
 export function isActive(pathname: string, href: string) {

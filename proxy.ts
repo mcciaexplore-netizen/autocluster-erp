@@ -11,8 +11,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, SESSION_COOKIE, verifySessionToken } from "@/lib/auth/demo-gate";
 import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
 
-/** Pages and endpoints that work before signing in. */
-const OPEN = ["/sign-in", "/api/auth", "/floor"];
+/**
+ * Pages and endpoints that work before signing in.
+ * - /pd and /api/pd-token: the Payment Desk's emailed links (recommend a request, correct a sent-back one). The secret
+ *   token in the link is the key, and every page and route there checks it on the server.
+ * - /api/hr/integrations/events: HR Studio's endpoint for attendance and signature devices. It has no ERP cookie; it is
+ *   protected by HR Studio's own scoped, revocable keys.
+ */
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -20,6 +26,10 @@ export function proxy(request: NextRequest) {
 
   // Vercel Cron: no cookies; the route itself refuses anyone without the cron secret.
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
+  // Health check for the hosting platform's load balancer: answers only {ok:true|false} (app/api/health/route.ts).
+  if (pathname === "/api/health") return NextResponse.next();
+  // The website's server (signed requests) and Razorpay (signed webhooks): each route checks its own signature.
+  if (pathname.startsWith("/api/public/") || pathname.startsWith("/api/webhooks/")) return NextResponse.next();
 
   if (authEnabled()) {
     const passedGate = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, Date.now());

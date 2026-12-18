@@ -15,6 +15,10 @@ import { getInvLists } from "@/lib/inventory-data";
 import { HolidaysSection } from "@/components/planning/holidays-section";
 import { listHolidays } from "@/lib/planning-data";
 import { todayInIndia } from "@/lib/tickets";
+import { redirect } from "next/navigation";
+import { can } from "@/lib/auth/can";
+import { signedInUser } from "@/lib/auth/guard";
+import { settingsLanding } from "@/lib/settings-tabs";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -22,6 +26,27 @@ export const instant = false;
 export const metadata: Metadata = { title: "Settings" };
 
 export default function SettingsPage() {
+  return (
+    <Suspense fallback={<FormSkeleton />}>
+      <WebsiteOnly>
+        <General />
+      </WebsiteOnly>
+    </Suspense>
+  );
+}
+
+/**
+ * Someone who may not open General lands on their first Settings tab from the Settings menu (lib/settings-tabs.ts):
+ * Website for Marketing, Venues for a Venue manager, Job openings for HR, Users for a users-only administrator.
+ */
+async function WebsiteOnly({ children }: { children: React.ReactNode }) {
+  const me = await signedInUser();
+  const landing = me ? settingsLanding((p) => can(me, p)) : null;
+  if (landing) redirect(landing);
+  return children;
+}
+
+function General() {
   return (
     <AreaGate perm="settings.edit" area="the general settings">
     <div className="mx-auto max-w-4xl">

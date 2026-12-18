@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, Handshake, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
+import { CalendarClock, CalendarDays, Globe, Handshake, Hourglass, Inbox, Play, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import { TodaysActivities } from "@/components/crm/todays-activities";
-import { getCrmHomeStats, getCrmPickers, getTodaysActivities } from "@/lib/crm-data";
+import { SetupChecklist } from "@/components/home/setup-checklist";
+import { getCrmHomeStats, getCrmPickers, getTodaysActivities, getTodayView } from "@/lib/crm-data";
 import { AlertTriangle, ArrowRight, Clock, FileClock, FilePlus2, FileText, IndianRupee, Receipt, UserPlus, Users, Wallet } from "lucide-react";
 import { StatusChip } from "@/components/common/badges";
 import { EmptyState } from "@/components/common/empty-state";
@@ -10,13 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getDashboardStats, listQuotations } from "@/lib/data";
-import { formatDate, money } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { getOrdersStats } from "@/lib/orders-data";
 import { getInvHomeStats } from "@/lib/inventory-data";
 import { getPlanningHomeStats } from "@/lib/planning-data";
+import { getVenueHomeStats } from "@/lib/venue-bookings-data";
 import { can } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
-import { formatINRShort } from "@/lib/pricing";
+import { formatINRShort, toPaise } from "@/lib/pricing";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -33,12 +35,38 @@ export default function HomePage() {
 async function HomeBody() {
   const me = await signedInUser();
   const c = (p: Parameters<typeof can>[1]) => can(me, p);
+  // Venues come first for people whose main work is the halls (e.g. the Venue manager role).
+  const venuesFirst = c("venues.view") && !c("orders.view") && !c("planning.view") && !c("quotes.view");
+  const venues = (
+    <section className={venuesFirst ? "mb-10" : "mt-10"} aria-labelledby="venues-heading">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 id="venues-heading" className="text-xl font-semibold">
+          Venues
+        </h2>
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/venues/bookings">
+            Open bookings <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </div>
+      <Suspense fallback={<StatsSkeleton />}>
+        <VenueStats />
+      </Suspense>
+    </section>
+  );
   return (
     <>
       <div className="mb-8">
         <h1 className="font-title text-3xl text-primary md:text-4xl">Welcome</h1>
         <p className="mt-1.5 text-muted-foreground">What would you like to do today?</p>
       </div>
+
+      {/* Admins: what this copy still needs (hidden once everything is done). Its own Suspense, so it never holds up the rest. */}
+      {c("settings.edit") ? (
+        <Suspense fallback={null}>
+          <SetupChecklist />
+        </Suspense>
+      ) : null}
 
       {/* Phones: operators go straight to their jobs. */}
       {c("planning.operate") ? (
@@ -82,6 +110,8 @@ async function HomeBody() {
           ) : null}
         </div>
       ) : null}
+
+      {venuesFirst ? venues : null}
 
       {c("crm.view") ? (
         <section className="mb-10" aria-labelledby="crm-heading">
@@ -149,6 +179,8 @@ async function HomeBody() {
         </section>
       ) : null}
 
+      {c("venues.view") && !venuesFirst ? venues : null}
+
       {c("inventory.view") ? (
         <section className="mt-10" aria-labelledby="inventory-heading">
           <div className="mb-4 flex items-center justify-between">
@@ -201,6 +233,15 @@ async function CrmStats() {
       alert: false,
     },
     {
+      label: "New website enquiries today",
+      value: s.websiteToday.toLocaleString("en-IN"),
+      icon: Globe,
+      href: s.websiteSourceId ? `/crm?created=today&source=${s.websiteSourceId}` : "/crm?created=today",
+      hint: "Enquiries sent from the website today",
+      sub: null as string | null,
+      alert: false,
+    },
+    {
       label: "Open enquiries value (before GST)",
       value: formatINRShort(s.openValuePaise),
       icon: Handshake,
@@ -231,7 +272,7 @@ async function CrmStats() {
   // The two value cards are sale prices: only for people who may see them.
   const shown = s.openValuePaise == null ? items.filter((i) => !i.label.includes("(before GST)")) : items;
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className={shown.length === 5 ? "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" : "grid grid-cols-2 gap-4 lg:grid-cols-3"}>
       {shown.map(({ label, value, icon: Icon, href, hint, sub, alert }) => (
         <Link key={label} href={href} className="rounded-2xl" title={hint}>
           <Card className="h-full transition hover:border-primary/30">
@@ -251,8 +292,8 @@ async function CrmStats() {
 }
 
 async function Today() {
-  const [items, pickers] = await Promise.all([getTodaysActivities(), getCrmPickers()]);
-  return <TodaysActivities items={items} team={pickers.team} />;
+  const [items, pickers, view] = await Promise.all([getTodaysActivities(), getCrmPickers(), getTodayView()]);
+  return <TodaysActivities items={items} team={pickers.team} view={view} />;
 }
 
 async function Stats() {
@@ -260,13 +301,15 @@ async function Stats() {
   const items = [
     { label: "Customers", value: s.customers.toLocaleString("en-IN"), icon: Users, href: "/customers" },
     { label: "Quotations this month", value: s.quotesThisMonth.toLocaleString("en-IN"), icon: FileText, href: "/quotations" },
-    ...(s.totalThisMonth != null ? [{ label: "Total quoted this month", value: money(s.totalThisMonth), icon: IndianRupee, href: "/quotations" }] : []),
+    ...(s.totalThisMonth != null ? [{ label: "Total quoted this month", value: formatINRShort(toPaise(s.totalThisMonth)), icon: IndianRupee, href: "/quotations" }] : []),
     { label: "Pending quotations", value: s.pending.toLocaleString("en-IN"), icon: Clock, href: "/quotations", hint: "Draft or sent, waiting for a reply" },
   ];
+  // Three or four cards, always filling the row (no gap on the right).
+  const three = items.length === 3;
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {items.map(({ label, value, icon: Icon, href, hint }) => (
-        <Link key={label} href={href} className="rounded-2xl" title={hint}>
+    <div className={three ? "grid grid-cols-2 gap-4 sm:grid-cols-3" : "grid grid-cols-2 gap-4 lg:grid-cols-4"}>
+      {items.map(({ label, value, icon: Icon, href, hint }, i) => (
+        <Link key={label} href={href} className={three && i === 2 ? "col-span-2 rounded-2xl sm:col-span-1" : "rounded-2xl"} title={hint}>
           <Card className="h-full transition hover:border-primary/30">
             <CardContent className="flex flex-col gap-3">
               <Icon className="size-6 text-primary/70" aria-hidden />
@@ -355,6 +398,40 @@ async function PlanningStats() {
   );
 }
 
+async function VenueStats() {
+  const s = await getVenueHomeStats();
+  const items = [
+    {
+      label: "Holds ending today",
+      value: s.endingToday,
+      icon: Hourglass,
+      href: "/venues/bookings?show=ending-today",
+      hint: "Pencil holds and payment windows that run out today: the dates go back unless they pay or you extend them",
+      tone: s.endingToday ? "text-amber-700" : "",
+    },
+    { label: "Waiting for approval", value: s.awaitingApproval, icon: Inbox, href: "/venues/bookings?status=REQUESTED", hint: "Website requests to approve or decline", tone: s.awaitingApproval ? "text-sky-700" : "" },
+    { label: "Money to collect", value: s.toCollect, icon: Wallet, href: "/venues/bookings?show=to-collect", hint: "Pencils, approved bookings and advances with an amount still due", tone: "" },
+    { label: "Events this week", value: s.thisWeek, icon: CalendarDays, href: `/venues/bookings?status=open&from=${s.today}&to=${s.weekEnd}`, hint: "Bookings with an event day in the next 7 days", tone: "" },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {items.map(({ label, value, icon: Icon, href, hint, tone }) => (
+        <Link key={label} href={href} className="rounded-2xl" title={hint}>
+          <Card className="h-full transition hover:border-primary/30">
+            <CardContent className="flex flex-col gap-3">
+              <Icon className={`size-6 ${tone || "text-primary/70"}`} aria-hidden />
+              <div>
+                <div className={`text-2xl font-semibold tabular-nums md:text-3xl ${tone || "text-primary"}`}>{value.toLocaleString("en-IN")}</div>
+                <div className="text-sm text-muted-foreground">{label}</div>
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 async function InventoryStats() {
   const s = await getInvHomeStats();
   const items = [
@@ -376,7 +453,7 @@ async function InventoryStats() {
     },
   ];
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4">
       {items.map(({ label, value, icon: Icon, href, hint, tone }) => (
         <Link key={label} href={href} className="rounded-2xl" title={hint}>
           <Card className="h-full transition hover:border-primary/30">
@@ -422,7 +499,7 @@ async function RecentQuotations() {
                   {q.quoteNo} · {formatDate(q.quoteDate)}
                 </div>
               </div>
-              <div className="font-semibold tabular-nums text-primary">{money(q.grandTotal)}</div>
+              <div className="font-semibold tabular-nums text-primary">{q.grandTotal == null ? "Hidden" : formatINRShort(toPaise(q.grandTotal))}</div>
               <StatusChip status={q.status} />
             </Link>
           </li>
