@@ -210,6 +210,11 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect((await venueBookingEmail(db, b0.id, "received"))!.mail.text).toContain("We hold these dates for you until");
     // The visitor's page: waiting, held, nothing to pay yet, no bank details yet.
     expect(await publicBooking(db, r.code)).toMatchObject({ status: "REQUESTED", canPay: false, payOffline: false, bankDetails: null, holdUntil: r.pencilExpiresAt });
+    // The website's booking PDF needs the visitor's own details and the booking date.
+    const pb = await publicBooking(db, r.code);
+    expect(pb).toMatchObject({ companyName: expect.any(String), email: expect.any(String), phone: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) });
+    expect(pb).toHaveProperty("gstin");
+    expect(pb).toHaveProperty("companyState");
     await expect(publicPaymentOrder(db, r.code, null)).rejects.toThrow("Online payment isn't available");
 
     const approver = { name: u1.fullName, userId: u1.id };
