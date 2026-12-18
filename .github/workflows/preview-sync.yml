@@ -3,7 +3,8 @@
 # hook is what makes the Preview update). Stable link: https://erpone-git-preview-mccias-projects.vercel.app
 # The Preview uses the Neon "preview" database (test data); this job never touches a database.
 # The hook address is in the repository secret VERCEL_PREVIEW_DEPLOY_HOOK only (never in the repo or the logs).
-# `preview` only follows main: if someone pushed other work to it, the move stops here instead of overwriting it.
+# `preview` only follows main and is locked (ruleset "preview: only the Action"): nobody pushes to it by hand. If it ever has
+# commits that are not in main, the move stops here instead of overwriting them.
 name: Update Preview from main
 
 on:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: preview-sync
@@ -27,6 +28,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The preview branch is locked by a ruleset that only this deploy key may push past (secret PREVIEW_DEPLOY_KEY;
+          # the key is in GitHub only). Without the secret the push below is refused.
+          ssh-key: ${{ secrets.PREVIEW_DEPLOY_KEY }}
       - name: Move the preview branch to this commit
         run: |
           git fetch origin preview || true
