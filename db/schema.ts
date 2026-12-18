@@ -1873,3 +1873,80 @@ export const jobApplications = pgTable(
     index("job_applications_created_idx").on(t.createdAt),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Events: what the organisation holds, registered here and shown on the main website's Events page
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * An event the organisation holds (exhibition, workshop, seminar, training...). Staff register it under Events; while
+ * "show_on_website" is on it is served by the public feed (/api/public/events) and the public page (/website/events),
+ * which the main website's Events page reads, so nothing is typed twice. Dates are plain calendar days (India time);
+ * times are "HH:MM" text, both optional. status: SCHEDULED or CANCELLED (a cancelled event stays on the page, marked).
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Address of the event on the website, e.g. "design-expo-2027-01-12". Made from the title and date; never changes. */
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    category: text("category"),
+    /** One or two lines for the card; the long text is `description`. */
+    summary: text("summary"),
+    description: text("description"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    startTime: text("start_time"),
+    endTime: text("end_time"),
+    venue: text("venue"),
+    address: text("address"),
+    /** The poster or banner on the event's card: a web address (https), or "/api/public/events/{slug}/poster?v=…" for a picture uploaded in the ERP (table event_posters). */
+    posterUrl: text("poster_url"),
+    /** The fee in whole rupees: null = no fee is shown, 0 = Free, otherwise the amount. */
+    price: integer("price"),
+    /** Where visitors register or find out more (https). */
+    registrationUrl: text("registration_url"),
+    showOnWebsite: boolean("show_on_website").notNull().default(true),
+    status: text("status").notNull().default("SCHEDULED"),
+    createdById: uuid("created_by_id").references(() => appUsers.id),
+    ...timestamps,
+  },
+  (t) => [index("events_start_idx").on(t.startDate), index("events_web_idx").on(t.showOnWebsite, t.endDate)],
+);
+
+export type EventRow = typeof events.$inferSelect;
+
+/**
+ * The page of an event: the text staff write in the Events editor (visual or HTML code) for the event's page on the
+ * website. One row per event, made when someone first saves a page. `html` is always the CLEANED html
+ * (lib/events/page-html.ts: no scripts, no event handlers, only safe links and styles); `mode` is the editor the
+ * author last used ("visual" or "html"), so the editor opens the same way next time. Deleted together with its event.
+ */
+export const eventPages = pgTable("event_pages", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => events.id, { onDelete: "cascade" }),
+  mode: text("mode").notNull().default("visual"),
+  html: text("html").notNull().default(""),
+  updatedById: uuid("updated_by_id").references(() => appUsers.id),
+  ...timestamps,
+});
+
+export type EventPageRow = typeof eventPages.$inferSelect;
+
+/**
+ * A poster picture uploaded in the Events form, kept in the database so the public website can show it without a
+ * sign-in (the ERP's own file storage is private). One row per event; `data` is the picture as base64 (already
+ * made small in the browser, at most about 400 KB), `contentType` is image/jpeg, image/png or image/webp.
+ * Served by /api/public/events/{slug}/poster. Deleted together with its event.
+ */
+export const eventPosters = pgTable("event_posters", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => events.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  data: text("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+

@@ -12,7 +12,7 @@ describe("module switches", () => {
     expect(Object.keys(withoutOffModules(g, ["crm"])).sort()).toEqual(["insights.orders", "orders.view", "settings.edit"]);
     expect(withoutOffModules(g, [])).toBe(g);
   });
-  it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals and HR", () => {
+  it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals, HR and Events", () => {
     expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["audio", "customers", "inventory", "orders", "planning", "quotations", "ratecard"]);
   });
   it("public website calls map to their module", () => {
