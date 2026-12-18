@@ -12,6 +12,7 @@ export interface ComingSoonModule {
   name: string;
   icon: LucideIcon;
   summary: string;
+  /** Empty while the scope is still to be agreed (the page says so). */
   bullets: string[];
   /** Modules it will work with: live ones link to their pages; coming-soon ones to their /soon page (and show "Soon"). */
   worksWith: { label: string; href: string }[];
@@ -106,19 +107,12 @@ export const COMING_SOON: ComingSoonModule[] = [
     worksWith: [CRM, CUSTOMERS],
     sketch: "batches",
   },
-
   {
     slug: "admin",
     name: "Admin",
     icon: Building2,
-    summary: "The institute's day-to-day administration in one place.",
-    bullets: [
-      "Asset and room register",
-      "Housekeeping and repair requests",
-      "Visitor log and gate passes",
-      "Stationery and supply requests",
-      "Vehicle and travel bookings",
-    ],
+    summary: "Requests and records for ACDRI's admin team, in one place.",
+    bullets: [],
     worksWith: [INVENTORY],
     sketch: "register",
   },
@@ -126,14 +120,8 @@ export const COMING_SOON: ComingSoonModule[] = [
     slug: "incubation",
     name: "Incubation",
     icon: Rocket,
-    summary: "Run the incubation centre, from application to graduation.",
-    bullets: [
-      "Applications from the website's Incubation Centre form",
-      "Selection and onboarding of start-ups",
-      "Desk, lab and machine time for each start-up",
-      "Mentor sessions and milestones",
-      "Fees and facility use",
-    ],
+    summary: "Start-ups from the website's Incubation Centre form, from application to onboarding, with space, mentoring and fees.",
+    bullets: [],
     worksWith: [CRM, PLANNING],
     sketch: "milestones",
   },

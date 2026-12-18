@@ -41,6 +41,7 @@ export default async function ComingSoonPage({ params }: PageProps<"/soon/[slug]
       <div className="grid gap-6 md:grid-cols-[1fr_16rem]">
         <section className="rounded-2xl border bg-card p-4 sm:p-6">
           <h2 className="mb-3 text-lg font-semibold">What it will do</h2>
+          {m.bullets.length === 0 ? <p className="text-muted-foreground">The scope is still to be agreed with ACDRI.</p> : null}
           <ul className="flex flex-col gap-2.5">
             {m.bullets.map((b) => (
               <li key={b} className="flex gap-2.5">
