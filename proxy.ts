@@ -15,10 +15,11 @@ import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
  * Pages and endpoints that work before signing in.
  * - /pd and /api/pd-token: the Payment Desk's emailed links (recommend a request, correct a sent-back one). The secret
  *   token in the link is the key, and every page and route there checks it on the server.
+ * - /website: the public Events page(s) the main website can show (/website/events); only events switched on for the website are shown.
  * - /api/hr/integrations/events: HR Studio's endpoint for attendance and signature devices. It has no ERP cookie; it is
  *   protected by HR Studio's own scoped, revocable keys.
  */
-const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events"];
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events", "/website"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

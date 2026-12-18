@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -26,6 +26,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
   { key: "ratecard", label: "Rate Card", description: "Lab service rates.", permissions: ["ratecard."] },
+  { key: "events", label: "Events", description: "Events shown on the main website, and the page written for each.", permissions: ["events."] },
   { key: "venues", label: "Venues", description: "Hall and event bookings, from the website and the desk.", permissions: ["venues."] },
   { key: "openings", label: "Job openings", description: "The website's Careers page and the job applications from it.", permissions: ["openings.", "careers."] },
   { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
