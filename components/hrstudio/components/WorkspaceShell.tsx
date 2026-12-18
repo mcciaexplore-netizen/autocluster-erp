@@ -26,6 +26,7 @@ type NavItem = {
 const order = [
   // Workspace
   "dashboard",
+  "erpmodules", // ERP1 link: every module's data next to HR Studio's people (components/hr-link)
   "employees",
   "leaves",
   "attendanceadmin", // ERP1 link: the Attendance admin screens (components/hr-link)

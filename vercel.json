@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npx tsx --conditions=react-server scripts/vercel-hr-setup.mts && next build",
   "regions": ["sin1"],
   "crons": [
     { "path": "/api/cron/clean-up", "schedule": "0 21 * * *" },

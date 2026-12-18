@@ -30,6 +30,7 @@ const AREAS: [RegExp, string][] = [
   [/^\/quotations/, "Quotations"],
   [/^\/orders/, "Orders & Billing"],
   [/^\/rate-card/, "the Rate Card"],
+  [/^\/hr-hub/, "the HR Studio overview of all modules (HR)"],
   [/^\/attendance\/admin/, "Attendance Admin (HR)"],
   [/^\/attendance/, "Attendance"],
   [/^\/recruitment\/admin\/settings/, "Recruitment Settings (HR)"],

@@ -856,7 +856,7 @@ export function registerSuite(app: Express, store: Store) {
       res
         .set(
           "Content-Security-Policy",
-          "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; connect-src 'self' blob: data:"
+          "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; connect-src 'self' blob: data:"
         )
         .type("html")
         .send(renderPayslipHtml(slip, { editable: actor.accessRole !== "employee" }));

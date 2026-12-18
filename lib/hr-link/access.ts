@@ -14,9 +14,11 @@ export type { ErpLinks };
  *                    every department, or "Use Recruitment" together with at least one department they manage (Recruitment > Settings).
  *                    "Use Recruitment" with no department opens nothing there, so it draws no tab either.
  *   attendanceAdmin: the module's own admin rule (lib/attendance/dal.ts assertAdmin): Attendance Admin (HR) or the ERP Admin.
+ *   hub:             the "ERP modules" overview (app/(app)/hr-hub): the same rule as attendanceAdmin.
  */
 export async function erpLinks(): Promise<ErpLinks> {
   const yes = (check: () => Promise<unknown>) => check().then(() => true, () => false);
   const [recruitment, attendanceAdmin] = await Promise.all([yes(assertRecruiter), yes(assertAdmin)]);
-  return { recruitment, attendanceAdmin };
+  // The overview of all modules is for the same people as the Attendance admin screens: HR and the ERP Admin.
+  return { recruitment, attendanceAdmin, hub: attendanceAdmin };
 }

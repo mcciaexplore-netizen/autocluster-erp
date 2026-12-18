@@ -149,7 +149,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "recruitment/interview/[token]/ics:GET": "public: the interview's calendar file, by its token (tested below)",
   "recruitment/upload:POST": "public: an upload ticket, only for an open application form's token (tested below)",
   "public/jobs:GET": "public: the open jobs with a working application form, no counts (tested below)",
-  "hr-link/access:GET": "answers every signed-in person with two yes/no flags (which ERP1 modules HR Studio may draw a tab for); each flag is the module's own door (tested below: every role, and signed out gets both false)",
+  "hr-link/access:GET": "answers every signed-in person with three yes/no flags (which ERP1 modules HR Studio may draw a tab for); each flag is the module's own door, and the ERP modules overview shares Attendance Admin's door (tested below: every role, and signed out gets all false)",
   "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
 };
 
@@ -646,19 +646,19 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     expect(calls).toBeGreaterThan(40);
   }, 120_000);
 
-  it("the HR Studio link's access answer (hr-link/access) is exactly each module's own door: for every role (default and custom) the Recruitment flag follows recruiter rights and the Attendance flag follows Attendance Admin; signed out gets both false", async () => {
+  it("the HR Studio link's access answer (hr-link/access) is exactly each module's own door: for every role (default and custom) the Recruitment flag follows recruiter rights and the Attendance and ERP-modules flags follow Attendance Admin; signed out gets all false", async () => {
     await seedRec();
     const route = (await import(/* @vite-ignore */ path.join(routesDir, "hr-link/access/route.ts"))) as { GET: () => Promise<Response> };
     const ask = async () => {
       const res = await route.GET();
-      return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { recruitment: boolean; attendanceAdmin: boolean } };
+      return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { recruitment: boolean; attendanceAdmin: boolean; hub: boolean } };
     };
     const wrong: string[] = [];
     for (const role of [...new Set([...REC_ROLES, ...ATT_ROLES])]) {
       current = roleUser(role);
       const got = await ask();
       // The matrix user manages one department (seedRec), so "Use Recruitment" alone is enough to open the module here.
-      const want = { recruitment: expected(role, REC_RECRUITER[0]), attendanceAdmin: expected(role, ATT_HR[0]) };
+      const want = { recruitment: expected(role, REC_RECRUITER[0]), attendanceAdmin: expected(role, ATT_HR[0]), hub: expected(role, ATT_HR[0]) };
       if (got.status !== 200 || got.cache !== "private, no-store" || JSON.stringify(got.body) !== JSON.stringify(want)) wrong.push(`${role}: ${got.status} ${JSON.stringify(got.body)}, should be ${JSON.stringify(want)}`);
     }
     // "Use Recruitment" with no department opens nothing in the module, so it draws no tab either (HR and the Admin are unaffected).
@@ -671,7 +671,7 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     }
     current = null;
     const out = await ask();
-    if (out.status !== 200 || out.body.recruitment || out.body.attendanceAdmin) wrong.push(`signed out: ${out.status} ${JSON.stringify(out.body)}`);
+    if (out.status !== 200 || out.body.recruitment || out.body.attendanceAdmin || out.body.hub) wrong.push(`signed out: ${out.status} ${JSON.stringify(out.body)}`);
     await pool.query("insert into rec_dept_admins (user_id, department_id) select $1, id from rec_departments where name = 'ZZ matrix department'", [REC_USER]);
     expect(wrong).toEqual([]);
   }, 60_000);

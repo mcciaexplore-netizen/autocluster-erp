@@ -11,9 +11,9 @@ export function useErpLinks(): ErpLinks | null {
   useEffect(() => {
     let live = true;
     fetch("/api/hr-link/access", { credentials: "same-origin", cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<ErpLinks>) : { recruitment: false, attendanceAdmin: false }))
-      .then((l) => live && setLinks({ recruitment: !!l.recruitment, attendanceAdmin: !!l.attendanceAdmin }))
-      .catch(() => live && setLinks({ recruitment: false, attendanceAdmin: false }));
+      .then((r) => (r.ok ? (r.json() as Promise<ErpLinks>) : { recruitment: false, attendanceAdmin: false, hub: false }))
+      .then((l) => live && setLinks({ recruitment: !!l.recruitment, attendanceAdmin: !!l.attendanceAdmin, hub: !!l.hub }))
+      .catch(() => live && setLinks({ recruitment: false, attendanceAdmin: false, hub: false }));
     return () => {
       live = false;
     };

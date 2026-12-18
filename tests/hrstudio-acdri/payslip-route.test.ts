@@ -74,6 +74,11 @@ test("payslip page: editable for owner and HR, read-only for the employee, compa
   const ownerHtml = await asOwner.text();
   assert.match(asOwner.headers.get("content-type") ?? "", /text\/html/);
   assert.match(ownerHtml, /data-editable="1"/);
+  // The logo is a picture from this site: the page's policy must let it load (a browser check found it blocked by default-src 'none'), and nothing wider.
+  const policy = asOwner.headers.get("content-security-policy") ?? "";
+  assert.match(policy, /img-src 'self' data: blob:;/);
+  assert.match(policy, /^default-src 'none';/);
+  assert.ok(ownerHtml.includes('src="/hrstudio/branding/autocluster/logo.png"'));
   assert.match(markup(ownerHtml), /contenteditable="true"/);
   assert.ok(ownerHtml.includes(PROFILE.address) && ownerHtml.includes(PROFILE.phone) && ownerHtml.includes(PROFILE.email));
   assert.ok(ownerHtml.includes("Test Institute"));

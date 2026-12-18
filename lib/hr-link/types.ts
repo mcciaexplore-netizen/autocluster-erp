@@ -28,4 +28,6 @@ export interface PushOptions {
 export interface ErpLinks {
   recruitment: boolean;
   attendanceAdmin: boolean;
+  /** The "ERP modules" tab (the overview of what every module knows about HR Studio's people): the same door as Attendance Admin (HR and the ERP Admin). */
+  hub: boolean;
 }

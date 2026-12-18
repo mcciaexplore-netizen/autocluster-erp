@@ -339,3 +339,81 @@ Branding (no third-party name or logo shown in HR Studio), an editable payslip f
 (15 departments, all 42 people; the 18 who only have a shared mailbox are created with an empty email) and **HR Studio's optional employee email** are described
 in `ACDRI-PEOPLE-IMPORT.md`: what changed, which HR Studio files were touched, how to run the import against Neon later, the one-line SQL for an
 already-created Postgres schema, the leftovers and the decisions to confirm.
+
+## 13. HR Studio as the centre: the "ERP modules" tab (2026-12-18)
+
+The owner asked for HR Studio to act as the centre for all the other modules, with every module's data tied to it. Two things were built, both
+additive, with no table, no migration and no environment variable.
+
+**The tab.** HR Studio's tab bar gets **ERP modules** (right after Overview) for Attendance Admin (HR) and the ERP Admin (the same door as the
+Attendance admin tab; `GET /api/hr-link/access` now answers a third flag, `hub`, equal to `attendanceAdmin`). It frames the ERP page `/hr-hub`
+(`app/(app)/hr-hub/page.tsx`, framed like the Recruitment and Attendance admin tabs, so it has the same sign-in and the same checks as a direct visit).
+The page has three parts:
+
+1. **Module cards** with live headline numbers and an Open link: HR Studio (employees, departments, with an ERP login, in ERP but not in HR Studio),
+   Attendance (in office / remote / on leave / not in yet today, leave requests waiting), Recruitment (open jobs, candidates in progress, hired, hired
+   but not yet in HR Studio; only for recruiters), CRM (open enquiries, without an owner, won this month; only with "View CRM") and Planning (jobs to
+   plan, planned, running, on hold; only with "View Planning").
+2. **People across modules**: one row per HR Studio employee with what the other modules know about them: ERP login, Attendance today, this month's
+   present / absent / late / leave (Attendance's own tally, `monthlyReport`), approved leave days this year, open enquiries they own, open jobs they
+   operate and machine time this month. CRM and Planning columns exist only for a viewer who may see those modules.
+3. **In ERP, not in HR Studio**: ERP logins and team members (shop-floor operators) that no HR Studio employee claims, each with an **Add to HR Studio**
+   row (designation, phone, department from HR Studio's own list, joining date). Nothing is created until Add is pressed; no HR Studio login and no pay
+   are set (HR does that in HR Studio). A person without an email can be added; "already there" is then decided by the same name among employees
+   with no email (`AddInput.allowBlankEmail`, used by this tab only; the hired-candidate button still refuses a blank email).
+
+**How an employee is tied to ERP records** (`lib/hr-link/hub-rules.ts`, unit-tested): the same email (case and spaces ignored) first; otherwise the
+same name, but only when that name is unique among HR Studio's employees AND among ERP's people, so two different people with a common name are
+never joined. An ERP record belongs to at most one employee. A login brings its team member along (CRM assignee and Planning operator).
+
+**Read only.** The page and `lib/hr-link/hub.ts` read the modules; every module is read in its own try/catch, so a site where a module's tables are
+not set up shows "not set up" on that card and nothing else breaks. If HR Studio itself cannot be opened, the module cards stay and the people list
+is replaced by a plain message. The only write is Add to HR Studio, through `lib/hr-link/employee.ts`, the one function every other way of adding an
+employee uses (HR Studio's own validation decides).
+
+**Files:** `lib/hr-link/{hub.ts, hub-rules.ts, hub-actions.ts}`, `components/hr-link/HubAddRow.tsx`, `app/(app)/hr-hub/page.tsx`; changed
+`components/hr-link/{tabs.ts, useErpLinks.ts}`, `components/hrstudio/App.tsx` (import and one render line), `.../WorkspaceShell.tsx` (one entry in
+`order`), `lib/hr-link/{access.ts, types.ts, employee.ts}`, `app/api/hr-link/access/route.ts`, `lib/areas.ts` (the no-access page's name for the
+address). **Tests:** `lib/hr-link/hub-rules.test.ts`, `tests/hr-link-hub.db.test.ts`, the tab test and the access-matrix test.
+
+**What it does not do (decisions for the owner):** it does not copy HR Studio people into CRM's or Planning's team list (a name appears there only
+if it is already a team member), it does not create ERP logins from HR Studio employees (Settings > Users does that), and it shows no per-person data
+from Quotations, Orders, Customers or Inventory (they have no person column that means "this employee did this").
+
+## 14. Payslip logo (2026-12-18)
+
+The payslip header shows the AutoCluster logo (the picture the official website serves, stored unchanged in
+`public/hrstudio/branding/autocluster/logo.png`, source URL, size and SHA-256 in `sources.json` there) instead of the letter tile. It is served from
+this site so Download PDF and Download Image can draw it into the file. Tested in `tests/hrstudio-acdri/payslip.test.ts`.
+
+## 15. Getting HR Studio, Attendance and Recruitment working on the live site (2026-12-18)
+
+Before this, the live site had the code but not the database side: Attendance and Recruitment had no tables, HR Studio's own database was not
+created, so HR Studio said "The HR Studio database is not connected yet" and `/api/public/jobs` answered 500. The owner asked for them to be live,
+without having to send environment files, so the **production build now prepares the database itself**.
+
+`vercel.json` `buildCommand` runs `scripts/vercel-hr-setup.mts` before `next build` (after Events' own database script, when both are present).
+It does nothing outside a Vercel *production* build (not on a computer, not in a preview). It reads the database address from the environment
+(`DATABASE_URL_UNPOOLED`, else `DATABASE_URL`), never prints it, and stops the build with a plain message if anything fails (so a half-set-up
+version is never promoted).
+
+1. **ERP tables** (one transaction): `drizzle/attendance/0001`, `0002` and `drizzle/recruitment/0001`, `0002`: the `att_*` and `rec_*` tables,
+   `hr_notifications`, the seeds (default shift, four leave types, settings) and the permissions for the default roles (`attendance.use` for
+   every role, `attendance.admin` and the two recruitment permissions for Admin only). Every statement is IF NOT EXISTS / duplicate_object /
+   ON CONFLICT DO NOTHING; nothing existing is altered, dropped or overwritten. Roll back with the two `*.rollback.sql` files.
+2. **HR Studio's schema** (`hrstudio`, one transaction, the same `schema.sql` that `hrstudio:setup-database` runs) but **without** that command's
+   fictional sample workspace and demo accounts.
+3. **The company workspace** (`erpone`, named from the organisation profile, HR Studio's own starting settings, **no account**: the first ERP Admin who
+   opens HR Studio becomes its owner, as before) and, **once**, the Who's Who (15 departments, 42 people; `lib/hrstudio-import/live-setup.ts`). It only
+   imports into a workspace that has no employees and where the import has never run; so anything HR changes, adds or deletes in HR Studio is never put back
+   by a later build. The 18 people the website lists with a shared mailbox have no email (see ACDRI-PEOPLE-IMPORT.md); joining dates are the import date; pay is 0.
+
+**Tested:** `tests/hrstudio-acdri/live-setup.test.ts` on both of HR Studio's stores (SQLite and Postgres/PGlite: workspace made once with no account, 42 people and
+15 departments, a second run writes nothing, an edit by HR survives, a workspace with its own people is left alone, the sample workspace is refused); the SQL
+steps were run twice against a local database made to look like the live one (no Attendance or Recruitment tables): 28 tables created, seeds and permission rows
+present, the second run changed nothing; skipped outside production; stops with no address. Not testable off Vercel: the connection to Neon itself (the build log
+shows each step's result).
+
+**Not done on purpose:** the demo data for Attendance and Recruitment (managers allocated, a week of punches, the sample job) lives in `db/demo-hr.ts` and
+belongs to `db:seed`, which must not run against the live database. On the live site Attendance therefore starts empty: people check in, HR allocates managers
+in Attendance > People. **Remove** `scripts/vercel-hr-setup.mts` and its part of `buildCommand` once the tables are in the database for good.

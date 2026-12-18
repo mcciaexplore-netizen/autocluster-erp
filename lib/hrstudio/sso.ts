@@ -106,17 +106,19 @@ async function linkEmployee(store: Store, orgId: string, userId: string, email: 
 /** A password nobody knows: ERP1 is the only way in. */
 const unusablePassword = () => `scrypt:${randomBytes(16).toString("hex")}:${randomBytes(64).toString("hex")}`;
 
+/** The same starting settings HR Studio gives a newly registered company (also used by the live-site setup, lib/hrstudio-import/live-setup.ts). */
+export const starterSettings = (companyName: string) => ({
+  name: companyName.trim() || "My company",
+  departments: ["Operations", "Sales", "Finance", "HR"],
+  leaveTypes: ["Casual Leave", "Sick Leave", "Earned Leave"],
+  timezone: "Asia/Kolkata",
+  currency: "INR",
+});
+
 async function createWorkspace(store: Store, identity: ErpIdentity, email: string) {
   const orgId = randomUUID();
   const actor: Actor = { id: randomUUID(), orgId, name: identity.name, email, accessRole: "owner", employeeId: null, mustChangePassword: false };
-  // The same starting settings HR Studio gives a newly registered company.
-  const settings = {
-    name: (await identity.companyName()).trim() || "My company",
-    departments: ["Operations", "Sales", "Finance", "HR"],
-    leaveTypes: ["Casual Leave", "Sick Leave", "Earned Leave"],
-    timezone: "Asia/Kolkata",
-    currency: "INR",
-  };
+  const settings = starterSettings(await identity.companyName());
   await store.transaction(async () => {
     await store.db.prepare("INSERT INTO organizations(id,slug,settings) VALUES(?,?,?)").run(orgId, WORKSPACE_SLUG, JSON.stringify(settings));
     await store.db

@@ -257,9 +257,6 @@ export const PAYSLIP_PAGE_JS = String.raw`
     }
     var sep = document.getElementById("contact-sep");
     if (sep) sep.classList.toggle("is-empty", shown < 2);
-    var mark = document.getElementById("logo-mark");
-    var nameEl = root.querySelector('[data-f="company"]');
-    if (mark && nameEl) mark.textContent = (cellText(nameEl).charAt(0) || "").toUpperCase();
     var note = document.getElementById("bad-note");
     if (note) note.style.display = bad ? "inline" : "none";
   }
@@ -351,6 +348,12 @@ export const PAYSLIP_PAGE_JS = String.raw`
 })();
 `;
 
+/**
+ * The AutoCluster logo, as the official website serves it (stored unchanged in public/hrstudio/branding/autocluster, see sources.json there).
+ * It is served from this same site so that "Download PDF" and "Download Image" can draw it into the file.
+ */
+export const PAYSLIP_LOGO_PATH = "/hrstudio/branding/autocluster/logo.png";
+
 const editAttr = (editable: boolean, extra = "") => (editable ? ` contenteditable="true" spellcheck="false"${extra}` : "");
 
 /** The complete payslip page. `editable` is true for owners and HR, false for an employee opening their own payslip. */
@@ -380,7 +383,6 @@ export function renderPayslipHtml(p: PayslipModel, options: { editable: boolean 
   const detail = (label: string, value: string, field: string, ph: string) =>
     `<span class="detail-label">${label}</span><span class="detail-value">: <span data-f="${field}"${editAttr(editable, ` data-ph="${ph}"`)}>${esc(value)}</span></span>`;
   const statusLine = `Payment status: ${esc(p.status)}${p.reference ? " &middot; " + esc(p.reference) : ""}`;
-  const initial = esc((p.company.name.trim().charAt(0) || "").toUpperCase());
   const fileJson = esc(p.fileBase);
 
   return `<!doctype html><html lang="en">
@@ -398,9 +400,9 @@ body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; c
 .actions button:disabled { opacity: .5; cursor: default; }
 .actions button.primary { background: #2563eb; color: white; border: none; }
 .note { max-width: 800px; margin: 10px auto 0; padding: 8px 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; color: #78350f; font-size: 13px; line-height: 1.4; }
-.header { text-align: center; position: relative; margin-bottom: 40px; }
+.header { text-align: center; position: relative; margin-bottom: 40px; padding: 0 130px; min-height: 80px; }
 .logo-container { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; }
-.logo { width: 64px; height: 64px; background: #4f46e5; color: white; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; }
+.logo { display: block; height: 68px; width: auto; max-width: 120px; }
 h1 { margin: 0 0 8px 0; font-size: 24px; }
 h2 { margin: 0 0 4px 0; font-size: 20px; font-weight: 500; }
 .address { margin: 0; color: #4b5563; }
@@ -458,7 +460,8 @@ ${editable ? `<div class="note"><strong>Editable copy.</strong> Click any text o
 <div class="container" id="payslip-content">
   <div class="header">
     <div class="logo-container">
-      <div class="logo" id="logo-mark">${initial}</div>
+      <img class="logo" id="logo-mark" src="${PAYSLIP_LOGO_PATH}" alt="AutoCluster">
+
     </div>
     <h1>Payslip</h1>
     <h2 data-f="company"${editAttr(editable, ' data-ph="Company name"')}>${esc(p.company.name)}</h2>

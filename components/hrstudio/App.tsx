@@ -25,7 +25,7 @@ import { ErrorMessage, SettingsView } from "./components/AccountViews";
 import { Lock } from "lucide-react";
 // ERP1 link (HR-LINK-INTEGRATION.md): the Recruitment module and the Attendance admin screens, shown in a frame as two more tabs.
 import { useErpLinks } from "../hr-link/useErpLinks";
-import { withErpTabs, RECRUITMENT_TAB, ATTENDANCE_TAB, RECRUITMENT_SRC, ATTENDANCE_SRC } from "../hr-link/tabs";
+import { withErpTabs, RECRUITMENT_TAB, ATTENDANCE_TAB, HUB_TAB, RECRUITMENT_SRC, ATTENDANCE_SRC, HUB_SRC } from "../hr-link/tabs";
 const ErpEmbed = lazy(() => import("../hr-link/ErpEmbed"));
 const DashboardView = lazy(() => import("./components/modules/DashboardView"));
 const EmployeesView = lazy(() => import("./components/modules/EmployeesView"));
@@ -425,6 +425,7 @@ export default function App() {
           )}
           {currentTab === RECRUITMENT_TAB && <ErpEmbed src={RECRUITMENT_SRC} title="Recruitment" />}
           {currentTab === ATTENDANCE_TAB && <ErpEmbed src={ATTENDANCE_SRC} title="Attendance admin" />}
+          {currentTab === HUB_TAB && <ErpEmbed src={HUB_SRC} title="ERP modules" />}
           {currentTab === "performance" && (
             <PerformanceView
               appraisals={appraisals}

@@ -7,6 +7,7 @@ import { HttpError as HrHttpError } from "@/lib/hrstudio/server/store";
 import { validateRecord } from "@/lib/hrstudio/server/validation";
 import { backfillHrLink } from "./backfill";
 import { openWorkspace } from "./context";
+import { normName } from "./hub-rules";
 import { matchDepartment, normEmail, RECRUITMENT_ACTOR_ID, RECRUITMENT_SOURCE } from "./rules";
 import { runWithTimeout } from "./schedule";
 
@@ -80,6 +81,11 @@ export interface AddInput {
   department: string;
   /** YYYY-MM-DD */
   joiningDate: string;
+  /**
+   * The ERP modules overview adds ERP people that have no email (a shop-floor team member). The candidate button never sets this: without it a
+   * blank email is refused. With it, "already there" is decided by the same name among employees who have no email either.
+   */
+  allowBlankEmail?: boolean;
 }
 export type AddResult =
   | { ok: true; state: "created" | "already"; employeeId: string; employeeName: string; department: string }
@@ -92,10 +98,10 @@ export async function addToHrStudio(input: AddInput): Promise<AddResult> {
   const email = normEmail(input.email);
   // The email is how this person is matched in HR Studio (Attendance sync, login link); HR Studio itself allows an employee without one,
   // but this button never creates one, and an empty address never counts as "already there".
-  if (!email) return { ok: false, code: "invalid", message: "This person has no email address in Recruitment, so they cannot be matched in HR Studio. Nothing was added." };
+  if (!email && !input.allowBlankEmail) return { ok: false, code: "invalid", message: "This person has no email address in Recruitment, so they cannot be matched in HR Studio. Nothing was added." };
   try {
     return await store.transaction(async (): Promise<AddResult> => {
-      const there = (await store.list(orgId, "employees")).find((e) => normEmail(e.email) === email);
+      const there = (await store.list(orgId, "employees")).find((e) => (email ? normEmail(e.email) === email : !normEmail(e.email) && normName(e.name) === normName(input.name)));
       if (there) return { ok: true, state: "already", employeeId: String(there.id), employeeName: String(there.name), department: String(there.department ?? "") };
       const departments: string[] = (await store.company(orgId)).departments ?? [];
       if (!departments.includes(input.department)) {

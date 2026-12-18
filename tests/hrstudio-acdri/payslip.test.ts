@@ -167,6 +167,26 @@ test("owners and HR get the editable page, an employee the read-only one", () =>
   }
 });
 
+test("the header shows the AutoCluster logo picture, not a letter tile, in both the editable and the read-only page", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const { PAYSLIP_LOGO_PATH } = await import("../../lib/hrstudio/server/payslip");
+  const line = sampleLine();
+  const slip = buildPayslip(period(line), line, null, {});
+  for (const editable of [true, false]) {
+    const html = renderPayslipHtml(slip, { editable });
+    assert.match(html, /<img class="logo" id="logo-mark" src="\/hrstudio\/branding\/autocluster\/logo\.png" alt="AutoCluster">/);
+    assert.doesNotMatch(html, /<div class="logo"/);
+    // the script no longer paints the company's first letter into the logo
+    assert.doesNotMatch(html, /mark\.textContent/);
+  }
+  // the file is really there and is still the unchanged copy of the official logo (hash in sources.json)
+  const file = `public${PAYSLIP_LOGO_PATH}`;
+  assert.ok(existsSync(file), file);
+  const sources = JSON.parse(readFileSync("public/hrstudio/branding/autocluster/sources.json", "utf8"));
+  assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), sources.assets[0].sha256);
+});
+
 test("text is escaped on the page and in the file name", () => {
   const line = sampleLine();
   line.employeeName = `<img src=x onerror=alert(1)> O'Brien`;
