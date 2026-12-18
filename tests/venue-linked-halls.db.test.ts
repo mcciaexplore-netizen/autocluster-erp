@@ -56,7 +56,7 @@ describe.skipIf(skip)("Exhibition Centre halls sharing a floor (database)", () =
   it("Hall A and Hall B go to different customers on the same day; then Hall A + B can't be booked", async () => {
     const a = await createWebsiteBooking(db, web("exhibition-hall-a", D(100), D(101), "later", "Asha"), NOW);
     const b = await createWebsiteBooking(db, web("exhibition-hall-b", D(100), D(101), "later", "Bina"), NOW);
-    expect([a.booking.status, b.booking.status]).toEqual(["PENCIL", "PENCIL"]);
+    expect([a.booking.status, b.booking.status]).toEqual(["REQUESTED", "REQUESTED"]);
     // Hall A's set-up day (D99) to dismantling day (D102) is taken for Hall A + B too.
     await expect(createWebsiteBooking(db, web("exhibition-centre", D(110), D(110)), NOW)).resolves.toBeTruthy(); // other dates are fine
     const err = await createWebsiteBooking(db, web("exhibition-centre", D(102), D(103)), NOW).catch((e) => e);

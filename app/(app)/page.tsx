@@ -409,8 +409,8 @@ async function VenueStats() {
       hint: "Pencil holds and payment windows that run out today: the dates go back unless they pay or you extend them",
       tone: s.endingToday ? "text-amber-700" : "",
     },
-    { label: "Waiting for approval", value: s.awaitingApproval, icon: Inbox, href: "/venues/bookings?status=REQUESTED", hint: "Website requests to approve or decline", tone: s.awaitingApproval ? "text-sky-700" : "" },
-    { label: "Money to collect", value: s.toCollect, icon: Wallet, href: "/venues/bookings?show=to-collect", hint: "Pencils, approved bookings and advances with an amount still due", tone: "" },
+    { label: "Waiting for approval", value: s.awaitingApproval, icon: Inbox, href: "/venues/bookings?status=REQUESTED", hint: "Pay-later, staff and website requests to approve or decline", tone: s.awaitingApproval ? "text-sky-700" : "" },
+    { label: "Money to collect", value: s.toCollect, icon: Wallet, href: "/venues/bookings?show=to-collect", hint: "Bookings with an amount still due: part paid, or not paid yet", tone: "" },
     { label: "Events this week", value: s.thisWeek, icon: CalendarDays, href: `/venues/bookings?status=open&from=${s.today}&to=${s.weekEnd}`, hint: "Bookings with an event day in the next 7 days", tone: "" },
   ];
   return (

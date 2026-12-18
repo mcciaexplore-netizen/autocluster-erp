@@ -165,9 +165,6 @@ export function EventForm({
               </>
             )}
           </Field>
-          <Field label="Start date" required error={e.startDate?.message}>
-            {(p) => <Input {...p} type="date" {...register("startDate")} />}
-          </Field>
           <Field label="Short description" optional error={e.summary?.message} helper="One or two lines for the event's card on the website" className="md:col-span-2">
             {(p) => <Textarea {...p} rows={2} {...register("summary")} maxLength={240} />}
           </Field>
@@ -179,7 +176,10 @@ export function EventForm({
 
       <FormSection title="When and where" icon={<MapPin className="size-5" />}>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <Field label="End date" optional error={e.endDate?.message} helper="Leave empty for a one-day event">
+          <Field label="Event from date" required error={e.startDate?.message}>
+            {(p) => <Input {...p} type="date" {...register("startDate")} />}
+          </Field>
+          <Field label="Event to date" optional error={e.endDate?.message} helper="Leave empty for a one-day event">
             {(p) => <Input {...p} type="date" {...register("endDate")} />}
           </Field>
           <div className="grid grid-cols-2 gap-4">

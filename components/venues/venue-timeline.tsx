@@ -4,7 +4,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
 import { BOOKING_STATUS } from "@/lib/venues/booking-rules";
-import { timesOn } from "@/lib/venues/box-rules";
+import { lanes, timesOn } from "@/lib/venues/box-rules";
 import { HOLIDAY_KIND } from "@/lib/venues/holidays";
 import { PAY_STATUS } from "@/lib/venues/home-rules";
 import { addDaysTo, DAY_STATUS } from "@/lib/venues/rules";
@@ -108,11 +108,15 @@ function HallRow({ hall, data, template, holidayOn, onPick, onOpenBooking }: { h
   const last = days[days.length - 1];
   const isDay = view === "day";
   const bars = data.bars[hall.id] ?? [];
+  // An hourly hall takes several bookings on one date (different times): bars that share dates sit one under the other.
+  const segs = bars.flatMap((b) => segmentsOf(b, first, last, days, view).map((s) => ({ b, s, key: `${b.id}-${s.kind}-${s.start}` })));
+  const { lane, count } = lanes(segs.map(({ s, key }) => ({ key, from: s.start, to: s.end + 1 })));
+  const rows = `1 / span ${count}`;
 
   return (
     <div className="grid border-b last:border-b-0" style={{ gridTemplateColumns: template, gridAutoRows: ROW_H }}>
       {/* Label */}
-      <div className="sticky left-0 z-20 flex items-center border-r bg-card px-3" style={{ gridColumn: 1, gridRow: 1 }}>
+      <div className="sticky left-0 z-20 flex items-center border-r bg-card px-3" style={{ gridColumn: 1, gridRow: rows }}>
         <div className="min-w-0">
           <Link href={`/venues/calendar?layout=timeline&hall=${hall.slug}&view=month`} className="line-clamp-2 text-sm font-semibold text-primary hover:underline" title={`Open ${hall.name}'s calendar`}>
             {hall.name}
@@ -123,28 +127,28 @@ function HallRow({ hall, data, template, holidayOn, onPick, onOpenBooking }: { h
 
       {/* Dates: each one picks the day's controls (or opens the booking that holds it). */}
       {isDay ? (
-        <DateCell hall={hall} date={days[0]} data={data} holiday={holidayOn.get(days[0])} style={{ gridColumn: `2 / span ${QUARTERS}`, gridRow: 1 }} onPick={onPick} wide />
+        <DateCell hall={hall} date={days[0]} data={data} holiday={holidayOn.get(days[0])} style={{ gridColumn: `2 / span ${QUARTERS}`, gridRow: rows }} onPick={onPick} wide />
       ) : (
-        days.map((d, i) => <DateCell key={d} hall={hall} date={d} data={data} holiday={holidayOn.get(d)} style={{ gridColumn: i + 2, gridRow: 1 }} onPick={onPick} />)
+        days.map((d, i) => <DateCell key={d} hall={hall} date={d} data={data} holiday={holidayOn.get(d)} style={{ gridColumn: i + 2, gridRow: rows }} onPick={onPick} />)
       )}
 
       {/* Bookings. */}
-      {bars.flatMap((b) => segmentsOf(b, first, last, days, view).map((s) => (
-        <BookingBar key={`${b.id}-${s.kind}-${s.start}`} bar={b} seg={s} view={view} onOpen={() => onOpenBooking(b.id)} />
-      )))}
+      {segs.map(({ b, s, key }) => (
+        <BookingBar key={key} bar={b} seg={s} view={view} row={(lane.get(key) ?? 0) + 1} onOpen={() => onOpenBooking(b.id)} />
+      ))}
 
       {/* Now (the Day view of today). */}
-      {isDay && days[0] === today ? <NowLine /> : null}
+      {isDay && days[0] === today ? <NowLine span={count} /> : null}
     </div>
   );
 }
 
-function NowLine() {
+function NowLine({ span }: { span: number }) {
   // The browser's clock, in India time, read once per render (the page refreshes when anything changes).
   const parts = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Kolkata" }).formatToParts(new Date());
   const mins = Number(parts.find((p) => p.type === "hour")?.value) * 60 + Number(parts.find((p) => p.type === "minute")?.value);
   const col = Math.min(QUARTERS, Math.floor(mins / 15) + 1);
-  return <div className="pointer-events-none z-[6] w-0.5 justify-self-start bg-red-500" style={{ gridColumn: col + 1, gridRow: 1 }} aria-label="Now" />;
+  return <div className="pointer-events-none z-[6] w-0.5 justify-self-start bg-red-500" style={{ gridColumn: col + 1, gridRow: `1 / span ${span}` }} aria-label="Now" />;
 }
 
 function DateCell({ hall, date, data, holiday, style, onPick, wide }: { hall: CalendarHall; date: string; data: VenueTimeline; holiday: TimelineHoliday | undefined; style: React.CSSProperties; onPick: (p: PickedDate) => void; wide?: boolean }) {
@@ -209,7 +213,7 @@ function segmentsOf(b: TimelineBar, first: string, last: string, days: string[],
   return out;
 }
 
-function BookingBar({ bar, seg, view, onOpen }: { bar: TimelineBar; seg: Seg; view: VenueTimeline["view"]; onOpen: () => void }) {
+function BookingBar({ bar, seg, view, row, onOpen }: { bar: TimelineBar; seg: Seg; view: VenueTimeline["view"]; row: number; onOpen: () => void }) {
   const st = BOOKING_STATUS[bar.status];
   const setup = seg.kind === "setup";
   const time = timeText(bar);
@@ -231,7 +235,7 @@ function BookingBar({ bar, seg, view, onOpen }: { bar: TimelineBar; seg: Seg; vi
       onClick={onOpen}
       title={title}
       aria-label={`${bar.bookingNo}, ${bar.companyName}, ${st.label}, ${dateRange(seg.from, seg.to)}${time ? `, ${time}` : ""}`}
-      style={{ gridColumn: `${seg.start + 2} / ${seg.end + 3}`, gridRow: 1 }}
+      style={{ gridColumn: `${seg.start + 2} / ${seg.end + 3}`, gridRow: row }}
       className={cn(
         "z-[5] mx-0.5 my-auto flex h-[calc(100%-14px)] min-w-0 flex-col justify-center overflow-hidden rounded-md border px-1.5 text-left text-xs leading-tight shadow-sm transition hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         setup ? "border-dashed bg-card/80 text-muted-foreground" : st.cls,

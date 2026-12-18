@@ -5,6 +5,16 @@
  * Dates: a booking claims one venue_days row per blocked date (unique per hall), under a per-hall
  * lock, so two bookings can never take the same date. A claim only succeeds on a free date (no row,
  * or a row that is OPEN with just a price); staff blocks and holds and other bookings stop it.
+ * An hourly hall is booked by time slot instead: several bookings can share a date as long as their times
+ * don't overlap (checked under the same lock against the other bookings' slots; staff blocks still take the
+ * whole date), and its bookings leave no venue_days row.
+ *
+ * Approval (ACDRI's rule): a website booking paid now (in full, or a deposit) confirms itself once the payment
+ * succeeds. Everything else is a request (REQUESTED) that an Admin approves or declines (venues.bookings.approve):
+ * a website pay-later (pencil) booking, a staff (phone or walk-in) booking, and every website booking while
+ * online payments are off or in after-approval mode. A request holds its dates (or its time slot in an hourly hall)
+ * until it is decided or its hold ends. Approved, it is paid online or recorded by staff (Approved, then Advance
+ * paid or Booked).
  */
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -12,12 +22,14 @@ import type { DB, Tx } from "./client";
 import { appUsers, customers, settings, venueBookingEvents, venueBookings, venueCounters, venueDays, venueHalls, venuePayments, venueRefunds } from "./schema";
 import { UserFacingError } from "./quote-writer";
 import { linkedTakenDays, lockHallGroup } from "./venue-links";
+import { bookedSlotsBetween, type BookedSlot } from "./venue-writer";
 import { formatQuoteNo, financialYear } from "@/lib/pricing";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { refundPct } from "@/lib/venues/rules";
-import { approvalPayBy, BOOKING_STATUS, blockedRange, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, requestHoldUntil, staffBookingSchema, venueFlow, type BookingStatus, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
+import { isSlotHall, slotLabel, slotsOverlap, type Slot } from "@/lib/venues/slots";
+import { approvalPayBy, BOOKING_STATUS, blockedRange, canBeTakenOver, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, requestHoldUntil, staffBookingSchema, venueFlow, type BookingStatus, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
 import { notifyBooking, type NotifyExtra } from "@/lib/venues/notify";
 import type { VenueEmailKind } from "@/lib/venues/emails";
 
@@ -35,6 +47,14 @@ type Hall = typeof venueHalls.$inferSelect;
 export class DatesTakenError extends UserFacingError {
   constructor(public dates: { date: string; role: "set-up" | "event" | "dismantling" }[]) {
     super(`These dates aren't free any more: ${dates.map((d) => `${formatDate(d.date)}${d.role === "event" ? "" : ` (${d.role} day)`}`).join(", ")}. Please choose other dates.`);
+  }
+}
+
+/** A time on a date that is already booked, in plain words. */
+export class SlotTakenError extends UserFacingError {
+  constructor(public clashes: BookedSlot[]) {
+    const shown = clashes.slice(0, 3).map((c) => `${formatDate(c.date)}, ${slotLabel(c.from, c.to)} (${c.bookingNo})`);
+    super(`That time isn't free: ${shown.join("; ")}${clashes.length > 3 ? ` and ${clashes.length - 3} more` : ""} is already booked. Please choose another time.`);
   }
 }
 
@@ -140,8 +160,8 @@ export interface PaymentToOpen {
 
 /**
  * A booking from the website. At-booking mode (the website's flow): pay later (pencil, held for the
- * pencil hold time), pay part now or pay in full (dates held for the paying window while the visitor
- * pays; full payment may take over another visitor's pencil when it succeeds). After-approval mode:
+ * pencil hold time, and waiting for an Admin's approval), pay part now or pay in full (dates held for the paying
+ * window while the visitor pays; full payment may take over another visitor's unpaid pencil when it succeeds). After-approval mode:
  * every booking is a request; its dates show as tentative until an Admin decides. Online payments
  * off (Settings > Website): every booking is a request too, held for the request hold days (it
  * lapses unless approved by then); it's paid offline after approval.
@@ -151,13 +171,15 @@ export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, n
   const [hall] = await db.select().from(venueHalls).where(and(eq(venueHalls.slug, input.hallSlug), eq(venueHalls.isActive, true), eq(venueHalls.showOnWebsite, true)));
   if (!hall) throw new UserFacingError("That hall isn't available for booking.");
   const flow = venueFlow(rules);
+  // Only paying now confirms by itself; anything paid after the booking waits for an Admin's approval.
   const approval = flow !== "AT_BOOKING";
   const choice = approval ? "REQUEST" : input.paymentChoice === "later" ? "LATER" : input.paymentChoice === "part" ? "PART" : "FULL";
   if ((choice === "LATER" || choice === "PART") && !hall.pencilAllowed) throw new UserFacingError(`Holding dates (pencil booking) isn't available for the ${hall.name}. Please pay in full.`);
 
   const r = await db.transaction(async (tx) => {
-    const draft = await draftBooking(tx, hall, { eventStart: input.eventStartDate, eventEnd: input.eventEndDate, tierHours: input.tierHours ?? null, startTime: input.startTime ?? null }, now);
-    const status: BookingStatus = choice === "LATER" ? "PENCIL" : choice === "REQUEST" ? "REQUESTED" : "PAYING";
+    const draft = await draftBooking(tx, hall, { eventStart: input.eventStartDate, eventEnd: input.eventEndDate, tierHours: input.tierHours ?? null, startTime: input.startTime ?? null, endTime: input.endTime ?? null }, now);
+    // Pay later (pencil) is a request too: held for the pencil hold time while an Admin decides.
+    const status: BookingStatus = choice === "LATER" || choice === "REQUEST" ? "REQUESTED" : "PAYING";
     let depositPaise: number | null = null;
     if (choice === "PART") {
       const lim = depositLimits(draft.quote.totalPaise, rules.venueDepositMinPct);
@@ -188,19 +210,24 @@ export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, n
         email: input.contact.email.toLowerCase(),
         phone: input.contact.phone,
         pencilExpiresAt:
-          status === "PENCIL" ? new Date(now.getTime() + rules.venuePencilHoldHours * 3600_000) : status === "REQUESTED" && flow === "OFFLINE" ? requestHoldUntil(now, rules.venueRequestHoldDays, draft.values.blockedStart) : null,
+          choice === "LATER"
+            ? requestHoldUntil(now, rules.venuePencilHoldHours / 24, draft.values.blockedStart)
+            : choice === "REQUEST" && flow === "OFFLINE"
+              ? requestHoldUntil(now, rules.venueRequestHoldDays, draft.values.blockedStart)
+              : null,
         holdExpiresAt: status === "PAYING" ? new Date(now.getTime() + rules.venueCheckoutHoldMinutes * 60_000) : null,
         createdBy: "Website",
       })
       .returning();
     // Full payment: dates another visitor has pencilled are left alone now and taken over only if this payment succeeds.
-    let claim = draft.dates;
-    if (choice === "FULL") {
+    let claim = draft.slot ? [] : draft.dates;
+    if (choice === "FULL" && !draft.slot) {
       const pencilled = await tx
-        .select({ date: venueDays.date })
+        .select({ date: venueDays.date, status: venueBookings.status, paymentChoice: venueBookings.paymentChoice })
         .from(venueDays)
         .innerJoin(venueBookings, eq(venueBookings.id, venueDays.bookingId))
-        .where(and(eq(venueDays.hallId, hall.id), inArray(venueDays.date, draft.dates), eq(venueDays.status, "PENCILLED"), eq(venueBookings.status, "PENCIL")));
+        .where(and(eq(venueDays.hallId, hall.id), inArray(venueDays.date, draft.dates), eq(venueDays.status, "PENCILLED"), inArray(venueBookings.status, ["PENCIL", "REQUESTED"])))
+        .then((rows) => rows.filter(canBeTakenOver));
       const skip = new Set(pencilled.map((p) => p.date));
       claim = draft.dates.filter((d) => !skip.has(d));
     }
@@ -211,26 +238,28 @@ export async function createWebsiteBooking(db: DB, input: WebsiteBookingInput, n
       const [p] = await tx.insert(venuePayments).values({ bookingId: b.id, purpose: choice === "PART" ? "DEPOSIT" : "FULL", method: "ONLINE", status: "CREATED", amountPaise }).returning({ id: venuePayments.id });
       payment = { paymentId: p.id, amountPaise, purpose: choice === "PART" ? "DEPOSIT" : "FULL" };
     }
-    const what = { LATER: "pay later (pencil)", PART: "deposit now", FULL: "pay in full", REQUEST: b.pencilExpiresAt ? `request (waiting for approval; dates held until ${formatDate(b.pencilExpiresAt)})` : "request (waiting for approval)" }[choice];
+    const held = b.pencilExpiresAt ? `; dates held until ${formatDate(b.pencilExpiresAt)}` : "";
+    const what = { LATER: `pay later (pencil): waiting for approval${held}`, PART: "deposit now", FULL: "pay in full", REQUEST: `request (waiting for approval${held})` }[choice];
     await addEvent(tx, b.id, "CREATED", `Created via website: ${hall.name}, ${datesText(b)}; ${what}`, "Website");
     return { booking: b, payment };
   });
-  if (r.booking.status === "PENCIL" || r.booking.status === "REQUESTED") await notifyBooking(db, r.booking.id, "received");
+  if (r.booking.status === "REQUESTED") await notifyBooking(db, r.booking.id, "received");
   return r;
 }
 
-/** A phone or walk-in booking: held as a pencil until the date staff pick (end of that day). */
+/**
+ * A phone or walk-in booking: a request waiting for an Admin's approval, its dates (or time slot) held for the
+ * request hold days. Once approved, payments are recorded on it.
+ */
 export async function createStaffBooking(db: DB, input: StaffBookingInput, by: Actor, now: Date): Promise<Booking> {
   const parsed = staffBookingSchema.safeParse(input);
   if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Some details need a second look.");
   const d = parsed.data;
   const [hall] = await db.select().from(venueHalls).where(eq(venueHalls.id, d.hallId));
   if (!hall || !hall.isActive) throw new UserFacingError("That hall isn't active.");
-  const today = todayInIndia(now);
-  if (d.holdUntil < today) throw new UserFacingError("The hold must last until today or later.");
+  const rules = await venueRules(db);
   const b = await db.transaction(async (tx) => {
-    const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: d.tierHours, startTime: d.startTime }, now);
-    if (d.holdUntil > draft.values.blockedStart) throw new UserFacingError("The hold must end before the first booked day.");
+    const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: d.tierHours ?? null, startTime: d.startTime, endTime: d.endTime ?? null }, now);
     if (d.customerId) {
       const [c] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.id, d.customerId));
       if (!c) throw new UserFacingError("That customer could not be found.");
@@ -241,7 +270,8 @@ export async function createStaffBooking(db: DB, input: StaffBookingInput, by: A
         ...draft.values,
         source: "STAFF",
         paymentChoice: "STAFF",
-        status: "PENCIL",
+        status: "REQUESTED",
+        mealIncluded: d.mealIncluded ?? false,
         eventName: d.eventName,
         layout: d.layout || null,
         guests: d.guests,
@@ -253,13 +283,13 @@ export async function createStaffBooking(db: DB, input: StaffBookingInput, by: A
         contactName: d.contactName,
         email: d.email.toLowerCase(),
         phone: d.phone,
-        pencilExpiresAt: new Date(`${d.holdUntil}T23:59:59+05:30`),
+        pencilExpiresAt: requestHoldUntil(now, rules.venueRequestHoldDays, draft.values.blockedStart),
         createdBy: by.name,
         createdByUserId: by.userId,
       })
       .returning();
-    await claimDays(tx, hall.id, draft.dates, "PENCILLED", row.id, by.name, { start: row.eventStart, end: row.eventEnd });
-    await addEvent(tx, row.id, "CREATED", `Booked by ${by.name} (phone or walk-in): ${hall.name}, ${datesText(row)}; held until ${formatDate(d.holdUntil)}`, by.name);
+    if (!draft.slot) await claimDays(tx, hall.id, draft.dates, BOOKING_STATUS.REQUESTED.day!, row.id, by.name, { start: row.eventStart, end: row.eventEnd });
+    await addEvent(tx, row.id, "CREATED", `Requested by ${by.name} (phone or walk-in): ${hall.name}, ${datesText(row)}${row.startTime && row.endTime ? `, ${slotLabel(row.startTime, row.endTime)}` : ""}${d.mealIncluded ? "; meal included" : ""}; waiting for approval, held until ${formatDate(row.pencilExpiresAt!)}`, by.name);
     return row;
   });
   await notifyBooking(db, b.id, "received");
@@ -269,54 +299,115 @@ export async function createStaffBooking(db: DB, input: StaffBookingInput, by: A
 export interface RangeCheck {
   blockedStart: string;
   blockedEnd: string;
-  /** Dates that can't be booked now; "pencilled" ones can still be taken by paying in full. */
-  conflicts: { date: string; role: "set-up" | "event" | "dismantling"; status: string; pencilled: boolean }[];
+  /** Dates that can't be booked now; "pencilled" ones can still be taken by paying in full. An hourly hall's time that is taken carries the slot (clash). */
+  conflicts: { date: string; role: "set-up" | "event" | "dismantling"; status: string; pencilled: boolean; clash?: { from: string; to: string } }[];
+  /** An hourly hall: the slots other bookings already have on these dates, so staff see what is taken and what is free. */
+  booked: BookedSlot[];
+  /** An hourly hall: the slot as it would be booked and the duration it is charged at. */
+  times: { startTime: string; endTime: string; tierHours: number } | null;
   quote: ReturnType<typeof quoteBooking> | null;
   problem: string | null;
 }
 
-/** Before booking: are these dates free, and what would they cost? (No lock: a preview only.) */
-export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null }, now: Date): Promise<RangeCheck> {
+/** Before booking: are these dates (and, for an hourly hall, this time) free, and what would they cost? (No lock: a preview only.) */
+export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime?: string | null; endTime?: string | null }, now: Date): Promise<RangeCheck> {
   const { blockedStart, blockedEnd } = blockedRange(hall.hallType, d.eventStart, d.eventEnd);
-  const base = { blockedStart, blockedEnd, conflicts: [], quote: null };
+  const base = { blockedStart, blockedEnd, conflicts: [], booked: [], times: null, quote: null };
   if (d.eventEnd < d.eventStart) return { ...base, problem: "The end date must be on or after the start date." };
   if (blockedStart < todayInIndia(now)) return { ...base, problem: hall.hallType === "exhibition" ? "The set-up day (the day before the event) can't be in the past." : "The first day can't be in the past." };
   if (datesBetween(blockedStart, blockedEnd).length > 62) return { ...base, problem: "A booking can be at most 2 months long." };
   const rows = await db
-    .select({ date: venueDays.date, status: venueDays.status, bookingStatus: venueBookings.status, pricePaise: venueDays.pricePaise, tierPrices: venueDays.tierPrices })
+    .select({ date: venueDays.date, status: venueDays.status, bookingStatus: venueBookings.status, paymentChoice: venueBookings.paymentChoice, pricePaise: venueDays.pricePaise, tierPrices: venueDays.tierPrices })
     .from(venueDays)
     .leftJoin(venueBookings, eq(venueBookings.id, venueDays.bookingId))
     .where(and(eq(venueDays.hallId, hall.id), sql`${venueDays.date} between ${blockedStart} and ${blockedEnd}`));
+  const overrides = new Map(rows.map((r) => [r.date, { pricePaise: r.pricePaise, tierPrices: r.tierPrices }]));
+
+  if (isSlotHall(hall)) {
+    // By the hour: staff blocks take a whole date; other bookings only take their own time.
+    const booked = await bookedSlotsBetween(db, [hall.id], blockedStart, blockedEnd);
+    let times: RangeCheck["times"] = null;
+    let problem: string | null = null;
+    if (d.startTime) {
+      try {
+        times = hourlyTimes(hall.hourlyTiers, d.tierHours, d.startTime, hall.openFrom, hall.openTo, d.endTime);
+      } catch (e) {
+        if (!(e instanceof QuoteError)) throw e;
+        problem = e.message;
+      }
+    }
+    const conflicts: RangeCheck["conflicts"] = rows.filter((r) => r.status === "BLOCKED" || r.status === "STAFF_HOLD").map((r) => ({ date: r.date, role: "event", status: r.status, pencilled: false }));
+    if (times) {
+      const mine = { from: times.startTime, to: times.endTime };
+      for (const b of booked) if (slotsOverlap(b, mine)) conflicts.push({ date: b.date, role: "event", status: "BOOKED", pencilled: false, clash: { from: b.from, to: b.to } });
+    }
+    conflicts.sort((a, b) => a.date.localeCompare(b.date) || (a.clash?.from ?? "").localeCompare(b.clash?.from ?? ""));
+    if (problem) return { blockedStart, blockedEnd, conflicts, booked, times: null, quote: null, problem };
+    try {
+      const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : d.tierHours, overrides);
+      return { blockedStart, blockedEnd, conflicts, booked, times, quote, problem: null };
+    } catch (e) {
+      if (e instanceof QuoteError) return { blockedStart, blockedEnd, conflicts, booked, times, quote: null, problem: e.message };
+      throw e;
+    }
+  }
+
   const own = rows.filter((r) => r.status !== "OPEN");
   const ownDates = new Set(own.map((r) => r.date));
   // A date taken on a hall sharing the floor (e.g. Hall A + B for Hall A) can't be taken over, even by paying in full.
   const linked = [...(await linkedTakenDays(db, hall.id, blockedStart, blockedEnd)).values()].filter((l) => !ownDates.has(l.date));
   const conflicts = [
-    ...own.map((r) => ({ date: r.date, role: roleOf(r.date, d.eventStart, d.eventEnd), status: r.status, pencilled: r.status === "PENCILLED" && r.bookingStatus === "PENCIL" })),
+    ...own.map((r) => ({ date: r.date, role: roleOf(r.date, d.eventStart, d.eventEnd), status: r.status, pencilled: r.status === "PENCILLED" && !!r.bookingStatus && canBeTakenOver({ status: r.bookingStatus, paymentChoice: r.paymentChoice ?? "" }) })),
     ...linked.map((l) => ({ date: l.date, role: roleOf(l.date, d.eventStart, d.eventEnd), status: l.status === "BLOCKED" || l.status === "STAFF_HOLD" ? l.status : "BOOKED", pencilled: false })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   try {
-    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, hall.pricingMode === "hourly" ? d.tierHours : null, new Map(rows.map((r) => [r.date, { pricePaise: r.pricePaise, tierPrices: r.tierPrices }])));
-    return { blockedStart, blockedEnd, conflicts, quote, problem: null };
+    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, null, overrides);
+    return { blockedStart, blockedEnd, conflicts, booked: [], times: null, quote, problem: null };
   } catch (e) {
-    if (e instanceof QuoteError) return { blockedStart, blockedEnd, conflicts, quote: null, problem: e.message };
+    if (e instanceof QuoteError) return { blockedStart, blockedEnd, conflicts, booked: [], times: null, quote: null, problem: e.message };
     throw e;
   }
 }
 
+/**
+ * An hourly hall: the other bookings' slots that overlap this one on any of the dates, and the dates staff have blocked or
+ * kept for their own use (those take the whole date). Call it holding the hall's lock.
+ */
+export async function slotConflicts(db: DB | Tx, hallId: string, dates: string[], slot: Slot): Promise<{ clashes: BookedSlot[]; blocked: string[] }> {
+  if (!dates.length) return { clashes: [], blocked: [] };
+  const sorted = [...dates].sort();
+  const want = new Set(dates);
+  const booked = await bookedSlotsBetween(db, [hallId], sorted[0], sorted[sorted.length - 1]);
+  const clashes = booked.filter((b) => want.has(b.date) && slotsOverlap(b, slot));
+  const rows = await db
+    .select({ date: venueDays.date })
+    .from(venueDays)
+    .where(and(eq(venueDays.hallId, hallId), inArray(venueDays.status, ["BLOCKED", "STAFF_HOLD"]), sql`${venueDays.date} between ${sorted[0]} and ${sorted[sorted.length - 1]}`));
+  return { clashes, blocked: rows.map((r) => r.date).filter((d) => want.has(d)).sort() };
+}
+
 /** Checks the dates, works out the price and the number. Inside a transaction holding the hall's lock. */
-async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime: string | null }, now: Date) {
+async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime: string | null; endTime?: string | null }, now: Date) {
   if (d.eventEnd < d.eventStart) throw new UserFacingError("The end date must be on or after the start date.");
   const { blockedStart, blockedEnd } = blockedRange(hall.hallType, d.eventStart, d.eventEnd);
   if (blockedStart < todayInIndia(now)) throw new UserFacingError(hall.hallType === "exhibition" ? "The set-up day (the day before the event) can't be in the past." : "The first day can't be in the past.");
   if (datesBetween(blockedStart, blockedEnd).length > 62) throw new UserFacingError("A booking can be at most 2 months long.");
   await lockHallGroup(tx, hall.id);
   try {
-    const times = hall.pricingMode === "hourly" ? hourlyTimes(hall.hourlyTiers, d.tierHours, d.startTime, hall.openFrom, hall.openTo) : null;
-    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, hall.pricingMode === "hourly" ? d.tierHours : null, await overridesFor(tx, hall.id, blockedStart, blockedEnd));
+    const times = isSlotHall(hall) ? hourlyTimes(hall.hourlyTiers, d.tierHours, d.startTime, hall.openFrom, hall.openTo, d.endTime) : null;
+    const dates = datesBetween(blockedStart, blockedEnd);
+    if (times) {
+      // An hourly hall: the dates must not be blocked by staff, and the time must be free on each of them.
+      const taken = await slotConflicts(tx, hall.id, dates, { from: times.startTime, to: times.endTime });
+      if (taken.blocked.length) throw new DatesTakenError(taken.blocked.map((date) => ({ date, role: roleOf(date, d.eventStart, d.eventEnd) })));
+      if (taken.clashes.length) throw new SlotTakenError(taken.clashes);
+    }
+    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : null, await overridesFor(tx, hall.id, blockedStart, blockedEnd));
     const no = await nextBookingNo(tx, now);
     return {
-      dates: datesBetween(blockedStart, blockedEnd),
+      dates,
+      /** An hourly hall's booking holds its time slot, not the dates (no venue_days rows). */
+      slot: !!times,
       quote,
       values: {
         ...no,
@@ -326,7 +417,7 @@ async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEn
         eventEnd: d.eventEnd,
         blockedStart,
         blockedEnd,
-        tierHours: times ? d.tierHours : null,
+        tierHours: times ? times.tierHours : null,
         startTime: times?.startTime ?? null,
         endTime: times?.endTime ?? null,
         priceLines: quote.lines,
@@ -447,7 +538,7 @@ export async function cancelBooking(db: DB, id: string, input: { reason: string;
 export async function completeBooking(db: DB, id: string, by: Actor, now: Date) {
   return db.transaction(async (tx) => {
     const b = await lockBooking(tx, id);
-    if (b.status !== "CONFIRMED" && b.status !== "ADVANCE_PAID") throw new UserFacingError("Only confirmed bookings can be marked completed.");
+    if (b.status !== "CONFIRMED" && b.status !== "ADVANCE_PAID") throw new UserFacingError("Only a booked hall can be marked completed.");
     if (b.eventEnd > todayInIndia(now)) throw new UserFacingError("The event isn't over yet.");
     const [row] = await tx.update(venueBookings).set({ status: "COMPLETED", completedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
     const due = b.totalPaise - b.amountPaidPaise;

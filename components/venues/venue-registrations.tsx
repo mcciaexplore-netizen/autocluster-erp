@@ -17,7 +17,7 @@ const ANY = "any";
 
 /**
  * Venues > Hall booking registration: the Hall bookings and Registration tabs, the filters (hall, payment status,
- * event dates, booking dates, search by registration number or company) and the records they leave. Everything chosen
+ * event from and to dates, booking date, search by registration number or company) and the records they leave. Everything chosen
  * lives in the page address, so a view can be shared.
  */
 export function VenueRegistrations({ records }: { records: VenueBookings }) {
@@ -54,7 +54,7 @@ export function VenueRegistrations({ records }: { records: VenueBookings }) {
       </div>
 
       {/* Filters */}
-      <div className="grid gap-3 rounded-2xl border bg-card p-3 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid gap-3 rounded-2xl border bg-card p-3 sm:grid-cols-2 lg:grid-cols-5">
         <Field label="Location (hall)">
           {(p) => (
             <Select value={f.hall || ANY} onValueChange={(v) => set({ hall: v === ANY ? null : v })}>
@@ -89,11 +89,11 @@ export function VenueRegistrations({ records }: { records: VenueBookings }) {
             </Select>
           )}
         </Field>
-        <Field label="Event date from">{(p) => <Input {...p} type="date" value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value || null })} />}</Field>
-        <Field label="Event date to">{(p) => <Input {...p} type="date" value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value || null })} />}</Field>
-        <Field label="Booking date from">{(p) => <Input {...p} type="date" value={f.bkFrom} max={f.bkTo || undefined} onChange={(e) => set({ bkFrom: e.target.value || null })} />}</Field>
-        <Field label="Booking date to">{(p) => <Input {...p} type="date" value={f.bkTo} min={f.bkFrom || undefined} onChange={(e) => set({ bkTo: e.target.value || null })} />}</Field>
-        <div className="sm:col-span-2 lg:col-span-6">
+        <Field label="Event from date">{(p) => <Input {...p} type="date" value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value || null })} />}</Field>
+        <Field label="Event to date">{(p) => <Input {...p} type="date" value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value || null })} />}</Field>
+        {/* One booking date (the day the booking was made), not a from and a to. */}
+        <Field label="Booking date">{(p) => <Input {...p} type="date" value={f.bkFrom || f.bkTo} onChange={(e) => set({ bkFrom: e.target.value || null, bkTo: e.target.value || null })} />}</Field>
+        <div className="sm:col-span-2 lg:col-span-5">
           <label htmlFor="venue-search" className="sr-only">
             Search by registration number or company
           </label>
