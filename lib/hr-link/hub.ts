@@ -12,6 +12,7 @@ import { istDay } from "@/lib/attendance/time";
 import { openWorkspace } from "./context";
 import { linkPeople, type ErpLogin, type ErpTeamMember } from "./hub-rules";
 import { erpLinks } from "./access";
+import { employeeOf, previewAccess } from "./erp-access";
 import { normEmail } from "./rules";
 
 /**
@@ -63,6 +64,18 @@ export interface HubErpPerson {
   joiningDate: string;
 }
 
+/** What "Give ERP access" would do right now (numbers only; nothing secret). */
+export interface HubAccess {
+  /** The viewer may press the button (the ERP Admin: "users.manage"). */
+  canCreate: boolean;
+  /** HR Studio employees with an email of their own and no ERP record: they would get a sign-in. */
+  signIn: number;
+  /** Employees with no usable email: they would become ERP people who cannot sign in yet. */
+  nameOnly: number;
+  alreadyThere: number;
+  skipped: { name: string; message: string }[];
+}
+
 export type HubData = {
   day: string;
   month: string;
@@ -70,6 +83,7 @@ export type HubData = {
   hr: { ok: true; departments: string[]; employees: number } | { ok: false; message: string };
   people: HubPerson[];
   notInHr: HubErpPerson[];
+  access: HubAccess | null;
   showCrm: boolean;
   showPlanning: boolean;
 };
@@ -173,6 +187,7 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
   let hr: HubData["hr"];
   let people: HubPerson[] = [];
   let notInHr: HubErpPerson[] = [];
+  let access: HubAccess | null = null;
   let hrEmails = new Set<string>();
   if (!ws.ok) {
     hr = {
@@ -231,11 +246,22 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
         }),
         ...linked.unlinkedTeamMembers.map((t): HubErpPerson => ({ key: `team:${t.id}`, source: "team", name: t.name, email: t.email, phone: phoneOfTeam.get(t.id) ?? "", designation: "", joiningDate: "" })),
       ].sort((a, b) => a.name.localeCompare(b.name));
+      const plan = await safely("the ERP access plan", () => previewAccess(db, employees.map((e) => employeeOf(e as Record<string, unknown>))));
+      if (plan) {
+        access = {
+          canCreate: can(me, "users.manage"),
+          signIn: plan.create.filter((i) => i.kind === "signin").length,
+          nameOnly: plan.create.filter((i) => i.kind === "name-only").length,
+          alreadyThere: plan.alreadyThere,
+          skipped: plan.skipped.map((s) => ({ name: s.name, message: s.message })),
+        };
+      }
       hr = { ok: true, departments, employees: employees.length };
     } catch (e) {
       console.error("[hr-link] ERP modules overview: HR Studio could not be read:", e instanceof Error ? e.message : "unknown error");
       people = [];
       notInHr = [];
+      access = null;
       hr = { ok: false, message: "HR Studio could not be read just now, so the people list is not shown. The module numbers above are still current." };
     }
   }
@@ -301,5 +327,5 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
       note: planning ? undefined : "Planning could not be read just now.",
     });
 
-  return { day, month, cards, hr, people, notInHr, showCrm: !!crm, showPlanning: !!planning };
+  return { day, month, cards, hr, people, notInHr, access, showCrm: !!crm, showPlanning: !!planning };
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { GiveAccess } from "@/components/hr-link/GiveAccess";
 import { HubAddRow } from "@/components/hr-link/HubAddRow";
 import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,6 +38,7 @@ async function Overview() {
 
       {hub.hr.ok ? (
         <>
+          {hub.access ? <GiveAccess preview={hub.access} /> : null}
           <section aria-label="People across modules" className="mt-10">
             <h2 className="font-title text-2xl text-primary">People across modules</h2>
             <p className="mt-1 text-sm text-muted-foreground">

@@ -439,3 +439,26 @@ Pimpri-Chinchwad 411019**, and wanted it to be the geofence.
   `tests/attendance-office-seed.db.test.ts` (4, real Postgres, rolled back: filled, rest of the row kept, never overwrites, idempotent); the setup script run twice
   on the simulated-live database; in Chrome on :3601 (paste a link, a short link, "Use my current location", Save, reload) and two real check-ins: someone ~65 m from
   the campus pin was recorded **in office**, someone in central Pune **remote** (11,699 m, "Model Colony, Pune").
+
+## 17. Giving the HR Studio people ERP access (2026-12-18)
+
+HR Studio holds the 42 Who's Who people (section 12/15), but until now no other module knew them: ERP modules know people as an *ERP person* (a team member
+for CRM/Planning plus an app user for Attendance and sign-in), and HR Studio only ever linked to ERP people that already existed (by email).
+The "ERP modules" tab now has **"ERP access for HR Studio people"**: one button that makes the missing ERP people.
+
+* **Who gets what** (`lib/hr-link/access-rules.ts`, pure and unit-tested): for each employee with no ERP record (same email, or a name only one person has => "already in ERP",
+  left exactly as it is): Active + an email of their own => **sign-in** (team member + app user + Better Auth account, **Staff** role, temporary password, must change it at first
+  sign-in); Active + no usable email (the 18 the website lists with a shared department mailbox) => **name-only** ERP person (no sign-in, no role; an Admin switches it on in
+  Settings > Users once they have their own email); not Active => skipped; an email already used in ERP, a name that clashes with an ERP person that could not be matched
+  safely, or two employees with the same name/email => skipped with the reason shown. Nothing invents an email or shares one login.
+* **The Staff role** is made on first use if the site has none (`ensureStaffRole`): **Attendance use only** (check in/out, own leave and history). An existing role called
+  Staff is used as it is. It is not one of the default roles, so seeds and the permission matrix are unchanged. CRM, Planning, Inventory etc. stay closed: an Admin gives
+  the person that role in Settings > Users, and they then show in that module's pickers (the pickers list people by role: `peopleWith`).
+* **Who may press it:** the ERP Admin (`users.manage`), like the Users page; HR (Attendance Admin) sees the numbers only. The action `giveErpAccessAction` returns the temporary
+  passwords **once** (never stored, never written to the Activity log); the screen offers them as a CSV. One Activity log line per person ("Added X from HR Studio ...").
+* **Safe to press again:** the second press finds everyone and makes nobody twice. A sign-in that fails leaves no half-made person (the team member made first is removed).
+* **Tested:** `lib/hr-link/access-rules.test.ts` (9), `tests/hr-link-access.db.test.ts` (5, real Postgres + Better Auth: the temp password signs in, Staff has only
+  attendance.use, name-only cannot sign in, existing people byte-for-byte unchanged, second run nothing, failure cleanup, the action's door, Activity log has no password, the
+  overview numbers); in Chrome on :3601 with the real 42: 24 sign-ins + 18 name-only created, 24 rows in the CSV, a new person signed in, was sent to change the password,
+  saw only Attendance (CRM, Planning, Users, Attendance Admin and the HR overview answered "No access"), and the section then reads 0 / 0 / 42 already in ERP.
+* **On the live site** an ERP Admin presses the button once after the HR modules are live; the 42 are then in Settings > Users. Nobody but that Admin sees the passwords.
