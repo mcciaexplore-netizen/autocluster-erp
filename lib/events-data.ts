@@ -136,6 +136,23 @@ export async function publicEventPoster(slug: string): Promise<{ contentType: st
   return row ?? null;
 }
 
+/** What the website's header and footer show about the organisation (Settings > Organisation profile). Public: it is on every document. */
+export async function publicSiteInfo(): Promise<{ orgName: string; orgAddress: string; orgPhone: string; orgEmail: string; logoUrl: string | null }> {
+  await connection();
+  const [row] = await db
+    .select({ orgName: settings.orgName, orgAddress: settings.orgAddress, orgPhone: settings.orgPhone, orgEmail: settings.orgEmail, logoUrl: settings.logoUrl })
+    .from(settings)
+    .where(eq(settings.id, 1));
+  const logo = row?.logoUrl?.trim() ?? "";
+  return {
+    orgName: row?.orgName ?? "",
+    orgAddress: row?.orgAddress ?? "",
+    orgPhone: row?.orgPhone ?? "",
+    orgEmail: row?.orgEmail ?? "",
+    logoUrl: /^https:\/\/\S+$/i.test(logo) ? logo : null,
+  };
+}
+
 /** One event by its website address, if it is switched on for the website. */
 export async function publicEventBySlug(slug: string): Promise<PublicEvent | null> {
   await connection();

@@ -244,7 +244,7 @@ export const PageEditor = forwardRef<PageEditorHandle, Props>(function PageEdito
               {PAGE_TEMPLATES.map((t) => (
                 <button key={t.id} type="button" onClick={() => applyTemplate(t)} className="rounded-lg px-2.5 py-2 text-left hover:bg-muted">
                   <span className="block text-sm font-medium">{t.name}</span>
-                  <span className="block text-xs text-muted-foreground">{t.description}</span>
+                  {t.description ? <span className="block text-xs text-muted-foreground">{t.description}</span> : null}
                 </button>
               ))}
               <button type="button" onClick={() => applyTemplate(null)} className="rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted">

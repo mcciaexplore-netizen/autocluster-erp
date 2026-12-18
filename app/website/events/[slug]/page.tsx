@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: { absolute: "Event" } };
 
 export default function PublicEventPage({ params }: PageProps<"/website/events/[slug]">) {
   return (
-    <main className="mx-auto min-h-dvh max-w-4xl px-4 py-10 md:py-14">
+    <main className="mx-auto max-w-4xl px-4 py-10 md:py-14">
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Event params={params} />
       </Suspense>

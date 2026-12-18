@@ -11,7 +11,7 @@ export interface TemplateEvent {
   dateLabel: string;
   /** e.g. "11:00 am – 5:00 pm" ("" when no time was given) */
   timeLabel: string;
-  /** e.g. "MCCIA Trade Tower, S.B. Road, Pune" ("" when none) */
+  /** e.g. "Exhibition Hall, H-Block, Chinchwad" ("" when none) */
   placeLabel: string;
   /** The organisation's name from Settings ("" when not set). */
   org: string;
@@ -20,7 +20,8 @@ export interface TemplateEvent {
 export interface PageTemplate {
   id: string;
   name: string;
-  description: string;
+  /** A line under the name in the template list; leave it out when the name says enough. */
+  description?: string;
   build: (ev: TemplateEvent) => string;
 }
 
@@ -34,8 +35,7 @@ const orBracket = (v: string, hint: string) => (v ? e(v) : `[${hint}]`);
 export const PAGE_TEMPLATES: PageTemplate[] = [
   {
     id: "programme",
-    name: "Program page (like the MCCIA course pages)",
-    description: "Centred heading, event name in colour, date, venue and a highlighted time, then who it is for and the background.",
+    name: "Program page",
     build: (ev) =>
       [
         `<p style="text-align: center; font-size: 20px; margin-bottom: 2px"><b>${orBracket(ev.org, "Organisation name")}</b></p>`,

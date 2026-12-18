@@ -134,6 +134,25 @@ export function EventForm({
           <Field label="Event name" required error={e.title?.message} helper="e.g. Design Expo 2027" className="md:col-span-2">
             {(p) => <Input {...p} {...register("title")} maxLength={150} autoFocus={!eventId} />}
           </Field>
+          <div className="md:col-span-2">
+            <p className="mb-1.5 text-sm font-medium">
+              Event photo <span className="font-normal text-muted-foreground">(optional)</span>
+            </p>
+            <PosterPicker
+              src={picture}
+              onPick={(d) => {
+                setPosterChange(d);
+                form.setValue("posterUrl", "", { shouldDirty: true, shouldValidate: true });
+              }}
+              onRemove={() => setPosterChange(uploaded ? "remove" : "")}
+            />
+            <p className="mt-2 text-sm text-muted-foreground">This photo is the top of the event&apos;s card on the website. Best: a wide picture, about 1280 × 720; other shapes are cropped to fit, as the card beside the form shows.</p>
+          </div>
+          {picture ? null : (
+            <Field label="Or a photo web address" optional error={e.posterUrl?.message} helper="Web address of a picture that is already on the internet" className="md:col-span-2">
+              {(p) => <Input {...p} type="url" inputMode="url" placeholder="https://" {...register("posterUrl")} maxLength={500} />}
+            </Field>
+          )}
           <Field label="Type" optional error={e.category?.message} helper="Pick one or type your own, e.g. Exhibition, Workshop">
             {(p) => (
               <>
@@ -226,25 +245,6 @@ export function EventForm({
           <Field label="Registration link" optional error={e.registrationUrl?.message} helper="Where visitors register or find out more. Gives the event a “Register” button.">
             {(p) => <Input {...p} type="url" inputMode="url" placeholder="https://" {...register("registrationUrl")} maxLength={500} />}
           </Field>
-          <div className="md:col-span-2">
-            <p className="mb-1.5 text-sm font-medium">
-              Poster picture <span className="font-normal text-muted-foreground">(optional)</span>
-            </p>
-            <PosterPicker
-              src={picture}
-              onPick={(d) => {
-                setPosterChange(d);
-                form.setValue("posterUrl", "", { shouldDirty: true, shouldValidate: true });
-              }}
-              onRemove={() => setPosterChange(uploaded ? "remove" : "")}
-            />
-            <p className="mt-2 text-sm text-muted-foreground">Best: a wide picture, about 1280 × 720. Other shapes are cropped to fit the card, as the card beside the form shows.</p>
-          </div>
-          {picture ? null : (
-            <Field label="Or a poster web address" optional error={e.posterUrl?.message} helper="Web address of a poster picture that is already on the internet" className="md:col-span-2">
-              {(p) => <Input {...p} type="url" inputMode="url" placeholder="https://" {...register("posterUrl")} maxLength={500} />}
-            </Field>
-          )}
           <label className="flex min-h-11 items-start gap-3 md:col-span-2">
             <Controller control={control} name="showOnWebsite" render={({ field }) => <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Show on the website" className="mt-0.5" />} />
             <span>
