@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
 import { seedOfficeIfUnset } from "../lib/attendance/office-seed";
+import { upgradeEmployeeEmailIndex } from "../lib/hrstudio-import/schema-upgrade";
 
 if (process.env.VERCEL_ENV !== "production") {
   console.log("HR database setup: skipped (not a production build).");
@@ -81,7 +82,10 @@ try {
   await client.query("BEGIN");
   await client.query("SET LOCAL lock_timeout = '10s'");
   await client.query("SELECT pg_advisory_xact_lock(739214, 1)");
-  await client.query(readFileSync(resolve("lib/hrstudio/database/schema.sql"), "utf8"));
+  const schemaSql = readFileSync(resolve("lib/hrstudio/database/schema.sql"), "utf8");
+  await client.query(schemaSql);
+  // A database whose HR Studio schema is older keeps the old rule that every employee needs a different email, blank ones included.
+  if (await upgradeEmployeeEmailIndex(client, schemaSql)) console.log("HR database setup: HR Studio's employee email rule was brought up to date (blank emails are allowed).");
   await client.query("COMMIT");
   const version = await client.query("SELECT version FROM hrstudio.schema_version WHERE id = 1");
   if (Number(version.rows[0]?.version) !== 1) throw new Error("HR Studio's schema has an unexpected version.");
