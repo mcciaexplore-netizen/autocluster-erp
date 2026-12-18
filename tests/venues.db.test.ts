@@ -74,7 +74,8 @@ describe.skipIf(skip)("Venues setup (database)", () => {
     await setVenueDays(db, control(aud, [D(6)], { status: "OPEN", reason: "", tierPrices: [{ hours: 4, pricePaise: 1000000 }, { hours: 8, pricePaise: 2200000 }], priceNote: "Weekend rate" }), "Pooja", TODAY);
     expect((await dayRow("auditorium", D(6))).tierPrices).toEqual([{ hours: 8, pricePaise: 2200000 }]);
     const a = await publicAvailability(db, "auditorium", D(6), D(7));
-    expect(a.ok && a.days).toEqual([
+    // An hourly hall's dates also list the times bookings take (the demo has one on D(7)); the prices are what this test is about.
+    expect(a.ok && a.days.map(({ date, status, dayPricePaise, tiers }) => ({ date, status, dayPricePaise, tiers }))).toEqual([
       { date: D(6), status: "available", dayPricePaise: null, tiers: [{ hours: 4, pricePaise: 1000000 }, { hours: 8, pricePaise: 2200000 }] },
       { date: D(7), status: "available", dayPricePaise: null, tiers: [{ hours: 4, pricePaise: 1000000 }, { hours: 8, pricePaise: 1800000 }] },
     ]);

@@ -9,6 +9,7 @@ import { sendLogged } from "@/lib/email";
 import { formatDate } from "@/lib/format";
 import { bankDetailsOf, bankDetailsText, BOOKING_STATUS, type BookingStatus } from "./booking-rules";
 import { fillVenueEmail, venueTemplates, type VenueEmailKind } from "./emails";
+import { slotLabel } from "./slots";
 
 export interface NotifyExtra {
   /** Send even if the template is switched off (e.g. "Send payment link"). */
@@ -44,12 +45,25 @@ export async function venueBookingEmail(db: DB | Tx, bookingId: string, kind: Ve
   // A request held while online payments are off: the dates are kept for them while we check it.
   const requestHold = b.status === "REQUESTED" ? b.pencilExpiresAt : null;
   const refund = b.refundDuePaise ?? 0;
+  const dates = b.eventStart === b.eventEnd ? formatDate(b.eventStart) : `${formatDate(b.eventStart)} to ${formatDate(b.eventEnd)}`;
+  const bank = bankDetailsText(bankDetailsOf(s));
+  // What is still to pay, and where: the bank details while online payments are off, the booking page when they're on.
+  const payLine =
+    due <= 0
+      ? ""
+      : !s.venueOnlinePayments && bankDetailsOf(s)
+        ? `Please pay ${rupees(due)} by bank transfer, UPI or cheque to:\n\n${bank}\n\nPlease quote ${b.bookingNo} with your payment.`
+        : s.venueOnlinePayments && manageLink(b.code)
+          ? `Pay the balance online: ${manageLink(b.code)}`
+          : "";
   const values: Record<string, string> = {
     contact_name: b.contactName,
     company: b.companyName,
     booking_no: b.bookingNo,
     hall: row.hall,
-    dates: b.eventStart === b.eventEnd ? formatDate(b.eventStart) : `${formatDate(b.eventStart)} to ${formatDate(b.eventEnd)}`,
+    dates,
+    when: b.startTime && b.endTime ? `${dates}, ${slotLabel(b.startTime, b.endTime)}` : dates,
+    pay_line: payLine,
     event: b.eventName,
     status: BOOKING_STATUS[b.status as BookingStatus]?.label ?? b.status,
     total: rupees(b.totalPaise),
@@ -61,7 +75,7 @@ export async function venueBookingEmail(db: DB | Tx, bookingId: string, kind: Ve
     hold_line: hold ? `Held until ${when(hold)}. Please pay before then, or the dates are released.` : requestHold ? `We hold these dates for you until ${when(requestHold)} while we check your request. We'll email you once it's approved, with how to pay.` : "",
     refund_line: refund > 0 ? `\n\nRefund: ${rupees(refund)}. It reaches you in 5 to 7 working days.` : "",
     reason: extra.reason ?? b.declinedReason ?? b.cancelReason ?? "",
-    bank_details: bankDetailsText(bankDetailsOf(s)),
+    bank_details: bank,
     manage_link: manageLink(b.code),
     org_name: s.orgName,
   };

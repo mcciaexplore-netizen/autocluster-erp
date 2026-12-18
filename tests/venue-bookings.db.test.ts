@@ -1,13 +1,15 @@
 /**
  * Phase 5: venue bookings. Making them (website and staff), the date lock under load, the full-payment
- * takeover of a pencil, holds that expire (with one "expiring" email), refund slabs, approval mode
- * and its split rule, and the signed website calls with the simulated Razorpay.
+ * takeover of a pencil, holds that expire (with one "expiring" email), refund slabs, bookings that need no
+ * approval (and the older approval path, still there for requests made before), time slots in an hourly hall,
+ * and the signed website calls with the simulated Razorpay.
  */
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { saveRole } from "@/db/role-writer";
-import { approveBooking, cancelBooking, cancelPreview, createStaffBooking, createWebsiteBooking, declineBooking, DatesTakenError, extendHold } from "@/db/venue-booking-writer";
+import { approveBooking, cancelBooking, cancelPreview, checkRange, createStaffBooking, createWebsiteBooking, declineBooking, DatesTakenError, extendHold, SlotTakenError } from "@/db/venue-booking-writer";
+import { setVenueDays } from "@/db/venue-writer";
 import { confirmOnlinePayment, recordOfflinePayment } from "@/db/venue-payment-writer";
 import { DEFAULT_ROLES, SPLIT_PAIR } from "@/lib/auth/permissions";
 import { handlePublicRequest } from "@/lib/public-api/server";
@@ -17,6 +19,7 @@ import type { WebsiteBookingInput } from "@/lib/venues/booking-rules";
 import { venueEvery15Minutes } from "@/lib/venues/jobs";
 import { venueBookingEmail } from "@/lib/venues/notify";
 import { publicBooking, publicBookingRules, publicCreateBooking, publicPaymentOrder, publicRangeCheck, publicSimulatePayment } from "@/lib/venues/public-bookings";
+import { publicAvailability } from "@/lib/venues/public";
 import { setGateway, simulatedGateway } from "@/lib/venues/razorpay";
 import { addDaysTo } from "@/lib/venues/rules";
 import { freshDemoData } from "./helpers";
@@ -40,7 +43,14 @@ const web = (o: Partial<WebsiteBookingInput> & { hallSlug: string; eventStartDat
   event: { name: "Test expo", description: "" },
   ...o,
 });
-const staffInput = (hallId: string, date: string, holdUntil: string) => ({ hallId, eventStart: date, eventEnd: date, tierHours: 4, startTime: "10:00", holdUntil, customerId: null, companyName: "Phone Co", gstin: "", contactName: "Caller", email: "caller@test.example", phone: "9822000001", eventName: "Meeting", layout: "", guests: null, needs: "", notes: "" });
+// 3 pm for 4 hours: clear of the demo data's bookings in the same halls.
+const staffInput = (hallId: string, date: string) => ({ hallId, eventStart: date, eventEnd: date, tierHours: 4, startTime: "15:00", customerId: null, companyName: "Phone Co", gstin: "", contactName: "Caller", email: "caller@test.example", phone: "9822000001", eventName: "Meeting", layout: "", guests: null, needs: "", notes: "" });
+
+/** What a booking looked like before bookings needed no approval: a request waiting for a decision (the website used to make these). */
+async function asRequest(id: string, holdUntil: Date | null = null) {
+  await db.update(s.venueBookings).set({ status: "REQUESTED", paymentChoice: "REQUEST", pencilExpiresAt: holdUntil, payByAt: null }).where(eq(s.venueBookings.id, id));
+  await db.update(s.venueDays).set({ status: "PENCILLED" }).where(eq(s.venueDays.bookingId, id));
+}
 
 /** As Razorpay's webhook would: the payment for an order. */
 async function payOrder(paymentRowId: string, when = NOW, amount?: number) {
@@ -71,14 +81,28 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     await expect(createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(120), eventEndDate: D(120), paymentChoice: "later", tierHours: 4, startTime: "10:00" }), NOW)).rejects.toThrow("Holding dates (pencil booking) isn't available for the Auditorium");
   });
 
-  it("two bookings for the same slot at the same moment: exactly one wins, the other is told which dates are gone", async () => {
-    const aud = await hall("auditorium");
-    const results = await Promise.allSettled(Array.from({ length: 4 }, () => createStaffBooking(db, staffInput(aud.id, D(130), D(125)), ADMIN, NOW)));
+  it("two bookings for the same dates at the same moment: exactly one wins, the other is told which dates are gone", async () => {
+    const ex = await hall("exhibition-centre");
+    const results = await Promise.allSettled(Array.from({ length: 4 }, () => createStaffBooking(db, { ...staffInput(ex.id, D(130)), tierHours: null, startTime: null }, ADMIN, NOW)));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const lost = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
     expect(lost).toHaveLength(3);
     for (const l of lost) expect(l.reason).toBeInstanceOf(DatesTakenError);
-    expect((await db.select().from(s.venueDays).where(and(eq(s.venueDays.hallId, aud.id), eq(s.venueDays.date, D(130))))).length).toBe(1);
+    expect((await db.select().from(s.venueDays).where(and(eq(s.venueDays.hallId, ex.id), eq(s.venueDays.date, D(130))))).length).toBe(1);
+  });
+
+  it("two bookings for the same time in an hourly hall at the same moment: exactly one wins, the other is told the time is taken", async () => {
+    const aud = await hall("auditorium");
+    const results = await Promise.allSettled(Array.from({ length: 4 }, () => createStaffBooking(db, staffInput(aud.id, D(130)), ADMIN, NOW)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const lost = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    expect(lost).toHaveLength(3);
+    for (const l of lost) {
+      expect(l.reason).toBeInstanceOf(SlotTakenError);
+      expect((l.reason as Error).message).toContain("3:00 pm to 7:00 pm");
+    }
+    // An hourly hall's booking holds its time, not the date: no date row.
+    expect(await db.select().from(s.venueDays).where(and(eq(s.venueDays.hallId, aud.id), eq(s.venueDays.date, D(130))))).toEqual([]);
   });
 
   it("paying in full takes over another visitor's pencil: theirs is released, this one confirmed; a second webhook does nothing", async () => {
@@ -133,7 +157,7 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     await db.delete(s.venueDays).where(eq(s.venueDays.hallId, aud.id));
     await db.update(s.venueHalls).set({ securityDepositPaise: 500000 }).where(eq(s.venueHalls.id, aud.id));
     const pct = async (n: number) => {
-      const b = await createStaffBooking(db, staffInput(aud.id, D(n), D(1)), ADMIN, NOW);
+      const b = await createStaffBooking(db, staffInput(aud.id, D(n)), ADMIN, NOW);
       await recordOfflinePayment(db, b.id, { amountPaise: b.totalPaise, method: "BANK", reference: "UTR123", paidOn: TODAY, note: "" }, { name: "Acc", userId: null }, NOW);
       return cancelPreview(db, b.id, NOW);
     };
@@ -147,7 +171,7 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
 
   it("cancelling plans the refund, frees the dates, and a changed refund keeps the policy amount in the history", async () => {
     const aud = await hall("auditorium");
-    const b = await createStaffBooking(db, staffInput(aud.id, D(40), D(2)), ADMIN, NOW);
+    const b = await createStaffBooking(db, staffInput(aud.id, D(40)), ADMIN, NOW);
     await recordOfflinePayment(db, b.id, { amountPaise: 600000, method: "UPI", reference: "UPI99", paidOn: TODAY, note: "" }, { name: "Acc", userId: null }, NOW);
     await cancelBooking(db, b.id, { reason: "Customer called", refundPaise: 600000 }, ADMIN, NOW);
     const r = await db.select().from(s.venueRefunds).where(eq(s.venueRefunds.bookingId, b.id));
@@ -157,12 +181,55 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect(ev[0].message).toContain("(policy: ₹5,400, 90%)");
   });
 
-  it("approval mode: a request, approved by one person, paid (an advance) by another; the approver can't record its payments", async () => {
+  it("no approval: a staff booking is booked straight away (no hold), payments are recorded on it afterwards, and the meal choice is kept", async () => {
+    const ex = await hall("exhibition-centre");
+    const b = await createStaffBooking(db, { ...staffInput(ex.id, D(80)), tierHours: null, startTime: null, mealIncluded: true }, ADMIN, NOW);
+    expect([b.status, b.paymentChoice, b.pencilExpiresAt, b.mealIncluded]).toEqual(["CONFIRMED", "STAFF", null, true]);
+    expect((await days(b.id)).map((d) => `${d.date}:${d.status}`)).toEqual([D(79), D(80), D(81)].map((d) => `${d}:BOOKED`));
+    const log = await db.select().from(s.venueBookingEvents).where(eq(s.venueBookingEvents.bookingId, b.id));
+    expect(log[0].message).toContain("meal included");
+    // The visitor is told it's confirmed, and what is still to pay.
+    expect((await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, b.id))).map((e) => e.kind)).toEqual(["venue-confirmed"]);
+    const mail = (await venueBookingEmail(db, b.id, "confirmed"))!.mail.text;
+    expect(mail).toContain("is confirmed");
+    expect(mail).toContain("Balance: ₹");
+    expect(mail).not.toContain("{");
+    // No meal by default.
+    const plain = await createStaffBooking(db, { ...staffInput(ex.id, D(90)), tierHours: null, startTime: null }, ADMIN, NOW);
+    expect(plain.mealIncluded).toBe(false);
+    // Part payments leave it booked; the last one too; nothing starts a hold or a lapse.
+    const half = Math.floor(b.totalPaise / 2 / 100) * 100;
+    expect((await recordOfflinePayment(db, b.id, { amountPaise: half, method: "BANK", reference: "UTR9", paidOn: TODAY, note: "" }, { name: "Acc", userId: null }, NOW)).status).toBe("CONFIRMED");
+    expect((await booking(b.id)).amountPaidPaise).toBe(half);
+    expect((await recordOfflinePayment(db, b.id, { amountPaise: b.totalPaise - half, method: "CASH", reference: "", paidOn: TODAY, note: "" }, { name: "Acc", userId: null }, NOW)).status).toBe("CONFIRMED");
+    await venueEvery15Minutes(db, new Date(NOW.getTime() + 30 * 86400_000));
+    expect((await booking(b.id)).status).toBe("CONFIRMED");
+    expect((await days(b.id)).every((d) => d.status === "BOOKED")).toBe(true);
+    // The plain checks on the form still apply.
+    await expect(createStaffBooking(db, { ...staffInput(ex.id, D(95)), tierHours: null, startTime: null, companyName: "x" }, ADMIN, NOW)).rejects.toThrow("company or organiser");
+  });
+
+  it("no approval: the website books straight away whenever payment comes after the booking (approval mode, or online payments off)", async () => {
     await db.update(s.settings).set({ venuePaymentMode: "AFTER_APPROVAL" });
+    const r = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(300), eventEndDate: D(300), paymentChoice: "full" }), NOW);
+    expect([r.booking.status, r.booking.paymentChoice, r.booking.pencilExpiresAt, r.payment]).toEqual(["CONFIRMED", "DIRECT", null, null]);
+    expect((await days(r.booking.id)).map((d) => d.status)).toEqual(["BOOKED", "BOOKED", "BOOKED"]);
+    expect((await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, r.booking.id))).map((e) => e.kind)).toEqual(["venue-confirmed"]);
+    // Online payments off: the same, and nothing waits for a decision or lapses.
+    await db.update(s.settings).set({ venueOnlinePayments: false, venuePaymentMode: "AT_BOOKING" });
+    const o = await createWebsiteBooking(db, web({ hallSlug: "training-seminar-hall", eventStartDate: D(61), eventEndDate: D(61), paymentChoice: "later", tierHours: 4, startTime: "09:00" }), NOW);
+    expect([o.booking.status, o.booking.pencilExpiresAt]).toEqual(["CONFIRMED", null]);
+    await venueEvery15Minutes(db, new Date(NOW.getTime() + 20 * 86400_000));
+    expect((await booking(o.booking.id)).status).toBe("CONFIRMED");
+    expect((await booking(r.booking.id)).status).toBe("CONFIRMED");
+  });
+
+  it("older requests can still be approved (one person), paid by another; the approver can't record its payments", async () => {
     const tms = await db.insert(s.teamMembers).values([{ name: "Asha Approver" }, { name: "Ravi Accounts" }]).returning();
     const [u1, u2] = await db.insert(s.appUsers).values(tms.map((tm) => ({ teamMemberId: tm.id, fullName: tm.name }))).returning();
-    const r = await createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(60), eventEndDate: D(60), paymentChoice: "full", tierHours: 8, startTime: "09:00" }), NOW);
-    expect([r.booking.status, r.booking.paymentChoice, r.payment]).toEqual(["REQUESTED", "REQUEST", null]);
+    await db.update(s.settings).set({ venuePaymentMode: "AFTER_APPROVAL" });
+    const r = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(310), eventEndDate: D(310), paymentChoice: "full" }), NOW);
+    await asRequest(r.booking.id);
     expect((await days(r.booking.id))[0].status).toBe("PENCILLED");
     await expect(recordOfflinePayment(db, r.booking.id, { amountPaise: 100000, method: "CASH", reference: "", paidOn: TODAY, note: "" }, { name: u2.fullName, userId: u2.id }, NOW)).rejects.toThrow("isn't approved yet");
     const approver = { name: u1.fullName, userId: u1.id };
@@ -171,82 +238,71 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect(Math.round((a.payByAt!.getTime() - NOW.getTime()) / 86400_000)).toBe(3);
     expect((await db.select().from(s.emailLog).where(and(eq(s.emailLog.bookingId, a.id), eq(s.emailLog.kind, "venue-approved")))).length).toBe(1);
     await expect(recordOfflinePayment(db, a.id, { amountPaise: 1062000, method: "BANK", reference: "UTR1", paidOn: TODAY, note: "" }, approver, NOW)).rejects.toThrow("someone else must record its payments");
-    // Half of ₹21,240 is the smallest advance.
-    const paid = await recordOfflinePayment(db, a.id, { amountPaise: 1062000, method: "BANK", reference: "UTR1", paidOn: TODAY, note: "" }, { name: u2.fullName, userId: u2.id }, NOW);
+    // Half of the total is the smallest advance.
+    const paid = await recordOfflinePayment(db, a.id, { amountPaise: Math.ceil(a.totalPaise / 2 / 100) * 100, method: "BANK", reference: "UTR1", paidOn: TODAY, note: "" }, { name: u2.fullName, userId: u2.id }, NOW);
     expect(paid.status).toBe("ADVANCE_PAID");
     expect((await days(a.id))[0].status).toBe("BOOKED");
     await expect(extendHold(db, a.id, D(5), approver, NOW)).rejects.toThrow("Only a pencil, a request on hold or an approved booking");
   });
 
-  it("approval mode: declining needs a reason the visitor sees, and frees the dates", async () => {
+  it("older requests: declining needs a reason the visitor sees and frees the dates; an approval that isn't paid lapses", async () => {
     await db.update(s.settings).set({ venuePaymentMode: "AFTER_APPROVAL" });
-    const r = await createWebsiteBooking(db, web({ hallSlug: "training-seminar-hall", eventStartDate: D(61), eventEndDate: D(61), paymentChoice: "full", tierHours: 8, startTime: "09:00" }), NOW);
+    const r = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(311), eventEndDate: D(311), paymentChoice: "full" }), NOW);
+    await asRequest(r.booking.id);
     await expect(declineBooking(db, r.booking.id, " ", ADMIN, NOW)).rejects.toThrow("Please give the reason");
     const d = await declineBooking(db, r.booking.id, "Under renovation that week", ADMIN, NOW);
     expect([d.status, d.declinedReason]).toEqual(["DECLINED", "Under renovation that week"]);
     expect(await days(d.id)).toEqual([]);
     // An approval that isn't paid by the pay-by date lapses.
     const r2 = await createWebsiteBooking(db, web({ hallSlug: "training-seminar-hall", eventStartDate: D(62), eventEndDate: D(62), paymentChoice: "full", tierHours: 4, startTime: "09:00" }), NOW);
+    await asRequest(r2.booking.id);
     await approveBooking(db, r2.booking.id, ADMIN, NOW);
     await venueEvery15Minutes(db, new Date(NOW.getTime() + 3 * 86400_000 + 60_000));
     expect((await booking(r2.booking.id)).status).toBe("EXPIRED");
   });
 
-  it("online payments off: the website gets requests only, held for the hold days; approval sends the bank details; another person records the payment; no online payment starts", async () => {
+  it("online payments off: the website books straight away; the email and the visitor's page carry the bank details; staff record the payments; no online payment starts", async () => {
     setGateway(simulatedGateway());
     await db.update(s.settings).set({ venueOnlinePayments: false, venueRequestHoldDays: 3, venuePaymentMode: "AT_BOOKING" });
     const rules = await publicBookingRules(db);
     expect(rules).toMatchObject({ paymentMode: "after-approval", offlinePayment: true, requestHoldDays: 3, onlinePayments: "off", razorpayKeyId: null });
 
-    const tms = await db.insert(s.teamMembers).values([{ name: "Asha Approver" }, { name: "Ravi Accounts" }]).returning();
-    const [u1, u2] = await db.insert(s.appUsers).values(tms.map((tm) => ({ teamMemberId: tm.id, fullName: tm.name }))).returning();
-    // Whatever the visitor picks (even "pay in full"), it's a request with no payment.
+    // Whatever the visitor picks (even "pay in full"), it's booked with no payment and no approval.
     const r = await publicCreateBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(60), eventEndDate: D(60), paymentChoice: "full", tierHours: 8, startTime: "09:00" }), NOW);
-    expect([r.status, r.payment]).toEqual(["REQUESTED", null]);
-    expect(Math.round((Date.parse(r.pencilExpiresAt!) - NOW.getTime()) / 3600_000)).toBe(72);
+    expect([r.status, r.statusLabel, r.payment, r.pencilExpiresAt]).toEqual(["CONFIRMED", "Booked", null, null]);
     const b0 = (await db.select().from(s.venueBookings).where(eq(s.venueBookings.code, r.code)))[0];
-    expect((await days(b0.id))[0].status).toBe("PENCILLED");
-    expect((await db.select().from(s.emailLog).where(and(eq(s.emailLog.bookingId, b0.id), eq(s.emailLog.kind, "venue-received")))).length).toBe(1);
-    expect((await venueBookingEmail(db, b0.id, "received"))!.mail.text).toContain("We hold these dates for you until");
-    // The visitor's page: waiting, held, nothing to pay yet, no bank details yet.
-    expect(await publicBooking(db, r.code)).toMatchObject({ status: "REQUESTED", canPay: false, payOffline: false, bankDetails: null, holdUntil: r.pencilExpiresAt });
-    // The website's booking PDF needs the visitor's own details and the booking date.
-    const pb = await publicBooking(db, r.code);
-    expect(pb).toMatchObject({ companyName: expect.any(String), email: expect.any(String), phone: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) });
-    expect(pb).toHaveProperty("gstin");
-    expect(pb).toHaveProperty("companyState");
-    await expect(publicPaymentOrder(db, r.code, null)).rejects.toThrow("Online payment isn't available");
-
-    const approver = { name: u1.fullName, userId: u1.id };
-    const a = await approveBooking(db, b0.id, approver, NOW);
-    expect([a.status, a.pencilExpiresAt]).toEqual(["APPROVED", null]);
-    expect(Math.round((a.payByAt!.getTime() - NOW.getTime()) / 86400_000)).toBe(3);
-    const mails = await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, b0.id));
-    expect(mails.map((m) => m.kind)).toContain("venue-approved_offline");
-    expect(mails.map((m) => m.kind)).not.toContain("venue-approved");
-    const approvedMail = (await venueBookingEmail(db, b0.id, "approved_offline"))!.mail.text;
-    expect(approvedMail).toContain("Account number: 000123456789");
-    expect(approvedMail).toContain("IFSC: SMPL0000123");
-    expect(approvedMail).toContain("Please pay ₹21,240 by");
-    expect(approvedMail).not.toContain("{");
-
+    expect(await days(b0.id)).toEqual([]);
+    expect((await db.select().from(s.emailLog).where(and(eq(s.emailLog.bookingId, b0.id), eq(s.emailLog.kind, "venue-confirmed")))).length).toBe(1);
+    const mail = (await venueBookingEmail(db, b0.id, "confirmed"))!.mail.text;
+    expect(mail).toContain("Account number: 000123456789");
+    expect(mail).toContain("IFSC: SMPL0000123");
+    expect(mail).toContain("Please pay ₹21,240 by bank transfer");
+    expect(mail).toContain("9:00 am to 5:00 pm");
+    expect(mail).not.toContain("{");
+    // The visitor's page: booked, the bank details to pay into, nothing to pay online.
     const seen = await publicBooking(db, r.code);
-    expect(seen).toMatchObject({ status: "APPROVED", canPay: false, payOffline: true, duePaise: 2124000, paymentReference: r.bookingNo, bankDetails: { accountNumber: "000123456789", ifsc: "SMPL0000123", upiId: "sample-venues@upi" } });
-    expect(seen!.statusHelp).toContain("bank transfer");
+    expect(seen).toMatchObject({ status: "CONFIRMED", canPay: false, payOffline: true, duePaise: 2124000, holdUntil: null, paymentReference: r.bookingNo, bankDetails: { accountNumber: "000123456789", ifsc: "SMPL0000123", upiId: "sample-venues@upi" } });
+    expect(seen!.statusHelp).toContain("balance is still to be paid");
+    // The website's booking PDF needs the visitor's own details and the booking date.
+    expect(seen).toMatchObject({ companyName: expect.any(String), email: expect.any(String), phone: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) });
+    expect(seen).toHaveProperty("gstin");
+    expect(seen).toHaveProperty("companyState");
     await expect(publicPaymentOrder(db, r.code, null)).rejects.toThrow("Online payment isn't available");
 
-    // Approval and payment stay apart.
-    await expect(recordOfflinePayment(db, a.id, { amountPaise: 2124000, method: "BANK", reference: "UTR1", paidOn: TODAY, note: "" }, approver, NOW)).rejects.toThrow("someone else must record its payments");
-    const paid = await recordOfflinePayment(db, a.id, { amountPaise: 2124000, method: "UPI", reference: "UPI 1234", paidOn: TODAY, note: "" }, { name: u2.fullName, userId: u2.id }, NOW);
-    expect(paid.status).toBe("CONFIRMED");
-    expect(await publicBooking(db, r.code)).toMatchObject({ status: "CONFIRMED", payOffline: false, bankDetails: null, hasConfirmation: true });
+    // Staff record what arrives; the last payment clears what is due.
+    const acc = { name: "Ravi Accounts", userId: null };
+    await recordOfflinePayment(db, b0.id, { amountPaise: 1000000, method: "UPI", reference: "UPI 1234", paidOn: TODAY, note: "" }, acc, NOW);
+    expect(await publicBooking(db, r.code)).toMatchObject({ status: "CONFIRMED", paidPaise: 1000000, duePaise: 1124000, payOffline: true });
+    await recordOfflinePayment(db, b0.id, { amountPaise: 1124000, method: "BANK", reference: "UTR 55", paidOn: TODAY, note: "" }, acc, NOW);
+    expect(await publicBooking(db, r.code)).toMatchObject({ status: "CONFIRMED", duePaise: 0, payOffline: false, bankDetails: null, hasConfirmation: true });
   });
 
-  it("online payments off: a request nobody approves lapses after the hold (dates freed, one email); staff can extend it; pencilled dates can't be taken", async () => {
+  it("older requests that nobody approved lapse after the hold (dates freed, one email) and staff can extend one; pencilled dates can't be taken", async () => {
     await db.update(s.settings).set({ venueOnlinePayments: false, venueRequestHoldDays: 2 });
-    const r = await createWebsiteBooking(db, web({ hallSlug: "training-seminar-hall", eventStartDate: D(40), eventEndDate: D(40), paymentChoice: "later", tierHours: 4, startTime: "09:00" }), NOW);
-    expect(r.booking.status).toBe("REQUESTED");
-    const r2 = await createWebsiteBooking(db, web({ hallSlug: "training-seminar-hall", eventStartDate: D(41), eventEndDate: D(41), paymentChoice: "full", tierHours: 4, startTime: "09:00" }), NOW);
+    const r = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(320), eventEndDate: D(320), paymentChoice: "later" }), NOW);
+    const r2 = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(325), eventEndDate: D(325), paymentChoice: "full" }), NOW);
+    await asRequest(r.booking.id, new Date(NOW.getTime() + 2 * 86400_000));
+    await asRequest(r2.booking.id, new Date(NOW.getTime() + 2 * 86400_000));
     await extendHold(db, r2.booking.id, D(5), ADMIN, NOW);
     expect((await booking(r2.booking.id)).pencilExpiresAt!.toISOString()).toBe(new Date(`${D(5)}T23:59:59+05:30`).toISOString());
 
@@ -260,15 +316,16 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     await venueEvery15Minutes(db, new Date(NOW.getTime() + 2 * 86400_000 + 120_000));
     expect((await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, r.booking.id))).filter((m) => m.kind === "venue-request_expired")).toHaveLength(1);
 
-    // A staff pencil's dates: with online payments on they can be taken by paying in full; off, they're simply taken.
-    const ex = await hall("exhibition-centre");
-    await createStaffBooking(db, { ...staffInput(ex.id, D(70), D(60)), tierHours: null, startTime: null }, ADMIN, NOW);
-    expect((await publicRangeCheck(db, "exhibition-centre", D(70), D(70), null, NOW)).state).toBe("unavailable");
-    await db.update(s.settings).set({ venueOnlinePayments: true });
-    expect((await publicRangeCheck(db, "exhibition-centre", D(70), D(70), null, NOW)).state).toBe("pencilled");
+    // A website pencil's dates: with online payments on they can be taken by paying in full; off, they're simply taken.
+    await db.update(s.settings).set({ venueOnlinePayments: true, venuePaymentMode: "AT_BOOKING" });
+    const pencil = await createWebsiteBooking(db, web({ hallSlug: "exhibition-centre", eventStartDate: D(330), eventEndDate: D(330), paymentChoice: "later" }), NOW);
+    expect(pencil.booking.status).toBe("PENCIL");
+    expect((await publicRangeCheck(db, "exhibition-centre", D(330), D(330), null, NOW)).state).toBe("pencilled");
+    await db.update(s.settings).set({ venueOnlinePayments: false });
+    expect((await publicRangeCheck(db, "exhibition-centre", D(330), D(330), null, NOW)).state).toBe("unavailable");
   });
 
-  it("switching online payments back on brings back today's flow: pay in full opens an order, and requests in approval mode don't get a hold", async () => {
+  it("switching online payments back on brings back today's flow: pay in full opens an order; paying after booking (approval mode) books straight away and the balance is paid online", async () => {
     setGateway(simulatedGateway());
     await db.update(s.settings).set({ venueOnlinePayments: true });
     expect(await publicBookingRules(db)).toMatchObject({ paymentMode: "at-booking", offlinePayment: false, onlinePayments: "simulated" });
@@ -277,10 +334,96 @@ describe.skipIf(skip)("Venue bookings (database)", () => {
     expect(r.payment?.simulated).toBe(true);
     await db.update(s.settings).set({ venuePaymentMode: "AFTER_APPROVAL" });
     const q = await createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: D(76), eventEndDate: D(76), paymentChoice: "full", tierHours: 4, startTime: "10:00" }), NOW);
-    expect([q.booking.status, q.booking.pencilExpiresAt]).toEqual(["REQUESTED", null]);
-    const a = await approveBooking(db, q.booking.id, ADMIN, NOW);
-    expect((await db.select().from(s.emailLog).where(eq(s.emailLog.bookingId, a.id))).map((m) => m.kind)).toContain("venue-approved");
-    expect(await publicBooking(db, q.booking.code)).toMatchObject({ status: "APPROVED", canPay: true, payOffline: false, bankDetails: null });
+    expect([q.booking.status, q.booking.pencilExpiresAt]).toEqual(["CONFIRMED", null]);
+    expect(await publicBooking(db, q.booking.code)).toMatchObject({ status: "CONFIRMED", canPay: true, payOffline: false, bankDetails: null });
+    // The balance opens an online order, like a pencil's.
+    const order = await publicPaymentOrder(db, q.booking.code, null);
+    expect(order).toMatchObject({ amountPaise: q.booking.totalPaise, purpose: "balance" });
+  });
+
+  it("time slots: an hourly hall takes several bookings on one day while the times don't overlap; touching and separate slots fit", async () => {
+    const aud = await hall("auditorium");
+    const day = D(200);
+    const slot = (startTime: string, endTime: string, over: Record<string, unknown> = {}) => createStaffBooking(db, { ...staffInput(aud.id, day), tierHours: null, startTime, endTime, ...over }, ADMIN, NOW);
+    const one = await slot("13:00", "14:00");
+    // 1 to 2 pm is charged at the shortest duration price that covers it (4 hours in the Auditorium).
+    expect([one.startTime, one.endTime, one.tierHours, one.subtotalPaise]).toEqual(["13:00", "14:00", 4, 1000000]);
+    expect(await days(one.id)).toEqual([]);
+    // 2:30 to 3:30, and one that starts exactly when the first ends (2 pm to 2:30), both fit.
+    const two = await slot("14:30", "15:30", { companyName: "Second Co" });
+    await slot("14:00", "14:30", { companyName: "Third Co" });
+    expect((await db.select().from(s.venueBookings).where(and(eq(s.venueBookings.hallId, aud.id), eq(s.venueBookings.eventStart, day)))).length).toBe(3);
+    // Overlaps are refused, in plain words naming the time.
+    for (const [a, b] of [["13:30", "14:30"], ["12:00", "13:01"], ["13:00", "14:00"], ["08:00", "16:00"], ["15:00", "16:00"]]) {
+      const e = await slot(a, b).catch((x) => x);
+      expect(e, `${a}-${b}`).toBeInstanceOf(SlotTakenError);
+      expect(e.message).toContain("already booked");
+    }
+    expect((await slot("15:00", "15:30").catch((x) => x)).message).toContain("2:30 pm to 3:30 pm");
+    await slot("15:30", "16:30");
+    // The opening hours still apply, and so does the longest duration.
+    await expect(slot("07:00", "09:00")).rejects.toThrow("Book between 08:00 and 20:00");
+    await expect(slot("19:00", "21:00")).rejects.toThrow("Book between 08:00 and 20:00");
+    await expect(slot("16:30", "16:30")).rejects.toThrow("The end time must be after the start time");
+    await expect(createStaffBooking(db, { ...staffInput(aud.id, D(201)), tierHours: null, startTime: "08:00", endTime: "19:30" }, ADMIN, NOW)).rejects.toThrow("The longest slot is 8 hours");
+    // Cancelling gives the time back.
+    await cancelBooking(db, two.id, { reason: "Customer called", refundPaise: null }, ADMIN, NOW);
+    await slot("14:30", "15:00", { companyName: "Fourth Co" });
+    // A multi-day booking clashes if any one of its days does.
+    await expect(createStaffBooking(db, { ...staffInput(aud.id, D(199)), eventEnd: day, tierHours: null, startTime: "13:30", endTime: "14:00" }, ADMIN, NOW)).rejects.toBeInstanceOf(SlotTakenError);
+    const multi = await createStaffBooking(db, { ...staffInput(aud.id, D(205)), eventEnd: D(207), tierHours: null, startTime: "10:00", endTime: "12:00" }, ADMIN, NOW);
+    expect(multi.subtotalPaise).toBe(3 * 1000000);
+    await expect(createStaffBooking(db, { ...staffInput(aud.id, D(207)), tierHours: null, startTime: "11:00", endTime: "11:30" }, ADMIN, NOW)).rejects.toBeInstanceOf(SlotTakenError);
+  });
+
+  it("time slots: staff blocks take the whole date, the live check shows what is taken and what clashes, and bookings keep a date from being blocked", async () => {
+    const aud = await hall("auditorium");
+    const day = D(210);
+    await setVenueDays(db, { hallId: aud.id, dates: [D(211)], status: "BLOCKED", reason: "AC servicing", pricePaise: null, tierPrices: null, priceNote: "" }, "Admin", TODAY);
+    await expect(createStaffBooking(db, { ...staffInput(aud.id, D(211)), tierHours: null, startTime: "10:00", endTime: "11:00" }, ADMIN, NOW)).rejects.toBeInstanceOf(DatesTakenError);
+    await createStaffBooking(db, { ...staffInput(aud.id, day), tierHours: null, startTime: "13:00", endTime: "14:00" }, ADMIN, NOW);
+    // The live check: with a time it lists the clash; without one only blocked dates count, and the booked slots are listed either way.
+    const free = await checkRange(db, aud, { eventStart: day, eventEnd: day, tierHours: null, startTime: "14:30", endTime: "15:30" }, NOW);
+    expect([free.conflicts, free.problem, free.times]).toEqual([[], null, { startTime: "14:30", endTime: "15:30", tierHours: 4 }]);
+    expect(free.booked.map((b) => [b.date, b.from, b.to])).toEqual([[day, "13:00", "14:00"]]);
+    expect(free.quote?.subtotalPaise).toBe(1000000);
+    const clash = await checkRange(db, aud, { eventStart: day, eventEnd: day, tierHours: null, startTime: "13:30", endTime: "14:30" }, NOW);
+    expect(clash.conflicts).toMatchObject([{ date: day, status: "BOOKED", clash: { from: "13:00", to: "14:00" } }]);
+    const bare = await checkRange(db, aud, { eventStart: day, eventEnd: D(211), tierHours: null }, NOW);
+    expect(bare.conflicts.map((c) => [c.date, c.status])).toEqual([[D(211), "BLOCKED"]]);
+    expect(bare.booked).toHaveLength(1);
+    expect((await checkRange(db, aud, { eventStart: day, eventEnd: day, tierHours: null, startTime: "19:00", endTime: "21:00" }, NOW)).problem).toContain("Book between 08:00 and 20:00");
+    // A date with a booking can't be blocked or held (the booking would be left stranded); a date without one can.
+    const r = await setVenueDays(db, { hallId: aud.id, dates: [day, D(212)], status: "STAFF_HOLD", reason: "Our event", pricePaise: null, tierPrices: null, priceNote: "" }, "Admin", TODAY);
+    expect([r.changed, r.skipped]).toEqual([[D(212)], [day]]);
+  });
+
+  it("time slots on the website: the date list names each booked time, the range check refuses a taken time, and a booking for it is turned away", async () => {
+    const aud = await hall("auditorium");
+    const day = D(220);
+    await createStaffBooking(db, { ...staffInput(aud.id, day), tierHours: null, startTime: "13:00", endTime: "14:00" }, ADMIN, NOW);
+    const av = await publicAvailability(db, "auditorium", day, D(221));
+    expect(av.ok && av.days.map((d) => [d.date, d.status, d.bookedSlots])).toEqual([[day, "available", [{ from: "13:00", to: "14:00" }]], [D(221), "available", []]]);
+    // Day-priced halls carry no slots.
+    const exAv = await publicAvailability(db, "exhibition-centre", day, day);
+    expect(exAv.ok && exAv.days[0]).not.toHaveProperty("bookedSlots");
+    const taken = await publicRangeCheck(db, "auditorium", day, day, null, NOW, { startTime: "13:30", endTime: "14:30" });
+    expect(taken).toMatchObject({ ok: true, state: "unavailable", dates: [{ date: day, state: "unavailable", from: "13:00", to: "14:00" }] });
+    expect(JSON.stringify(taken)).not.toContain("Phone Co");
+    const free = await publicRangeCheck(db, "auditorium", day, day, null, NOW, { startTime: "14:00", endTime: "16:00" });
+    expect(free).toMatchObject({ ok: true, state: "available", dates: [], quote: { subtotalPaise: 1000000 } });
+    // Without a time only the price by duration is checked (the older website).
+    expect(await publicRangeCheck(db, "auditorium", day, day, 4, NOW)).toMatchObject({ ok: true, state: "available" });
+    await expect(createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: day, eventEndDate: day, paymentChoice: "later", startTime: "13:30", endTime: "14:30" }), NOW)).rejects.toBeInstanceOf(SlotTakenError);
+    // The older website form: a start and a duration.
+    await expect(createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: day, eventEndDate: day, paymentChoice: "later", tierHours: 4, startTime: "10:00" }), NOW)).rejects.toThrow("already booked");
+    const ok = await createWebsiteBooking(db, web({ hallSlug: "auditorium", eventStartDate: day, eventEndDate: day, paymentChoice: "later", startTime: "14:00", endTime: "15:00" }), NOW);
+    expect([ok.booking.status, ok.booking.startTime, ok.booking.endTime]).toEqual(["PENCIL", "14:00", "15:00"]);
+    expect(await days(ok.booking.id)).toEqual([]);
+    // A pencil that lapses gives its time back.
+    await venueEvery15Minutes(db, new Date(NOW.getTime() + 3 * 86400_000));
+    expect((await booking(ok.booking.id)).status).toBe("EXPIRED");
+    expect((await checkRange(db, aud, { eventStart: day, eventEnd: day, tierHours: null, startTime: "14:00", endTime: "15:00" }, NOW)).conflicts).toEqual([]);
   });
 
   it("no role may approve bookings and record their payments; the default roles keep them apart", async () => {
