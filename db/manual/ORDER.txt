@@ -33,3 +33,4 @@
 2026-12-venues-holidays-photos.sql
 2026-12-job-applications.sql
 2026-12-hrstudio-optional-email.sql
+2026-12-attendance.sql

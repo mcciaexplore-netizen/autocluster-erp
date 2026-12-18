@@ -46,6 +46,9 @@ const AREAS: [RegExp, string][] = [
   [/^\/payment-desk\/platform/, "Payment Desk organisations"],
   [/^\/payment-desk/, "the Payment Desk"],
   [/^\/audio-translation/, "Audio Translation"],
+  [/^\/hr-hub/, "the HR Studio overview of all modules (HR)"],
+  [/^\/attendance\/admin/, "Attendance Admin (HR)"],
+  [/^\/attendance/, "Attendance"],
 ];
 
 export function areaForPath(pathname: string | null | undefined): string {

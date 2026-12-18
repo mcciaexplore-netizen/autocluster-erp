@@ -66,6 +66,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except Next.js build files and the browser icon.
-  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|brand/).*)"],
+  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in. So do Attendance's own install files: its
+  // manifest (browsers fetch manifests without cookies) and its service worker script (public/attendance-sw.js).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|attendance/manifest.json|attendance-sw.js|icons/|brand/).*)"],
 };

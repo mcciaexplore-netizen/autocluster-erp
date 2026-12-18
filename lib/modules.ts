@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
+  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -31,6 +31,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
   { key: "approvals", label: "Approvals", description: "HR, spending and budget approvals.", permissions: ["approvals."] },
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
+  { key: "attendance", label: "Attendance", description: "Check in and out from the phone (office location), leave, work from home, time sheets and HR's attendance screens.", permissions: ["attendance."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
 ];

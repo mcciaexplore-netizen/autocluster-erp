@@ -3,6 +3,7 @@
   "regions": ["sin1"],
   "crons": [
     { "path": "/api/cron/clean-up", "schedule": "0 21 * * *" },
-    { "path": "/api/cron/every-15-minutes", "schedule": "*/15 * * * *" }
+    { "path": "/api/cron/every-15-minutes", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/attendance-reminders", "schedule": "*/15 3-13 * * 1-6" }
   ]
 }
