@@ -146,7 +146,7 @@ export function EventForm({
               }}
               onRemove={() => setPosterChange(uploaded ? "remove" : "")}
             />
-            <p className="mt-2 text-sm text-muted-foreground">This photo is the top of the event&apos;s card on the website. Best: a wide picture, about 1280 × 720; other shapes are cropped to fit, as the card beside the form shows.</p>
+            <p className="mt-2 text-sm text-muted-foreground">This photo is the top of the event&apos;s card on the website. Any picture works: after you choose it, move and zoom it to decide what the card shows, or show the whole picture. The card beside the form shows the result.</p>
           </div>
           {picture ? null : (
             <Field label="Or a photo web address" optional error={e.posterUrl?.message} helper="Web address of a picture that is already on the internet" className="md:col-span-2">
