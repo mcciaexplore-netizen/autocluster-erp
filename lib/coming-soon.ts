@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { FileCheck2, FlaskConical, Globe, GraduationCap, LayoutDashboard, Lightbulb, RefreshCw, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
+import { Building2, FileCheck2, FlaskConical, GraduationCap, LayoutDashboard, Rocket, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -21,7 +21,6 @@ export interface ComingSoonModule {
 const ORDERS = { label: "Orders & Billing", href: "/orders" };
 const PLANNING = { label: "Planning", href: "/planning" };
 const INVENTORY = { label: "Inventory", href: "/inventory" };
-const QUOTATIONS = { label: "Quotations", href: "/quotations" };
 const CRM = { label: "CRM", href: "/crm" };
 const CUSTOMERS = { label: "Customers", href: "/customers" };
 /** Another coming-soon module, by its slug. */
@@ -87,24 +86,8 @@ export const COMING_SOON: ComingSoonModule[] = [
     worksWith: [{ label: "All modules", href: "/" }],
     sketch: "dashboard",
   },
-  {
-    slug: "customer-portal",
-    name: "Customer Portal",
-    icon: Globe,
-    summary: "Customers serve themselves, 24x7.",
-    bullets: ["Accept quotations online", "Upload POs and drawings", "Track job status live", "Download test reports and invoices"],
-    worksWith: [QUOTATIONS, ORDERS, PLANNING],
-    sketch: "portal",
-  },
-  {
-    slug: "tally-sync",
-    name: "Tally Sync",
-    icon: RefreshCw,
-    summary: "No double entry between the ERP and Tally.",
-    bullets: ["Invoices created in TallyPrime automatically", "Payments synced back", "Ledger mapping in Settings"],
-    worksWith: [ORDERS],
-    sketch: "sync",
-  },
+
+
   {
     slug: "documents",
     name: "Documents & NABL",
@@ -123,13 +106,35 @@ export const COMING_SOON: ComingSoonModule[] = [
     worksWith: [CRM, CUSTOMERS],
     sketch: "batches",
   },
+
   {
-    slug: "rnd-projects",
-    name: "R&D Projects",
-    icon: Lightbulb,
-    summary: "Track research from idea to outcome.",
-    bullets: ["Projects with milestones and owners", "Budget vs spend", "Grant reporting", "Papers, patents and outcomes"],
-    worksWith: [INVENTORY, PLANNING],
+    slug: "admin",
+    name: "Admin",
+    icon: Building2,
+    summary: "The institute's day-to-day administration in one place.",
+    bullets: [
+      "Asset and room register",
+      "Housekeeping and repair requests",
+      "Visitor log and gate passes",
+      "Stationery and supply requests",
+      "Vehicle and travel bookings",
+    ],
+    worksWith: [INVENTORY],
+    sketch: "register",
+  },
+  {
+    slug: "incubation",
+    name: "Incubation",
+    icon: Rocket,
+    summary: "Run the incubation centre, from application to graduation.",
+    bullets: [
+      "Applications from the website's Incubation Centre form",
+      "Selection and onboarding of start-ups",
+      "Desk, lab and machine time for each start-up",
+      "Mentor sessions and milestones",
+      "Fees and facility use",
+    ],
+    worksWith: [CRM, PLANNING],
     sketch: "milestones",
   },
 ];

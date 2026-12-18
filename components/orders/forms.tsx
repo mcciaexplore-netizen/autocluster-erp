@@ -3,7 +3,7 @@
 import type { BlobEnv } from "@/lib/files";
 import type { BoardTicket } from "@/lib/orders-data";
 import { AddPoDialog } from "./add-po-dialog";
-import { ExportBillingDialog, InvoiceDialog } from "./billing-dialogs";
+import { InvoiceDialog } from "./billing-dialogs";
 import { NoteDialog, PaymentDialog, ReminderDialog } from "./payment-dialogs";
 import type { ActionKind } from "./types";
 
@@ -27,7 +27,6 @@ export function BoardForms({
   return (
     <>
       <AddPoDialog ticket={pick("addPo")} tickets={tickets} env={uploadEnv} onClose={onClose} onDone={onDone} />
-      <ExportBillingDialog ticket={pick("exportBilling")} tickets={tickets} onClose={onClose} onDone={onDone} />
       <InvoiceDialog ticket={pick("invoice")} tickets={tickets} env={uploadEnv} onClose={onClose} onDone={onDone} />
       <PaymentDialog ticket={withInvoice(pick("payment"))} onClose={onClose} onDone={onDone} />
       <NoteDialog ticket={withInvoice(pick("note"))} onClose={onClose} onDone={onDone} />

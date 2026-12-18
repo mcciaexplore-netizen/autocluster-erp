@@ -11,7 +11,6 @@ describe("Settings > Connections", () => {
     expect(by.auth.status).toBe("NOT_SET_UP");
     expect(by.groq).toMatchObject({ status: "NOT_SET_UP", missing: ["GROQ_API_KEY"] }); // blank counts as missing
     expect(by.resend).toMatchObject({ status: "OPTIONAL", missing: ["EMAIL_FROM"] });
-    expect(by.tally.status).toBe("OPTIONAL"); // nothing to set up
   });
 
   it("never carries a value: only names and set / not set", () => {
@@ -24,7 +23,7 @@ describe("Settings > Connections", () => {
   it("covers the outside services the modules need, each named once", () => {
     const keys = CONNECTIONS.map((c) => c.key);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const k of ["groq", "blob", "resend", "smtp", "gemini", "razorpay", "gst", "tally", "fireflies", "anthropic"]) expect(keys).toContain(k);
+    for (const k of ["groq", "blob", "resend", "smtp", "gemini", "razorpay", "gst", "fireflies", "anthropic"]) expect(keys).toContain(k);
   });
 });
 

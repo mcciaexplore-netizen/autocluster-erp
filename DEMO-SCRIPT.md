@@ -138,7 +138,7 @@ Back on the laptop:
 
 ## 7. The full plan: Coming soon
 
-1. In the sidebar, under **Coming soon (10)**, click a few modules: e.g. **Test Reports**, **Maintenance & Calibration** and **Management Dashboard**.
+1. In the sidebar, under **Coming soon (8)**, click a few modules: e.g. **Test Reports**, **Maintenance & Calibration** and **Management Dashboard**.
 2. Each page says what it will do and which existing modules it works with, with a faded sketch of the screen. Nothing on these pages works yet. They show where the system is going.
 
 ---

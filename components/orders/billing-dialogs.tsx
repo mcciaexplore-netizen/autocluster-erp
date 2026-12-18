@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, FileSpreadsheet, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Field } from "@/components/forms/field";
@@ -40,84 +40,6 @@ function useBillingSelection(ticket: BoardTicket, tickets: BoardTicket[]) {
     beforeGst: chosen.reduce((s, t) => s + (t.taxablePaise ?? 0), 0),
     withGst: chosen.reduce((s, t) => s + (t.totalPaise ?? 0), 0),
   };
-}
-
-// ---- Export to Tally (manual Excel for now) -----------------------------------------------
-
-export function ExportBillingDialog({ ticket, tickets, onClose, onDone }: { ticket: BoardTicket | null; tickets: BoardTicket[]; onClose: () => void; onDone: () => void }) {
-  return (
-    <Dialog open={!!ticket} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
-        {ticket ? <ExportBody key={ticket.id} ticket={ticket} tickets={tickets} onClose={onClose} onDone={onDone} /> : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ExportBody({ ticket, tickets, onClose, onDone }: { ticket: BoardTicket; tickets: BoardTicket[]; onClose: () => void; onDone: () => void }) {
-  const sel = useBillingSelection(ticket, tickets);
-  const [busy, setBusy] = useState(false);
-
-  async function download() {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/billing-export", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ticketIds: sel.chosen.map((t) => t.id) }),
-      });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string } | null;
-        toast.error(j?.error ?? "We couldn't prepare the file. Please try again.");
-        return;
-      }
-      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "Billing-details.xlsx";
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast.success("Billing details downloaded. Create the invoice in TallyPrime, then upload it here.");
-      onDone();
-    } catch {
-      toast.error("The download didn't finish. Please check your internet and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-5">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          Export to Tally
-          <span className="rounded-full bg-highlight/20 px-2 py-0.5 text-xs font-semibold text-highlight-foreground">Coming soon</span>
-        </DialogTitle>
-        <DialogDescription>
-          Direct export to TallyPrime is coming soon. For now, download the billing details and create the invoice in TallyPrime.
-        </DialogDescription>
-      </DialogHeader>
-
-      <ServiceChecklist legend="Bill together" groups={sel.groups} selected={sel.selected} selfId={ticket.id} onToggle={sel.toggle} />
-      <p className="rounded-xl bg-muted/50 p-3 text-sm">
-        {ticket.companyName}: {sel.chosen.length === 1 ? "1 service" : `${sel.chosen.length} services`},{" "}
-        <strong className="tabular-nums">{formatINR(sel.beforeGst)}</strong> before GST, <strong className="tabular-nums">{formatINR(sel.withGst)}</strong> with GST.
-      </p>
-
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Close
-        </Button>
-        <Button type="button" onClick={download} disabled={busy}>
-          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <FileSpreadsheet className="size-4" aria-hidden />}
-          Download billing details (Excel)
-        </Button>
-      </DialogFooter>
-    </div>
-  );
 }
 
 // ---- Upload tax invoice ---------------------------------------------------------------------

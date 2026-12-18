@@ -178,12 +178,6 @@ export function TicketCard({
             <ActionButton allowed={may.billing} why="Only Accounts can upload tax invoices" onClick={() => onAction("invoice", t)}>
               <Receipt aria-hidden /> Upload tax invoice
             </ActionButton>
-            {may.billing ? (
-              <Button size="sm" variant="outline" className="w-full" onClick={() => onAction("exportBilling", t)}>
-                Export to Tally
-                <span className="rounded-full bg-highlight/20 px-1.5 py-0.5 text-[10px] font-semibold text-highlight-foreground">Coming soon</span>
-              </Button>
-            ) : null}
           </>
         ) : null}
         {t.stage === "PAYMENT" ? (

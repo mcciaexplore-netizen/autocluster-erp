@@ -160,7 +160,7 @@ function MoreMenu({ pathname, active, items, external }: { pathname: string | nu
   );
 }
 
-/** Sidebar: "Coming soon (10)", open by default, below the working areas. Every signed-in role sees it. */
+/** Sidebar: "Coming soon (n)", open by default, below the working areas. Every signed-in role sees it. */
 function ComingSoonGroup({ pathname }: { pathname: string | null }) {
   const [open, setOpen] = useState(true);
   if (!COMING_SOON.length) return null;
