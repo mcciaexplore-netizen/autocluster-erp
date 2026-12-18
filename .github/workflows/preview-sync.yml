@@ -1,0 +1,47 @@
+# Keeps the Vercel Preview in step with main: after every merge (push) to main, the branch `preview` is moved to the
+# same commit, then Vercel's deploy hook builds it (Vercel skips a commit it has already built for Production, so the
+# hook is what makes the Preview update). Stable link: https://erpone-git-preview-mccias-projects.vercel.app
+# The Preview uses the Neon "preview" database (test data); this job never touches a database.
+# The hook address is in the repository secret VERCEL_PREVIEW_DEPLOY_HOOK only (never in the repo or the logs).
+# `preview` only follows main: if someone pushed other work to it, the move stops here instead of overwriting it.
+name: Update Preview from main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Move preview to main and build it on Vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move the preview branch to this commit
+        run: |
+          git fetch origin preview || true
+          if git rev-parse -q --verify origin/preview >/dev/null && ! git merge-base --is-ancestor origin/preview HEAD; then
+            echo "::error::The preview branch has commits that are not in main. Look at them before moving preview."
+            exit 1
+          fi
+          git push origin HEAD:refs/heads/preview
+      - name: Ask Vercel to build the Preview
+        env:
+          HOOK: ${{ secrets.VERCEL_PREVIEW_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::The secret VERCEL_PREVIEW_DEPLOY_HOOK is missing (Vercel → erpone → Settings → Git → Deploy Hooks, branch preview)."
+            exit 1
+          fi
+          curl -fsS -X POST "$HOOK" -o /dev/null
+          echo "Vercel is building the Preview."
