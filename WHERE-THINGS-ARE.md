@@ -1,6 +1,6 @@
 # Where things are: ERPOne (autocluster-erp)
 
-Last checked: 18 December 2026. Update this file whenever any of it changes.
+Last checked: 18 December 2026 (tester: Pratham, from 18 December). Update this file whenever any of it changes.
 
 ## What's live, and where
 
@@ -37,6 +37,7 @@ For every AWS install:
 ## Branches
 
 - **`main` is what runs on AWS** (and on the Vercel demo). It is protected: every change goes in through a pull request.
+- **`preview` is a copy of `main`, never pushed to by hand.** A GitHub Action moves it to `main` after every merge and rebuilds the stable Preview link (https://erpone-git-preview-mccias-projects.vercel.app). Work in progress goes on a `feature/...` branch, which gets its own Preview link on its pull request.
 - New work: make a branch from `main` (for example `feature/hr-attendance`), push it, open a pull request into `main`.
 - Database changes: never `drizzle-kit push` against a shared database. Add a `db/manual/<date>-<name>.sql` file (additive only) and list it in `db/manual/ORDER.txt`; say so in the pull request.
 - `erp-modules` was the line that ran on AWS until it was merged into `main`. Don't start new work from it.
@@ -44,8 +45,8 @@ For every AWS install:
 ## How a change goes live
 
 1. **Vedshri** opens a pull request into `main`, with the checks passing on the Mac: `npm run lint`, `npx vitest run`, `npm run test:hrstudio`, `npm run build`, `npm run test:pages`.
-2. **Snahanku** tests it on the pull request's Preview link (by hand and with Claude Code) and reports problems as GitHub Issues labelled `bug` and `erp` (`blocker` if it stops release; `retest` once a fix is pushed).
-3. **Pratik** reviews and merges. GitHub then builds the version for AWS (Actions → "Docker and S3 check" must be green) and Vercel updates the demo.
+2. **Pratham** tests it on the pull request's Preview link (by hand and with Claude Code) and reports problems as GitHub Issues labelled `bug` and `erp` (`blocker` if it stops release; `retest` once a fix is pushed).
+3. **Pratik** reviews and merges, only after Pratham's sign-off. GitHub then builds the version for AWS (Actions → "Docker and S3 check" must be green) and Vercel updates the demo.
 4. **Pratik** installs it on AWS when ready. There is no SSH: commands go through AWS Systems Manager from the Mac (profile `autocluster`, server `i-0c18b834c346fb014`), as in `AWS-SETUP.md` Part 12:
    0. Show Pratik the modules on now and after (see "Which modules may be on, on AWS") and wait for Pratik's OK.
    1. If the pull request adds `db/manual` files: take an RDS snapshot first, then run those files from the tools image of the same commit.
@@ -65,7 +66,7 @@ Only versions from `main` are installed on AWS.
 | Person | Does |
 |---|---|
 | Vedshri | Builds the ERP: one branch and pull request per feature, into `main`. |
-| Snahanku | Tests every pull request on its Preview link; reports bugs as GitHub Issues. |
+| Pratham | Tests every pull request on its Preview link; reports bugs as GitHub Issues. **No pull request is merged until Pratham signs off on it** (a comment on the pull request). |
 | Aarushi | Owns the website and its side of the ERP connection (repo `Auto-Cluster`). |
 | Pratik | Reviews and merges, installs the ERP on AWS, deploys the website. |
 
