@@ -666,7 +666,7 @@ function ImageMenu({ onInsert }: { onInsert: (src: string, alt: string) => void 
           <label className="text-sm font-medium" htmlFor="ve-img-alt">
             What the picture shows (for screen readers)
           </label>
-          <Input id="ve-img-alt" value={alt} onChange={(e) => setAlt(e.target.value)} className="h-10" placeholder="e.g. The MCCIA logo" />
+          <Input id="ve-img-alt" value={alt} onChange={(e) => setAlt(e.target.value)} className="h-10" placeholder="e.g. The company logo" />
           <label className="text-sm font-medium" htmlFor="ve-img-url">
             Picture from the web
           </label>

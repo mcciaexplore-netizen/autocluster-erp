@@ -24,7 +24,7 @@ The separate screen is still there too: **Page** on an event's row (`/events/{id
 | **Visual editor** | Write the page like in a word processor: headings, bold, italic, underline, strike, superscript, font, size, text and highlight colour, alignment, lists, links, pictures, tables, divider lines, clear formatting, full screen. Pasting from Word keeps the formatting that is allowed and drops the rest. |
 | **HTML code** | Type or paste HTML, with a live preview beside it. Anything that is not allowed (see below) is left out, and a notice says what. |
 
-**Start from a template** fills the page from the event's own data (name, dates, time, venue). The default one follows the layout of the MCCIA course pages
+**Start from a template** fills the page from the event's own data (name, dates, time, venue). The first one, "Program page", has the layout of a program announcement
 (organisation, "Present", programme line, green title, bold date, blue venue, highlighted time, dashed dividers, "Program is best suited for", "Program
 background"). Two more: announcement and agenda.
 

@@ -4,7 +4,7 @@ import { hasPageContent, MAX_PAGE_HTML, pageText, sanitizeEventHtml } from "./pa
 const clean = (s: string) => sanitizeEventHtml(s).html;
 
 describe("sanitizeEventHtml: what an event page keeps", () => {
-  it("keeps the formatting an editor produces (the look of the MCCIA event page)", () => {
+  it("keeps the formatting an editor produces (the look of a program page)", () => {
     const src =
       '<p style="text-align: center;"><b>Mahratta Chamber</b><br><i>Present</i></p>' +
       '<h2 style="color: rgb(0, 166, 81); text-align: center;">Toyota Production System (TPS)</h2>' +
