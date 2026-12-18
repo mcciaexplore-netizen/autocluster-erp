@@ -39,6 +39,14 @@ export async function getOrgName() {
   return { name: row?.orgName ?? "", show: row?.showOrgName ?? true };
 }
 
+/** The organisation's address, phone and email (Settings > Organisation profile), for HR Studio's payslips. */
+export async function getOrgProfile() {
+  await connection();
+  await need();
+  const [row] = await db.select({ address: settings.orgAddress, phone: settings.orgPhone, email: settings.orgEmail }).from(settings).where(eq(settings.id, 1));
+  return { address: (row?.address ?? "").trim(), phone: (row?.phone ?? "").trim(), email: (row?.email ?? "").trim() };
+}
+
 export async function getDepartments() {
   await connection();
   await need();

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS hrstudio.records (
   FOREIGN KEY(org_id,job_id) REFERENCES hrstudio.records(org_id,id)
 );
 CREATE INDEX IF NOT EXISTS records_kind ON hrstudio.records(org_id,kind,created_at);
-CREATE UNIQUE INDEX IF NOT EXISTS employee_email ON hrstudio.records(org_id,lower(data::jsonb->>'email')) WHERE kind='employees';
+CREATE UNIQUE INDEX IF NOT EXISTS employee_email ON hrstudio.records(org_id,lower(data::jsonb->>'email')) WHERE kind='employees' AND coalesce(data::jsonb->>'email','')<>''; -- since 2026-12-hrstudio-optional-email.sql
 CREATE UNIQUE INDEX IF NOT EXISTS asset_serial ON hrstudio.records(org_id,lower(data::jsonb->>'serialNumber')) WHERE kind='assets';
 CREATE UNIQUE INDEX IF NOT EXISTS one_payroll_month ON hrstudio.records(org_id,(data::jsonb->>'month')) WHERE kind='payroll';
 CREATE UNIQUE INDEX IF NOT EXISTS one_acknowledgement ON hrstudio.records(org_id,(data::jsonb->>'employeeId'),(data::jsonb->>'policyId'),(data::jsonb->>'policyVersion')) WHERE kind='acknowledgements';

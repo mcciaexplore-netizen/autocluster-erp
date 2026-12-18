@@ -1,0 +1,15 @@
+{
+  "website": "https://www.autoclusterpune.org/",
+  "note": "The AutoCluster logo, stored unchanged as it is served on the official website header. Logo ownership remains with AutoCluster (ACDRI).",
+  "retrievedAt": "2026-12-18",
+  "assets": [
+    {
+      "file": "logo.png",
+      "url": "https://www.autoclusterpune.org/logos/logo-new-w.png",
+      "width": 453,
+      "height": 239,
+      "bytes": 85693,
+      "sha256": "280aed7a945e6db0227c5a93a17617649f71a8e1eb826e26088b17cd3ff27885"
+    }
+  ]
+}

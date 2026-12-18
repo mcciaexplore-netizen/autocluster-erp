@@ -26,6 +26,7 @@
     "hrstudio:demo-create": "tsx scripts/hrstudio/create-demo.mts",
     "hrstudio:demo-populate": "tsx scripts/hrstudio/populate-demo.mts",
     "test:hrstudio": "tsx --conditions=react-server --test tests/hrstudio/*.test.ts",
+    "test:hrstudio-acdri": "tsx --conditions=react-server --test tests/hrstudio-acdri/*.test.ts",
     "audio:build": "node scripts/build-audio-translation-client.mjs",
     "audio:fonts": "node scripts/embed-audio-translation-fonts.mjs",
     "setup:fresh": "tsx scripts/setup-fresh.ts",
