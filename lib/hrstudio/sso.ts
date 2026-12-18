@@ -39,6 +39,8 @@ export interface ErpIdentity {
   directory?: () => Promise<import("./erp-people").ErpDirectory>;
   /** The company name, read only when the workspace has to be created. */
   companyName: () => Promise<string>;
+  /** The organisation profile's address, phone and e-mail, read only when a payslip is opened (HR Studio has no such fields of its own). */
+  companyProfile?: () => Promise<{ address: string; phone: string; email: string }>;
 }
 
 export const WORKSPACE_SLUG = "erpone";
@@ -49,6 +51,7 @@ export type SsoResult =
   | { ok: false; status: number; message: string };
 
 const SWITCHED_OFF = "Your HR Studio access has been switched off. Ask your administrator.";
+const NO_ACCOUNT = "You do not have an HR Studio account yet. Ask your administrator to add your email address to your ERP sign-in (Settings > Users), then try again.";
 const NOT_SET_UP = "HR Studio has not been set up for your company yet. Ask your administrator to open HR Studio first.";
 
 const lower = (value: string) => value.trim().toLowerCase();
@@ -90,7 +93,9 @@ async function currentAccount(store: Store, token: string) {
 
 /** The directory record with this email that no account uses yet (HR Studio allows one account per employee). */
 async function employeeFor(store: Store, orgId: string, email: string) {
-  const employee = (await store.list(orgId, "employees")).find((e) => lower(String(e.email)) === email);
+  // An employee's email is optional: an empty address never matches (neither side), so a person without one is never linked by mistake.
+  if (!email) return null;
+  const employee = (await store.list(orgId, "employees")).find((e) => !!e.email && lower(String(e.email)) === email);
   if (!employee) return null;
   const taken = await store.db.prepare("SELECT 1 FROM users WHERE org_id=? AND employee_id=?").get(orgId, employee.id);
   return taken ? null : employee;
@@ -104,17 +109,19 @@ async function linkEmployee(store: Store, orgId: string, userId: string, email: 
 /** A password nobody knows: ERP1 is the only way in. */
 const unusablePassword = () => `scrypt:${randomBytes(16).toString("hex")}:${randomBytes(64).toString("hex")}`;
 
+/** The same starting settings HR Studio gives a newly registered company (also used by the live-site setup, lib/hrstudio-import/live-setup.ts). */
+export const starterSettings = (companyName: string) => ({
+  name: companyName.trim() || "My company",
+  departments: ["Operations", "Sales", "Finance", "HR"],
+  leaveTypes: ["Casual Leave", "Sick Leave", "Earned Leave"],
+  timezone: "Asia/Kolkata",
+  currency: "INR",
+});
+
 async function createWorkspace(store: Store, identity: ErpIdentity, email: string) {
   const orgId = randomUUID();
   const actor: Actor = { id: randomUUID(), orgId, name: identity.name, email, accessRole: "owner", employeeId: null, mustChangePassword: false };
-  // The same starting settings HR Studio gives a newly registered company.
-  const settings = {
-    name: (await identity.companyName()).trim() || "My company",
-    departments: ["Operations", "Sales", "Finance", "HR"],
-    leaveTypes: ["Casual Leave", "Sick Leave", "Earned Leave"],
-    timezone: "Asia/Kolkata",
-    currency: "INR",
-  };
+  const settings = starterSettings(await identity.companyName());
   await store.transaction(async () => {
     await store.db.prepare("INSERT INTO organizations(id,slug,settings) VALUES(?,?,?)").run(orgId, WORKSPACE_SLUG, JSON.stringify(settings));
     await store.db
@@ -148,6 +155,9 @@ export async function ensureHrSession(store: Store, identity: ErpIdentity, cooki
     if (have.role !== level) await store.db.prepare("UPDATE users SET role=? WHERE id=?").run(level, have.id);
     return { ok: true, token: null };
   }
+
+  // A person is matched to an account (and an account to an employee) by email: without one there is nothing to match.
+  if (!email) return { ok: false, status: 403, message: NO_ACCOUNT };
 
   // 3. Find (or, for an Admin, create) the company workspace and the person's account in it.
   let org = await store.db.prepare("SELECT id FROM organizations WHERE slug=?").get(WORKSPACE_SLUG);

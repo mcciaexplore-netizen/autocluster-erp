@@ -50,6 +50,11 @@ const AREAS: [RegExp, string][] = [
   [/^\/events\/[^/]+\/edit/, "changing events"],
   [/^\/events\/[^/]+\/content/, "writing event pages"],
   [/^\/events/, "Events"],
+  [/^\/hr-hub/, "the HR Studio overview of all modules (HR)"],
+  [/^\/attendance\/admin/, "Attendance Admin (HR)"],
+  [/^\/attendance/, "Attendance"],
+  [/^\/recruitment\/admin\/settings/, "Recruitment Settings (HR)"],
+  [/^\/recruitment/, "Recruitment"],
 ];
 
 export function areaForPath(pathname: string | null | undefined): string {

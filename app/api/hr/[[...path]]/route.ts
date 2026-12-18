@@ -14,6 +14,7 @@ import { getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { isDemoMode } from "@/lib/auth/demo-mode";
 import { getOrgName } from "@/lib/data";
 import { loadErpDirectory } from "@/lib/hrstudio/erp-directory";
+import { orgProfile } from "@/lib/recruitment/host-adapter";
 import { runHrStudio } from "@/lib/hrstudio/next-handler";
 import { moduleOn } from "@/lib/module-switches";
 import type { ErpIdentity, HrRole } from "@/lib/hrstudio/sso";
@@ -39,6 +40,10 @@ function identityOf(me: CurrentUser): ErpIdentity {
     demoRole: isDemoMode() ? demoRoleFor(me) : undefined,
     directory: loadErpDirectory,
     companyName: async () => (await getOrgName()).name,
+    companyProfile: async () => {
+      const p = await orgProfile();
+      return { address: p.address, phone: p.phone, email: p.email };
+    },
   };
 }
 

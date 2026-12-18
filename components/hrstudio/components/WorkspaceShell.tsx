@@ -26,12 +26,15 @@ type NavItem = {
 const order = [
   // Workspace
   "dashboard",
+  "erpmodules", // ERP1 link: every module's data next to HR Studio's people (components/hr-link)
   "employees",
   "leaves",
+  "attendanceadmin", // ERP1 link: the Attendance admin screens (components/hr-link)
   "payroll",
   // People operations
   "operations",
   "recruitment",
+  "recruitmentmodule", // ERP1 link: the Recruitment module (components/hr-link)
   "performance",
   "orgchart",
   // Resources

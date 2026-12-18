@@ -28,6 +28,7 @@ import {
 import { missingRequired } from "@/components/hrstudio/onboarding";
 import { evaluateResume, type Mail } from "./integrations";
 import { registerSuite } from "./suite";
+import { updateCompanySettings } from "./company-settings";
 import { registerIntegrationEvents } from "./integration-events";
 import { config, requireModule } from "./suite-domain";
 import { moduleFor } from "./suite-records";
@@ -376,33 +377,9 @@ export function createApp(store: Store, options: Options = {}) {
     "/api/company",
     requireOwner,
     route(async (req, res) => {
-      const actor: Actor = res.locals.actor,
-        current = await store.company(actor.orgId);
-      if (current.version !== req.body.version)
-        throw new HttpError(
-          409,
-          "Company settings changed. Refresh and try again.",
-        );
-      const settings = { ...companySettings(req.body), suite: current.suite };
-      if (
-        [
-          ...(await store.list(actor.orgId, "employees")),
-          ...(await store.list(actor.orgId, "jobs")),
-        ].some((record) => !settings.departments.includes(record.department))
-      )
-        throw new HttpError(
-          409,
-          "A department in use cannot be removed. Update its employees and jobs first.",
-        );
-      await store.transaction(async () => {
-        await store.db
-          .prepare(
-            "UPDATE organizations SET settings=?,version=version+1 WHERE id=?",
-          )
-          .run(JSON.stringify(settings), actor.orgId);
-        await store.audit(actor, "Updated company settings", actor.orgId);
-      });
-      res.json(await store.company(actor.orgId));
+      const actor: Actor = res.locals.actor;
+      // ERP1: the body moved to company-settings.ts so the import scripts use this very code path.
+      res.json(await updateCompanySettings(store, actor, req.body));
     }),
   );
   app.get(
@@ -431,6 +408,12 @@ export function createApp(store: Store, options: Options = {}) {
         );
       if (employee.status !== "Active")
         throw new HttpError(400, "Choose an active employee.");
+      // An account is tied to the employee's email; an employee without one cannot get a login until it is added to their profile.
+      if (!employee.email)
+        throw new HttpError(
+          400,
+          `${employee.name} has no email address. Add one in their profile first; a login is tied to the employee's email.`,
+        );
       const role = choice(req.body.accessRole, "access role", [
           "hr",
           "employee",
@@ -706,6 +689,11 @@ export function createApp(store: Store, options: Options = {}) {
           actor.orgId,
           "employees",
           text(req.body.employeeId, "Employee"),
+        );
+      if (!emp.email)
+        throw new HttpError(
+          400,
+          `${emp.name} has no email address, so a message cannot be sent. Add one in their profile first.`,
         );
       const subject = text(req.body.subject, "Subject", 200),
         body = text(req.body.body, "Message", 12000);

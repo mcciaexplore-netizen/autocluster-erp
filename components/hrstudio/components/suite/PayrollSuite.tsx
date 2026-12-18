@@ -66,7 +66,7 @@ export default function PayrollSuite({
       {staff && (
         <Panel
           title="Run payroll"
-          description="Pune, Maharashtra · INR. Monthly pay is prorated by calendar days and dated salary history. Daily and hourly pay starts from completed attendance. Every employee requires review before submission."
+          description="Maharashtra rules · INR. Monthly pay is prorated by calendar days and dated salary history. Daily and hourly pay starts from completed attendance. Every employee requires review before submission."
         >
           <Form
             fields={[{ key: "month", label: "Payroll month", type: "month" }]}

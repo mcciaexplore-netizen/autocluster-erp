@@ -1,9 +1,21 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "node scripts/vercel-events-db.mjs && next build",
-  "regions": ["sin1"],
+  "buildCommand": "node scripts/vercel-events-db.mjs && npx tsx --conditions=react-server scripts/vercel-hr-setup.mts && next build",
+  "regions": [
+    "sin1"
+  ],
   "crons": [
-    { "path": "/api/cron/clean-up", "schedule": "0 21 * * *" },
-    { "path": "/api/cron/every-15-minutes", "schedule": "*/15 * * * *" }
+    {
+      "path": "/api/cron/clean-up",
+      "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/cron/every-15-minutes",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/attendance-reminders",
+      "schedule": "*/15 3-13 * * 1-6"
+    }
   ]
 }
