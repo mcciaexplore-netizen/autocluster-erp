@@ -5,7 +5,8 @@
  *
  *   1. ERP tables (public schema): drizzle/attendance and drizzle/recruitment, and their permissions for the default roles. ADDITIVE and safe to
  *      run again: every statement says IF NOT EXISTS / duplicate_object / ON CONFLICT DO NOTHING; nothing is altered, dropped or overwritten.
- *      One transaction: all of it or none of it.
+ *      One transaction: all of it or none of it. The same transaction fills Attendance's office location (the geofence) with the Auto
+ *      Cluster campus when none is set yet (lib/attendance/office-seed.ts); an office HR already chose is never touched.
  *   2. HR Studio's own schema ("hrstudio": its tables, only reachable by the server): lib/hrstudio/database/schema.sql, the same file
  *      `npm run hrstudio:setup-database` runs, but WITHOUT that command's fictional sample workspace. Also IF NOT EXISTS, one transaction.
  *   3. HR Studio's company workspace (named from the organisation profile; no account is created, the first ERP Admin who opens HR Studio
@@ -20,6 +21,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
+import { seedOfficeIfUnset } from "../lib/attendance/office-seed";
 
 if (process.env.VERCEL_ENV !== "production") {
   console.log("HR database setup: skipped (not a production build).");
@@ -70,6 +72,9 @@ try {
     for (const part of parts) await client.query(part);
     console.log(`HR database setup: ${file} applied (${parts.length} step${parts.length === 1 ? "" : "s"}).`);
   }
+  // Attendance's geofence: the Auto Cluster campus, only while no office is set (never over one HR chose).
+  const office = await seedOfficeIfUnset(client);
+  console.log(`HR database setup: Attendance office location: ${office.reason}.`);
   await client.query("COMMIT");
 
   // ---- 2. HR Studio's own schema ---------------------------------------------------------------------------------------------------

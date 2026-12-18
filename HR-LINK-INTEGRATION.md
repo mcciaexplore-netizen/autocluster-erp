@@ -417,3 +417,25 @@ shows each step's result).
 **Not done on purpose:** the demo data for Attendance and Recruitment (managers allocated, a week of punches, the sample job) lives in `db/demo-hr.ts` and
 belongs to `db:seed`, which must not run against the live database. On the live site Attendance therefore starts empty: people check in, HR allocates managers
 in Attendance > People. **Remove** `scripts/vercel-hr-setup.mts` and its part of `buildCommand` once the tables are in the database for good.
+
+## 16. Attendance geofence: the Auto Cluster campus (2026-12-18)
+
+Attendance already measured phone check-ins against an office location and radius (`att_settings` row `config`, key `office`), but the ERP ships with none
+set, so every phone check-in was "remote". The owner shared the Google Maps place **Auto Cluster Development & Research Institute, MIDC, Chinchwad,
+Pimpri-Chinchwad 411019**, and wanted it to be the geofence.
+
+* **The location:** `lib/attendance/office-seed.ts` `ACDRI_OFFICE` = 18.638663, 73.801557, radius 300 m (Attendance's own default). The pin comes from
+  Google's map page for that place (18.6386626, 73.8015567) and agrees within about 11 m with OpenStreetMap's "Auto Cluster Exhibition Centre"; the map
+  centre that is in the short link's page (18.5368576, 73.8295808) is Pune's default view, 11 km away, and is **not** the office (a unit test pins this).
+* **On the live site:** the production build's setup script (section 15, step 1, same transaction) calls `seedOfficeIfUnset`, which **only fills an empty
+  location** (none set, or 0, 0) and touches nothing else in the settings row. An office HR chose in Settings is never overwritten, and a second build
+  changes nothing. The build log says which happened ("the office location was empty, so it was filled in" / "an office is already set (...), so it was left alone").
+* **In Settings** (Attendance > Admin > Settings > Office location): paste a Google Maps address that has coordinates (or the "lat, lng" pair from a right-click),
+  or press "Use my current location" while at the office; "Check on Google Maps" opens the point; Save keeps it. A short `maps.app.goo.gl` link carries no
+  coordinates, so the form says to open it and paste the address bar instead (`lib/attendance/office-location.ts`).
+* **How a punch is judged (unchanged):** within the radius of the office, allowing half of the phone's reported accuracy (at most 100 m), is "in office";
+  otherwise "remote" with the area name; the office Wi-Fi's public IP also counts as in office. Check-ins are never refused for being outside.
+* **Tested:** `lib/attendance/office-location.test.ts` (11: link formats, the campus pin vs OpenStreetMap, 0/250/600 m, central Pune is remote),
+  `tests/attendance-office-seed.db.test.ts` (4, real Postgres, rolled back: filled, rest of the row kept, never overwrites, idempotent); the setup script run twice
+  on the simulated-live database; in Chrome on :3601 (paste a link, a short link, "Use my current location", Save, reload) and two real check-ins: someone ~65 m from
+  the campus pin was recorded **in office**, someone in central Pune **remote** (11,699 m, "Model Colony, Pune").

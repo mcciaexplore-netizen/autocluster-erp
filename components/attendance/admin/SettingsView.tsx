@@ -17,6 +17,7 @@ import {
 } from "@/lib/attendance/actions/admin";
 import type { AttSettings } from "@/lib/attendance/settings";
 import { isIpEntry, officeSet } from "@/lib/attendance/settings";
+import { mapsUrl, parseMapsLocation } from "@/lib/attendance/office-location";
 import { EMPLOYMENT_LABEL, EMPLOYMENT_TYPES, LEAVE_COLORS, leaveColor } from "@/lib/attendance/att.manifest";
 import { formatDayShort } from "@/lib/attendance/time";
 import { Badge, Card, Field } from "../ui";
@@ -71,7 +72,7 @@ export function SettingsView({ settings, shifts, leaveTypes, holidays, year }: {
       {!officeSet(settings.office) && (
         <Card title="Set the office location" icon={Info} iconTone="orange">
           <p className="text-sm">
-            The office location is not set yet, so a phone check-in is always recorded as remote (only the office network below can place a check-in in the office). Enter the office name, latitude, longitude and radius under “Office location”.
+            The office location is not set yet, so a phone check-in is always recorded as remote (only the office network below can place a check-in in the office). Under “Office location” below, paste the office’s Google Maps address (or press “Use my current location” while you are at the office), check it on the map, set the radius and press Save.
           </p>
         </Card>
       )}
@@ -85,8 +86,52 @@ export function SettingsView({ settings, shifts, leaveTypes, holidays, year }: {
   );
 }
 
+/** Rounded to 6 decimals (about 10 cm): what the latitude and longitude boxes hold. */
+const coord = (n: number) => String(Math.round(n * 1e6) / 1e6);
+
 function General({ settings: s }: { settings: AttSettings }) {
   const { act, pending } = useAct();
+  const [lat, setLat] = useState(officeSet(s.office) ? String(s.office.lat) : "");
+  const [lng, setLng] = useState(officeSet(s.office) ? String(s.office.lng) : "");
+  const [paste, setPaste] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [locNote, setLocNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const place = (p: { lat: number; lng: number }, text: string) => {
+    setLat(coord(p.lat));
+    setLng(coord(p.lng));
+    setLocNote({ ok: true, text });
+  };
+  const fromPaste = () => {
+    const p = parseMapsLocation(paste);
+    if (p) {
+      place(p, "Location filled in from what you pasted. Check it on the map, then press Save.");
+      setPaste("");
+    } else {
+      setLocNote({
+        ok: false,
+        text: /goo\.gl|maps\.app/i.test(paste)
+          ? "A short Google Maps link has no coordinates in it. Open it in your browser, then copy the address from the address bar (or right-click the pin on Google Maps and click the numbers at the top of the menu) and paste that here."
+          : "No coordinates found. Paste a Google Maps address that shows the place, or the two numbers Google Maps shows when you right-click a place (for example 18.6386, 73.8015).",
+      });
+    }
+  };
+  const fromHere = () => {
+    if (!navigator.geolocation) return setLocNote({ ok: false, text: "This browser cannot tell where you are. Paste the location instead." });
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        place({ lat: pos.coords.latitude, lng: pos.coords.longitude }, `Filled in with where you are now (accurate to about ${Math.round(pos.coords.accuracy)} m). Use this only while you are at the office. Press Save to keep it.`);
+      },
+      () => {
+        setLocating(false);
+        setLocNote({ ok: false, text: "Could not get your location. Allow location for this site in the browser, or paste the location instead." });
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
+    );
+  };
+  const here = { lat: Number(lat), lng: Number(lng) };
+  const hereOk = lat.trim() !== "" && lng.trim() !== "" && Number.isFinite(here.lat) && Number.isFinite(here.lng) && !(here.lat === 0 && here.lng === 0);
   return (
     <Card title="Office, rules and reminders" icon={MapPin} iconTone="green">
       <form
@@ -116,19 +161,51 @@ function General({ settings: s }: { settings: AttSettings }) {
             </Field>
           </div>
           <Field label="Latitude">
-            <input name="lat" type="number" step="0.000001" min={-90} max={90} className="input" defaultValue={officeSet(s.office) ? s.office.lat : ""} required />
+            <input name="lat" type="number" step="0.000001" min={-90} max={90} className="input" value={lat} onChange={(e) => setLat(e.target.value)} required />
           </Field>
           <Field label="Longitude">
-            <input name="lng" type="number" step="0.000001" min={-180} max={180} className="input" defaultValue={officeSet(s.office) ? s.office.lng : ""} required />
+            <input name="lng" type="number" step="0.000001" min={-180} max={180} className="input" value={lng} onChange={(e) => setLng(e.target.value)} required />
           </Field>
           <Field label="Radius (metres)">
             <input name="radius" type="number" min={25} max={5000} className="input" defaultValue={s.office.radiusM} required />
           </Field>
           <div className="flex items-end">
-            <a className="text-sm font-semibold text-[var(--att-primary)]" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${s.office.lat}&mlon=${s.office.lng}#map=17/${s.office.lat}/${s.office.lng}`}>
-              Check on a map →
-            </a>
+            {hereOk ? (
+              <a className="text-sm font-semibold text-[var(--att-primary)]" target="_blank" rel="noreferrer" href={mapsUrl(here)}>
+                Check on Google Maps →
+              </a>
+            ) : (
+              <span className="text-sm att-muted">Fill in the location to check it on a map.</span>
+            )}
           </div>
+          <div className="grid gap-2 sm:col-span-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <Field label="Paste a Google Maps address or coordinates" hint="Open the office on Google Maps in your browser and copy the address bar, or right-click the pin and click the numbers shown at the top of the menu.">
+              <input
+                className="input"
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    fromPaste();
+                  }
+                }}
+                placeholder="Google Maps address, or 18.6386, 73.8015"
+                aria-label="Google Maps address or coordinates"
+              />
+            </Field>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={!paste.trim()} onClick={fromPaste}>
+              Fill in location
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={locating} onClick={fromHere}>
+              {locating ? "Locating…" : "Use my current location"}
+            </button>
+          </div>
+          {locNote && (
+            <p className={`text-sm sm:col-span-4 ${locNote.ok ? "att-muted" : "text-[#b45309]"}`} role="status">
+              {locNote.text}
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="grid gap-3 sm:grid-cols-3">
