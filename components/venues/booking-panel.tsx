@@ -1,6 +1,7 @@
 "use client";
 
 import { Ban, CalendarClock, Check, CheckCheck, FileDown, IndianRupee, Loader2, Mail, Undo2, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ import { parseRupees } from "@/lib/money-input";
 import { todayInIndia } from "@/lib/tickets";
 import type { BookingDetail } from "@/lib/venue-bookings-data";
 import { addDaysTo, rupeesText } from "@/lib/venues/rules";
+import { lengthText, slotLabel, toMin } from "@/lib/venues/slots";
 import { dateRange, rupees, StatusBadge, useParamPatch, when } from "./booking-bits";
 import { StaffBookingDialog } from "./staff-booking";
 
@@ -224,7 +226,24 @@ function Detail({ id }: { id: string }) {
               ["Hall", b.hall.name],
               ["Event dates", dateRange(b.eventStart, b.eventEnd)],
               b.blockedStart !== b.eventStart || b.blockedEnd !== b.eventEnd ? ["Hall held", `${dateRange(b.blockedStart, b.blockedEnd)} (with set-up and dismantling days)`] : null,
-              b.startTime ? ["Time", `${b.startTime} to ${b.endTime} (${b.tierHours} hours)`] : null,
+              b.startTime && b.endTime ? ["Time", `${slotLabel(b.startTime, b.endTime)} each day (${lengthText(toMin(b.endTime) - toMin(b.startTime))}${b.tierHours ? `, charged at the ${b.tierHours} hour price` : ""})`] : null,
+              [
+                "Meal",
+                b.mealIncluded ? (
+                  <span key="meal">
+                    Included.{" "}
+                    {d.can.meals ? (
+                      <Link href="/meals" className="font-medium text-primary underline">
+                        Open Meal management
+                      </Link>
+                    ) : (
+                      "Ask someone who can open Meals to arrange it."
+                    )}
+                  </span>
+                ) : (
+                  "Not included"
+                ),
+              ],
               ["Event", b.eventName],
               b.eventDescription ? ["About the event", b.eventDescription] : null,
               b.expoType ? ["Exhibition type", b.expoType] : null,
@@ -404,6 +423,8 @@ function StatusNote({ d }: { d: BookingDetail }) {
         return `Approved by ${b.decidedBy} on ${when(b.decidedAt)}. To be paid by ${when(b.payByAt)} (at least ${rupees(d.deposit.min)} to book the dates).`;
       case "ADVANCE_PAID":
         return `Dates booked. Balance of ${rupees(b.duePaise)} due by ${when(b.payByAt)}.`;
+      case "CONFIRMED":
+        return b.duePaise > 0 ? `Booked. ${rupees(b.duePaise)} of ${rupees(b.totalPaise)} is still to be paid; record each payment here when it arrives.` : "Booked and paid in full.";
       case "DECLINED":
         return `Declined by ${b.decidedBy} on ${when(b.decidedAt)}: ${b.declinedReason}`;
       case "CANCELLED":
@@ -426,7 +447,7 @@ function Section({ title, empty, children }: { title: string; empty?: string | n
   );
 }
 
-function Rows({ rows }: { rows: ([string, string] | null)[] }) {
+function Rows({ rows }: { rows: ([string, React.ReactNode] | null)[] }) {
   return (
     <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[10rem_1fr]">
       {rows.filter(Boolean).map((r) => (

@@ -49,7 +49,7 @@ function showWhere(show: Show, today: string): SQL {
       and(inArray(venueBookings.status, ["APPROVED", "ADVANCE_PAID"]), lte(venueBookings.payByAt, end)),
     )!;
   }
-  return and(inArray(venueBookings.status, ["PENCIL", "APPROVED", "ADVANCE_PAID"]), sql`${venueBookings.amountPaidPaise} < ${venueBookings.totalPaise}`)!;
+  return and(inArray(venueBookings.status, ["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"]), sql`${venueBookings.amountPaidPaise} < ${venueBookings.totalPaise}`)!;
 }
 
 /** The home page's Venues cards (each opens the board with the matching filter). */
@@ -209,6 +209,7 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
       tierHours: b.tierHours,
       startTime: b.startTime,
       endTime: b.endTime,
+      mealIncluded: b.mealIncluded,
       eventName: b.eventName,
       eventDescription: b.eventDescription,
       expoType: b.expoType,
@@ -262,12 +263,14 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
       extend: mayBook && (status === "PENCIL" || status === "APPROVED" || (status === "REQUESTED" && !!b.pencilExpiresAt)) && today < b.blockedStart,
       cancel: mayBook && open && status !== "PAYING",
       complete: mayBook && (status === "CONFIRMED" || status === "ADVANCE_PAID") && b.eventEnd <= today,
-      paymentLink: mayBook && ["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(status) && due > 0,
+      paymentLink: mayBook && ["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"].includes(status) && due > 0,
       record: mayRecord && !decidedByMe && due > 0 && (open || status === "COMPLETED") && status !== "REQUESTED" && status !== "PAYING",
       recordBlocked: mayRecord && decidedByMe && due > 0,
       refunds: mayRecord,
       security: mayRecord && b.securityDepositPaise > 0 && !b.securityRefundedAt && b.eventEnd <= today && (status === "COMPLETED" || status === "CONFIRMED") && b.amountPaidPaise > 0,
       documents: status === "CONFIRMED" || status === "ADVANCE_PAID" || status === "COMPLETED",
+      /** The meal app (Meals in the menu) can be opened from a booking that includes a meal. */
+      meals: can(me, "meals.open"),
     },
   };
 }
