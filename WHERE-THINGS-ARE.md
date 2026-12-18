@@ -42,6 +42,19 @@ Commands reach the server through AWS Systems Manager from the Mac (profile `aut
 
 Modules on, on AWS today: Venues, CRM, Job openings, Meals, Payment Desk, Approvals, HR. Everything else is off there, but still in the code.
 
+## What ACDRI needs, in order
+
+Confirmed by ACDRI, 19 December 2026.
+
+1. **Core operations:** CRM, quotations, projects, lab work and test reports.
+2. **Accounts (invoicing):** the ERP itself makes sales orders, GST invoices, e-invoices (IRN), and credit and debit notes. This is an ERP module still to build. ACDRI's books stay in Tally, entered there separately, so there is **no Tally Sync**.
+3. **Purchase and Inventory.**
+4. **Admin, Skill Development (Training Programmes) and Incubation.** All three are needed.
+
+Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, Recruitment, Audio Translation.
+
+Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`) for now.
+
 ## Rolling back
 
 - **ERP on AWS:** `sudo /opt/erpone/install-version.sh <the commit printed as "Was:">`. Database changes stay; they only added things, so the older version still works.
