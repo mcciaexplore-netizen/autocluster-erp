@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { eventPosters, events, settings } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
+import { moduleOn } from "@/lib/module-switches";
 import { timingOf, toPublicEvent, type EventTiming, type PublicEvent } from "@/lib/events/rules";
 import { todayInIndia } from "@/lib/tickets";
 
@@ -106,6 +107,7 @@ const shown = eq(events.showOnWebsite, true);
 export async function publicEvents(opts: { which?: EventWhen; category?: string | null; limit?: number } = {}): Promise<{ today: string; events: PublicEvent[] }> {
   await connection();
   const today = todayInIndia();
+  if (!(await moduleOn("events"))) return { today, events: [] }; // Settings > Modules: Events switched off
   const which = opts.which ?? "upcoming";
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 100), 1), 500);
   const rows = await db
@@ -127,6 +129,7 @@ export async function publicOrgName(): Promise<string> {
 /** The uploaded poster of an event that is switched on for the website (null when there is none). */
 export async function publicEventPoster(slug: string): Promise<{ contentType: string; data: string } | null> {
   await connection();
+  if (!(await moduleOn("events"))) return null; // Settings > Modules: Events switched off
   if (!/^[a-z0-9-]{1,120}$/.test(slug)) return null;
   const [row] = await db
     .select({ contentType: eventPosters.contentType, data: eventPosters.data })
@@ -156,6 +159,7 @@ export async function publicSiteInfo(): Promise<{ orgName: string; orgAddress: s
 /** One event by its website address, if it is switched on for the website. */
 export async function publicEventBySlug(slug: string): Promise<PublicEvent | null> {
   await connection();
+  if (!(await moduleOn("events"))) return null; // Settings > Modules: Events switched off
   if (!/^[a-z0-9-]{1,120}$/.test(slug)) return null;
   const [row] = await db.select().from(events).where(and(shown, eq(events.slug, slug)));
   return row ? toPublicEvent(row, todayInIndia()) : null;

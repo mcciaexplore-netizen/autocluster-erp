@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { eventPages, events, settings } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
+import { moduleOn } from "@/lib/module-switches";
 import { hasPageContent, sanitizeEventHtml } from "@/lib/events/page-html";
 import { toPublicEvent, type PublicEvent } from "@/lib/events/rules";
 import { todayInIndia } from "@/lib/tickets";
@@ -53,6 +54,7 @@ export interface PublicEventPage {
 /** An event switched on for the website, with its page. Null when there is no such event or it is hidden. */
 export async function publicEventPage(slug: string): Promise<PublicEventPage | null> {
   await connection();
+  if (!(await moduleOn("events"))) return null; // Settings > Modules: Events switched off
   if (!/^[a-z0-9-]{1,120}$/.test(slug)) return null;
   const [row] = await db
     .select({ e: events, p: eventPages, org: settings.orgName })

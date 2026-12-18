@@ -282,6 +282,46 @@ CREATE TABLE "email_log" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "event_pages" (
+	"event_id" uuid PRIMARY KEY NOT NULL,
+	"mode" text DEFAULT 'visual' NOT NULL,
+	"html" text DEFAULT '' NOT NULL,
+	"updated_by_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "event_posters" (
+	"event_id" uuid PRIMARY KEY NOT NULL,
+	"content_type" text NOT NULL,
+	"data" text NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"slug" text NOT NULL,
+	"title" text NOT NULL,
+	"category" text,
+	"summary" text,
+	"description" text,
+	"start_date" date NOT NULL,
+	"end_date" date NOT NULL,
+	"start_time" text,
+	"end_time" text,
+	"venue" text,
+	"address" text,
+	"poster_url" text,
+	"price" integer,
+	"registration_url" text,
+	"show_on_website" boolean DEFAULT true NOT NULL,
+	"status" text DEFAULT 'SCHEDULED' NOT NULL,
+	"created_by_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "events_slug_unique" UNIQUE("slug")
+);
+
 CREATE TABLE "files" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"kind" "file_kind" NOT NULL,
@@ -2047,6 +2087,10 @@ ALTER TABLE "customer_services" ADD CONSTRAINT "customer_services_customer_id_cu
 ALTER TABLE "customer_services" ADD CONSTRAINT "customer_services_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "email_log" ADD CONSTRAINT "email_log_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "email_log" ADD CONSTRAINT "email_log_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "event_pages" ADD CONSTRAINT "event_pages_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "event_pages" ADD CONSTRAINT "event_pages_updated_by_id_app_users_id_fk" FOREIGN KEY ("updated_by_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "event_posters" ADD CONSTRAINT "event_posters_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "events" ADD CONSTRAINT "events_created_by_id_app_users_id_fk" FOREIGN KEY ("created_by_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "follow_ups" ADD CONSTRAINT "follow_ups_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_batches" ADD CONSTRAINT "inv_batches_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_count_lines" ADD CONSTRAINT "inv_count_lines_count_id_inv_counts_id_fk" FOREIGN KEY ("count_id") REFERENCES "public"."inv_counts"("id") ON DELETE cascade ON UPDATE no action;
@@ -2265,6 +2309,8 @@ CREATE UNIQUE INDEX "email_log_dedupe_idx" ON "email_log" USING btree ("dedupe_k
 CREATE INDEX "email_log_lead_idx" ON "email_log" USING btree ("lead_id");
 CREATE INDEX "email_log_booking_idx" ON "email_log" USING btree ("booking_id");
 CREATE INDEX "email_log_created_idx" ON "email_log" USING btree ("created_at");
+CREATE INDEX "events_start_idx" ON "events" USING btree ("start_date");
+CREATE INDEX "events_web_idx" ON "events" USING btree ("show_on_website","end_date");
 CREATE INDEX "follow_ups_invoice_idx" ON "follow_ups" USING btree ("invoice_id");
 CREATE UNIQUE INDEX "inv_batches_item_batch_idx" ON "inv_batches" USING btree ("item_id","batch_no");
 CREATE INDEX "inv_batches_expiry_idx" ON "inv_batches" USING btree ("expiry_date");

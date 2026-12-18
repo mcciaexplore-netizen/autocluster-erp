@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Proves db/manual/ORDER.txt is complete, on THIS Mac's Postgres only (never a remote database):
 #   1. a database built the way main is today (main's db/schema.ts, pushed by drizzle-kit),
-#   2. the db/manual files applied in ORDER.txt's order,
+#   2. the db/manual files that main doesn't have yet, applied in ORDER.txt's order (twice each),
 #   3. compared with a database built from this branch's schemas.
 # Run from the ERP folder:  zsh scripts/db-manual-proof.sh
 set -euo pipefail
@@ -22,11 +22,17 @@ git worktree add -q --detach "$WORK/main" origin/main
 ln -s "$ROOT/node_modules" "$WORK/main/node_modules"
 printf 'DATABASE_URL=%s\n' "$BASE/$FROM" > "$WORK/main/.env.local"
 (cd "$WORK/main" && DATABASE_URL="$BASE/$FROM" DATABASE_URL_UNPOOLED="$BASE/$FROM" npx drizzle-kit push --force >/dev/null)
+psql "$BASE/$FROM" -q -v ON_ERROR_STOP=1 -f "$WORK/main/lib/hrstudio/database/schema.sql" >/dev/null 2>&1
 
-echo "2/5  db/manual files, in order"
+echo "2/5  db/manual files main doesn't have yet, in order (each run twice: the second run must change nothing)"
+# main's schema already holds every file main's own ORDER.txt lists; only this branch's new files are applied.
+git show origin/main:db/manual/ORDER.txt | grep -vE '^(#|$)' | sort > "$WORK/in-main.txt"
 grep -vE '^(#|$)' db/manual/ORDER.txt | while read -r f; do
-  psql "$BASE/$FROM" -q -v ON_ERROR_STOP=1 -f "db/manual/$f" >/dev/null 2>"$WORK/err" || { echo "FAILED: $f"; cat "$WORK/err"; exit 1; }
-  echo "     ok  $f"
+  if grep -qxF "$f" "$WORK/in-main.txt"; then echo "     (in main)  $f"; continue; fi
+  for run in 1 2; do
+    psql "$BASE/$FROM" -q -v ON_ERROR_STOP=1 -f "db/manual/$f" >/dev/null 2>"$WORK/err" || { echo "FAILED (run $run): $f"; cat "$WORK/err"; exit 1; }
+  done
+  echo "     ok  $f (twice)"
 done
 listed=$(grep -vE '^(#|$)' db/manual/ORDER.txt | sort)
 present=$(ls db/manual/*.sql | xargs -n1 basename | sort)

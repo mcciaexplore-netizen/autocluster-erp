@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Check, ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EventCard } from "@/components/events/event-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { parseEventWhen, publicEvents, publicOrgName } from "@/lib/events-data";
+import { moduleOn } from "@/lib/module-switches";
 import { monthKey, monthName, type PublicEvent } from "@/lib/events/rules";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +47,7 @@ function link(f: Filters, change: Partial<Filters>) {
 
 async function Events({ searchParams }: { searchParams: PageProps<"/website/events">["searchParams"] }) {
   const sp = await searchParams;
+  if (!(await moduleOn("events"))) notFound(); // Settings > Modules: Events switched off
   const f: Filters = {
     when: parseEventWhen(first(sp.when)) === "past" ? "past" : "upcoming",
     month: /^\d{4}-\d{2}$/.test(first(sp.month)) ? first(sp.month) : "",

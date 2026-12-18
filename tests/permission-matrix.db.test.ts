@@ -214,9 +214,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "cron/every-15-minutes:GET": "Vercel Cron only, by secret (tested in website-enquiries.db.test.ts)",
   "cron/approvals-cleanup-uploads:GET": "Vercel Cron only, by secret (isVercelCron)",
   "public/events/[slug]/poster:GET": "open to everyone on purpose: only the uploaded poster of an event switched on for the website is returned (tests/events.db.test.ts)",
-  "public/events-widget:GET": "open to everyone on purpose: it is only the script that draws the public events feed on another website; it holds nothing private",
-  "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",
-  "files/upload:POST": "same permission table as registerUpload (UPLOAD_PERMS), checked above; needs file storage",
+  "public/events-widget:GET": "open to everyone on purpose: it is only the script that draws the public events feed on another website; it holds nothing private (404 while Events is switched off)",
 };
 
 /**

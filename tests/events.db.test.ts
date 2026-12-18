@@ -95,6 +95,32 @@ describe.skipIf(skip)("events", () => {
     expect((await feed()).body.events.map((e) => e.title)).not.toContain("Board review");
   });
 
+  it("with Events switched off (Settings > Modules) the feed, an event, its page, its poster and the widget all answer 404", async () => {
+    current = as("Manager");
+    const { saveEventAction } = await import("@/lib/actions/events");
+    expect((await saveEventAction(null, form({ title: "Switched-off check" }))).ok).toBe(true);
+    const [row] = await db.select().from(s.events).where(eq(s.events.title, "Switched-off check"));
+    const params = { params: Promise.resolve({ slug: row.slug }) } as never;
+    const one = await import("@/app/api/public/events/[slug]/route");
+    const page = await import("@/app/api/public/events/[slug]/page/route");
+    const poster = await import("@/app/api/public/events/[slug]/poster/route");
+    const widget = await import("@/app/api/public/events-widget/route");
+    const list = await import("@/app/api/public/events/route");
+    expect((await one.GET(new Request("http://localhost/x"), params)).status).toBe(200);
+    expect((await widget.GET()).status).toBe(200);
+    await db.update(s.settings).set({ disabledModules: ["events"] }).where(eq(s.settings.id, 1));
+    try {
+      expect((await list.GET(new Request("http://localhost/api/public/events?when=all"))).status).toBe(404);
+      expect((await one.GET(new Request("http://localhost/x"), params)).status).toBe(404);
+      expect((await page.GET(new Request("http://localhost/x"), params)).status).toBe(404);
+      expect((await poster.GET(new Request("http://localhost/x"), params)).status).toBe(404);
+      expect((await widget.GET()).status).toBe(404);
+    } finally {
+      await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+    }
+    expect((await one.GET(new Request("http://localhost/x"), params)).status).toBe(200);
+  });
+
   it("upcoming, going on today and past are told apart; a cancelled event stays, marked cancelled", async () => {
     await createEvent(db, form({ title: "Last month's open house", startDate: addDays(today(), -30) }), userId);
     await createEvent(db, form({ title: "Three-day fair", startDate: addDays(today(), -1), endDate: addDays(today(), 1) }), userId);

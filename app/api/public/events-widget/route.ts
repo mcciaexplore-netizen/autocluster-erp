@@ -3,9 +3,12 @@
  * lib/events/widget-source.ts for how to add it). No sign-in; the script itself holds nothing private.
  */
 import { WIDGET_JS } from "@/lib/events/widget-source";
-import { FEED_CORS } from "@/lib/events/feed";
+import { FEED_CORS, feedErrorHeaders } from "@/lib/events/feed";
+import { moduleOn } from "@/lib/module-switches";
 
-export function GET() {
+export async function GET() {
+  // Settings > Modules: with Events switched off the script answers as if it didn't exist.
+  if (!(await moduleOn("events"))) return new Response("This isn't available.", { status: 404, headers: feedErrorHeaders });
   return new Response(WIDGET_JS, {
     headers: {
       ...FEED_CORS,

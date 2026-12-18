@@ -7,10 +7,13 @@
  * Answers are cached for a minute at the edge (lib/events/feed.ts), so a newly registered event shows within about a minute.
  */
 import { publicEvents, parseEventWhen } from "@/lib/events-data";
+import { moduleOn } from "@/lib/module-switches";
 import { feedErrorHeaders, feedHeaders, FEED_CORS, parseLimit, withFullPosterUrl } from "@/lib/events/feed";
 
 export async function GET(request: Request) {
   const sp = new URL(request.url).searchParams;
+  // Settings > Modules: with Events switched off the feed answers as if it didn't exist.
+  if (!(await moduleOn("events"))) return Response.json({ error: "This isn't available." }, { status: 404, headers: feedErrorHeaders });
   try {
     const { today, events } = await publicEvents({
       which: parseEventWhen(sp.get("when")),
