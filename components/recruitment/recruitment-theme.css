@@ -1,0 +1,344 @@
+/*
+ * Recruitment theme for ERP1. PLAIN CSS only (no Tailwind directives, no @theme, no @apply): the App Hub's design tokens and the hub-only classes the
+ * Recruitment screens use (.btn*, .input, .glass, .alert*, .table-wrap, .icon-tile ...), written out by hand and scoped to .rec-root, so ERP1's own
+ * look is untouched everywhere else. Same method as the Attendance and Approval System ports (components/attendance/attendance-theme.css, which this
+ * file was made from; the hub's teal #2a6b7c is kept here, where Attendance switched to green). The Recruitment layouts wrap everything in
+ * <div className="rec-root"> and import this file. Dark mode is not ported (ERP1 has none).
+ *
+ * Order of this file (it mirrors how the hub's globals.css was layered, so a Tailwind utility still beats a component class, exactly as there):
+ *   1. the hub's tokens as variables on .rec-root (the hub's `:root` block and the values of its `@theme inline`)
+ *   2. @layer base        what the hub's base layer gave the page (heading colour, outlines, the page fade)
+ *   3. @layer components  the hub's component classes: .btn*, .input, .badge*, .alert*, .table-wrap, .glass, .skeleton, .icon-tile ...
+ *   4. unlayered          the hub's unlayered rules (headings, motion, phone and touch rules), which beat utilities as they do in the hub
+ *   5. @layer utilities   the few utilities that exist only in the hub's theme (text-ink, text-subtle, bg-alt, border-line, bg-green-tint ...) or
+ *                         collide with ERP1's shadcn names (text-muted, text-primary, rounded-md/lg ...), each with the variants the screens use.
+ */
+/* The layer order Tailwind itself emits for ERP (so it is the same whichever stylesheet is read first). */
+@layer properties, theme, base, components, utilities;
+
+/* ------------------------------------------------------------------ 1. tokens */
+.rec-root {
+  --c-primary: #2a6b7c;
+  --c-primary-2: #348095;
+  --c-border-hover: rgba(42, 107, 124, 0.3);
+  --c-blue-tint: rgba(42, 107, 124, 0.08);
+  --c-blue-tint-border: rgba(42, 107, 124, 0.16);
+  --grad-primary: linear-gradient(135deg, #2a6b7c 0%, #348095 100%);
+  --c-green: #10b981;
+  --c-green-text: #059669;
+  --c-red: #ef4444;
+  --c-purple: #8b5cf6;
+  --c-text: #0f172a;
+  --c-muted: #475569;
+  --c-subtle: #64748b;
+  --c-alt: #f8fafc;
+  --c-row-hover: #f0f5f6;
+  --c-row-open: #f4f8f8;
+  --c-amber-tint: #fef3c7;
+  --c-amber-text: #b45309;
+  --c-on-solid: #ffffff;
+  --c-green-solid: #047857;
+  --c-green-solid-hover: #065f46;
+  --c-red-solid: #dc2626;
+  --c-red-solid-hover: #b91c1c;
+  --c-dark: #060913;
+  --c-white: #ffffff;
+  --c-card: rgba(255, 255, 255, 0.7);
+  --c-card-hover: rgba(255, 255, 255, 0.95);
+  --c-border: rgba(226, 232, 240, 0.85);
+  --c-nav-active: #dbebf0;
+  --c-green-tint: rgba(16, 185, 129, 0.07);
+  --c-green-tint-border: rgba(16, 185, 129, 0.14);
+  --c-red-tint: rgba(239, 68, 68, 0.07);
+  --c-red-tint-border: rgba(239, 68, 68, 0.16);
+  --c-purple-tint: rgba(139, 92, 246, 0.07);
+  --c-purple-tint-border: rgba(139, 92, 246, 0.16);
+  --c-overlay: rgba(15, 23, 42, 0.4);
+  --c-canvas: #ffffff;
+  --grad-page: #ffffff;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* the hub's own values for the four names ERP's shadcn theme also defines (background, foreground, border, ring) */
+  --rec-hub-background: oklch(1 0 0);
+  --rec-hub-foreground: oklch(0.145 0 0);
+  --rec-hub-border: oklch(0.922 0 0);
+  --rec-hub-ring: oklch(0.708 0 0);
+
+  /* the hub's radii (ERP's differ: sm/md/lg are rewritten below; xl and up use the same formulas, so only --radius itself is set) */
+  --radius: 0.625rem;
+  --radius-sm: 6px;
+  --radius-btn: 10px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 99px;
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --shadow-card: 0 6px 24px rgba(15, 23, 42, 0.08);
+  --shadow-card-hover: 0 14px 34px rgba(15, 23, 42, 0.13);
+  --shadow-btn: 0 4px 14px rgba(42, 107, 124, 0.22);
+  --shadow-btn-hover: 0 8px 22px rgba(42, 107, 124, 0.3);
+  --shadow-ring: 0 0 0 3px rgba(42, 107, 124, 0.14);
+
+  --animate-rise: rec-hub-rise 0.6s var(--ease) both;
+  --animate-shimmer: rec-hub-shimmer 1.4s linear infinite;
+  --animate-pop: rec-hub-pop 0.25s var(--ease) both;
+
+  /* what the hub's <body> gave the page (a white page, as in the hub) */
+  background: var(--grad-page);
+  border-radius: 16px;
+  color: var(--c-text);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes rec-hub-rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes rec-hub-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes rec-hub-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+/* ------------------------------------------------------------------ 2. base */
+@layer base {
+  /* ERP's base layer paints headings navy; the hub's headings take the page's text colour. */
+  .rec-root h1, .rec-root h2, .rec-root h3, .rec-root h4 { color: inherit; }
+  /* The hub's `* { border-border outline-ring/50 }`: its own greys, not ERP's blue ring, and the browser's own focus outline (ERP draws a 3px blue one). */
+  .rec-root *, .rec-root ::before, .rec-root ::after { border-color: var(--rec-hub-border); outline-color: color-mix(in oklab, var(--rec-hub-ring) 50%, transparent); }
+  .rec-root :focus-visible { outline: auto 1px color-mix(in oklab, var(--rec-hub-ring) 50%, transparent); outline-offset: 0; }
+  /* Every page fades in when it opens: the layout marks where its pages go (.page-slot). Opacity only. */
+  .rec-root .page-slot > * { animation: rec-hub-page-fade 0.2s ease backwards; }
+}
+@keyframes rec-hub-page-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ------------------------------------------------------------------ 3. components (the hub's @layer components) */
+@layer components {
+  .rec-root .glass {
+    background: var(--c-white);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    transition: all 0.3s var(--ease);
+  }
+  .rec-root .glass-hover:hover {
+    transform: translateY(-4px);
+    border-color: var(--c-border-hover);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  /* An application card's coloured corner and its icon: six pastel palettes, picked from the application so it always keeps its own. */
+  .rec-root .tile-0 { --tile-a: #a98be8; --tile-b: #dccdf7; --tile-ink: #8b5cf6; }
+  .rec-root .tile-1 { --tile-a: #7fd3ac; --tile-b: #d2f4e2; --tile-ink: #2f9c72; }
+  .rec-root .tile-2 { --tile-a: #67aee0; --tile-b: #bfe0f6; --tile-ink: #348ccf; }
+  .rec-root .tile-3 { --tile-a: #e4806a; --tile-b: #f3bdb0; --tile-ink: #d4533a; }
+  .rec-root .tile-4 { --tile-a: #98a3ee; --tile-b: #d0d6f9; --tile-ink: #5f6bdc; }
+  .rec-root .tile-5 { --tile-a: #e4b562; --tile-b: #f6deb0; --tile-ink: #c9922a; }
+  .rec-root .label-xs {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--c-subtle);
+  }
+  .rec-root .big-number {
+    font-family: inherit; font-weight: 800;
+    font-size: clamp(2.2rem, 4vw, 2.8rem); color: var(--c-primary); line-height: 1.1;
+  }
+  .rec-root .big-number-green { color: var(--c-green-text); }
+
+  .rec-root .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    padding: 0.75rem 1.5rem; font-size: 0.85rem; font-weight: 600;
+    border-radius: var(--radius-btn); cursor: pointer;
+    /* The press (and the lift) is quick, 100ms; colours and shadows ease in as before. */
+    transition: all 0.3s var(--ease), transform 0.1s ease-out; border: 1px solid transparent;
+  }
+  .rec-root .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important; }
+  .rec-root .btn-sm { padding: 0.45rem 0.9rem; font-size: 0.78rem; }
+  /* Buttons look raised: a top-to-bottom gradient, a light edge on top and a soft shadow under them; they lift on hover and press in on click. */
+  .rec-root .btn-primary {
+    background: linear-gradient(180deg, #3a8ba0 0%, #2a6b7c 55%, #235c6b 100%); color: #ffffff;
+    border-color: #215867; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(42, 107, 124, 0.3);
+  }
+  .rec-root .btn-primary:hover:not(:disabled) { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(42, 107, 124, 0.38); }
+  .rec-root .btn-ghost {
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); border-color: var(--c-border);
+    color: var(--c-muted); box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+  .rec-root .btn-ghost:hover:not(:disabled) { border-color: var(--c-primary); color: var(--c-primary); transform: translateY(-2px); box-shadow: inset 0 1px 0 #fff, 0 6px 14px rgba(15, 23, 42, 0.12); }
+  .rec-root .btn-danger {
+    background: linear-gradient(180deg, #fff5f5 0%, #fde2e2 100%); border-color: var(--c-red-tint-border); color: var(--c-red);
+    box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(239, 68, 68, 0.12);
+  }
+  .rec-root .btn-danger:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--c-red); box-shadow: inset 0 1px 0 #fff, 0 6px 14px rgba(239, 68, 68, 0.2); }
+  .rec-root .btn:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+
+  .rec-root .input {
+    width: 100%; background: var(--c-white); border: 1px solid var(--c-border);
+    border-radius: var(--radius-md); padding: 0.65rem 0.9rem; font-size: 0.9rem;
+    color: var(--c-text); transition: all 0.2s var(--ease); outline: none;
+  }
+  .rec-root .input:focus { border-color: var(--c-primary); box-shadow: var(--shadow-ring); }
+
+  .rec-root .badge {
+    display: inline-flex; align-items: center; gap: 0.3rem; border-radius: var(--radius-pill);
+    padding: 0.2rem 0.65rem; font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; border: 1px solid var(--c-blue-tint-border);
+    background: var(--c-blue-tint); color: var(--c-primary);
+  }
+  .rec-root .badge-green { background: var(--c-green-tint); border-color: var(--c-green-tint-border); color: var(--c-green-text); }
+  .rec-root .badge-red { background: var(--c-red-tint); border-color: var(--c-red-tint-border); color: var(--c-red); }
+  .rec-root .badge-purple { background: var(--c-purple-tint); border-color: var(--c-purple-tint-border); color: var(--c-purple); }
+  .rec-root .badge-neutral { background: var(--c-alt); border-color: var(--c-border); color: var(--c-subtle); }
+
+  .rec-root .chip {
+    background: var(--c-white); border: 1px solid var(--c-border); border-radius: var(--radius-sm);
+    padding: 0.25rem 0.6rem; font-size: 0.72rem; transition: all 0.2s var(--ease);
+  }
+  .rec-root .chip:hover { background: var(--c-blue-tint); border-color: var(--c-blue-tint-border); }
+
+  .rec-root .table-wrap {
+    background: var(--c-card); border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg); overflow-x: auto;
+  }
+  .rec-root .table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .rec-root .table-wrap th {
+    background: var(--c-alt); color: var(--c-subtle); text-align: left; padding: 0.7rem 1rem;
+    font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap;
+  }
+  .rec-root .table-wrap td { padding: 0.7rem 1rem; border-top: 1px solid var(--c-border); }
+  .rec-root .table-wrap tbody tr:hover { background: rgba(42, 107, 124, 0.04); }
+
+  .rec-root .icon-tile {
+    width: 44px; height: 44px; border-radius: var(--radius-btn); display: grid; place-items: center;
+    background: var(--c-blue-tint); border: 1px solid var(--c-blue-tint-border); color: var(--c-primary);
+    transition: transform 0.3s var(--ease); flex: none;
+  }
+  .rec-root .group:hover .icon-tile { transform: scale(1.1) rotate(5deg); }
+
+  .rec-root .alert {
+    display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.9rem 1.1rem;
+    border-radius: var(--radius-md); font-size: 0.88rem;
+    background: var(--c-blue-tint); border: 1px solid var(--c-blue-tint-border); color: var(--c-primary);
+  }
+  .rec-root .alert-green { background: var(--c-green-tint); border-color: var(--c-green-tint-border); color: var(--c-green-text); }
+  .rec-root .alert-red { background: var(--c-red-tint); border-color: var(--c-red-tint-border); color: var(--c-red); }
+
+  .rec-root .skeleton {
+    border-radius: var(--radius-md);
+    background: linear-gradient(90deg, var(--c-alt) 25%, var(--c-border) 37%, var(--c-alt) 63%);
+    background-size: 400% 100%; animation: var(--animate-shimmer);
+  }
+}
+
+/* ------------------------------------------------------------------ 4. unlayered (these beat utilities, as in the hub) */
+/* Headings: the hub's unlayered h1-h4 rule (it uses the page font, so the family is inherited). */
+.rec-root h1, .rec-root h2, .rec-root h3, .rec-root h4 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.rec-root h1 { letter-spacing: -0.03em; font-weight: 800; }
+
+/* Switched off for people who asked for less motion (the hub's rule, scoped). */
+@media (prefers-reduced-motion: reduce) {
+  .rec-root *, .rec-root *::before, .rec-root *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Motion (CSS only). "backwards", not "forwards": a transform left on the page after the animation would make it the box that fixed dialogs are placed in. */
+@keyframes rec-hub-page-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rec-root .page-enter { animation: rec-hub-page-enter 0.25s ease-out backwards; }
+
+.rec-root .card-lift { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.rec-root .card-lift:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1); }
+
+.rec-root .btn-press { transition: transform 0.1s ease; }
+.rec-root .btn-press:active { transform: scale(0.97); }
+
+/* Toasts rise in from the bottom right and sink away when dismissed. */
+@keyframes rec-hub-toast-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes rec-hub-toast-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(20px); }
+}
+.rec-root .toast-in { animation: rec-hub-toast-in 0.25s ease-out both; }
+.rec-root .toast-out { animation: rec-hub-toast-out 0.2s ease-in both; }
+
+/* Dialogs: the backdrop fades, the box rises a little and fades in; the reverse when closed by the person. */
+@keyframes rec-hub-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rec-hub-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes rec-hub-dialog-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes rec-hub-dialog-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(8px); }
+}
+.rec-root .backdrop-in { animation: rec-hub-fade-in 0.2s ease-out both; }
+.rec-root .backdrop-out { animation: rec-hub-fade-out 0.2s ease-in both; }
+.rec-root .dialog-in { animation: rec-hub-dialog-in 0.2s ease-out both; }
+.rec-root .dialog-out { animation: rec-hub-dialog-out 0.2s ease-in both; }
+
+/* Phones and touch screens: iPhones zoom into any text box under 16px, so on small screens every box uses 16px; on touch screens a button is at least 44px tall. */
+@media (max-width: 640px) {
+  .rec-root .input, .rec-root input, .rec-root select, .rec-root textarea { font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .rec-root .btn, .rec-root .btn-sm { min-height: 44px; }
+}
+
+/* ------------------------------------------------------------------ 5. utilities that exist only in the hub's theme, or collide with ERP1's names */
+@layer utilities {
+  .rec-root .\!bg-red-tint { background-color: var(--c-red-tint) !important; }
+  .rec-root .\!border-red-tint-line { border-color: var(--c-red-tint-border) !important; }
+  .rec-root .\!text-brand-red { color: var(--c-red) !important; }
+  .rec-root .bg-overlay { background-color: var(--c-overlay); }
+  .rec-root .bg-alt { background-color: var(--c-alt); }
+  .rec-root .border-line { border-color: var(--c-border); }
+  .rec-root .divide-line > :not(:last-child) { border-color: var(--c-border); }
+  .rec-root .text-ink { color: var(--c-text); }
+  .rec-root .text-ink\/80 { color: color-mix(in oklab, var(--c-text) 80%, transparent); }
+  .rec-root .text-muted { color: var(--c-muted); }
+  .rec-root .text-subtle { color: var(--c-subtle); }
+  .rec-root .text-brand-red { color: var(--c-red); }
+  .rec-root .text-primary { color: var(--c-primary); }
+  .rec-root .hover\:text-primary:hover { color: var(--c-primary); }
+  .rec-root .rounded-sm { border-radius: 6px; }
+  .rec-root .rounded-md { border-radius: 10px; }
+  .rec-root .rounded-lg { border-radius: 14px; }
+  .rec-root .rounded-xl { border-radius: calc(var(--radius) * 1.4); }
+  .rec-root .rounded-2xl { border-radius: calc(var(--radius) * 1.8); }
+  .rec-root .rounded-b-2xl { border-bottom-right-radius: calc(var(--radius) * 1.8); border-bottom-left-radius: calc(var(--radius) * 1.8); }
+  .rec-root .rounded-pill { border-radius: 99px; }
+  .rec-root .bg-primary { background-color: var(--c-primary); }
+  .rec-root .border-primary { border-color: var(--c-primary); }
+  .rec-root .outline-primary { outline-color: var(--c-primary); }
+  .rec-root .bg-blue-tint { background-color: var(--c-blue-tint); }
+  .rec-root .border-blue-tint-line { border-color: var(--c-blue-tint-border); }
+  .rec-root .bg-green-tint { background-color: var(--c-green-tint); }
+  .rec-root .border-green-tint-line { border-color: var(--c-green-tint-border); }
+  .rec-root .bg-red-tint { background-color: var(--c-red-tint); }
+  .rec-root .border-red-tint-line { border-color: var(--c-red-tint-border); }
+  .rec-root .bg-purple-tint { background-color: var(--c-purple-tint); }
+  .rec-root .border-purple-tint-line { border-color: var(--c-purple-tint-border); }
+  .rec-root .bg-brand-green { background-color: var(--c-green); }
+  .rec-root .bg-brand-purple { background-color: var(--c-purple); }
+  .rec-root .border-brand-green { border-color: var(--c-green); }
+  .rec-root .border-brand-red { border-color: var(--c-red); }
+  .rec-root .text-brand-green { color: var(--c-green); }
+  .rec-root .text-brand-green-text { color: var(--c-green-text); }
+  .rec-root .text-brand-purple { color: var(--c-purple); }
+  .rec-root .marker\:text-brand-green *::marker, .rec-root .marker\:text-brand-green::marker { color: var(--c-green); }
+  .rec-root .marker\:text-brand-red *::marker, .rec-root .marker\:text-brand-red::marker { color: var(--c-red); }
+  .rec-root .hover\:bg-alt:hover { background-color: var(--c-alt); }
+  .rec-root .hover\:text-ink:hover { color: var(--c-text); }
+  .rec-root .hover\:border-line-hover:hover { border-color: var(--c-border-hover); }
+  .rec-root .shadow-card { --tw-shadow: var(--shadow-card); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .rec-root .shadow-card-hover { --tw-shadow: var(--shadow-card-hover); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000); }
+  .rec-root .animate-shimmer { animation: var(--animate-shimmer); }
+}

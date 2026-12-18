@@ -147,7 +147,9 @@ async function employeeRow(
     : null;
   const manager = row.managerEmail
     ? employees.find(
-        (emp) => emp.email.toLowerCase() === row.managerEmail.toLowerCase(),
+        (emp) =>
+          !!emp.email &&
+          emp.email.toLowerCase() === row.managerEmail.trim().toLowerCase(),
       )
     : null;
   if (row.branchCode && !branch)
@@ -220,10 +222,11 @@ export async function previewImport(store: Store, actor: Actor, body: any) {
       400,
       "Column headers must be unique and match the downloadable template.",
     );
+  // An employee's email is optional: empty emails never count as duplicates of each other.
   const seen = new Set(
-    (await store.list(actor.orgId, "employees")).map((emp) =>
-      emp.email.toLowerCase(),
-    ),
+    (await store.list(actor.orgId, "employees"))
+      .filter((emp) => emp.email)
+      .map((emp) => emp.email.toLowerCase()),
   );
   const checked = await mapAsync(
     rows.slice(1).filter((row) => row.some((value) => value.trim())),
@@ -235,9 +238,9 @@ export async function previewImport(store: Store, actor: Actor, body: any) {
         if (row.slice(headers.length).some((value) => value.trim()))
           throw new Error("This row has values beyond the column headers.");
         const employee = await employeeRow(store, actor, input);
-        if (seen.has(employee.email))
+        if (employee.email && seen.has(employee.email))
           throw new Error("Duplicate email in the company or this import.");
-        seen.add(employee.email);
+        if (employee.email) seen.add(employee.email);
         return { row: index + 2, input, employee, error: "" };
       } catch (error: any) {
         return { row: index + 2, input, error: error.message };
@@ -289,16 +292,18 @@ export async function commitImport(
         "Resolve every row error and upload the corrected file.",
       );
     const existing = new Set(
-      (await store.list(actor.orgId, "employees")).map((emp) => emp.email),
+      (await store.list(actor.orgId, "employees"))
+        .filter((emp) => emp.email)
+        .map((emp) => emp.email),
     );
     for (const row of preview.rows) {
       const employee = await employeeRow(store, actor, row.input);
-      if (existing.has(employee.email))
+      if (employee.email && existing.has(employee.email))
         throw new HttpError(
           409,
           "An email was added after preview. Preview again. No rows were imported.",
         );
-      existing.add(employee.email);
+      if (employee.email) existing.add(employee.email);
       await store.save(actor, "employees", employee);
     }
     await store.save(

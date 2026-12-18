@@ -33,7 +33,11 @@
     "db:manual-proof": "zsh scripts/db-manual-proof.sh",
     "onboarding:template": "tsx scripts/onboarding/make-template.ts",
     "onboarding:import": "tsx --conditions=react-server scripts/onboarding/import.ts",
-    "meals:import-employees": "tsx --conditions=react-server scripts/meals/import-employees.ts"
+    "meals:import-employees": "tsx --conditions=react-server scripts/meals/import-employees.ts",
+    "hrstudio:demo-link": "tsx --conditions=react-server scripts/hrstudio/link-demo.mts",
+    "hr-link:sync": "tsx --conditions=react-server scripts/hr-link-sync.ts",
+    "test:hrstudio-acdri": "tsx --conditions=react-server --test tests/hrstudio-acdri/*.test.ts",
+    "hrstudio:import-whos-who": "tsx --conditions=react-server scripts/hrstudio/import-whos-who.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
@@ -43,6 +47,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@google/genai": "^2.32.0",
+    "@googleapis/calendar": "^20.2.0",
     "@hookform/resolvers": "^7.0.7",
     "@react-pdf/renderer": "^4.9.0",
     "@vercel/blob": "^2.9.0",
@@ -56,9 +61,12 @@
     "exceljs": "^4.4.0",
     "express": "^4.22.3",
     "ffmpeg-static": "5.3.0",
+    "google-auth-library": "^11.3.4",
     "html2canvas": "^1.4.1",
+    "jose": "^6.3.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.75.0",
+    "mammoth": "^1.13.0",
     "mediabunny": "1.62.1",
     "motion": "^12.43.0",
     "next": "16.4.6",

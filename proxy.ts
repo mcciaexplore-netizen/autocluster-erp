@@ -18,7 +18,20 @@ import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
  * - /api/hr/integrations/events: HR Studio's endpoint for attendance and signature devices. It has no ERP cookie; it is
  *   protected by HR Studio's own scoped, revocable keys.
  */
-const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events"];
+// /website: the public Events page(s) the main website can show; only events switched on for the website are shown (the demo password still applies on the demo site).
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events", "/website"];
+
+/**
+ * Recruitment's public pages: a candidate has no ERP account. /apply/<token> (the application form, with its upload ticket at
+ * /api/recruitment/upload) and /offer/<token> (a candidate's offer, with its letter at /api/recruitment/offer/<token>/letter), and the
+ * interview's calendar file /api/recruitment/interview/<token>/ics. Each one checks its own token on the server and gives nothing without
+ * a valid one. They are let through before the demo gate too, since an applicant cannot know the demo password. The same goes for the
+ * public openings: the Careers page /website/careers and its feed /api/public/jobs (only open jobs with a working application form,
+ * nothing about applications). (The staff routes
+ * /api/recruitment/offers/<id>/letter, /resume, /candidates and /notifications are not here: they need an ERP sign-in.)
+ */
+const PUBLIC_RECRUITMENT = ["/apply/", "/offer/", "/api/recruitment/offer/", "/api/recruitment/interview/", "/api/recruitment/upload", "/website/careers", "/api/public/jobs"];
+const isPublicRecruitment = (pathname: string) => PUBLIC_RECRUITMENT.some((p) => (p.endsWith("/") ? pathname.startsWith(p) : pathname === p));
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -30,6 +43,9 @@ export function proxy(request: NextRequest) {
   if (pathname === "/api/health") return NextResponse.next();
   // The website's server (signed requests) and Razorpay (signed webhooks): each route checks its own signature.
   if (pathname.startsWith("/api/public/") || pathname.startsWith("/api/webhooks/")) return NextResponse.next();
+
+  // Recruitment's token-gated public pages (see PUBLIC_RECRUITMENT).
+  if (isPublicRecruitment(pathname)) return NextResponse.next();
 
   if (authEnabled()) {
     const passedGate = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, Date.now());
@@ -66,6 +82,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except Next.js build files and the browser icon.
-  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|brand/).*)"],
+  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in. So do Attendance's own install files: its
+  // manifest (browsers fetch manifests without cookies) and its service worker script (public/attendance-sw.js).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|attendance/manifest.json|attendance-sw.js|icons/|brand/).*)"],
 };

@@ -6,8 +6,9 @@ import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { venueHalls } from "@/db/schema";
 import { linkedTakenDays } from "@/db/venue-links";
-import { venueDaysBetween } from "@/db/venue-writer";
+import { bookedSlotsBetween, venueDaysBetween } from "@/db/venue-writer";
 import { addDaysTo, isDate, priceForDate, publicStatus, type DayStatus } from "./rules";
+import { isSlotHall } from "./slots";
 
 const shown = and(eq(venueHalls.isActive, true), eq(venueHalls.showOnWebsite, true));
 
@@ -39,7 +40,7 @@ export async function publicHalls(db: DB) {
 export const MAX_RANGE_DAYS = 400;
 
 export type AvailabilityAnswer =
-  | { ok: true; hall: string; from: string; to: string; days: { date: string; status: ReturnType<typeof publicStatus>; dayPricePaise: number | null; tiers: { hours: number; pricePaise: number }[] }[] }
+  | { ok: true; hall: string; from: string; to: string; days: { date: string; status: ReturnType<typeof publicStatus>; dayPricePaise: number | null; tiers: { hours: number; pricePaise: number }[]; bookedSlots?: { from: string; to: string }[] }[] }
   | { ok: false; status: 400 | 404; error: string };
 
 export async function publicAvailability(db: DB, slug: string, from: string | null, to: string | null): Promise<AvailabilityAnswer> {
@@ -51,6 +52,9 @@ export async function publicAvailability(db: DB, slug: string, from: string | nu
   const rows = new Map((await venueDaysBetween(db, from, to, [hall.id])).map((r) => [r.date, r]));
   // Taken on a hall sharing the floor (Hall A + B for Hall A, and the other way round): not bookable here.
   const linked = await linkedTakenDays(db, hall.id, from, to);
+  // An hourly hall is booked by time slot: a date with bookings stays bookable at the other times, so each date lists what is taken.
+  const slots = new Map<string, { from: string; to: string }[]>();
+  if (isSlotHall(hall)) for (const b of await bookedSlotsBetween(db, [hall.id], from, to)) slots.set(b.date, [...(slots.get(b.date) ?? []), { from: b.from, to: b.to }]);
   const days = [];
   for (let d = from; d <= to; d = addDaysTo(d, 1)) {
     const r = rows.get(d);
@@ -58,7 +62,7 @@ export async function publicAvailability(db: DB, slug: string, from: string | nu
     const l = linked.get(d);
     const own = (r?.status ?? "OPEN") as DayStatus;
     const status = own === "OPEN" && l ? (l.status === "BLOCKED" || l.status === "STAFF_HOLD" ? "blocked" : "booked") : publicStatus(own);
-    days.push({ date: d, status, dayPricePaise: p.dayPaise, tiers: p.tiers });
+    days.push({ date: d, status, dayPricePaise: p.dayPaise, tiers: p.tiers, ...(isSlotHall(hall) ? { bookedSlots: slots.get(d) ?? [] } : {}) });
   }
   return { ok: true, hall: hall.slug, from, to, days };
 }

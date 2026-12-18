@@ -1,0 +1,83 @@
+import "server-only";
+import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+
+/**
+ * The offer letter (A4 PDF): the organisation's letterhead (name, address, phone and email from Settings > Organisation profile; the App Hub
+ * had MCCIA's logo and address), date, the candidate's name and address, the offer, department, salary per annum, joining date, terms, and a
+ * signature line for the authorised signatory. The PDF's built-in font has no rupee sign, so amounts read "Rs.".
+ */
+
+const s = StyleSheet.create({
+  page: { paddingTop: 36, paddingBottom: 48, paddingHorizontal: 54, fontSize: 11, fontFamily: "Helvetica", color: "#0f172a", lineHeight: 1.5 },
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottom: "1.5pt solid #2a6b7c", paddingBottom: 10 },
+  org: { textAlign: "right", fontSize: 8.5, color: "#475569", lineHeight: 1.35 },
+  orgName: { fontFamily: "Helvetica-Bold", fontSize: 9.5, color: "#2a6b7c" },
+  date: { marginTop: 22 },
+  to: { marginTop: 14 },
+  bold: { fontFamily: "Helvetica-Bold" },
+  subject: { marginTop: 18, fontFamily: "Helvetica-Bold", textDecoration: "underline" },
+  p: { marginTop: 12, textAlign: "justify" },
+  table: { marginTop: 14, border: "0.75pt solid #cbd5e1", borderRadius: 4 },
+  tr: { flexDirection: "row", borderBottom: "0.5pt solid #e2e8f0", paddingVertical: 5, paddingHorizontal: 8 },
+  th: { width: 140, color: "#475569" },
+  sign: { marginTop: 54 },
+  line: { width: 200, borderTop: "0.75pt solid #0f172a", marginBottom: 4 },
+  foot: { position: "absolute", bottom: 24, left: 54, right: 54, fontSize: 7.5, color: "#94a3b8", textAlign: "center" },
+});
+
+export type OfferLetter = {
+  candidate: string; address: string | null; jobTitle: string; department: string; jobType: string; salary: number; joiningDate: string; expiresAt: string;
+  notes: string | null; reference: string; org: { name: string; address: string; email: string; phone: string };
+};
+
+const money = (n: number) => `Rs. ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const longDate = (iso: string) => new Date(`${iso}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+
+export async function renderOfferLetter(o: OfferLetter): Promise<Buffer> {
+  const today = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  const org = o.org.name || "the organisation";
+  const doc = (
+    <Document title={`Offer letter: ${o.candidate}`} author={org}>
+      <Page size="A4" style={s.page}>
+        <View style={s.head}>
+          <Text style={[s.bold, { fontSize: 16, color: "#2a6b7c" }]}>{org}</Text>
+          <View style={s.org}>
+            {o.org.address ? o.org.address.split(/\r?\n/).map((l, i) => <Text key={i}>{l}</Text>) : null}
+            {o.org.phone ? <Text>{o.org.phone}</Text> : null}
+            {o.org.email ? <Text>{o.org.email}</Text> : null}
+          </View>
+        </View>
+        <Text style={s.date}>Ref: {o.reference}{"\n"}Date: {today}</Text>
+        <View style={s.to}>
+          <Text style={s.bold}>{o.candidate}</Text>
+          {o.address ? <Text>{o.address}</Text> : null}
+        </View>
+        <Text style={s.subject}>Offer of employment: {o.jobTitle}</Text>
+        <Text style={s.p}>Dear {o.candidate},</Text>
+        <Text style={s.p}>
+          We are pleased to offer you the position of {o.jobTitle} at {org}, in the {o.department} department, on the terms below. We were impressed by
+          your background and believe you will make a valuable contribution to the organisation.
+        </Text>
+        <View style={s.table}>
+          {[["Position", o.jobTitle], ["Department", o.department], ["Type", o.jobType], ["Salary", `${money(o.salary)} per annum`], ["Date of joining", longDate(o.joiningDate)], ["Offer valid until", longDate(o.expiresAt)]].map(([k, v], i, a) => (
+            <View key={k} style={[s.tr, i === a.length - 1 ? { borderBottom: "none" } : {}]}><Text style={s.th}>{k}</Text><Text style={s.bold}>{v}</Text></View>
+          ))}
+        </View>
+        {o.notes ? <Text style={s.p}>{o.notes}</Text> : null}
+        <Text style={s.p}>
+          This offer is subject to satisfactory verification of your documents and references, and to the organisation&apos;s service rules, which will be shared with you
+          on joining. Your employment will be confirmed in writing after the probation period applicable to the position. Please confirm your acceptance by
+          {" "}{longDate(o.expiresAt)}, after which this offer lapses.
+        </Text>
+        <Text style={s.p}>We look forward to welcoming you to {org}.</Text>
+        <View style={s.sign}>
+          <View style={s.line} />
+          <Text style={s.bold}>Authorised signatory</Text>
+          <Text>{org}</Text>
+        </View>
+        <Text style={s.foot} fixed>This letter was generated by the ERP. Reference {o.reference}.</Text>
+      </Page>
+    </Document>
+  );
+  return renderToBuffer(doc);
+}

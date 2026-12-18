@@ -5,6 +5,7 @@ export interface Versioned {
 export interface Employee extends Versioned {
   id: string;
   name: string;
+  /** Optional: an employee may have none, and then it is "" (never null). It is unique (ignoring case) when given. */
   email: string;
   avatar: string;
   role: string;

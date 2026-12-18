@@ -14,13 +14,14 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
-import { settings, venueBookings, venueDays, venuePayments, venueRefunds } from "./schema";
+import { settings, venueBookings, venueDays, venueHalls, venuePayments, venueRefunds } from "./schema";
 import { UserFacingError } from "./quote-writer";
 import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { addEvent, freeDays, markDays, planRefunds, SYSTEM, type Actor, type Booking } from "./venue-booking-writer";
 import { formatDate } from "@/lib/format";
 import { balanceDueAt, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
 import { notifyBooking } from "@/lib/venues/notify";
+import { isSlotHall } from "@/lib/venues/slots";
 import { gateway } from "@/lib/venues/razorpay";
 
 export const ONLINE: Actor = { name: "Online payment (Razorpay)", userId: null };
@@ -64,7 +65,7 @@ export async function openBalanceOrder(db: DB, code: string, askedPaise: number 
   const [s] = await db.select({ minPct: settings.venueDepositMinPct, online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
   // Online payments switched off (Settings > Website): no new online payment starts anywhere.
   if (!s.online) throw new UserFacingError(OFFLINE_ONLY);
-  if (!["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(b.status)) throw new UserFacingError(b.status === "REQUESTED" ? "Your request is waiting for approval. We'll email you the payment link." : "Nothing is due on this booking.");
+  if (!["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"].includes(b.status)) throw new UserFacingError(b.status === "REQUESTED" ? "Your request is waiting for approval. We'll email you the payment link." : "Nothing is due on this booking.");
   const due = b.totalPaise - b.amountPaidPaise;
   if (due <= 0) throw new UserFacingError("Nothing is due on this booking.");
   let amount = due;
@@ -143,6 +144,9 @@ class DatesGone extends Error {}
  */
 async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; id: string }[]): Promise<boolean> {
   await lockHallGroup(tx, b.hallId);
+  // An hourly hall's booking holds its time slot from the moment it is made (no pencil of another visitor to take over).
+  const [hall] = await tx.select({ pricingMode: venueHalls.pricingMode }).from(venueHalls).where(eq(venueHalls.id, b.hallId));
+  if (hall && isSlotHall(hall)) return true;
   const released: string[] = [];
   try {
     await tx.transaction(async (sp) => {

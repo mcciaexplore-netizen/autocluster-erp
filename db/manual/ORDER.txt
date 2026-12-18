@@ -32,3 +32,4 @@
 2026-12-go-live-halls.sql
 2026-12-venues-holidays-photos.sql
 2026-12-job-applications.sql
+2026-12-venue-meal-included.sql

@@ -1,6 +1,7 @@
 /**
  * Venue booking emails to the visitor: editable in Settings > Venues. On by default (decision of
- * 2 Dec 2026): booking received, payment received, booking confirmed, hold expiring, hold expired,
+ * 2 Dec 2026): booking received, payment received, booking confirmed (sent when a booking is made: no approval),
+ * hold expiring, hold expired,
  * cancelled / refunded (and released, a refund too). The others are available but off.
  * "Send payment link" on a booking always sends the payment-link email, whatever its switch.
  * With online payments off (Settings > Website), approving sends "approved_offline" instead: the
@@ -53,10 +54,10 @@ export const VENUE_EMAIL_DEFAULTS: Record<VenueEmailKind, VenueEmailTemplate & {
   },
   confirmed: {
     label: "Booking confirmed",
-    when: "The booking is paid in full",
+    when: "A booking is made (no approval is needed)",
     on: true,
     subject: "Booking confirmed: {booking_no}",
-    body: "Dear {contact_name},\n\nYour booking of {hall} for {dates} ({event}) is confirmed and paid in full ({total}).\n\nSee your booking and download the confirmation: {manage_link}" + SIGN,
+    body: "Dear {contact_name},\n\nYour booking of {hall} for {when} ({event}) is confirmed.\n\nTotal: {total}\nPaid so far: {paid}\nBalance: {amount_due}\n\n{pay_line}\n\nSee your booking and download the confirmation: {manage_link}" + SIGN,
   },
   expiring: {
     label: "Hold expiring soon",
@@ -109,7 +110,7 @@ export const VENUE_EMAIL_DEFAULTS: Record<VenueEmailKind, VenueEmailTemplate & {
   },
 };
 
-export const VENUE_EMAIL_PLACEHOLDERS = ["{contact_name}", "{company}", "{booking_no}", "{hall}", "{dates}", "{event}", "{status}", "{total}", "{paid}", "{paid_now}", "{amount_due}", "{hold_until}", "{pay_by}", "{reason}", "{bank_details}", "{manage_link}", "{org_name}"];
+export const VENUE_EMAIL_PLACEHOLDERS = ["{contact_name}", "{company}", "{booking_no}", "{hall}", "{dates}", "{event}", "{status}", "{total}", "{paid}", "{paid_now}", "{amount_due}", "{hold_until}", "{pay_by}", "{reason}", "{bank_details}", "{pay_line}", "{when}", "{manage_link}", "{org_name}"];
 
 /** Saved templates over the defaults. */
 export function venueTemplates(saved: Record<string, Partial<VenueEmailTemplate>> | null | undefined): Record<VenueEmailKind, VenueEmailTemplate> {

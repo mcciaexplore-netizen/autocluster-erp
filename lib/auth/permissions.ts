@@ -61,6 +61,9 @@ export const PERMISSIONS = {
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
   "ratecard.time_materials": { area: "Rate Card", label: "Change time needed and materials lists" },
+  // Events
+  "events.view": { area: "Events", label: "See the events" },
+  "events.edit": { area: "Events", label: "Register, change, cancel and delete events, write their website pages, and choose which show on the website" },
   // Insights
   "insights.crm": { area: "Insights", label: "CRM Insights" },
   "insights.orders": { area: "Insights", label: "Orders and money Insights" },
@@ -90,6 +93,17 @@ export const PERMISSIONS = {
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
   // Meals: a link to the organisation's meal management app (Settings > Meals)
   "meals.open": { area: "Meals", label: "Open Meals (the meal management app, in a new tab)" },
+  // Attendance (ported from the App Hub). "attendance.use" is the App Hub's Attendance application (staff: check in and out, leave, work from
+  // home, regularization, comp-off, time, requests; managers decide the requests sent to them); "attendance.admin" is its HR admin (Attendance Admin).
+  // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
+  "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
+  "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
+  // Recruitment (ported from the App Hub). "recruitment.use" is the App Hub's Recruitment tile: it opens the module (a department manager
+  // sees only the departments they are listed for in Recruitment > Settings); "recruitment.admin" is the hub's
+  // HR Admin: every department, and Settings (departments, managers, round names, email templates). The App Hub's super admin is ERP1's
+  // Admin role (users.manage): it implies both. Neither is in any default role except Admin.
+  "recruitment.use": { area: "Recruitment", label: "Use Recruitment as a department manager: jobs, candidates, interviews and offers of the departments they manage" },
+  "recruitment.admin": { area: "Recruitment", label: "Run Recruitment as HR: every department, plus its settings (departments, managers, email templates)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -107,7 +121,7 @@ export const SPLIT_MESSAGE = "A role can't both approve venue bookings and recor
 /** The Admin role always keeps these. */
 export const ADMIN_LOCKED: Permission[] = ["users.manage", "settings.edit"];
 
-const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view"];
+const VIEW_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "events.view"];
 const INSIGHTS_ALL: Permission[] = ["insights.crm", "insights.orders", "insights.planning", "insights.inventory"];
 /** Every role may open the Payment Desk. What a person can do there is set by the organisation they belong to. */
 const PAYDESK_DOOR: Permission = "payadv.access";
@@ -116,8 +130,12 @@ const AUDIO_DOOR: Permission = "audio.use";
 /** Every role may fill in approval forms and open HR Studio (their own profile and requests). */
 const APPROVALS_DOOR: Permission = "approvals.use";
 const HR_DOOR: Permission = "hr.use";
-/** The doors to the four modules every role opens. */
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR];
+/** Everyone is an employee: every default role can use Attendance (check in, leave, time). Only Admin also runs it as HR (attendance.admin). */
+const ATTENDANCE_DOOR: Permission = "attendance.use";
+/** The doors to the modules every role opens (Payment Desk, Audio Translation, Approvals, HR Studio, Attendance). */
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, ATTENDANCE_DOOR];
+/** Every role may see the events; registering them and writing their pages is for Admin and Manager (a role can be given "events.edit" in Settings > Roles). */
+const EVENTS_SEE: Permission = "events.view";
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -134,37 +152,37 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", ...pick("events.")],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.finance"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.finance", EVENTS_SEE],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...MODULE_DOORS],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "Operator",
     description: "Today: starts, pauses and finishes jobs in their departments, and records materials for them.",
     scopeOwnDepartments: true,
-    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...MODULE_DOORS],
+    permissions: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", ...MODULE_DOORS],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", ...MODULE_DOORS, EVENTS_SEE],
   },
   { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
@@ -172,30 +190,30 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Marketing",
     description: "Website and other enquiries for all departments, and where website enquiries go.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "Venue manager",
     description: "Hall and venue bookings: halls, rates and dates. Sees enquiries and works the ones about venues.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "Training coordinator",
     description: "Training programmes and certificates. Sees enquiries and works the ones about training.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", ...MODULE_DOORS, EVENTS_SEE],
   },
   {
     name: "HR",
     description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", EVENTS_SEE],
   },
 ];

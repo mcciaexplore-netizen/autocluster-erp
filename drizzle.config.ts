@@ -19,8 +19,9 @@ if (refusal) {
 }
 
 export default defineConfig({
-  // The Payment Desk tables (pa_*) live in their own file so they never collide with the core schema.
-  schema: ["./db/schema.ts", "./db/schema-payadv.ts", "./db/schema-approvals.ts"],
+  // The Payment Desk tables (pa_*), the Approvals tables, the Attendance tables (att_*, hr_notifications) and the Recruitment tables (rec_*) each live in
+  // their own file so they never collide with the core schema. hr_notifications (shared by the HR modules) is defined in schema-attendance.ts only.
+  schema: ["./db/schema.ts", "./db/schema-payadv.ts", "./db/schema-approvals.ts", "./db/schema-attendance.ts", "./db/schema-recruitment.ts"],
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: { url },

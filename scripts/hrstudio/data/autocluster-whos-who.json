@@ -1,0 +1,537 @@
+{
+  "_comment": "Copied without changes from the public Who's Who page of the Auto Cluster Development and Research Institute (ACDRI) website. One entry per listing on the page (a person who heads several sections is listed once per section). Not edited, not completed from other sources. The Board of Directors page is a different page and is NOT part of this file.",
+  "source": "https://www.autoclusterpune.org/about/whos-who",
+  "readOn": "2026-12-17",
+  "departmentsInPageOrder": [
+    "Leadership",
+    "Rapid Prototyping (RPT)",
+    "Prototype Production Facility (PPF)",
+    "Design Centre",
+    "Rubber & Polymer Lab (RPL)",
+    "Environmental Testing Lab (ENV)",
+    "EV: Battery & Cell Testing Lab",
+    "Purchase / Store / Maintenance",
+    "BDCO: Business Development & Commercial Operations",
+    "IT",
+    "Accounts",
+    "HR",
+    "Administration",
+    "Skill Development",
+    "Incubation Centre"
+  ],
+  "listings": [
+    {
+      "listing": 1,
+      "name": "Shrikrishna Gadgil",
+      "designation": "Managing Director",
+      "department": "Leadership",
+      "email": "md@autoclusterpune.org",
+      "phone": "8669637007",
+      "via": null
+    },
+    {
+      "listing": 2,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 3,
+      "name": "Kiran Gojare",
+      "designation": "Manager, Head of RPT / PPF / Design",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpthod@autoclusterpune.org",
+      "phone": "9561485287",
+      "via": null
+    },
+    {
+      "listing": 4,
+      "name": "Raj Shenavi",
+      "designation": "Assistant Manager",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpt@autoclusterpune.org",
+      "phone": "8669637005",
+      "via": null
+    },
+    {
+      "listing": 5,
+      "name": "Abhilash Dhamanskar",
+      "designation": "Technician",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpt@autoclusterpune.org",
+      "phone": "8669637005",
+      "via": "Raj Shenavi"
+    },
+    {
+      "listing": 6,
+      "name": "Mohit Kakade",
+      "designation": "Technician",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpt@autoclusterpune.org",
+      "phone": "8669637005",
+      "via": "Raj Shenavi"
+    },
+    {
+      "listing": 7,
+      "name": "Prabhakar Bansode",
+      "designation": "Technician",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpt@autoclusterpune.org",
+      "phone": "8669637005",
+      "via": "Raj Shenavi"
+    },
+    {
+      "listing": 8,
+      "name": "Popat Kaitake",
+      "designation": "Jr. Technician",
+      "department": "Rapid Prototyping (RPT)",
+      "email": "rpt@autoclusterpune.org",
+      "phone": "8669637005",
+      "via": "Raj Shenavi"
+    },
+    {
+      "listing": 9,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 10,
+      "name": "Kiran Gojare",
+      "designation": "Manager, Head of RPT / PPF / Design",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppfhod@autoclusterpune.org",
+      "phone": "9561485287",
+      "via": null
+    },
+    {
+      "listing": 11,
+      "name": "Sagar Shemane",
+      "designation": "Asst. Manager",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": null
+    },
+    {
+      "listing": 12,
+      "name": "Suresh Dalvi",
+      "designation": "Asst. Manager",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "7709456252",
+      "via": null
+    },
+    {
+      "listing": 13,
+      "name": "Pramod Dhade",
+      "designation": "Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 14,
+      "name": "Sandip Mohite",
+      "designation": "Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 15,
+      "name": "Shivanand Kokulwar",
+      "designation": "Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 16,
+      "name": "Sambhaji Khetmalis",
+      "designation": "Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 17,
+      "name": "Parag Patil",
+      "designation": "Jr. Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 18,
+      "name": "Saurabh Kumbhar",
+      "designation": "Jr. Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 19,
+      "name": "Nilesh Salunkhe",
+      "designation": "Jr. Technician",
+      "department": "Prototype Production Facility (PPF)",
+      "email": "ppf@autoclusterpune.org",
+      "phone": "8669637006",
+      "via": "Sagar Shemane"
+    },
+    {
+      "listing": 20,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Design Centre",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 21,
+      "name": "Kiran Gojare",
+      "designation": "Manager, Head of RPT / PPF / Design",
+      "department": "Design Centre",
+      "email": "designhod@autoclusterpune.org",
+      "phone": "9561485287",
+      "via": null
+    },
+    {
+      "listing": 22,
+      "name": "Sweety Naykodi",
+      "designation": "Design Engineer",
+      "department": "Design Centre",
+      "email": "design@autoclusterpune.org",
+      "phone": "9561485287",
+      "via": "Kiran Gojare"
+    },
+    {
+      "listing": 23,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 24,
+      "name": "Prathmesh Phansekar",
+      "designation": "Sr. Manager, Head of RPL / ENV / EV",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "rplhod@autoclusterpune.org",
+      "phone": "9867034122",
+      "via": null
+    },
+    {
+      "listing": 25,
+      "name": "Geetali Deshpande",
+      "designation": "Sr. Technician",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "polymer@autoclusterpune.org",
+      "phone": "8669637010",
+      "via": null
+    },
+    {
+      "listing": 26,
+      "name": "Vrushali Thete",
+      "designation": "Jr. Technician",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "polymer@autoclusterpune.org",
+      "phone": "8669637010",
+      "via": "Geetali Deshpande"
+    },
+    {
+      "listing": 27,
+      "name": "Swapnil Adagale",
+      "designation": "Technician",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "polymer@autoclusterpune.org",
+      "phone": "8669637010",
+      "via": "Geetali Deshpande"
+    },
+    {
+      "listing": 28,
+      "name": "Awdhoot Mahadik",
+      "designation": "Jr. Technician",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "polymer@autoclusterpune.org",
+      "phone": "8669637010",
+      "via": "Geetali Deshpande"
+    },
+    {
+      "listing": 29,
+      "name": "Prashant Patil",
+      "designation": "Technician",
+      "department": "Rubber & Polymer Lab (RPL)",
+      "email": "polymer@autoclusterpune.org",
+      "phone": "8669637010",
+      "via": "Geetali Deshpande"
+    },
+    {
+      "listing": 30,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Environmental Testing Lab (ENV)",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 31,
+      "name": "Prathmesh Phansekar",
+      "designation": "Sr. Manager, Head of RPL / ENV / EV",
+      "department": "Environmental Testing Lab (ENV)",
+      "email": "rplhod@autoclusterpune.org",
+      "phone": "9867034122",
+      "via": null
+    },
+    {
+      "listing": 32,
+      "name": "Abhijeet Shinde",
+      "designation": "Asst. Manager",
+      "department": "Environmental Testing Lab (ENV)",
+      "email": "env@autoclusterpune.org",
+      "phone": "7507460985",
+      "via": null
+    },
+    {
+      "listing": 33,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "EV: Battery & Cell Testing Lab",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 34,
+      "name": "Prathmesh Phansekar",
+      "designation": "Sr. Manager, Head of RPL / ENV / EV",
+      "department": "EV: Battery & Cell Testing Lab",
+      "email": "rplhod@autoclusterpune.org",
+      "phone": "9867034122",
+      "via": null
+    },
+    {
+      "listing": 35,
+      "name": "Jayesh Wagh",
+      "designation": "Technician",
+      "department": "EV: Battery & Cell Testing Lab",
+      "email": "ev@autoclusterpune.org",
+      "phone": "8446705783",
+      "via": null
+    },
+    {
+      "listing": 36,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "Purchase / Store / Maintenance",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 37,
+      "name": "Aman Pataliya",
+      "designation": "Purchase Executive",
+      "department": "Purchase / Store / Maintenance",
+      "email": "purchase@autoclusterpune.org",
+      "phone": "8669637009",
+      "via": null
+    },
+    {
+      "listing": 38,
+      "name": "Suraj Dabade",
+      "designation": "Store Executive",
+      "department": "Purchase / Store / Maintenance",
+      "email": "store@autoclusterpune.org",
+      "phone": "9022535213",
+      "via": null
+    },
+    {
+      "listing": 39,
+      "name": "Rushikesh Tibile",
+      "designation": "Maintenance Jr. Technician",
+      "department": "Purchase / Store / Maintenance",
+      "email": "maintenance2@autoclusterpune.org",
+      "phone": "8669602614",
+      "via": null
+    },
+    {
+      "listing": 40,
+      "name": "Amit Desai",
+      "designation": "AGM",
+      "department": "BDCO: Business Development & Commercial Operations",
+      "email": "business@autoclusterpune.org",
+      "phone": "8669637011",
+      "via": null
+    },
+    {
+      "listing": 41,
+      "name": "Yogesh Apune",
+      "designation": "Asst. Manager",
+      "department": "BDCO: Business Development & Commercial Operations",
+      "email": "customersupport@autoclusterpune.org",
+      "phone": "8669637004",
+      "via": null
+    },
+    {
+      "listing": 42,
+      "name": "Supriya Sattegiri",
+      "designation": "Sr. Technician",
+      "department": "BDCO: Business Development & Commercial Operations",
+      "email": "customersupport@autoclusterpune.org",
+      "phone": "8669637008",
+      "via": null
+    },
+    {
+      "listing": 43,
+      "name": "Amit Morbale",
+      "designation": "Sr. Technician",
+      "department": "BDCO: Business Development & Commercial Operations",
+      "email": "customersupport@autoclusterpune.org",
+      "phone": "8669637013",
+      "via": null
+    },
+    {
+      "listing": 44,
+      "name": "Eaknath Bobade",
+      "designation": "Sr. Manager, Finance",
+      "department": "IT",
+      "email": "finance@autoclusterpune.org",
+      "phone": "8669637001",
+      "via": null
+    },
+    {
+      "listing": 45,
+      "name": "Pandurang Khandagale",
+      "designation": "Executive",
+      "department": "IT",
+      "email": "it@autoclusterpune.org",
+      "phone": "9145001381",
+      "via": null
+    },
+    {
+      "listing": 46,
+      "name": "Eaknath Bobade",
+      "designation": "Sr. Manager, Finance",
+      "department": "Accounts",
+      "email": "finance@autoclusterpune.org",
+      "phone": "8669637001",
+      "via": null
+    },
+    {
+      "listing": 47,
+      "name": "Rajesh Javir",
+      "designation": "Asst. Manager",
+      "department": "Accounts",
+      "email": "accounts@autoclusterpune.org",
+      "phone": "8669637002",
+      "via": null
+    },
+    {
+      "listing": 48,
+      "name": "Aditya Masare",
+      "designation": "Executive",
+      "department": "Accounts",
+      "email": "accounts2@autoclusterpune.org",
+      "phone": "9145001383",
+      "via": null
+    },
+    {
+      "listing": 49,
+      "name": "Amol Joshi",
+      "designation": "Manager, HR & Admin",
+      "department": "HR",
+      "email": "hr@autoclusterpune.org",
+      "phone": "8669602613",
+      "via": null
+    },
+    {
+      "listing": 50,
+      "name": "Ishani Kulkarni",
+      "designation": "Executive",
+      "department": "HR",
+      "email": "hr2@autoclusterpune.org",
+      "phone": "8669602615",
+      "via": null
+    },
+    {
+      "listing": 51,
+      "name": "Amol Joshi",
+      "designation": "Manager, HR & Admin",
+      "department": "Administration",
+      "email": "hr@autoclusterpune.org",
+      "phone": "8669602613",
+      "via": null
+    },
+    {
+      "listing": 52,
+      "name": "Ram Tekale",
+      "designation": "Sr. Technician",
+      "department": "Administration",
+      "email": "admin@autoclusterpune.org",
+      "phone": "8669637012",
+      "via": null
+    },
+    {
+      "listing": 53,
+      "name": "Bhargavi Kakade",
+      "designation": "Executive",
+      "department": "Administration",
+      "email": "admin2@autoclusterpune.org",
+      "phone": "8669637012",
+      "via": "Ram Tekale"
+    },
+    {
+      "listing": 54,
+      "name": "Amol Joshi",
+      "designation": "Manager, HR & Admin",
+      "department": "Skill Development",
+      "email": "hr@autoclusterpune.org",
+      "phone": "8669602613",
+      "via": null
+    },
+    {
+      "listing": 55,
+      "name": "Deepti Deshpande",
+      "designation": "Sr. Executive",
+      "department": "Skill Development",
+      "email": "skill@autoclusterpune.org",
+      "phone": "9145001380",
+      "via": null
+    },
+    {
+      "listing": 56,
+      "name": "Amol Joshi",
+      "designation": "Manager, HR & Admin",
+      "department": "Incubation Centre",
+      "email": "hr@autoclusterpune.org",
+      "phone": "8669602613",
+      "via": null
+    },
+    {
+      "listing": 57,
+      "name": "Priyanka Gupta",
+      "designation": "Sr. Executive",
+      "department": "Incubation Centre",
+      "email": "incubation@autoclusterpune.org",
+      "phone": "8669602613",
+      "via": "Amol Joshi"
+    }
+  ]
+}

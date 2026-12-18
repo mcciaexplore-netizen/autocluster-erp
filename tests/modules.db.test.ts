@@ -41,7 +41,7 @@ describe.skipIf(skip)("module switches (database)", () => {
   it("AutoCluster go-live: only its modules stay in the menu; switching back on restores them", async () => {
     await db.update(s.settings).set({ disabledModules: offFor(AUTOCLUSTER_GO_LIVE_ON) }).where(eq(s.settings.id, 1));
     const a = (await readAccess(db, authUserId))!;
-    expect(navFor(a.grants)).toEqual(["/", "/crm", "/venues", "/payment-desk", "/approvals", "/hr", "/meals", "/settings"]);
+    expect(navFor(a.grants)).toEqual(["/", "/crm", "/venues", "/payment-desk", "/approvals", "/hr", "/attendance", "/meals", "/events", "/settings"]);
     expect(can(a, "quotes.view")).toBe(false);
     expect(can(a, "insights.orders")).toBe(false);
     expect(can(a, "openings.manage")).toBe(true);

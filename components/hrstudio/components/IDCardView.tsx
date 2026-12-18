@@ -803,7 +803,7 @@ export default function IDCardView({
                             : "bg-slate-900/90 border-slate-800 text-slate-400"
                         }`}
                       >
-                        <span className="truncate max-w-[200px]">{selectedEmp.email}</span>
+                        <span className="truncate max-w-[200px]">{selectedEmp.email || ""}</span>
                         <span className="font-bold text-emerald-400">● ACTIVE DIRECTORY</span>
                       </div>
                     </div>
@@ -899,9 +899,11 @@ export default function IDCardView({
                       <span className="text-[9.5px] font-bold block truncate">
                         {displayName}
                       </span>
-                      <span className="text-[8px] opacity-75 block truncate">
-                        {selectedEmp.email}
-                      </span>
+                      {selectedEmp.email && (
+                        <span className="text-[8px] opacity-75 block truncate">
+                          {selectedEmp.email}
+                        </span>
+                      )}
                       <span className="text-[8px] opacity-75 block truncate">
                         {selectedEmp.contact || "+1 (555) 019-2834"}
                       </span>

@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
+  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "recruitment" | "audio" | "meals" | "events";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -31,8 +31,11 @@ export const MODULES: ModuleInfo[] = [
   { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
   { key: "approvals", label: "Approvals", description: "HR, spending and budget approvals.", permissions: ["approvals."] },
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
+  { key: "attendance", label: "Attendance", description: "Check-in and check-out at the office (geofence), leave, regularisation and HR reports.", permissions: ["attendance."] },
+  { key: "recruitment", label: "Recruitment", description: "Candidates, interviews and offers, inside HR Studio, with the public job application form.", permissions: ["recruitment."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
+  { key: "events", label: "Events", description: "Events for the website's Events page, with their photo, fee and page.", permissions: ["events."] },
 ];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);
@@ -55,9 +58,9 @@ export function withoutOffModules<G extends Partial<Record<Permission, unknown>>
 }
 
 /** "AutoCluster go-live": only what AutoCluster uses at go-live is on (Settings stays on). */
-export const AUTOCLUSTER_GO_LIVE_ON: ModuleKey[] = ["venues", "crm", "openings", "meals", "payment-desk", "approvals", "hr"];
+export const AUTOCLUSTER_GO_LIVE_ON: ModuleKey[] = ["venues", "crm", "openings", "meals", "payment-desk", "approvals", "hr", "attendance", "recruitment", "events"];
 export const PRESETS: { key: string; label: string; description: string; on: ModuleKey[] }[] = [
-  { key: "autocluster", label: "AutoCluster go-live", description: "Venues (hall and event bookings), CRM (website enquiries), Job openings, Meals, Payment Desk, Approvals and HR. Everything else off.", on: AUTOCLUSTER_GO_LIVE_ON },
+  { key: "autocluster", label: "AutoCluster go-live", description: "Venues (hall and event bookings), CRM (website enquiries), Job openings, Meals, Payment Desk, Approvals, HR, Attendance, Recruitment and Events. Everything else off.", on: AUTOCLUSTER_GO_LIVE_ON },
   { key: "all", label: "Everything on", description: "Every module on.", on: MODULE_KEYS },
 ];
 export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
