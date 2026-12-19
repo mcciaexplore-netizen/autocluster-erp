@@ -10,7 +10,6 @@ import { ACTIVITY_TYPES } from "./leads";
 import { columnForHeader, IMPORT_COLUMNS, IMPORT_TOO_BIG, MAX_IMPORT_BYTES, isExampleRow, MAX_IMPORT_ROWS, type CheckedRow, type ImportKey, type ImportLists, type RawRow } from "./import";
 
 const HEADER_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0B1F3A" } };
-const MONEY = '"₹"#,##,##0;-"₹"#,##,##0';
 const MAX_BYTES = MAX_IMPORT_BYTES;
 
 async function toBytes(wb: ExcelJS.Workbook) {
@@ -47,9 +46,9 @@ export async function importTemplate(lists: ImportLists): Promise<Uint8Array> {
     ["How to use this file", ""],
     ["1", "Fill one enquiry per row on the “Enquiries” sheet, starting on row 3. You can delete the grey example row (it is skipped if left in)."],
     ["2", "Columns marked * are required. Each row also needs a Mobile or an Email."],
-    ["3", "Source, Stage, Assigned to and Tags must match the names on the “Lists” sheet exactly. Unknown names are not created; they show as problems."],
+    ["3", "Source, Stage and Tags must match the names on the “Lists” sheet exactly. Unknown names are not created; they show as problems."],
     ["4", "Departments: codes separated by commas, e.g. RPT, RPL. Several tags: separate them with commas."],
-    ["5", "Dates like 31/12/2026. Amounts in rupees, e.g. 50000. Priority 0 to 3."],
+    ["5", "Dates like 31/12/2026. Priority 0 to 3."],
     ["6", `Up to ${MAX_IMPORT_ROWS} rows per file. Save as .xlsx, then upload it in CRM > Import enquiries.`],
   ];
   for (const l of lines) help.addRow(l);
@@ -60,7 +59,6 @@ export async function importTemplate(lists: ImportLists): Promise<Uint8Array> {
   const cols: [string, string[]][] = [
     ["Source", lists.sources.map((s) => s.name)],
     ["Stage", lists.stages.filter((s) => s.type !== "LOST").map((s) => s.name)],
-    ["Assigned to", lists.team.map((t) => t.name)],
     ["Tags", lists.tags.map((t) => t.name)],
     ["Departments", lists.departments.map((d) => `${d.code} (${d.name})`)],
     ["Company category", ["OEM", "Tier 1", "Tier 2", "MSME"]],
@@ -80,7 +78,6 @@ export async function importTemplate(lists: ImportLists): Promise<Uint8Array> {
   };
   dropdown("source", "A", cols[0][1].length);
   dropdown("stage", "B", cols[1][1].length);
-  dropdown("assignedTo", "C", cols[2][1].length);
   return toBytes(wb);
 }
 
@@ -169,11 +166,8 @@ export async function exportLeadsWorkbook(leads: BoardLead[], stages: BoardStage
     { header: "Email", key: "email", width: 28 },
     { header: "Stage", key: "stage", width: 14 },
     { header: "Lost reason", key: "lost", width: 20 },
-    { header: "Expected value (₹)", key: "value", width: 16, style: { numFmt: MONEY } },
-    { header: "Expected close", key: "close", width: 14, style: { numFmt: "dd/mm/yyyy" } },
     { header: "Next activity", key: "activity", width: 22 },
     { header: "Activity due", key: "activityDue", width: 14, style: { numFmt: "dd/mm/yyyy" } },
-    { header: "Assigned to", key: "assigned", width: 18 },
     { header: "Source", key: "source", width: 16 },
     { header: "Departments", key: "depts", width: 14 },
     { header: "Tags", key: "tags", width: 18 },
@@ -193,11 +187,8 @@ export async function exportLeadsWorkbook(leads: BoardLead[], stages: BoardStage
       email: l.email ?? "",
       stage: stageName.get(l.stageId) ?? "",
       lost: l.stageType === "LOST" ? (l.lostReason ?? "") : "",
-      value: l.expectedValuePaise != null ? l.expectedValuePaise / 100 : null,
-      close: asDate(l.expectedCloseDate),
       activity: l.nextActivity ? ACTIVITY_TYPES[l.nextActivity.type] : "None planned",
       activityDue: asDate(l.nextActivityDate),
-      assigned: l.assignedToName ?? "",
       source: l.sourceName,
       depts: l.depts.join(", "),
       tags: l.tags.map((t) => t.name).join(", "),

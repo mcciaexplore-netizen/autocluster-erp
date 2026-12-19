@@ -83,11 +83,15 @@ export async function getCrmLists() {
 }
 export type CrmLists = Awaited<ReturnType<typeof getCrmLists>>;
 
+/** History lines about the two fields ACDRI removed from the CRM ("Expected value changed from ...", "Assigned to changed from ..."). */
+export const REMOVED_FIELD_EVENT = /^(Expected value|Assigned to) (changed|updated)\b/;
+
 export interface BoardLead extends FilterableLead {
   id: string;
   customerId: string | null;
   sourceName: string;
-  assignedToName: string | null;
+  /** Not shown anywhere (ACDRI removed "Assign to"); the activity form still starts from it. */
+  assignedToId: string | null;
   tags: { id: string; name: string }[];
   nextActivity: { id: string; type: ActivityType; dueDate: string; dueTime: string | null; note: string | null } | null;
   stageChangedAt: string;
@@ -99,20 +103,17 @@ export interface BoardLead extends FilterableLead {
 export async function getBoardLeads(): Promise<BoardLead[]> {
   await connection();
   const me = await need(["crm.view"]);
-  // Expected values are sale prices: blank (null) for people who may not see them.
-  const sale = moneyView(me).sale;
+  // ACDRI removed "Expected value" and "Assign to" from the CRM: they stay in the database but are never sent to the screen.
   const rows = await db
     .select({
       l: leads,
       sourceName: crmSources.name,
-      assignedToName: teamMembers.name,
       lostReason: crmLostReasons.name,
       stageType: crmStages.type,
     })
     .from(leads)
     .innerJoin(crmSources, eq(crmSources.id, leads.sourceId))
     .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
-    .leftJoin(teamMembers, eq(teamMembers.id, leads.assignedTo))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
     // An HOD sees only their departments' enquiries (and ones assigned to them).
     .where(and(isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))));
@@ -148,7 +149,7 @@ export async function getBoardLeads(): Promise<BoardLead[]> {
   const deptBy = group(depts);
   const tagBy = group(tags);
   const actBy = new Map(acts.map((a) => [a.leadId, a]));
-  return rows.map(({ l, sourceName, assignedToName, lostReason, stageType }) => {
+  return rows.map(({ l, sourceName, lostReason, stageType }) => {
     const a = actBy.get(l.id);
     return {
       id: l.id,
@@ -161,12 +162,9 @@ export async function getBoardLeads(): Promise<BoardLead[]> {
       customerId: l.customerId,
       stageId: l.stageId,
       priority: l.priority,
-      expectedValuePaise: sale ? l.expectedValue : null,
-      expectedCloseDate: l.expectedCloseDate,
       sourceId: l.sourceId,
       sourceName,
       assignedToId: l.assignedTo,
-      assignedToName,
       depts: (deptBy.get(l.id) ?? []).map((d) => d.code),
       tagIds: (tagBy.get(l.id) ?? []).map((t) => t.id),
       tags: (tagBy.get(l.id) ?? []).map((t) => ({ id: t.id, name: t.name })),
@@ -225,10 +223,9 @@ export async function getLeadDetail(id: string) {
   const me = await need(["crm.view"]);
   const sale = moneyView(me).sale;
   const [row] = await db
-    .select({ l: leads, sourceName: crmSources.name, assignedToName: teamMembers.name, lostReason: crmLostReasons.name })
+    .select({ l: leads, sourceName: crmSources.name, lostReason: crmLostReasons.name })
     .from(leads)
     .innerJoin(crmSources, eq(crmSources.id, leads.sourceId))
-    .leftJoin(teamMembers, eq(teamMembers.id, leads.assignedTo))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
     .where(and(eq(leads.id, id), isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))));
   if (!row) return null;
@@ -297,10 +294,8 @@ export async function getLeadDetail(id: string) {
       sourceName: row.sourceName,
       stageId: l.stageId,
       priority: l.priority,
-      expectedValuePaise: sale ? l.expectedValue : null,
       expectedCloseDate: l.expectedCloseDate,
       assignedTo: l.assignedTo,
-      assignedToName: row.assignedToName,
       notes: l.notes,
       lostReason: row.lostReason,
       lostNote: l.lostNote,
@@ -323,7 +318,8 @@ export async function getLeadDetail(id: string) {
       doneAt: a.doneAt?.toISOString() ?? null,
       outcome: a.outcome,
     })),
-    events: events.map((e) => ({ id: e.id, type: e.type, message: sale ? e.message : hideRupees(e.message), createdBy: e.createdBy, createdAt: e.createdAt.toISOString() })),
+    // The History tab no longer lists "Expected value" or "Assigned to" changes (old ones stay in the database).
+    events: events.filter((e) => !REMOVED_FIELD_EVENT.test(e.message)).map((e) => ({ id: e.id, type: e.type, message: sale ? e.message : hideRupees(e.message), createdBy: e.createdBy, createdAt: e.createdAt.toISOString() })),
     customer: c && !c.deletedAt ? { id: c.id, companyName: c.companyName } : null,
     quotations: quotes.map((q) => ({
       id: q.id,
@@ -401,13 +397,11 @@ export async function getLeadRef(id: string | null) {
 export async function getCustomerLeads(customerId: string) {
   await connection();
   const me = await need(["crm.view"]);
-  const sale = moneyView(me).sale;
   const rows = await db
     .select({
       id: leads.id,
       leadNo: leads.leadNo,
       title: leads.title,
-      expectedValue: leads.expectedValue,
       createdAt: leads.createdAt,
       stageName: crmStages.name,
       stageColor: crmStages.color,
@@ -419,7 +413,7 @@ export async function getCustomerLeads(customerId: string) {
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
     .where(and(eq(leads.customerId, customerId), isNull(leads.deletedAt), leadScopeWhere(leadScopeOf(me))))
     .orderBy(desc(leads.createdAt));
-  return rows.map((r) => ({ ...r, expectedValue: sale ? r.expectedValue : null }));
+  return rows;
 }
 
 /**
@@ -524,7 +518,6 @@ export async function getImportLists() {
   return {
     sources: pickers.sources,
     stages: stages.map((s) => ({ id: s.id, name: s.name, type: s.type })),
-    team: pickers.team,
     tags: pickers.tags,
     departments: depts.map((d) => ({ code: d.code, name: d.name })),
   };

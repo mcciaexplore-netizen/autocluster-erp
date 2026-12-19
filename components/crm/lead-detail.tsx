@@ -55,7 +55,7 @@ import { formatDate } from "@/lib/format";
 import { CATEGORY_LABELS, formatINRShort } from "@/lib/pricing";
 import { STAGE_INFO } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
-import { Initials, PriorityStars, StagePill } from "./lead-bits";
+import { PriorityStars, StagePill } from "./lead-bits";
 import { CertificateNotice, EmailsCard, EnquiryFacts, FilesCard, NdaCard, TrfCard } from "./lead-m3-cards";
 import { useLeadMove } from "./use-lead-move";
 
@@ -191,12 +191,6 @@ export function LeadDetailView({
         </div>
         <DetailsMissing lead={{ phone: l.phone, email: l.email, depts: detail.deptCodes }} long className="w-fit" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {l.expectedValuePaise != null ? (
-            <div>
-              <p className="text-xs text-muted-foreground">Expected value</p>
-              <p className="text-xl font-semibold text-primary tabular-nums">{formatINRShort(l.expectedValuePaise)}</p>
-            </div>
-          ) : null}
           <div>
             <p className="text-xs text-muted-foreground">Priority</p>
             <PriorityStars
@@ -214,14 +208,6 @@ export function LeadDetailView({
               }
             />
           </div>
-          {l.assignedToName ? (
-            <div>
-              <p className="text-xs text-muted-foreground">Assigned to</p>
-              <p className="flex items-center gap-2 font-medium">
-                <Initials name={l.assignedToName} /> {l.assignedToName}
-              </p>
-            </div>
-          ) : null}
           {l.expectedCloseDate ? (
             <div>
               <p className="text-xs text-muted-foreground">Expected close</p>

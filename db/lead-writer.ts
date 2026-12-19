@@ -562,28 +562,6 @@ export async function bulkMove(db: DB, leadIds: string[], toStageId: string, opt
   });
 }
 
-export async function bulkAssign(db: DB, leadIds: string[], memberId: string | null) {
-  return db.transaction(async (tx) => {
-    const rows = await liveLeads(tx, leadIds);
-    let name = "nobody";
-    if (memberId) {
-      const [m] = await tx.select().from(teamMembers).where(eq(teamMembers.id, memberId));
-      if (!m) throw new UserFacingError("That team member could not be found.");
-      name = m.name;
-    }
-    const members = new Map((await tx.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers)).map((m) => [m.id, m.name]));
-    let changed = 0;
-    for (const l of rows) {
-      if (l.assignedTo === memberId) continue;
-      await tx.update(leads).set({ assignedTo: memberId }).where(eq(leads.id, l.id));
-      const before = l.assignedTo ? (members.get(l.assignedTo) ?? "someone") : "nobody";
-      await logLeadEvent(tx, l.id, "FIELD", `Assigned to changed from ${before} to ${name}`, { field: "assignedTo", from: before, to: name });
-      changed++;
-    }
-    return { changed };
-  });
-}
-
 export async function bulkAddTag(db: DB, leadIds: string[], tagId: string) {
   return db.transaction(async (tx) => {
     await liveLeads(tx, leadIds);

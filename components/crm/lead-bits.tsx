@@ -76,18 +76,3 @@ export function ActivityIcon({
 export function StagePill({ name, color, className }: { name: string; color: string; className?: string }) {
   return <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-sm font-medium whitespace-nowrap", stageColor(color).pill, className)}>{name}</span>;
 }
-
-export function Initials({ name }: { name: string | null }) {
-  if (!name) return null;
-  const ini = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
-  return (
-    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" title={`Assigned to ${name}`} aria-label={`Assigned to ${name}`} role="img">
-      {ini}
-    </span>
-  );
-}

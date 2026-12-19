@@ -23,7 +23,6 @@ import {
   updateLead,
   type Duplicates,
   bulkAddTag,
-  bulkAssign,
   bulkMove,
   createLead,
   deleteLeads,
@@ -148,13 +147,6 @@ export async function bulkMoveAction(leadIds: string[], stageId: string, lost?: 
     const r = await bulkMove(db, idList.parse(leadIds), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null, requireOtherNote: true });
     await afterStageChange(db, idList.parse(leadIds));
     return r;
-  });
-}
-
-export async function bulkAssignAction(leadIds: string[], memberId: string | null) {
-  return run("crm.edit", async () => {
-    await inScope(idList.parse(leadIds));
-    return bulkAssign(db, idList.parse(leadIds), memberId ? id.parse(memberId) : null);
   });
 }
 

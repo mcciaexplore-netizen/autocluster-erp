@@ -18,11 +18,10 @@ import {
 import type { BoardLead, BoardStage } from "@/lib/crm-data";
 import { daysInStageLabel } from "@/lib/crm/leads";
 import { stageColor } from "@/lib/crm/stages";
-import { formatINRShort } from "@/lib/pricing";
 import { daysInStep } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { DetailsMissing } from "./details-missing";
-import { ActivityIcon, Initials, PriorityStars } from "./lead-bits";
+import { ActivityIcon, PriorityStars } from "./lead-bits";
 
 export interface LeadCardHandlers {
   onMoveTo: (lead: BoardLead, stageId: string) => void;
@@ -119,8 +118,7 @@ export function LeadCard({
         </DropdownMenu>
       </div>
 
-      <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className="font-semibold text-primary tabular-nums">{l.expectedValuePaise != null ? formatINRShort(l.expectedValuePaise) : <span className="text-sm font-normal text-muted-foreground">No value yet</span>}</span>
+      <div className="mt-1.5 flex items-center justify-end gap-2">
         <PriorityStars value={l.priority} onChange={overlay ? undefined : (v) => handlers.onPriority(l, v)} />
       </div>
 
@@ -158,7 +156,6 @@ export function LeadCard({
             today={today}
             onPlan={overlay ? undefined : !l.nextActivity ? (handlers.onPlan ? () => handlers.onPlan!(l) : undefined) : handlers.onOpen ? () => handlers.onOpen!(l) : undefined}
           />
-          <Initials name={l.assignedToName} />
         </span>
       </div>
     </article>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityStatus, filtersFromParams, matchesFilters, sortLeads, type FilterableLead } from "./leads";
+import { activityStatus, filtersFromParams, matchesFilters, SORTS, sortLeads, type FilterableLead } from "./leads";
 import { todayInIndia } from "@/lib/tickets";
 
 const lead = (p: Partial<FilterableLead> = {}): FilterableLead => ({
@@ -11,10 +11,7 @@ const lead = (p: Partial<FilterableLead> = {}): FilterableLead => ({
   email: "rohan@sahyadri.example",
   stageId: "s1",
   priority: 1,
-  expectedValuePaise: 50_000_00,
-  expectedCloseDate: "2026-11-25",
   sourceId: "web",
-  assignedToId: "priya",
   depts: ["RPT"],
   tagIds: ["urgent"],
   nextActivityDate: null,
@@ -47,21 +44,20 @@ describe("filters", () => {
     for (const q of ["prototype", "sahyadri", "rohan", "98220", "+91 98220 12345".slice(4), "sahyadri.example", "EN/2026-27/0001"]) expect(matchesFilters(lead(), f({ q }), TODAY)).toBe(true);
     expect(matchesFilters(lead(), f({ q: "machining" }), TODAY)).toBe(false);
   });
-  it("assigned, source, department, priority, tag", () => {
-    expect(matchesFilters(lead(), f({ assigned: "priya", source: "web", dept: "RPT", priority: "1", tag: "urgent" }), TODAY)).toBe(true);
-    expect(matchesFilters(lead(), f({ assigned: "none" }), TODAY)).toBe(false);
-    expect(matchesFilters(lead({ assignedToId: null }), f({ assigned: "none" }), TODAY)).toBe(true);
+  it("source, department, priority, tag", () => {
+    expect(matchesFilters(lead(), f({ source: "web", dept: "RPT", priority: "1", tag: "urgent" }), TODAY)).toBe(true);
     expect(matchesFilters(lead(), f({ dept: "ENV" }), TODAY)).toBe(false);
     expect(matchesFilters(lead(), f({ priority: "3" }), TODAY)).toBe(false);
   });
-  it("activity and expected close", () => {
+  it("activity", () => {
     expect(matchesFilters(lead({ nextActivityDate: "2026-11-01" }), f({ activity: "overdue" }), TODAY)).toBe(true);
     expect(matchesFilters(lead({ nextActivityDate: "2026-12-01" }), f({ activity: "upcoming" }), TODAY)).toBe(true);
     expect(matchesFilters(lead(), f({ activity: "none" }), TODAY)).toBe(true);
-    expect(matchesFilters(lead(), f({ close: "thisMonth" }), TODAY)).toBe(true);
-    expect(matchesFilters(lead({ expectedCloseDate: "2026-12-05" }), f({ close: "nextMonth" }), TODAY)).toBe(true);
-    expect(matchesFilters(lead({ expectedCloseDate: "2026-11-01" }), f({ close: "passed" }), TODAY)).toBe(true);
-    expect(matchesFilters(lead({ expectedCloseDate: null }), f({ close: "none" }), TODAY)).toBe(true);
+  });
+  it("there is no filter on the expected close date or on who the enquiry is assigned to (issue #35): the address parameters are ignored", () => {
+    expect(f({ close: "thisMonth", assigned: "priya" })).not.toHaveProperty("close");
+    expect(f({ close: "thisMonth", assigned: "priya" })).not.toHaveProperty("assigned");
+    expect(matchesFilters(lead(), f({ close: "passed", assigned: "somebody-else" }), TODAY)).toBe(true);
   });
   it("ignores unknown filter values", () => {
     expect(f({ activity: "nonsense", priority: "9" })).toMatchObject({ activity: undefined, priority: undefined });
@@ -69,15 +65,18 @@ describe("filters", () => {
 });
 
 describe("sorting", () => {
-  const a = lead({ title: "a", priority: 1, expectedValuePaise: 100, nextActivityDate: "2026-11-30", createdAt: "2026-11-01T00:00:00Z" });
-  const b = lead({ title: "b", priority: 3, expectedValuePaise: null, nextActivityDate: null, createdAt: "2026-11-05T00:00:00Z" });
-  const c = lead({ title: "c", priority: 2, expectedValuePaise: 500, nextActivityDate: "2026-11-20", createdAt: "2026-11-03T00:00:00Z" });
+  const a = lead({ title: "a", priority: 1, nextActivityDate: "2026-11-30", createdAt: "2026-11-01T00:00:00Z" });
+  const b = lead({ title: "b", priority: 3, nextActivityDate: null, createdAt: "2026-11-05T00:00:00Z" });
+  const c = lead({ title: "c", priority: 2, nextActivityDate: "2026-11-20", createdAt: "2026-11-03T00:00:00Z" });
   const order = (k: Parameters<typeof sortLeads>[1]) => sortLeads([a, b, c], k).map((x) => x.title).join("");
-  it("priority, next activity, expected value, newest", () => {
+  it("priority, next activity, newest", () => {
     expect(order("priority")).toBe("bca");
     expect(order("activity")).toBe("cab");
-    expect(order("value")).toBe("cab");
     expect(order("newest")).toBe("bca");
+  });
+  it("there is no sort on the expected value (issue #35)", () => {
+    expect(Object.keys(SORTS)).toEqual(["priority", "activity", "newest"]);
+    expect(Object.values(SORTS).join(" ")).not.toMatch(/value/i);
   });
 });
 

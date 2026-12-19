@@ -278,7 +278,6 @@ async function CustomerEnquiries({ id }: { id: string }) {
               </span>
             </span>
             <StagePill name={l.stageName} color={l.stageColor} />
-            <span className="w-28 text-right font-semibold tabular-nums">{l.expectedValue != null ? formatINRShort(l.expectedValue) : "—"}</span>
           </Link>
         </li>
       ))}

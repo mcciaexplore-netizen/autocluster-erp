@@ -69,12 +69,18 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
   });
 
   describe("CRM money is a sale price", () => {
-    it("the demo has expected values, and Sales sees them", async () => {
+    it("the demo has expected values stored, but nobody is sent them or the assignee (issue #35); the Home total of open enquiries is still Sales' to see", async () => {
       const withValue = await db.select().from(s.leads).where(isNotNull(s.leads.expectedValue));
       expect(withValue.length).toBeGreaterThan(3);
       current = sales;
       const { getBoardLeads, getCrmHomeStats } = await import("@/lib/crm-data");
-      expect((await getBoardLeads()).some((l) => l.expectedValuePaise != null)).toBe(true);
+      const board = await getBoardLeads();
+      expect(board.length).toBeGreaterThan(3);
+      for (const l of board) {
+        expect(l).not.toHaveProperty("expectedValuePaise");
+        expect(l).not.toHaveProperty("expectedCloseDate");
+        expect(l).not.toHaveProperty("assignedToName");
+      }
       expect((await getCrmHomeStats()).openValuePaise).toBeGreaterThan(0);
     });
 
@@ -83,7 +89,7 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       const { getBoardLeads, getCrmHomeStats, getLeadDetail, getCustomerLeads } = await import("@/lib/crm-data");
       const board = await getBoardLeads();
       expect(board.length).toBeGreaterThan(3);
-      expect(board.every((l) => l.expectedValuePaise == null)).toBe(true);
+      expect(board.every((l) => !("expectedValuePaise" in l))).toBe(true);
       const stats = await getCrmHomeStats();
       expect(stats.openValuePaise).toBeNull();
       expect(stats.wonValuePaise).toBeNull();
@@ -91,32 +97,32 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       // A won enquiry with a quotation: no quotation total and no rupees in its history.
       const [won] = await db.select({ id: s.leads.id, customerId: s.leads.customerId }).from(s.leads).innerJoin(s.quotations, eq(s.quotations.leadId, s.leads.id)).limit(1);
       const d = (await getLeadDetail(won.id))!;
-      expect(d.lead.expectedValuePaise).toBeNull();
+      expect(d.lead).not.toHaveProperty("expectedValuePaise");
+      expect(d.lead).not.toHaveProperty("assignedToName");
       expect(d.quotations.every((q) => q.totalPaise == null)).toBe(true);
       expect(d.events.some((e) => e.message.includes("₹"))).toBe(false);
-      expect((await getCustomerLeads(won.customerId!)).every((l) => l.expectedValue == null)).toBe(true);
+      expect((await getCustomerLeads(won.customerId!)).every((l) => !("expectedValue" in l))).toBe(true);
     });
 
-    it("the CRM Excel download has no expected values for them", async () => {
-      current = crmClerk;
+    it("the CRM Excel download has no Expected value, Expected close or Assigned to column, for anybody (issue #35)", async () => {
       const { GET } = await import("@/app/api/crm/export/route");
-      const res = await GET(new Request("http://localhost/api/crm/export"));
-      expect(res.status).toBe(200);
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
-      const ws = wb.worksheets[0];
-      let col = 0;
-      let headerRow = 0;
-      ws.eachRow((row, n) => row.eachCell((c, i) => {
-        if (!col && String(c.value).startsWith("Expected value")) [col, headerRow] = [i, n];
-      }));
-      expect(col).toBeGreaterThan(0);
-      const values: unknown[] = [];
-      ws.eachRow((row, n) => {
-        if (n > headerRow) values.push(row.getCell(col).value);
-      });
-      expect(values.length).toBeGreaterThan(3);
-      expect(values.every((v) => v == null || v === "")).toBe(true);
+      for (const who of [crmClerk, sales]) {
+        current = who;
+        const res = await GET(new Request("http://localhost/api/crm/export"));
+        expect(res.status).toBe(200);
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
+        const ws = wb.worksheets[0];
+        const headers: string[] = [];
+        ws.getRow(1).eachCell((c) => headers.push(String(c.value)));
+        expect(headers).toContain("Enquiry no.");
+        expect(headers.join(" | ")).not.toMatch(/expected|assign/i);
+        let rows = 0;
+        ws.eachRow((_row, n) => {
+          if (n > 1) rows++;
+        });
+        expect(rows).toBeGreaterThan(3);
+      }
     });
 
     it("editing an enquiry keeps its value; quick add and import don't set one", async () => {

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
-import { Can, useCan } from "@/components/auth/permissions-provider";
+import { Can } from "@/components/auth/permissions-provider";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,7 +33,6 @@ import { useStageActions } from "./stage-actions";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { matchesFilters, sortLeads, todayInIndia } from "@/lib/crm/leads";
 import { STAGE_COLOR_KEYS, STAGE_COLORS, stageColor, type StageColor } from "@/lib/crm/stages";
-import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { CrmToolbar } from "./crm-toolbar";
 import { LeadCard, type LeadCardHandlers } from "./lead-card";
@@ -190,9 +189,6 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
   const cards = (s: BoardStage, draggable: boolean) =>
     inStage(s.id).map((l) => <LeadCard key={l.id} lead={l} stage={stageById(l.stageId)} stages={stages} today={today} handlers={handlers} draggable={draggable} />);
 
-  // Column totals are sale prices: "Hidden" for people who may not see them.
-  const sale = useCan()("money.sale_prices");
-  const total = (id: string) => (sale ? inStage(id).reduce((a, l) => a + (l.expectedValuePaise ?? 0), 0) : null);
   const nothingAtAll = leads.length === 0;
   const nothingMatches = !nothingAtAll && visible.length === 0;
 
@@ -268,7 +264,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
               .filter((s) => s.id === tab)
               .map((s) => (
                 <div key={s.id}>
-                  <ColumnHeader stage={s} count={inStage(s.id).length} totalPaise={total(s.id)} onQuickAdd={() => startQuickAdd(s.id)} menu={columnMenu(s, false)} />
+                  <ColumnHeader stage={s} count={inStage(s.id).length} onQuickAdd={() => startQuickAdd(s.id)} menu={columnMenu(s, false)} />
                   <div role="tabpanel" className="flex flex-col gap-3">
                     {quickAddFor(s)}
                     {cards(s, false)}
@@ -286,7 +282,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
                   <FoldedColumn key={s.id} stage={s} count={inStage(s.id).length} onUnfold={() => fold(s, false)} dragging={!!dragging} />
                 ) : (
                   <Column key={s.id} stage={s} dragging={dragging}>
-                    <ColumnHeader stage={s} count={inStage(s.id).length} totalPaise={total(s.id)} onQuickAdd={() => startQuickAdd(s.id)} menu={columnMenu(s, true)} />
+                    <ColumnHeader stage={s} count={inStage(s.id).length} onQuickAdd={() => startQuickAdd(s.id)} menu={columnMenu(s, true)} />
                     <div className="flex flex-1 flex-col gap-3">
                       {quickAddFor(s)}
                       {cards(s, true)}
@@ -317,7 +313,7 @@ type ColumnMenu = {
   remove?: () => void;
 };
 
-function ColumnHeader({ stage, count, totalPaise, onQuickAdd, menu }: { stage: BoardStage; count: number; totalPaise: number | null; onQuickAdd: () => void; menu?: ColumnMenu }) {
+function ColumnHeader({ stage, count, onQuickAdd, menu }: { stage: BoardStage; count: number; onQuickAdd: () => void; menu?: ColumnMenu }) {
   return (
     <header className="mb-3">
       <div className={cn("mb-2 h-1.5 rounded-full", stageColor(stage.color).bar)} aria-hidden />
@@ -381,9 +377,6 @@ function ColumnHeader({ stage, count, totalPaise, onQuickAdd, menu }: { stage: B
           ) : null}
         </span>
       </div>
-      <p className="text-sm font-semibold text-foreground tabular-nums" title="Total expected value">
-        {formatINRShort(totalPaise)} <span className="text-xs font-normal text-muted-foreground">expected</span>
-      </p>
     </header>
   );
 }

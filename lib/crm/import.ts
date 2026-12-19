@@ -1,11 +1,10 @@
 /**
  * Importing enquiries from Excel: the columns, and checking each row in plain words.
  * Pure (no database, no Excel library), so it can be tested and reused.
- * Sources, stages, team members and tags must match existing names; unknown values are
+ * Sources, stages and tags must match existing names; unknown values are
  * reported as problems and never created.
  */
 import { MOBILE_REGEX } from "@/lib/india";
-import { parseRupees } from "@/lib/money-input";
 import { EMAIL_RE, normalizeMobile } from "./contact";
 
 export const IMPORT_COLUMNS = [
@@ -19,10 +18,8 @@ export const IMPORT_COLUMNS = [
   { key: "source", header: "Source", required: true, width: 18, example: "Website" },
   { key: "stage", header: "Stage", required: false, width: 14, example: "New" },
   { key: "departments", header: "Departments", required: false, width: 16, example: "RPT, RPL" },
-  { key: "expectedValue", header: "Expected value (₹)", required: false, width: 16, example: "50000" },
   { key: "expectedCloseDate", header: "Expected close date", required: false, width: 18, example: "31/12/2026" },
   { key: "priority", header: "Priority (0-3)", required: false, width: 12, example: "2" },
-  { key: "assignedTo", header: "Assigned to", required: false, width: 18, example: "" },
   { key: "tags", header: "Tags", required: false, width: 18, example: "Urgent" },
   { key: "category", header: "Company category", required: false, width: 16, example: "MSME" },
   { key: "isMcciaMember", header: "MCCIA member (Yes/No)", required: false, width: 14, example: "Yes" },
@@ -41,7 +38,6 @@ export const IMPORT_TOO_BIG = "The file is larger than 900 KB. Please remove any
 export interface ImportLists {
   sources: { id: string; name: string }[];
   stages: { id: string; name: string; type: "OPEN" | "WON" | "LOST" }[];
-  team: { id: string; name: string }[];
   tags: { id: string; name: string }[];
   departments: { code: string; name: string }[];
 }
@@ -58,10 +54,8 @@ export interface ImportInput {
   sourceId: string;
   stageId: string;
   deptCodes: string[];
-  expectedValuePaise: number | null;
   expectedCloseDate: string | null;
   priority: number;
-  assignedTo: string | null;
   tagIds: string[];
   category: "OEM" | "TIER1" | "TIER2" | "MSME" | null;
   isMcciaMember: boolean | null;
@@ -83,7 +77,7 @@ export function columnForHeader(header: string): ImportKey | null {
   if (!h) return null;
   const hit = IMPORT_COLUMNS.find((c) => norm(c.header) === h || c.key.toLowerCase() === h);
   if (hit) return hit.key;
-  const aliases: Record<string, ImportKey> = { title: "title", enquiry: "title", company: "companyName", companyname: "companyName", contact: "contactName", name: "contactName", phone: "phone", mobileno: "phone", mobilenumber: "phone", department: "departments", value: "expectedValue", closedate: "expectedCloseDate", assigned: "assignedTo", tag: "tags", category: "category", mcciamember: "isMcciaMember" };
+  const aliases: Record<string, ImportKey> = { title: "title", enquiry: "title", company: "companyName", companyname: "companyName", contact: "contactName", name: "contactName", phone: "phone", mobileno: "phone", mobilenumber: "phone", department: "departments", closedate: "expectedCloseDate", tag: "tags", category: "category", mcciamember: "isMcciaMember" };
   return aliases[h] ?? null;
 }
 
@@ -164,10 +158,6 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
     else bad(`department “${d}” isn't known. Use ${lists.departments.map((x) => x.code).join(", ")}.`);
   }
 
-  const valueText = v("expectedValue");
-  const value = valueText ? parseRupees(valueText) : null;
-  if (valueText && value == null) bad(`expected value “${valueText}” should be an amount in rupees, e.g. 50000.`);
-
   const closeText = v("expectedCloseDate");
   const close = parseImportDate(closeText);
   if (closeText && !close) bad(`expected close date “${closeText}” should be a date, e.g. 31/12/2026.`);
@@ -179,10 +169,6 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
     if (!Number.isInteger(stars) || stars < 0 || stars > 3) bad(`priority “${prText}” should be 0, 1, 2 or 3.`);
     else priority = stars;
   }
-
-  const who = v("assignedTo");
-  const member = who ? lists.team.find((m) => same(m.name, who)) : undefined;
-  if (who && !member) bad(`“${who}” isn't a team member. Add them in Settings > CRM lists first, or leave it empty.`);
 
   const tagIds: string[] = [];
   for (const t of list(v("tags"))) {
@@ -219,10 +205,8 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
           sourceId: source.id,
           stageId: stage.id,
           deptCodes: [...new Set(deptCodes)],
-          expectedValuePaise: value,
           expectedCloseDate: close,
           priority,
-          assignedTo: member?.id ?? null,
           tagIds: [...new Set(tagIds)],
           category: category ?? null,
           isMcciaMember,

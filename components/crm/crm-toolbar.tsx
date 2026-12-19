@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CrmPickers } from "@/lib/crm-data";
-import { ACTIVITY_FILTERS, CARD_FILTERS, CLOSE_FILTERS, PRIORITY_LABELS, SORTS } from "@/lib/crm/leads";
+import { ACTIVITY_FILTERS, CARD_FILTERS, PRIORITY_LABELS, SORTS } from "@/lib/crm/leads";
 import { rangeFromParams, rangeToParams } from "@/lib/date-ranges";
 import { todayInIndia } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
@@ -107,7 +107,6 @@ export function CrmToolbar({
         {pick("priority", "Priority", [3, 2, 1, 0].map((n) => ({ value: String(n), label: n ? `${"★".repeat(n)} ${PRIORITY_LABELS[n]}` : PRIORITY_LABELS[0] })), "Any priority")}
         {pick("tag", "Tag", pickers.tags.map((t) => ({ value: t.id, label: t.name })), "Any tag")}
         {pick("activity", "Activity", Object.entries(ACTIVITY_FILTERS).map(([value, label]) => ({ value, label })), "Any activity")}
-        {pick("close", "Expected close", Object.entries(CLOSE_FILTERS).map(([value, label]) => ({ value, label })), "Any close date")}
         <div className="flex items-center gap-2">
           <label htmlFor="f-sort" className="text-sm font-medium whitespace-nowrap text-muted-foreground">
             Sort by

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { bulkAddTag, bulkAssign, bulkMove, createLead, deleteLeads, moveLead, restoreLeads } from "@/db/lead-writer";
+import { bulkAddTag, bulkMove, createLead, deleteLeads, moveLead, restoreLeads } from "@/db/lead-writer";
 import * as s from "@/db/schema";
 import { freshDemoData, testDb } from "./helpers";
 
@@ -78,20 +78,17 @@ describe.skipIf(skip)("enquiries (database)", () => {
     expect((await moveLead(db, l.id, neg.id)).changed).toBe(false);
   });
 
-  it("bulk: change stage, assign, add tag, delete and undo", async () => {
+  it("bulk: change stage, add tag, delete and undo (there is no bulk assign: ACDRI removed it, issue #35)", async () => {
     const a = await createLead(db, base);
     const b = await createLead(db, { ...base, title: "UTM tests" });
     const contacted = await stage("Contacted");
     expect(await bulkMove(db, [a.id, b.id], contacted.id)).toEqual({ moved: 2 });
     await expect(bulkMove(db, [a.id], (await stage("Lost")).id)).rejects.toThrow(/why/);
-    const [m] = await db.insert(s.teamMembers).values({ name: "Priya Shah" }).returning();
-    expect(await bulkAssign(db, [a.id, b.id], m.id)).toEqual({ changed: 2 });
-    expect((await events(a.id)).at(-1)?.message).toBe("Assigned to changed from nobody to Priya Shah");
     const [tag] = await db.select().from(s.crmTags).where(eq(s.crmTags.name, "Urgent"));
     expect(await bulkAddTag(db, [a.id, b.id], tag.id)).toEqual({ added: 2 });
     expect(await bulkAddTag(db, [a.id], tag.id)).toEqual({ added: 0 });
     expect(await deleteLeads(db, [a.id])).toEqual({ deleted: 1 });
-    await expect(bulkAssign(db, [a.id], null)).rejects.toThrow(/could not be found/);
+    await expect(bulkAddTag(db, [a.id], tag.id)).rejects.toThrow(/could not be found/);
     expect(await restoreLeads(db, [a.id])).toEqual({ restored: 1 });
     expect((await events(a.id)).map((e) => e.type).slice(-2)).toEqual(["DELETED", "RESTORED"]);
   });

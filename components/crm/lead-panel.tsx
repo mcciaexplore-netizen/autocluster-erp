@@ -38,7 +38,7 @@ export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
     sourceId: l.sourceId,
     deptCodes: d.deptCodes,
     serviceIds: d.services.map((s) => s.id),
-    expectedValue: l.expectedValuePaise != null ? String(l.expectedValuePaise / 100) : "",
+    expectedValue: "", // not shown or asked for any more; the saved enquiry keeps the amount it has (updateLeadAction)
     expectedCloseDate: l.expectedCloseDate ?? "",
     priority: l.priority,
     assignedTo: l.assignedTo ?? "",
