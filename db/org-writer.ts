@@ -6,6 +6,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APPROVAL_RULES, cleanTokens, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
 import { ACDRI_DEPARTMENTS } from "../lib/org/departments";
+import { EMERGENCY_LIMIT_MAX, EMERGENCY_LIMIT_PROBLEM } from "../lib/org/limits";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, approvalRules, departments, deptPeople, orgLeaders, roles, settings, userDepartments, userRoles } from "./schema";
@@ -16,7 +17,7 @@ export const LEADER_POSITIONS = ["AGM", "MD"] as const;
 export const HR_ADMIN_HEAD_POSITION = "HR_ADMIN";
 export type LeaderPosition = (typeof LEADER_POSITIONS)[number];
 export const MAX_LEADERS = 3;
-export const EMERGENCY_LIMIT_MAX = 1_000_000;
+export { EMERGENCY_LIMIT_MAX };
 
 /**
  * Makes sure ACDRI's departments and the 23 approval rows exist (never changes ones that are there). Used by the demo seed and
@@ -224,7 +225,7 @@ export async function saveApprovalRule(db: DB, key: string, input: RuleInput, us
 
 export async function saveEmergencyLimit(db: DB, rupees: unknown): Promise<string> {
   const n = typeof rupees === "number" ? rupees : NaN;
-  if (!Number.isInteger(n) || n < 0 || n > EMERGENCY_LIMIT_MAX) throw new UserFacingError(`Please enter a whole number of rupees, from 0 to ${EMERGENCY_LIMIT_MAX.toLocaleString("en-IN")}.`);
+  if (!Number.isInteger(n) || n < 0 || n > EMERGENCY_LIMIT_MAX) throw new UserFacingError(EMERGENCY_LIMIT_PROBLEM);
   return db.transaction(async (tx) => {
     const [before] = await tx.select({ n: settings.emergencyReceiptLimit }).from(settings).where(eq(settings.id, 1)).for("update");
     if (!before) throw new UserFacingError("The settings could not be found. Please refresh the page.");

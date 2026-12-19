@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@/lib/plain-limits"; // a text that is too long is said in plain words
+import { NEED_EMAIL, NEED_MOBILE } from "@/lib/crm/companies";
 import { emailProblem, mobileProblem, normalizeMobile } from "@/lib/crm/contact";
 import { parseRupees } from "@/lib/money-input";
 
@@ -54,8 +55,10 @@ export const leadFormSchema = z
     customerTypeIds: z.array(z.string()).max(10).default([]),
   })
   .superRefine((v, ctx) => {
+    // Neither given: say what is missing on each box, the mobile number AND the email address (both are marked * on the form), not "one of them".
     if (!normalizeMobile(v.phone) && !v.email.trim()) {
-      ctx.addIssue({ code: "custom", path: ["phone"], message: "Please enter a mobile number or an email address (at least one)." });
+      ctx.addIssue({ code: "custom", path: ["phone"], message: NEED_MOBILE });
+      ctx.addIssue({ code: "custom", path: ["email"], message: NEED_EMAIL });
     }
     if (v.existingCustomer && !v.customerId) ctx.addIssue({ code: "custom", path: ["customerId"], message: "Please choose the customer, or turn off “Existing customer”." });
   });

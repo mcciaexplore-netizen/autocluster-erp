@@ -202,6 +202,10 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     await expect(saveEmergencyLimit(db, 12.5)).rejects.toThrow(/whole number/);
     await expect(saveEmergencyLimit(db, -1)).rejects.toThrow(/whole number/);
     await expect(saveEmergencyLimit(db, "5000")).rejects.toThrow(/whole number/);
+    // A top limit of Rs 10,00,000 (issue #39): the amount in the report, Rs 99,999,999,999,999, is refused in plain words.
+    await expect(saveEmergencyLimit(db, 99_999_999_999_999)).rejects.toThrow("from 0 to 10,00,000");
+    await expect(saveEmergencyLimit(db, 1_000_001)).rejects.toThrow(/whole number of rupees, from 0 to 10,00,000/);
+    expect(await saveEmergencyLimit(db, 1_000_000)).toContain("Rs 10,00,000");
     await saveEmergencyLimit(db, 5000);
   });
 

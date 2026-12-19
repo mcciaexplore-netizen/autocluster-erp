@@ -21,7 +21,8 @@ type Result<T> = { ok: true; data: T } | { ok: false; message: string };
 
 const statusSchema = z.enum(["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const num = z.number().finite().nonnegative().nullable().optional();
+const TOO_BIG = { message: "That number is too large. Please check it." };
+const num = z.number().finite().nonnegative().max(1_000_000, TOO_BIG).nullable().optional();
 
 const lineSchema = z.object({
   key: z.string(),
@@ -31,11 +32,11 @@ const lineSchema = z.object({
   unitType: z.enum(["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]).nullable(),
   unitLabel: z.string().trim().max(60),
   ccPerPart: num,
-  parts: z.number().int().nonnegative().nullable().optional(),
+  parts: z.number().int().nonnegative().max(1_000_000, TOO_BIG).nullable().optional(),
   hours: num,
-  samples: z.number().int().nonnegative().nullable().optional(),
+  samples: z.number().int().nonnegative().max(1_000_000, TOO_BIG).nullable().optional(),
   quantity: num,
-  customRatePaise: z.number().int().nonnegative().nullable(),
+  customRatePaise: z.number().int().nonnegative().max(1_000_000_000, { message: "That rate is too large. Please check it." }).nullable(),
   notes: z.string().max(500).nullable().optional(),
   locked: z.object({ listRatePaise: z.number().int().nonnegative(), discountPct: z.number().min(0).max(100) }).nullable().optional(),
 });
