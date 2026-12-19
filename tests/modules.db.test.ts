@@ -99,6 +99,17 @@ describe.skipIf(skip)("module switches (database)", () => {
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
   });
 
+  it("the nightly job makes the certificate expiry notices (Issue #25) while the CRM is on", async () => {
+    const secret = "c".repeat(32);
+    process.env.CRON_SECRET = secret;
+    try {
+      const nightly = await (await import("@/app/api/cron/clean-up/route")).GET(new Request("http://erp.test/api/cron/clean-up", { headers: { authorization: `Bearer ${secret}` } }));
+      expect(await nightly.json()).toMatchObject({ ok: true, certificateNotices: { certificates: expect.any(Number), notices: expect.any(Number) } });
+    } finally {
+      delete process.env.CRON_SECRET;
+    }
+  });
+
   it("a switched-off module's scheduled jobs, emailed Payment Desk links and payment webhook don't run", async () => {
     const secret = "c".repeat(32);
     process.env.CRON_SECRET = secret;
@@ -108,7 +119,7 @@ describe.skipIf(skip)("module switches (database)", () => {
       const every15 = await (await import("@/app/api/cron/every-15-minutes/route")).GET(new Request("http://erp.test/api/cron/every-15-minutes", cron));
       expect(await every15.json()).toMatchObject({ ok: true, websiteReminders: 0, venues: "skipped: Venues is switched off" });
       const nightly = await (await import("@/app/api/cron/clean-up/route")).GET(new Request("http://erp.test/api/cron/clean-up", cron));
-      expect(await nightly.json()).toMatchObject({ ok: true, venues: "skipped: Venues is switched off", approvalsUploads: "skipped: Approvals is switched off", websiteUploads: "skipped: CRM and Job openings are switched off" });
+      expect(await nightly.json()).toMatchObject({ ok: true, venues: "skipped: Venues is switched off", certificateNotices: "skipped: CRM is switched off", approvalsUploads: "skipped: Approvals is switched off", websiteUploads: "skipped: CRM and Job openings are switched off" });
       const approvals = await (await import("@/app/api/cron/approvals-cleanup-uploads/route")).GET(new Request("http://erp.test/x", cron));
       expect(await approvals.json()).toMatchObject({ skipped: "Approvals is switched off" });
       const link = { params: Promise.resolve({ token: "any-link-token" }) };
