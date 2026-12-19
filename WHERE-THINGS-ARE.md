@@ -17,6 +17,8 @@ Last checked: 19 December 2026. Update this file whenever any of it changes.
 
 1. **Vedshri** works on one branch per module (for example `feature/hr-attendance`), made from `main`, and pushes it to GitHub as often as she likes. Every branch gets its own Preview link too.
 2. When a piece is ready for testing, **Vedshri pushes it to `preview`** (she merges her branch into `preview` and pushes `preview`).
+   - Vedshri doesn't run lint, typecheck, the tests, the build or the page check: Pratham runs them all.
+   - She still writes tests for each new feature, and adds every new permission to the permission matrix test (`tests/permission-matrix.db.test.ts`).
 3. **Pratham** tests `preview` at its fixed link, https://erpone-git-preview-mccias-projects.vercel.app:
    - he runs the full checks on his own computer (see "Running the full checks on a new computer" below);
    - he tests by hand on the link, and reports bugs as GitHub Issues (labels `bug`, `erp`; `blocker` if it stops release; `retest` once a fix is pushed).
@@ -131,9 +133,9 @@ Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`)
 
 | Person | Does |
 |---|---|
-| Vedshri | Builds the ERP, one branch per module, and pushes ready work to `preview`. |
+| Vedshri | Builds the ERP, one branch per module, with tests for each new feature and new permissions in the permission matrix test; pushes ready work to `preview`. Doesn't run the checks. |
 | Aarushi | Builds the website (repo `Auto-Cluster`), one branch per change. |
-| Pratham | Runs the full checks on his computer, tests `preview` by hand, and merges `preview` into `main` when it passes. |
+| Pratham | Runs all the checks (lint, typecheck, tests, build, page check) on his computer, tests `preview` by hand, and merges `preview` into `main` when it passes. |
 | Pratik | Checks the test ERP and says what goes live on AWS ("put X live"). |
 | Claude | Watches, plans and reviews; does the AWS steps only when Pratik says "put X live". |
 
