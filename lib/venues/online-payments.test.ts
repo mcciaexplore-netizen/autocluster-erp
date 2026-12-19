@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalPayBy, bankDetailsOf, bankDetailsText, requestHoldUntil, venueFlow } from "./booking-rules";
+import { approvalPayBy, bankDetailsOf, bankDetailsText, mayTurnOnOnlinePayments, requestHoldUntil, venueFlow } from "./booking-rules";
 import { venuePaymentsSchema } from "./rules";
 
 const at = (d: string, t: string) => new Date(`${d}T${t}:00+05:30`);
@@ -35,6 +35,13 @@ describe("online payments on or off", () => {
     const d = bankDetailsOf({ ...NOBANK, venueBankAccountName: "ACDRI", venueBankAccountNo: "1234567890", venueBankIfsc: "MAHB0001234" });
     expect(bankDetailsText(d)).toBe("Account name: ACDRI\nAccount number: 1234567890\nIFSC: MAHB0001234");
     expect(bankDetailsText(null)).toBe("Please call us for the bank details.");
+  });
+
+  it("online payments for hall bookings can be switched on only once there is a gateway: ACDRI's Razorpay keys (live or test) or the demo's simulated one", () => {
+    expect(mayTurnOnOnlinePayments("off")).toBe(false);
+    expect(mayTurnOnOnlinePayments("test")).toBe(true);
+    expect(mayTurnOnOnlinePayments("live")).toBe(true);
+    expect(mayTurnOnOnlinePayments("simulated")).toBe(true);
   });
 
   it("the settings form checks the IFSC, UPI ID and account number, and allows them empty", () => {

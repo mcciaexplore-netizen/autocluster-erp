@@ -80,6 +80,11 @@ function attendanceUnit(): void {
     officeIps: ["203.0.113.5", "10.0.0.0/24"],
     offSaturdays: [2, 4],
   });
+  eq(
+    "att settings: the biometric device answer starts as no; yes and no are kept; anything that is not a yes or no counts as no",
+    [DEFAULT_SETTINGS.biometricDevice, parseSettings({ biometricDevice: true }).biometricDevice, parseSettings({ biometricDevice: false }).biometricDevice, parseSettings({ biometricDevice: "yes" }).biometricDevice, parseSettings({ biometricDevice: 1 }).biometricDevice, parseSettings({}).biometricDevice],
+    [false, true, false, false, false, false],
+  );
   eq("att settings: go-live date: HR's date, else the day first switched on, else today; bad dates ignored", [
     effectiveGoLive(parseSettings({ goLiveDate: "2026-12-01", firstEnabledOn: "2026-11-20" }), "2026-11-21"),
     effectiveGoLive(parseSettings({ firstEnabledOn: "2026-11-20" }), "2026-11-21"),

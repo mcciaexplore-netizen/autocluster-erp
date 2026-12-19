@@ -27,6 +27,12 @@ export type AttSettings = {
   /** Also email managers about new requests and requesters about decisions (the bell is always used). On by default. */
   emailEnabled: boolean;
   /**
+   * Whether attendance comes from a biometric machine (a fingerprint or face device) instead of the phone or laptop check-in. HR answer it
+   * in Settings > Attendance; it starts as "no". ACDRI has not yet said which machine it is or how it exports, so nothing reads a machine
+   * yet: this records the answer (and shows it on the screens) until that import is built.
+   */
+  biometricDevice: boolean;
+  /**
    * The day attendance starts counting, set by HR (null = not set). Days before it are not tracked: shown as "—", never absent, never in
    * the reports' totals, never regularized. See effectiveGoLive().
    */
@@ -44,6 +50,7 @@ export const DEFAULT_SETTINGS: AttSettings = {
   compoffExpiryDays: 90,
   reminders: { enabled: true, checkIn: "10:00", checkOut: "17:30" },
   emailEnabled: true,
+  biometricDevice: false,
   goLiveDate: null,
   firstEnabledOn: null,
 };
@@ -102,6 +109,7 @@ export function parseSettings(raw: unknown): AttSettings {
       checkOut: hm(rem.checkOut, d.reminders.checkOut),
     },
     emailEnabled: typeof r.emailEnabled === "boolean" ? r.emailEnabled : d.emailEnabled,
+    biometricDevice: typeof r.biometricDevice === "boolean" ? r.biometricDevice : d.biometricDevice,
     goLiveDate: isDay(r.goLiveDate) ? r.goLiveDate : null,
     firstEnabledOn: isDay(r.firstEnabledOn) ? r.firstEnabledOn : null,
   };

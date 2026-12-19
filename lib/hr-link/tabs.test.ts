@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { Calendar, Users } from "lucide-react";
 import { EMBED_CSS, EMBED_FRAME_NAME, EMBED_SCRIPT } from "@/components/hr-link/embed";
 import { ATTENDANCE_TAB, HUB_SRC, HUB_TAB, withErpTabs } from "@/components/hr-link/tabs";
+import { HR_STUDIO_RECRUITMENT_ON } from "@/components/hrstudio/features";
+import { readFileSync } from "node:fs";
 
 const base = [
   { id: "dashboard", label: "Overview", icon: Users, staff: false },
@@ -29,5 +31,19 @@ describe("HR Studio tab bar with the ERP1 modules", () => {
     const copy = JSON.stringify(ids(base));
     withErpTabs(base, { attendanceAdmin: true, hub: true });
     expect(JSON.stringify(ids(base))).toBe(copy);
+  });
+});
+
+describe("HR Studio's own Recruitment tab (switched off: applications stay in Job openings)", () => {
+  it("is off, and the two places that list it (the tab bar and Company modules) both follow the switch", () => {
+    expect(HR_STUDIO_RECRUITMENT_ON).toBe(false);
+    const app = readFileSync("components/hrstudio/App.tsx", "utf8");
+    const config = readFileSync("components/hrstudio/components/suite/Configuration.tsx", "utf8");
+    expect(app).toContain('item.id !== "recruitment" || HR_STUDIO_RECRUITMENT_ON');
+    expect(config).toContain('module !== "recruitment" || HR_STUDIO_RECRUITMENT_ON');
+  });
+
+  it("the code is kept, not deleted: the screen is still there to switch back on", () => {
+    expect(readFileSync("components/hrstudio/components/modules/RecruitmentView.tsx", "utf8")).toContain("RecruitmentView");
   });
 });

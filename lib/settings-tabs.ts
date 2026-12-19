@@ -19,6 +19,7 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
   { href: "/settings/payment-desk", label: "Payment Desk", perm: "payadv.setup" },
   { href: "/settings/approvals", label: "Approvals", perm: "approvals.setup" },
   { href: "/settings/hr", label: "HR", perm: "hr.setup" },
+  { href: "/settings/attendance", label: "Attendance", perm: "attendance.admin" },
   { href: "/settings/meals", label: "Meals", perm: "settings.edit" },
   { href: "/settings/connections", label: "Connections", perm: "settings.edit" },
 ];
