@@ -69,7 +69,7 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
   });
 
   describe("CRM money is a sale price", () => {
-    it("the demo has expected values stored, but nobody is sent them or the assignee (issue #35); the Home total of open enquiries is still Sales' to see", async () => {
+    it("the demo has expected values stored, but nobody is sent them or the assignee (issue #35); the Home cards are counts, with no rupee amounts", async () => {
       const withValue = await db.select().from(s.leads).where(isNotNull(s.leads.expectedValue));
       expect(withValue.length).toBeGreaterThan(3);
       current = sales;
@@ -81,7 +81,9 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
         expect(l).not.toHaveProperty("expectedCloseDate");
         expect(l).not.toHaveProperty("assignedToName");
       }
-      expect((await getCrmHomeStats()).openValuePaise).toBeGreaterThan(0);
+      const stats = await getCrmHomeStats();
+      expect(stats.openCount).toBeGreaterThan(0);
+      expect(Object.keys(stats).filter((k) => /value|paise/i.test(k))).toEqual([]); // the Home cards are counts, no rupee amounts
     });
 
     it("a role with CRM access but no prices gets no expected values, totals or card values", async () => {
@@ -91,8 +93,7 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       expect(board.length).toBeGreaterThan(3);
       expect(board.every((l) => !("expectedValuePaise" in l))).toBe(true);
       const stats = await getCrmHomeStats();
-      expect(stats.openValuePaise).toBeNull();
-      expect(stats.wonValuePaise).toBeNull();
+      expect(Object.keys(stats).filter((k) => /value|paise/i.test(k))).toEqual([]);
       expect(stats.openCount).toBeGreaterThan(0); // counts are not prices
       // A won enquiry with a quotation: no quotation total and no rupees in its history.
       const [won] = await db.select({ id: s.leads.id, customerId: s.leads.customerId }).from(s.leads).innerJoin(s.quotations, eq(s.quotations.leadId, s.leads.id)).limit(1);

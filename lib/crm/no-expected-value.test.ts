@@ -45,4 +45,17 @@ describe("the CRM shows no expected value and no assignee (issue #35)", () => {
     expect(actions).toMatch(/input\.expectedValuePaise = null;\s*\n\s*input\.assignedTo = null;/);
     expect(actions).toMatch(/input\.expectedValuePaise = kept\?\.v \?\? null;\s*\n\s*input\.assignedTo = kept\?\.a \?\? null;/);
   });
+
+  it("the five CRM cards on the Home page are counts: no rupee amount, and the stats query no longer adds up amounts", () => {
+    const page = readFileSync("app/(app)/page.tsx", "utf8");
+    const cards = page.slice(page.indexOf("async function CrmStats()"), page.indexOf("async function Today()"));
+    expect(cards.length).toBeGreaterThan(800);
+    expect(cards).not.toMatch(/formatINR|before GST|ValuePaise|expected value/i);
+    expect(cards).toMatch(/label: "Open enquiries"/);
+    expect(cards).toMatch(/label: "Won this month"/);
+    const data = readFileSync("lib/crm-data.ts", "utf8");
+    const stats = data.slice(data.indexOf("export async function getCrmHomeStats()"), data.indexOf("export async function getTodaysActivities()"));
+    expect(stats.length).toBeGreaterThan(800);
+    expect(stats).not.toMatch(/expected_value|taxable_value|ValuePaise|moneyView/);
+  });
 });

@@ -435,16 +435,15 @@ export async function getTodayView() {
   return todayViewOf(me);
 }
 
-/** The 4 CRM cards on the home page. Months and days are in India time. */
+/** The 5 CRM cards on the home page: counts only (no rupee amounts, issue #35). Months and days are in India time. */
 export async function getCrmHomeStats() {
   await connection();
   const me = await need(["crm.view"]);
-  const sale = moneyView(me).sale;
   // An HOD's cards count only their departments' enquiries (and ones assigned to them).
   const inScope = leadScopeRaw(leadScopeOf(me), "l");
   const view = await todayViewOf(me);
   const mine = view.everyone ? sql`true` : sql`a.assigned_to = ${me.teamMemberId}`;
-  const r = await db.execute<{ new_month: string; website_today: string; open_count: string; open_value: string; due_today: string; overdue: string; won_count: string; won_value: string }>(sql`
+  const r = await db.execute<{ new_month: string; website_today: string; open_count: string; due_today: string; overdue: string; won_count: string }>(sql`
     with t as (select (now() at time zone 'Asia/Kolkata')::date as today),
     l as (select * from leads l where l.deleted_at is null and ${inScope})
     select
@@ -453,17 +452,10 @@ export async function getCrmHomeStats() {
       (select count(*) from l
          where l.website_topic is not null and (l.created_at at time zone 'Asia/Kolkata')::date = (select today from t)) as website_today,
       (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_count,
-      (select coalesce(sum(l.expected_value), 0) from l join crm_stages s on s.id = l.stage_id where s.type = 'OPEN') as open_value,
       (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and ${mine} and a.due_date = (select today from t)) as due_today,
       (select count(*) from crm_activities a join l on l.id = a.lead_id where a.done_at is null and ${mine} and a.due_date < (select today from t)) as overdue,
       (select count(*) from l join crm_stages s on s.id = l.stage_id where s.type = 'WON'
-         and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_count,
-      -- Won value: the accepted quotation amount before GST when there is one, otherwise the expected value.
-      (select coalesce(sum(coalesce(
-          (select round(sum(q.taxable_value) * 100) from quotations q where q.lead_id = l.id and q.status = 'ACCEPTED' and q.deleted_at is null),
-          l.expected_value)), 0)
-         from l join crm_stages s on s.id = l.stage_id where s.type = 'WON'
-         and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_value`);
+         and date_trunc('month', l.won_at at time zone 'Asia/Kolkata') = date_trunc('month', (select today from t))) as won_count`);
   const x = r.rows[0];
   const [web] = await db.select({ id: crmSources.id }).from(crmSources).where(sql`lower(${crmSources.name}) = 'website'`);
   return {
@@ -472,12 +464,9 @@ export async function getCrmHomeStats() {
     /** For the card's link: the board filtered to the Website source. */
     websiteSourceId: web?.id ?? null,
     openCount: Number(x.open_count),
-    // Sale prices: null for people who may not see them.
-    openValuePaise: sale ? Number(x.open_value) : null,
     dueToday: Number(x.due_today),
     overdue: Number(x.overdue),
     wonCount: Number(x.won_count),
-    wonValuePaise: sale ? Number(x.won_value) : null,
   };
 }
 
