@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { quickAddLeadAction } from "@/lib/actions/crm";
-import { parseMobileOrEmail } from "@/lib/crm/contact";
+import { mobileAndEmail } from "@/lib/crm/contact";
 
 /** Odoo-style quick add: a small form at the top of a column. */
-export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobileOrEmail: string; expectedValue: string; sourceId: string };
+export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobile: string; email: string; sourceId: string };
 
 export function QuickAdd({
   stageId,
@@ -25,7 +25,7 @@ export function QuickAdd({
   onCancel: () => void;
   onFullForm?: (draft: QuickAddDraft) => void;
 }) {
-  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobileOrEmail: "", expectedValue: "", sourceId: "" });
+  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobile: "", email: "", sourceId: "" });
   const [pending, start] = useTransition();
   const set = (k: Exclude<keyof QuickAddDraft, "sourceId">) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
   const submit = (e: React.FormEvent) => {
@@ -33,7 +33,7 @@ export function QuickAdd({
     if (!v.title.trim()) return void toast.error("Please enter the enquiry title.");
     if (!v.companyName.trim()) return void toast.error("Please enter the company name.");
     if (!v.contactName.trim()) return void toast.error("Please enter the contact person's name.");
-    const contact = parseMobileOrEmail(v.mobileOrEmail);
+    const contact = mobileAndEmail(v.mobile, v.email);
     if (contact.problem) return void toast.error(contact.problem);
     if (!v.sourceId) return void toast.error("Please choose where the enquiry came from (the source).");
     start(async () => {
@@ -48,7 +48,8 @@ export function QuickAdd({
       <Input aria-label="Enquiry title" placeholder="Enquiry title, e.g. 3D printing of 20 parts" value={v.title} onChange={set("title")} autoFocus maxLength={200} />
       <Input aria-label="Company" placeholder="Company" value={v.companyName} onChange={set("companyName")} maxLength={200} />
       <Input aria-label="Contact name" placeholder="Contact name" value={v.contactName} onChange={set("contactName")} maxLength={200} />
-      <Input aria-label="Mobile or email" placeholder="Mobile or email" value={v.mobileOrEmail} onChange={set("mobileOrEmail")} maxLength={120} autoComplete="off" />
+      <Input aria-label="Mobile number" placeholder="Mobile number *" inputMode="tel" value={v.mobile} onChange={set("mobile")} maxLength={20} autoComplete="off" />
+      <Input aria-label="Email address" placeholder="Email address *" inputMode="email" value={v.email} onChange={set("email")} maxLength={120} autoComplete="off" />
       <Select value={v.sourceId} onValueChange={(sourceId) => setV({ ...v, sourceId })}>
         <SelectTrigger aria-label="Source" className="w-full">
           <SelectValue placeholder="Choose source" />
@@ -61,10 +62,6 @@ export function QuickAdd({
           ))}
         </SelectContent>
       </Select>
-      <div className="flex min-w-0 items-center rounded-xl border bg-card focus-within:ring-2 focus-within:ring-ring">
-        <span className="pl-3 text-sm text-muted-foreground">₹</span>
-        <Input aria-label="Expected value (₹)" placeholder="Expected value (optional)" inputMode="decimal" value={v.expectedValue} onChange={set("expectedValue")} className="border-0 shadow-none focus-visible:ring-0" maxLength={20} />
-      </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null} Add

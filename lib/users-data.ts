@@ -124,12 +124,12 @@ export type UserDetail = NonNullable<Awaited<ReturnType<typeof getUser>>>;
 export async function listRoles() {
   await connection();
   await need(["users.manage"]);
-  const r = await db.execute<{ id: number; name: string; description: string; is_system: boolean; scope: boolean; users: string; perms: string }>(sql`
-    select r.id, r.name, r.description, r.is_system, r.scope_own_departments as scope,
+  const r = await db.execute<{ id: number; name: string; description: string; is_system: boolean; scope: boolean; level: number | null; users: string; perms: string }>(sql`
+    select r.id, r.name, r.description, r.is_system, r.scope_own_departments as scope, r.authority_level as level,
       (select count(*) from user_roles ur join app_users u on u.id = ur.user_id where ur.role_id = r.id and u.deactivated_at is null) as users,
       (select count(*) from role_permissions p where p.role_id = r.id) as perms
     from roles r order by r.sort_order, r.name`);
-  return r.rows.map((x) => ({ id: x.id, name: x.name, description: x.description, isSystem: x.is_system, scopeOwnDepartments: x.scope, users: Number(x.users), permissions: Number(x.perms) }));
+  return r.rows.map((x) => ({ id: x.id, name: x.name, description: x.description, isSystem: x.is_system, scopeOwnDepartments: x.scope, authorityLevel: x.level, users: Number(x.users), permissions: Number(x.perms) }));
 }
 
 export async function getRole(id: number) {

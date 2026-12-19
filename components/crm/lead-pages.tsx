@@ -2,14 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import type { LeadDetail, LeadFormOptions } from "@/lib/crm-data";
+import type { LeadFormValues } from "@/lib/validation/lead";
 import { LeadDetailView } from "./lead-detail";
 import { LeadForm } from "./lead-form";
 import { formValuesFromDetail, newFormValues } from "./lead-panel";
 
 /** /crm/enquiries/new: carries over anything typed in the side panel ("Open full page"). */
-export function NewLeadPage({ options }: { options: LeadFormOptions }) {
+export function NewLeadPage({ options, draft, emailMessageId }: { options: LeadFormOptions; draft?: Partial<LeadFormValues>; emailMessageId?: string | null }) {
   const router = useRouter();
-  return <LeadForm mode="create" wide restoreDraft initial={newFormValues(options)} options={options} onCancel={() => router.push("/crm")} onSaved={(r) => router.push(`/crm/enquiries/${r.id}`)} />;
+  return <LeadForm mode="create" wide restoreDraft emailMessageId={emailMessageId} initial={newFormValues(options, draft)} options={options} onCancel={() => router.push("/crm")} onSaved={(r) => router.push(`/crm/enquiries/${r.id}`)} />;
 }
 
 export function EditLeadPage({ detail, options }: { detail: LeadDetail; options: LeadFormOptions }) {

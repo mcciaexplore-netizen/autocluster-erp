@@ -3,15 +3,17 @@
  * Every step is written to the enquiry's history. Kept free of Next.js imports.
  */
 import { actorName } from "../lib/auth/actor";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { resolveApprovers } from "@/lib/org/approval-table";
 import { ACTIVITY_TYPES, type ActivityType } from "@/lib/crm/leads";
 import { timeLabel } from "@/lib/crm/time";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
+import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { crmActivities, leads, teamMembers } from "./schema";
+import { appUsers, crmActivities, leadDepartments, leads, teamMembers } from "./schema";
 
 export interface PlanInput {
   leadId: string;
@@ -20,9 +22,30 @@ export interface PlanInput {
   dueTime?: string | null;
   note?: string | null;
   assignedTo?: string | null;
+  /**
+   * A follow-up also reminds the quotation person (authority level 2) and the head of each department of the enquiry: each gets
+   * their own planned follow-up, marked as a reminder. Only for follow-ups; nobody is reminded twice, or about their own.
+   */
+  remindOthers?: boolean;
 }
 
 export { timeLabel };
+
+/** Who gets the reminder of a follow-up: the quotation person(s) and the department head(s), as team members. */
+export async function reminderPeople(tx: Tx, leadId: string): Promise<{ memberId: string; why: "quotation" | "HOD" }[]> {
+  const depts = (await tx.select({ code: leadDepartments.deptCode }).from(leadDepartments).where(eq(leadDepartments.leadId, leadId))).map((d) => d.code);
+  const dir = await loadDirectory(tx);
+  const quotation = resolveApprovers(["level:2"], {}, dir).userIds;
+  const heads = resolveApprovers(depts.map((c) => `head_of:${c}`), {}, dir).userIds;
+  const all = [...new Set([...quotation, ...heads])];
+  if (!all.length) return [];
+  const rows = await tx.select({ id: appUsers.id, member: appUsers.teamMemberId }).from(appUsers).where(inArray(appUsers.id, all));
+  const member = new Map(rows.map((r) => [r.id, r.member]));
+  const out = new Map<string, "quotation" | "HOD">();
+  for (const id of heads) if (member.get(id)) out.set(member.get(id)!, "HOD");
+  for (const id of quotation) if (member.get(id) && !out.has(member.get(id)!)) out.set(member.get(id)!, "quotation");
+  return [...out].map(([memberId, why]) => ({ memberId, why }));
+}
 
 async function liveLead(tx: Tx, leadId: string) {
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), isNull(leads.deletedAt))).for("update");
@@ -58,6 +81,15 @@ export async function planActivity(db: DB | Tx, input: PlanInput, today: string 
     await logLeadEvent(tx, lead.id, "ACTIVITY_PLANNED", `${ACTIVITY_TYPES[input.type]} planned for ${when}${who ? ` (${who})` : ""}${note ? `: ${note}` : ""}`, {
       activityId: a.id,
     });
+    if (input.remindOthers && input.type === "FOLLOW_UP") {
+      for (const p of await reminderPeople(tx, lead.id)) {
+        if (p.memberId === assignedTo) continue;
+        const name = await memberName(tx, p.memberId);
+        const reminder = `Reminder (${p.why}): follow-up due ${formatDate(input.dueDate)}${note ? `. ${note}` : ""}`.slice(0, 1000);
+        const [r] = await tx.insert(crmActivities).values({ leadId: lead.id, type: "FOLLOW_UP", dueDate: input.dueDate, dueTime: time, note: reminder, assignedTo: p.memberId }).returning();
+        await logLeadEvent(tx, lead.id, "ACTIVITY_PLANNED", `Reminder planned for ${name} (${p.why}) on ${when}`, { activityId: r.id, reminder: true });
+      }
+    }
     return a;
   });
 }

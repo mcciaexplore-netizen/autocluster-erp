@@ -2,6 +2,15 @@ import { z } from "zod";
 import { emailProblem, mobileProblem, normalizeMobile } from "@/lib/crm/contact";
 import { parseRupees } from "@/lib/money-input";
 
+/** One item of an enquiry: the department (needed), one of its services, what is wanted and how many. */
+export const leadItemSchema = z.object({
+  deptCode: z.string().trim().min(1, { message: "Please choose the department." }),
+  serviceId: z.number().int().nullable(),
+  description: z.string().trim().max(500, { message: "Please keep the description under 500 characters." }),
+  quantity: z.string().trim().max(60, { message: "Please keep the quantity under 60 characters, e.g. “20 parts”." }),
+});
+export type LeadItemValues = z.infer<typeof leadItemSchema>;
+
 /** The enquiry form, as typed (strings), shared by the browser and the server. */
 export const leadFormSchema = z
   .object({
@@ -34,6 +43,14 @@ export const leadFormSchema = z
     isMcciaMember: z.enum(["", "yes", "no"]),
     mcciaMembershipId: z.string().trim().max(60),
     notes: z.string().max(5000),
+    // ---- Module 3 (defaults keep older callers working)
+    companyId: z.string().default(""),
+    contactId: z.string().default(""),
+    seniorContactId: z.string().default(""),
+    enquiryDate: z.string().trim().default("").refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: "Please choose the date the enquiry came in." }),
+    sourceOtherReason: z.string().trim().max(300, { message: "Please keep the reason under 300 characters." }).default(""),
+    items: z.array(leadItemSchema).max(20, { message: "Please keep to 20 items in one enquiry." }).default([]),
+    customerTypeIds: z.array(z.string()).max(10).default([]),
   })
   .superRefine((v, ctx) => {
     if (!normalizeMobile(v.phone) && !v.email.trim()) {
@@ -67,10 +84,18 @@ export const EMPTY_LEAD_FORM: LeadFormValues = {
   isMcciaMember: "",
   mcciaMembershipId: "",
   notes: "",
+  companyId: "",
+  contactId: "",
+  seniorContactId: "",
+  enquiryDate: "",
+  sourceOtherReason: "",
+  items: [],
+  customerTypeIds: [],
 };
 
-/** Form values -> the writer's input. */
+/** Form values -> the writer's input. The items decide the departments and services (a lab-by-lab list of what is wanted). */
 export function leadInputFromForm(v: LeadFormValues) {
+  const items = v.items.map((i) => ({ deptCode: i.deptCode, serviceId: i.serviceId, description: i.description || null, quantity: i.quantity || null }));
   return {
     title: v.title,
     sourceId: v.sourceId || null,
@@ -85,8 +110,17 @@ export function leadInputFromForm(v: LeadFormValues) {
     category: v.category || null,
     isMcciaMember: v.isMcciaMember === "" ? null : v.isMcciaMember === "yes",
     mcciaMembershipId: v.isMcciaMember === "yes" ? v.mcciaMembershipId || null : null,
-    deptCodes: v.deptCodes,
-    serviceIds: v.serviceIds,
+    deptCodes: [...new Set(items.map((i) => i.deptCode))],
+    serviceIds: [...new Set(items.flatMap((i) => (i.serviceId ? [i.serviceId] : [])))],
+    items,
+    companyId: v.companyId || null,
+    contactId: v.contactId || null,
+    seniorContactId: v.seniorContactId || null,
+    enquiryDate: v.enquiryDate || null,
+    sourceOtherReason: v.sourceOtherReason || null,
+    customerTypeIds: v.customerTypeIds,
+    /** The full form: a mobile AND an email, a department, and a reason for "Other" (see db/lead-writer.ts). */
+    strict: true,
     expectedValuePaise: v.expectedValue ? parseRupees(v.expectedValue) : null,
     expectedCloseDate: v.expectedCloseDate || null,
     priority: v.priority,

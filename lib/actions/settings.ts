@@ -7,12 +7,41 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { crmStages, settings } from "@/db/schema";
-import { settingsSchema, type SettingsInput } from "@/lib/validation/settings";
+import { crmSettingsSchema, settingsSchema, type CrmSettingsInput, type SettingsInput } from "@/lib/validation/settings";
 
 export async function saveSettings(input: SettingsInput) {
   const g = await allow("settings.edit");
   if (!g.ok) return { ok: false as const, message: g.message };
   const parsed = settingsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Some settings need a second look." };
+  const v = parsed.data;
+  await db
+    .update(settings)
+    .set({
+      ...v,
+      quotePrefix: v.quotePrefix.toUpperCase(),
+      ticketPrefix: v.ticketPrefix.toUpperCase(),
+      invInPrefix: v.invInPrefix.toUpperCase(),
+      invOutPrefix: v.invOutPrefix.toUpperCase(),
+      invAdjPrefix: v.invAdjPrefix.toUpperCase(),
+      invItemPrefix: v.invItemPrefix.toUpperCase(),
+      memberDiscountPct: String(v.memberDiscountPct),
+      workingDays: [...new Set(v.workingDays)].sort(),
+      breakStart: v.breakStart || null,
+      breakEnd: v.breakEnd || null,
+      gstPct: String(v.gstPct),
+    })
+    .where(eq(settings.id, 1));
+  await logActivity({ area: "Settings", action: "changed", summary: "Changed the general settings", entityType: "settings", entityId: null });
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}
+
+/** Settings > CRM: enquiry numbers, messages and the automatic move after a quotation. Needs the same permission as the other settings. */
+export async function saveCrmSettings(input: CrmSettingsInput) {
+  const g = await allow("settings.edit");
+  if (!g.ok) return { ok: false as const, message: g.message };
+  const parsed = crmSettingsSchema.safeParse(input);
   if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Some settings need a second look." };
   const v = parsed.data;
   if (v.quoteCreatedMoveToStageId) {
@@ -22,24 +51,9 @@ export async function saveSettings(input: SettingsInput) {
   }
   await db
     .update(settings)
-    .set({
-      ...v,
-      quotePrefix: v.quotePrefix.toUpperCase(),
-      ticketPrefix: v.ticketPrefix.toUpperCase(),
-      leadPrefix: v.leadPrefix.toUpperCase(),
-      invInPrefix: v.invInPrefix.toUpperCase(),
-      invOutPrefix: v.invOutPrefix.toUpperCase(),
-      invAdjPrefix: v.invAdjPrefix.toUpperCase(),
-      invItemPrefix: v.invItemPrefix.toUpperCase(),
-      quoteCreatedMoveToStageId: v.quoteCreatedMoveToStageId || null,
-      memberDiscountPct: String(v.memberDiscountPct),
-      workingDays: [...new Set(v.workingDays)].sort(),
-      breakStart: v.breakStart || null,
-      breakEnd: v.breakEnd || null,
-      gstPct: String(v.gstPct),
-    })
+    .set({ ...v, leadPrefix: v.leadPrefix.toUpperCase(), quoteCreatedMoveToStageId: v.quoteCreatedMoveToStageId || null })
     .where(eq(settings.id, 1));
-  await logActivity({ area: "Settings", action: "changed", summary: "Changed the general settings", entityType: "settings", entityId: null });
+  await logActivity({ area: "Settings", action: "changed", summary: "Changed the CRM settings (enquiry numbers, messages and automatic moves)", entityType: "settings", entityId: null });
   revalidatePath("/", "layout");
   return { ok: true as const };
 }

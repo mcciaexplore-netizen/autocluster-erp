@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -34,6 +34,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
   { key: "attendance", label: "Attendance", description: "Check in and out from the phone (office location), leave, work from home, time sheets and HR's attendance screens.", permissions: ["attendance."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
+  { key: "organisation", label: "Organisation", description: "Department heads, the AGM and MD, ACDRI's 13 authority levels and who approves what (the approval table).", permissions: ["org."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
 ];
 

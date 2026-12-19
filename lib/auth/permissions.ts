@@ -8,6 +8,8 @@
  * enquiries: such a person (e.g. an HOD) sees and works only their departments' enquiries and
  * the ones assigned to them.
  */
+import { AUTHORITY_LEVELS } from "../org/authority-levels";
+
 export const PERMISSIONS = {
   // General
   "actions.on_behalf": { area: "General", label: "Record work on behalf of others (change \"Done by\", and \"Who's working?\" on Today)" },
@@ -16,6 +18,7 @@ export const PERMISSIONS = {
   "crm.edit": { area: "CRM", label: "Add and change enquiries, activities and follow-ups", scoped: true },
   "crm.stages": { area: "CRM", label: "Change the pipeline stages" },
   "crm.import": { area: "CRM", label: "Import enquiries from Excel" },
+  "crm.customer_list": { area: "CRM", label: "See the customer list only: companies and their contact people (no enquiries, stages or prices)" },
   "crm.routing.view": { area: "CRM", label: "See where website enquiries go (website routing)" },
   "crm.routing.edit": { area: "CRM", label: "Change where website enquiries go, and the website enquiry emails" },
   // Customers
@@ -98,6 +101,8 @@ export const PERMISSIONS = {
   // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
   "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
   "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
+  // Organisation (Foundation): who heads each department, the AGM and MD, and who approves what (Settings > Organisation)
+  "org.setup": { area: "Organisation", label: "Set up the organisation: department heads, the AGM and MD, who approves what, and the emergency goods receipt limit (Settings > Organisation)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -137,7 +142,12 @@ export interface DefaultRole {
   description: string;
   scopeOwnDepartments: boolean;
   permissions: Permission[];
+  /** 1 to 13 for ACDRI's authority levels (lib/org/authority-levels.ts); a role that is not one has none. */
+  authorityLevel?: number;
 }
+
+/** Every one of the 13 authority levels sees prices and costs (ACDRI: "yes" for all 13). */
+const PRICE_VIEWS: Permission[] = ["money.sale_prices", "money.stock_costs"];
 
 /** Section 3.1. */
 export const DEFAULT_ROLES: DefaultRole[] = [
@@ -146,7 +156,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -210,4 +220,12 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   },
+  // ACDRI's 13 authority levels: sets of permissions, so one person can hold several (lib/org/authority-levels.ts).
+  ...AUTHORITY_LEVELS.map((l): DefaultRole => ({
+    name: l.roleName,
+    description: `${l.summary} Works in: ${l.works}.`,
+    scopeOwnDepartments: l.scopeOwnDepartments,
+    permissions: [...new Set<Permission>([...MODULE_DOORS, ...PRICE_VIEWS, ...l.permissions])],
+    authorityLevel: l.no,
+  })),
 ];

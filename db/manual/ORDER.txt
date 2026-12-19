@@ -37,3 +37,6 @@
 2026-12-venue-meal-included.sql
 2026-12-hrstudio-optional-email.sql
 2026-12-attendance.sql
+2026-12-foundation.sql
+2026-12-crm-module.sql
+2026-12-crm-customer-list.sql

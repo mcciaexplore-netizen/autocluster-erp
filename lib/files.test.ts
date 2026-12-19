@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileProblem, formatFileSize, isValidUploadPath, safeFileName, uploadPath } from "./files";
+import { CRM_ALLOWED_CONTENT_TYPES, CRM_FILE_ACCEPT, CRM_MAX_FILE_BYTES, crmContentTypeOf, crmFileProblem, fileProblem, formatFileSize, isValidUploadPath, safeFileName, uploadPath } from "./files";
 
 describe("uploaded files", () => {
   it("accepts PDF, JPG and PNG up to 10 MB only", () => {
@@ -21,5 +21,28 @@ describe("uploaded files", () => {
   it("formats sizes", () => {
     expect(formatFileSize(21911)).toBe("21 KB");
     expect(formatFileSize(2_400_000)).toBe("2.3 MB");
+  });
+});
+
+describe("CRM files (enquiry attachments, certificates, NDAs)", () => {
+  it("accepts CAD files, documents, pictures and emails", () => {
+    for (const name of ["part.STEP", "part.stp", "shape.iges", "shape.igs", "mesh.stl", "drawing.pdf", "po.docx", "sheet.xlsx", "photo.JPG", "mail.eml", "mail.msg", "data.csv", "all.zip"]) {
+      expect(crmFileProblem({ name, size: 1000 }), name).toBeNull();
+    }
+    expect(crmContentTypeOf({ name: "Part.STEP" })).toBe("application/step");
+    expect(CRM_FILE_ACCEPT).toContain(".step");
+    expect(CRM_FILE_ACCEPT).toContain(".eml");
+    expect(CRM_ALLOWED_CONTENT_TYPES).toContain("model/stl");
+  });
+  it("refuses programs and web pages, empty files, and anything over 50 MB, in plain words", () => {
+    for (const name of ["setup.exe", "page.html", "script.js", "noending"]) expect(crmFileProblem({ name, size: 1000 }), name).toMatch(/can't be uploaded/);
+    expect(crmFileProblem({ name: "a.pdf", size: 0 })).toMatch(/empty/);
+    expect(crmFileProblem({ name: "a.stl", size: CRM_MAX_FILE_BYTES })).toBeNull();
+    expect(crmFileProblem({ name: "a.stl", size: CRM_MAX_FILE_BYTES + 1 })).toMatch(/50 MB/);
+  });
+  it("keeps CRM uploads in their own folder", () => {
+    expect(uploadPath("local", "CRM", "Drawing 1.step")).toMatch(/^local\/crm\//);
+    expect(isValidUploadPath("local/crm/Drawing-1-AbC123.step", "local")).toBe(true);
+    expect(isValidUploadPath("live/crm/x.step", "local")).toBe(false);
   });
 });

@@ -11,7 +11,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 type Result<T> = { ok: true; data: T } | { ok: false; message: string };
 
-const listKey = z.enum(["sources", "lostReasons", "tags", "team", "invCategories", "invUnits", "invPurposes", "invReasons"]);
+const listKey = z.enum(["sources", "lostReasons", "tags", "team", "customerTypes", "customerTags", "paymentTerms", "invCategories", "invUnits", "invPurposes", "invReasons"]);
 const id = z.string().uuid();
 const item = z.object({ name: z.string().max(200), phone: z.string().max(30).nullish(), email: z.string().max(200).nullish() });
 
@@ -30,7 +30,7 @@ async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Pr
   }
 }
 
-const LIST_NAMES: Record<string, string> = {"sources": "Sources", "lostReasons": "Lost reasons", "tags": "Tags", "team": "Team members", "invCategories": "Inventory categories", "invUnits": "Units", "invPurposes": "Internal use purposes", "invReasons": "Adjust reasons"};
+const LIST_NAMES: Record<string, string> = {"customerTypes": "Customer types", "customerTags": "Customer tags", "paymentTerms": "Payment terms", "sources": "Sources", "lostReasons": "Lost reasons", "tags": "Tags", "team": "Team members", "invCategories": "Inventory categories", "invUnits": "Units", "invPurposes": "Internal use purposes", "invReasons": "Adjust reasons"};
 const listLog = (key: string, what: string) => logActivity({ area: "Settings", action: "lists", summary: `${LIST_NAMES[key] ?? key}: ${what}`, entityType: "settings", entityId: null });
 
 export async function addCrmListItem(key: CrmListKey, input: ListItemInput) {

@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import { filtersFromParams, SORTS, type SortKey } from "@/lib/crm/leads";
 
-export const FILTER_KEYS = ["q", "assigned", "source", "dept", "priority", "tag", "activity", "close", "stage", "created", "state", "won"] as const;
+export const FILTER_KEYS = ["q", "assigned", "source", "dept", "priority", "tag", "activity", "close", "stage", "created", "state", "won", "person", "range", "on", "from", "to"] as const;
 
 /** Board and list filters live in the page address, so they survive refreshes and can be shared. */
 export function useCrmFilters() {
@@ -24,7 +24,8 @@ export function useCrmFilters() {
   const filters = filtersFromParams(params);
   const sortParam = params.get("sort");
   const sort: SortKey = sortParam && sortParam in SORTS ? (sortParam as SortKey) : "priority";
-  const activeCount = FILTER_KEYS.filter((k) => k !== "q" && params.get(k)).length;
+  // The date range counts once, however many of range / on / from / to it uses.
+  const activeCount = FILTER_KEYS.filter((k) => k !== "q" && k !== "on" && k !== "from" && k !== "to" && params.get(k)).length;
   const clear = () => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, null])));
   /** The current filters as ?a=b, to carry over when switching between board and list. */
   const query = (() => {

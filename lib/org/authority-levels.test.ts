@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { ALL_PERMISSIONS, DEFAULT_ROLES, SPLIT_PAIR } from "@/lib/auth/permissions";
+import { AUTHORITY_LEVELS, isLevelNo, levelName, levelOfRoleName } from "./authority-levels";
+
+const levelRoles = DEFAULT_ROLES.filter((r) => r.authorityLevel != null);
+
+describe("ACDRI's 13 authority levels", () => {
+  it("are 13, numbered 1 to 13, each with its own name", () => {
+    expect(AUTHORITY_LEVELS.map((l) => l.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(new Set(AUTHORITY_LEVELS.map((l) => l.name)).size).toBe(13);
+    expect(AUTHORITY_LEVELS.map((l) => l.name)).toEqual([
+      "Customer Support", "Quotation", "ERP / Sales Order", "HOD", "Assistant Manager", "Execution Team", "Material Planning", "Store", "Purchase", "Admin", "Finance", "AGM", "MD",
+    ]);
+    expect([1, 13].map(isLevelNo)).toEqual([true, true]);
+    expect([0, 14, 1.5].map(isLevelNo)).toEqual([false, false, false]);
+    expect(levelName(4)).toBe("HOD");
+  });
+
+  it("become 13 roles called 'Level N: name', beside the older roles and never with the same name as one", () => {
+    expect(levelRoles).toHaveLength(13);
+    expect(levelRoles.map((r) => r.name)).toEqual(AUTHORITY_LEVELS.map((l) => `Level ${l.no}: ${l.name}`));
+    const older = DEFAULT_ROLES.filter((r) => r.authorityLevel == null).map((r) => r.name);
+    expect(older).toEqual(expect.arrayContaining(["Admin", "HOD", "Store", "Accounts"]));
+    expect(new Set(DEFAULT_ROLES.map((r) => r.name.toLowerCase())).size).toBe(DEFAULT_ROLES.length);
+    expect(levelOfRoleName("Level 12: AGM")).toBe(12);
+    expect(levelOfRoleName("HOD")).toBeNull();
+  });
+
+  it("every level uses only real permissions, sees prices and costs, and opens the same module doors as every role", () => {
+    for (const r of levelRoles) {
+      for (const p of r.permissions) expect(ALL_PERMISSIONS, `${r.name}: ${p}`).toContain(p);
+      expect(r.permissions, r.name).toEqual(expect.arrayContaining(["money.sale_prices", "money.stock_costs", "payadv.access", "audio.use", "approvals.use", "hr.use", "events.view", "attendance.use"]));
+      expect(new Set(r.permissions).size, `${r.name}: no permission twice`).toBe(r.permissions.length);
+      expect(r.description.length, r.name).toBeLessThanOrEqual(200);
+      expect(r.permissions, r.name).not.toContain("org.setup"); // setting up the organisation is for the Admin
+      expect(r.permissions.filter((p) => SPLIT_PAIR.includes(p)).length, `${r.name}: approving bookings and recording their payments stay apart`).toBeLessThan(2);
+    }
+  });
+
+  it("only levels 4, 5 and 6 are limited to the person's own departments", () => {
+    expect(levelRoles.filter((r) => r.scopeOwnDepartments).map((r) => r.authorityLevel)).toEqual([4, 5, 6]);
+  });
+
+  it("the AGM (12) and MD (13) see everything and change nothing", () => {
+    const same = levelRoles.find((r) => r.authorityLevel === 12)!.permissions.slice().sort();
+    expect(levelRoles.find((r) => r.authorityLevel === 13)!.permissions.slice().sort()).toEqual(same);
+    const changes = same.filter((p) => !/(\.view|\.view_all|^insights\.|^money\.|\.use$|\.access$)/.test(p));
+    expect(changes).toEqual([]);
+    expect(same).toEqual(expect.arrayContaining(["crm.view", "orders.view", "inventory.view", "insights.orders"]));
+  });
+
+  it("the work each level does is given where the app can do it today", () => {
+    const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
+    expect(has(2)).toEqual(expect.arrayContaining(["quotes.edit", "quotes.status"]));
+    expect(has(3)).toEqual(expect.arrayContaining(["orders.po"]));
+    expect(has(8)).toEqual(expect.arrayContaining(["inventory.receive", "inventory.adjust", "inventory.count"]));
+    expect(has(9)).toEqual(expect.arrayContaining(["inventory.reorder", "inventory.suppliers"]));
+    expect(has(10)).toEqual(expect.arrayContaining(["venues.bookings", "venues.bookings.approve"]));
+    expect(has(10)).not.toContain("venues.payments.record");
+    expect(has(11)).toEqual(expect.arrayContaining(["orders.billing", "orders.payments", "venues.payments.record", "payadv.finance"]));
+    expect(has(11)).not.toContain("venues.bookings.approve");
+  });
+});

@@ -9,7 +9,13 @@ import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
 import {
   crmActivities,
+  crmCompanyTags,
+  crmCompanyTypes,
+  crmCustomerTags,
+  crmCustomerTypes,
   crmLostReasons,
+  crmPaymentTerms,
+  leadCustomerTypes,
   crmSources,
   crmTags,
   invAdjustReasons,
@@ -30,6 +36,10 @@ export const CRM_LISTS = {
   lostReasons: { table: crmLostReasons, label: "lost reason" },
   tags: { table: crmTags, label: "tag" },
   team: { table: teamMembers, label: "team member" },
+  // Companies (Settings > CRM): customer types, customer tags, and payment terms (used by Quotations)
+  customerTypes: { table: crmCustomerTypes, label: "customer type" },
+  customerTags: { table: crmCustomerTags, label: "customer tag" },
+  paymentTerms: { table: crmPaymentTerms, label: "payment term" },
   // Inventory (Settings > Inventory)
   invCategories: { table: invCategories, label: "category" },
   invUnits: { table: invUnits, label: "unit" },
@@ -120,6 +130,13 @@ export async function listItemUses(db: DB | Tx, key: CrmListKey, id: string): Pr
         (await n(db.select({ n: c }).from(crmActivities).where(eq(crmActivities.assignedTo, id)))) +
         (await n(db.select({ n: c }).from(invDocuments).where(eq(invDocuments.doneBy, id))))
       );
+    case "customerTypes":
+      return (await n(db.select({ n: c }).from(crmCompanyTypes).where(eq(crmCompanyTypes.typeId, id)))) + (await n(db.select({ n: c }).from(leadCustomerTypes).where(eq(leadCustomerTypes.typeId, id))));
+    case "customerTags":
+      return n(db.select({ n: c }).from(crmCompanyTags).where(eq(crmCompanyTags.tagId, id)));
+    case "paymentTerms":
+      // Quotations will use these; nothing refers to them yet.
+      return 0;
     case "invCategories":
       return n(db.select({ n: c }).from(invItems).where(eq(invItems.categoryId, id)));
     case "invUnits":
