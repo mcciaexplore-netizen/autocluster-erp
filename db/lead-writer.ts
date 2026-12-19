@@ -547,7 +547,7 @@ async function liveLeads(tx: Tx, leadIds: string[]) {
   return rows;
 }
 
-export async function bulkMove(db: DB, leadIds: string[], toStageId: string, opts: { lostReasonId?: string | null; lostNote?: string | null } = {}) {
+export async function bulkMove(db: DB, leadIds: string[], toStageId: string, opts: Pick<MoveOpts, "lostReasonId" | "lostNote" | "requireOtherNote"> = {}) {
   return db.transaction(async (tx) => {
     await liveLeads(tx, leadIds);
     let moved = 0;

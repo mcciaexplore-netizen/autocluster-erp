@@ -43,7 +43,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             </p>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            {d.company ? <CustomerHistoryButton companyId={d.company.id} companyName={d.company.name} canNote={canEdit} /> : null}
+            {d.company ? <CustomerHistoryButton companyId={d.company.id} companyName={d.company.name} canNote={!!canEdit} /> : null}
             <HistoryButton kind="quotation" id={q.id} name={q.quoteNo} />
           </div>
         </div>
@@ -88,7 +88,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
 
       <div className="flex flex-col gap-6 print:hidden">
         <ApprovalPanel flows={d.flows} />
-        {showNegotiation ? <NegotiationPanel quotationId={q.id} rounds={d.negotiations} emails={d.lead?.emails ?? []} canAdd={canEdit && !q.cancelledAt} today={todayInIndia()} /> : null}
+        {showNegotiation ? <NegotiationPanel quotationId={q.id} rounds={d.negotiations} emails={d.lead?.emails ?? []} canAdd={!!canEdit && !q.cancelledAt} today={todayInIndia()} /> : null}
         <RevisionList items={d.revisions} />
         {d.lead && canTrf ? (
           <p className="text-sm text-muted-foreground">

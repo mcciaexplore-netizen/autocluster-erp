@@ -17,7 +17,7 @@ import { useCrmFilters } from "./use-crm-filters";
 /** The items of an enquiry; an older enquiry (made before items) gets one item per department and service it had. */
 function itemsOf(d: LeadDetail): LeadItemValues[] {
   if (d.m3.items.length) return d.m3.items.map((i) => ({ deptCode: i.deptCode, serviceId: i.serviceId, description: i.description, quantity: i.quantity ?? "" }));
-  return d.deptCodes.flatMap((code) => {
+  return d.deptCodes.flatMap((code): LeadItemValues[] => {
     const svcs = d.services.filter((s) => s.deptCode === code);
     return svcs.length ? svcs.map((s) => ({ deptCode: code, serviceId: s.id, description: "", quantity: "" })) : [{ deptCode: code, serviceId: null, description: "", quantity: "" }];
   });

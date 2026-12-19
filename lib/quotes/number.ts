@@ -14,7 +14,7 @@ export function patternProblem(pattern: string): string | null {
   if (!p) return "Please write the number pattern.";
   if (p.length > 80) return "Please keep the pattern under 80 characters.";
   if (!ALLOWED.test(p)) return "The pattern may only hold letters, numbers, - / . _ and the {tokens}.";
-  const tokens = p.match(/\{[^}]*\}/g) ?? [];
+  const tokens: string[] = p.match(/\{[^}]*\}/g) ?? [];
   const bad = tokens.find((t) => !(NUMBER_TOKENS as readonly string[]).includes(t));
   if (bad) return `${bad} is not a token. Use ${NUMBER_TOKENS.join(" ")}.`;
   if (/[{}]/.test(p.replace(/\{[^}]*\}/g, ""))) return "A { or } is not closed.";

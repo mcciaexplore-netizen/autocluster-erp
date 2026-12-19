@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/common/confirm";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { useEffect, useState, useTransition } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { toast } from "sonner";
 import { Field } from "@/components/forms/field";
 import { CustomerPicker } from "@/components/quotations/builder/customer-picker";
@@ -90,7 +90,7 @@ export function LeadForm({
   const [reasonDialog, askReason] = useAskReason();
   const [pending, start] = useTransition();
   const [tags, setTags] = useState(options.tags);
-  const form = useForm<LeadFormValues>({ resolver: zodResolver(leadFormSchema), defaultValues: initial, mode: "onTouched" });
+  const form = useForm<LeadFormValues>({ resolver: zodResolver(leadFormSchema) as Resolver<LeadFormValues>, defaultValues: initial, mode: "onTouched" });
   const { register, control, handleSubmit, formState, setValue, getValues } = form;
   const e = formState.errors;
   useUnsavedChangesWarning(formState.isDirty);

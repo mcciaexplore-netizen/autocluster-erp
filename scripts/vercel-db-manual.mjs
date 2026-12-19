@@ -1,13 +1,17 @@
-// Vercel builds only: bring the Vercel database (Preview or Production) up to date with db/manual, before `next build`.
+// Vercel builds only: bring the Vercel database (Preview or Production) up to date with db/manual, AFTER `next build` succeeded.
 //
-// Runs from vercel.json's buildCommand. The AWS image is built by the Dockerfile with `npm run build`, which never runs
-// this, and it refuses to run anywhere that isn't a Vercel build or that says APP_ENV=live. On AWS, database changes
-// still happen by hand, only when Pratik says "put X live".
+// Runs from vercel.json's buildCommand (`npm run build && node scripts/vercel-db-manual.mjs`): a build that fails (a type error,
+// say) never reaches this step, so the database only gets a branch's files once that branch builds. Vercel serves the new
+// deployment only after the whole build command has finished, so the files are in before the new code answers anyone.
+//
+// The AWS image is built by the Dockerfile with `npm run build`, which never runs this, and it refuses to run anywhere
+// that isn't a Vercel build or that says APP_ENV=live. On AWS, database changes still happen by hand, only when Pratik
+// says "put X live".
 //
 // What it does, in db/manual/ORDER.txt order: each file not yet listed in the table db_manual_applied is run once, then
 // listed there (file name, when, which commit and branch, Preview or Production). Files are additive and never edited
-// once applied: a change to an applied file goes in a new file. A file that fails stops the build, so a Preview is never
-// built against a database it doesn't match. Two builds at once wait for each other (an advisory lock).
+// once applied: a change to an applied file goes in a new file. A file that fails stops the build, so that deployment is never
+// served against a database it doesn't match. Two builds at once wait for each other (an advisory lock).
 //
 // db_manual_applied was filled in by hand on 19 Dec 2026 for both Vercel databases with the files they already had.
 // A database without that table is refused: nobody knows which files it has had. The table, made by hand:
