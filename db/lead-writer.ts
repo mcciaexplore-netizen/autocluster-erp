@@ -20,6 +20,7 @@ import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
 import { tooLongMessage } from "@/lib/plain-limits";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
+import { moduleIsOn } from "./module-switch";
 import { UserFacingError } from "./quote-writer";
 import { addCompanyTypes, ensureCompany, ensureCompanyAndContact, ensureContact, setCompanyGst, tagCompanyByHistory, type PartyOpts } from "./crm-company-writer";
 import {
@@ -549,9 +550,10 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
     await tx.update(leads).set(patch).where(eq(leads.id, leadId));
     for (const [t, m] of asked) await logLeadEvent(tx, leadId, t, m);
     await logLeadEvent(tx, leadId, type, message, data);
-    // The customer's confirmation was just recorded: the project opens by itself (Module 5). It never stops the move: if it can't open
-    // (no project steps set up yet, say), the "Open project" button on the enquiry does it later.
-    if (patch.confirmedAt) {
+    // The customer's confirmation was just recorded: the project opens by itself (Module 5), unless Projects is switched off in Settings >
+    // Modules (then nothing is made in a module that is off). It never stops the move: if it can't open (no project steps set up yet,
+    // say), the "Open project" button on the enquiry does it later.
+    if (patch.confirmedAt && (await moduleIsOn(tx, "projects"))) {
       try {
         const { openProject } = await import("./project-writer");
         const { currentActor } = await import("../lib/auth/actor");

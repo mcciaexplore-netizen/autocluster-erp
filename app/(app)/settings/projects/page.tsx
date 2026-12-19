@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Project settings" };
 /** Settings > Projects: the board columns, the number patterns, the machine fields and the vendor list. */
 export default function ProjectSettingsPage() {
   return (
-    <AreaGate perm="settings.edit" area="the project settings">
+    <AreaGate perm="settings.edit" module="projects" area="the project settings">
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Projects" description="The columns of the Project board, number patterns for the inward register and challans, machine IDs and calibration dates, and the vendor list." />
         <Suspense fallback={<FormSkeleton />}>

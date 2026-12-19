@@ -195,6 +195,22 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect([a.created, b.created].filter(Boolean)).toHaveLength(1);
       expect(await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id))).toHaveLength(1);
     });
+    it("with Projects switched off in Settings > Modules a confirmation opens no project, the enquiry still moves, and the project opens by hand once Projects is on again (issue #29)", async () => {
+      const lead = await createLead(db, { title: "Confirmed while Projects is off", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000006", email: "z@project-test.example", deptCodes: ["ENV"] });
+      const po = await stageByKey("receipt_of_po");
+      await db.update(s.settings).set({ disabledModules: ["projects"] }).where(eq(s.settings.id, 1));
+      try {
+        const r = await moveLead(db, lead.id, po.id, { confirmation: { kind: "PO", note: "PO 4500999 dated 5 Dec" } });
+        expect(r.changed).toBe(true);
+        const [moved] = await db.select().from(s.leads).where(eq(s.leads.id, lead.id));
+        expect(moved.confirmedAt).not.toBeNull();
+        expect(moved.projectStartedAt).toBeNull();
+        expect(await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id))).toHaveLength(0);
+      } finally {
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+      }
+      expect((await openProject(db, lead.id, support)).created).toBe(true);
+    });
   });
 
   describe("the steps", () => {
