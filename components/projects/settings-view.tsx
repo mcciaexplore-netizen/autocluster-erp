@@ -290,7 +290,7 @@ function VendorList({ data }: { data: ProjectSettingsData }) {
         <ul className="mb-4 flex flex-col gap-2">
           {data.vendors.map((x) => (
             <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
-              <span>
+              <span className="min-w-0 wrap-anywhere">
                 <strong>{x.name}</strong> {x.isActive ? null : <Tag tone="cancelled">Not in use</Tag>}
                 <span className="block text-muted-foreground">{[x.phone, x.email, x.address].filter(Boolean).join(" · ") || "No contact details"}</span>
               </span>

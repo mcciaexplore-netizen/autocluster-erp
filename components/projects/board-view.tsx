@@ -13,7 +13,7 @@ import type { BoardCard, BoardData } from "@/lib/projects-data";
 import { cn } from "@/lib/utils";
 import { PromiseTag, Tag, useAct } from "./ui";
 
-const selectCls = "h-11 rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+const selectCls = "h-11 w-full max-w-full rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 type StatusFilter = "open" | "cancelled" | "closed" | "all";
 
@@ -45,7 +45,7 @@ export function BoardView({ data }: { data: BoardData }) {
     <div className="flex flex-col gap-5">
       <WaitingToOpen data={data} />
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4">
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           Person
           <select className={selectCls} value={person} onChange={(e) => setPerson(e.target.value)}>
             <option value="">Everyone</option>
@@ -56,7 +56,7 @@ export function BoardView({ data }: { data: BoardData }) {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           Department
           <select className={selectCls} value={dept} onChange={(e) => setDept(e.target.value)}>
             <option value="">All departments</option>
@@ -67,7 +67,7 @@ export function BoardView({ data }: { data: BoardData }) {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           In-house or outsourced
           <select className={selectCls} value={kind} onChange={(e) => setKind(e.target.value as "" | "in" | "out")}>
             <option value="">Both</option>
@@ -75,7 +75,7 @@ export function BoardView({ data }: { data: BoardData }) {
             <option value="out">Outsourced</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           Show
           <select className={selectCls} value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
             <option value="open">Active and on hold</option>
@@ -132,7 +132,7 @@ export function BoardView({ data }: { data: BoardData }) {
 function Card({ c }: { c: BoardCard }) {
   const dim = c.status === "CANCELLED";
   return (
-    <Link href={`/projects/${c.id}`} className={cn("flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs transition-colors hover:border-primary focus-visible:ring-3 focus-visible:ring-ring/50", dim && "opacity-70")}>
+    <Link href={`/projects/${c.id}`} className={cn("flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs wrap-anywhere transition-colors hover:border-primary focus-visible:ring-3 focus-visible:ring-ring/50", dim && "opacity-70")}>
       <div className="flex items-start justify-between gap-2">
         <span className={cn("font-semibold text-primary", dim && "line-through")}>{c.ref}</span>
         {c.isOutsourced ? (

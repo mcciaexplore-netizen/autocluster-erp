@@ -45,7 +45,7 @@ export function DateRangeFilter({ value, onChange, label = "Dates", className, q
           </SelectContent>
         </Select>
         {quickDays ? (
-          <div className="inline-flex items-center gap-1" role="group" aria-label="Quick days">
+          <div className="inline-flex flex-wrap items-center gap-1" role="group" aria-label="Quick days">
             {([["Yesterday", -1], ["Today", 0], ["Tomorrow", 1]] as const).map(([name, n]) => {
               const on = value?.kind === "day" && value.from === addDaysIso(today, n);
               return (
@@ -57,11 +57,11 @@ export function DateRangeFilter({ value, onChange, label = "Dates", className, q
           </div>
         ) : null}
         {value && value.kind !== "custom" ? (
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex flex-wrap items-center gap-1">
             <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Previous ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, -1))}>
               <ChevronLeft aria-hidden />
             </Button>
-            <span className="min-w-40 px-1 text-center text-sm font-medium" aria-live="polite">
+            <span className="min-w-32 px-1 text-center text-sm font-medium sm:min-w-40" aria-live="polite">
               {value.label}
             </span>
             <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Next ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, 1))}>

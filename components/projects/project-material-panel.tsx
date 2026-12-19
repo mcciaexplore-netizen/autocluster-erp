@@ -107,7 +107,7 @@ function InwardPanel({ data }: { data: ProjectPage }) {
       ) : (
         <ul className="mt-2 flex flex-col gap-3">
           {data.inward.map((e) => (
-            <li key={e.id} className="rounded-xl border p-3 text-sm">
+            <li key={e.id} className="rounded-xl border p-3 text-sm wrap-anywhere">
               <p className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-primary">
                   {e.number} {e.cancelled ? <Tag tone="cancelled">Cancelled</Tag> : null}
@@ -233,7 +233,7 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
           {data.deliveries.map((d) => (
-            <li key={d.id} className="rounded-xl border p-3 text-sm">
+            <li key={d.id} className="rounded-xl border p-3 text-sm wrap-anywhere">
               <p className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-primary">Delivery challan {d.number}</span>
                 <span className="text-muted-foreground">
@@ -334,7 +334,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
       ) : (
         <ul className="mt-3 flex flex-col gap-3">
           {data.challans.map((c) => (
-            <li key={c.id} className="rounded-xl border p-3 text-sm">
+            <li key={c.id} className="rounded-xl border p-3 text-sm wrap-anywhere">
               <p className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-primary">
                   Challan {c.direction === "OUT" ? "out" : "in"} {c.number}{" "}

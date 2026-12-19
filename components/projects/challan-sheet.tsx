@@ -11,9 +11,9 @@ import type { ChallanSheet } from "@/lib/projects-data";
 export function ChallanPaper({ c }: { c: ChallanSheet }) {
   const out = c.direction === "OUT";
   const row = (l: string, v: string | null) => (v ? (
-    <div className="grid grid-cols-[9rem_1fr] gap-2 py-0.5">
-      <dt className="text-neutral-600">{l}</dt>
-      <dd>{v}</dd>
+    <div className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-2 py-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] print:grid-cols-[9rem_minmax(0,1fr)]">
+      <dt className="min-w-0 wrap-anywhere text-neutral-600">{l}</dt>
+      <dd className="min-w-0 wrap-anywhere">{v}</dd>
     </div>
   ) : null);
   return (
@@ -35,7 +35,7 @@ export function ChallanPaper({ c }: { c: ChallanSheet }) {
           </Button>
         </div>
       </div>
-      <article className="rounded-2xl border bg-white p-8 text-neutral-900 print:rounded-none print:border-0 print:p-0">
+      <article className="rounded-2xl border bg-white p-4 text-neutral-900 wrap-anywhere sm:p-8 print:rounded-none print:border-0 print:p-0">
         <header className="border-b-2 border-neutral-700 pb-3 text-center">
           {c.org.isoLine ? <p className="text-xs text-neutral-600">{c.org.isoLine}</p> : null}
           {c.org.orgName ? <p className="text-xl font-semibold">{c.org.orgName}</p> : null}
@@ -70,18 +70,18 @@ export function ChallanPaper({ c }: { c: ChallanSheet }) {
             {c.items.map((i, k) => (
               <tr key={k}>
                 <td className="border border-neutral-500 p-1.5">{k + 1}</td>
-                <td className="border border-neutral-500 p-1.5">{i.description}</td>
+                <td className="border border-neutral-500 p-1.5 wrap-anywhere">{i.description}</td>
                 <td className="border border-neutral-500 p-1.5 text-right">{Number(i.quantity)}</td>
-                <td className="border border-neutral-500 p-1.5">{i.unit ?? ""}</td>
+                <td className="border border-neutral-500 p-1.5 wrap-anywhere">{i.unit ?? ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
         {c.note ? <p className="mt-3 text-sm">Note: {c.note}</p> : null}
         {c.cancelReason ? <p className="mt-3 text-sm">Cancelled: {c.cancelReason}</p> : null}
-        <div className="mt-16 flex justify-between text-center text-sm">
-          <p className="w-48 border-t border-neutral-700 pt-1">{c.by ? `Prepared by ${c.by}` : "Prepared by"}</p>
-          <p className="w-48 border-t border-neutral-700 pt-1">{out ? "Received by the vendor" : "Received by us"}</p>
+        <div className="mt-16 flex justify-between gap-4 text-center text-sm">
+          <p className="w-48 max-w-[48%] border-t border-neutral-700 pt-1">{c.by ? `Prepared by ${c.by}` : "Prepared by"}</p>
+          <p className="w-48 max-w-[48%] border-t border-neutral-700 pt-1">{out ? "Received by the vendor" : "Received by us"}</p>
         </div>
       </article>
     </div>

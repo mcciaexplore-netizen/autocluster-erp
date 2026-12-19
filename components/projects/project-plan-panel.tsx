@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addPlanNoteAction, askPlanChangeAction, changePlanAction, startTestAction } from "@/lib/actions/project-plans";
 import { formatDate } from "@/lib/format";
+import { REASON_MAX } from "@/lib/reason";
 import type { PlanEntryRow, PlanSection, ProjectPage } from "@/lib/projects-data";
 import { FormDialog, stamp, Tag, useAct } from "./ui";
 
@@ -74,13 +75,13 @@ function Section({ s, projectId }: { s: PlanSection; projectId: string }) {
     <section className="rounded-xl border p-4" aria-label={`Plan of ${s.deptName}`}>
       {dialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-primary">
+        <h3 className="min-w-0 font-semibold text-primary wrap-anywhere">
           {s.deptCode} - {s.deptName}
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           {s.locked ? (
-            <Tag tone="hold">
-              <Lock className="mr-1 size-3" aria-hidden /> Test started {s.startedAt ? stamp(s.startedAt) : ""} by {s.startedByName ?? "someone"}: plan locked
+            <Tag tone="hold" className="h-auto max-w-full rounded-xl py-1 text-left whitespace-normal wrap-anywhere">
+              <Lock className="mr-1 size-3 shrink-0" aria-hidden /> Test started {s.startedAt ? stamp(s.startedAt) : ""} by {s.startedByName ?? "someone"}: plan locked
             </Tag>
           ) : null}
           {s.planId ? <HistoryButton kind="project_plan" id={s.planId} name={`Plan of ${s.deptCode}`} /> : null}
@@ -200,7 +201,7 @@ function Section({ s, projectId }: { s: PlanSection; projectId: string }) {
         ) : null}
         {draft ? (
           <Labelled label="Why is the plan changing?" hint="At least 5 letters. It is kept in the history.">
-            <textarea className={textareaCls} value={draft.reason} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />
+            <textarea className={textareaCls} value={draft.reason} maxLength={REASON_MAX + 100} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />
           </Labelled>
         ) : null}
       </FormDialog>

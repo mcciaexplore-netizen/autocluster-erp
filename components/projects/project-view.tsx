@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { askCancelProjectAction, holdProjectAction, markStepDoneAction, moveStepBackAction, resumeProjectAction, setOutsourcedAction, setPromiseDateAction } from "@/lib/actions/projects";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { formatDate } from "@/lib/format";
+import { REASON_MAX } from "@/lib/reason";
 import type { ProjectPage } from "@/lib/projects-data";
 import { PROJECT_KIND_LABEL } from "@/lib/projects/timeline";
 import { cn } from "@/lib/utils";
@@ -49,7 +50,7 @@ export function ProjectView({ data }: { data: ProjectPage }) {
         </div>
       ) : null}
       <Header data={data} statusLabel={st.label} statusTone={st.tone} />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Steps data={data} />
         <Timeline data={data} />
       </div>
@@ -196,7 +197,7 @@ function Header({ data, statusLabel, statusTone }: { data: ProjectPage; statusLa
         </Labelled>
         {p.promiseDate ? (
           <Labelled label="Why is it changing?" hint="At least 5 letters. It is kept in the history.">
-            <textarea className="min-h-20 w-full rounded-xl border border-input bg-card px-3.5 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" value={why} onChange={(e) => setWhy(e.target.value)} />
+            <textarea className="min-h-20 w-full rounded-xl border border-input bg-card px-3.5 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" value={why} maxLength={REASON_MAX + 100} onChange={(e) => setWhy(e.target.value)} />
           </Labelled>
         ) : null}
       </FormDialog>

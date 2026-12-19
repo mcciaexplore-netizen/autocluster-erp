@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/format";
 import type { PlanDayData } from "@/lib/projects-data";
 import { Tag } from "./ui";
 
-const selectCls = "h-11 rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+const selectCls = "h-11 w-full max-w-full rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** What is planned, day by day, across projects: Yesterday, Today, Tomorrow and the shared date filters. Each person sees their own departments' plans. */
 export function PlanDayView({ data }: { data: PlanDayData }) {
@@ -23,7 +23,7 @@ export function PlanDayView({ data }: { data: PlanDayData }) {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4">
         <DateRangeFilter label="Day or period" value={range} onChange={setRange} quickDays />
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           Department
           <select className={selectCls} value={dept} onChange={(e) => setDept(e.target.value)}>
             <option value="">All my departments</option>

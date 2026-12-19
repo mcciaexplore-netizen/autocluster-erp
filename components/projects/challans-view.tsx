@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 import type { ChallanListRow } from "@/lib/projects-data";
 import { Tag } from "./ui";
 
-const selectCls = "h-11 rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+const selectCls = "h-11 w-full max-w-full rounded-xl border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** Every challan of every outsourced job. Challans are made on the project's page, where its items and vendor are. */
 export function ChallansView({ rows }: { rows: ChallanListRow[] }) {
@@ -19,7 +19,7 @@ export function ChallansView({ rows }: { rows: ChallanListRow[] }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4">
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-col gap-1 text-sm font-medium">
           Show
           <select className={selectCls} value={show} onChange={(e) => setShow(e.target.value as "all" | "out" | "late")}>
             <option value="all">All challans</option>
