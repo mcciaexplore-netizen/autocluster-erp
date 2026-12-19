@@ -18,6 +18,7 @@ Last checked: 19 December 2026. Update this file whenever any of it changes.
 1. **Vedshri** works on one branch per module (for example `feature/hr-attendance`), made from `main`, and pushes it to GitHub as often as she likes. Every branch gets its own Preview link too.
 2. When a piece is ready for testing, **Vedshri pushes it to `preview`** (she merges her branch into `preview` and pushes `preview`).
    - Vedshri doesn't run lint, typecheck, the tests, the build or the page check: Pratham runs them all.
+   - **After every push to `preview`, Vedshri checks that the Vercel build went green:** the tick next to her commit on GitHub (a red cross means it failed), or Vercel's email. If it's red, she fixes it before anything else. Until it's green, the Preview link keeps showing the last version that built, so Pratham can't test her new work.
    - She still writes tests for each new feature, and adds every new permission to the permission matrix test (`tests/permission-matrix.db.test.ts`).
 3. **Pratham** tests `preview` at its fixed link, https://erpone-git-preview-mccias-projects.vercel.app:
    - he runs the full checks on his own computer (see "Running the full checks on a new computer" below);
