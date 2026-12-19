@@ -3,18 +3,21 @@
  * and set-up go), its website calls answer 404, and switching it back on restores everything; nothing is deleted.
  */
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { readAccess } from "@/lib/auth/access";
 import { can } from "@/lib/auth/can";
 import { navFor } from "@/components/layout/nav";
-import { AUTOCLUSTER_GO_LIVE_ON, offFor } from "@/lib/modules";
+import { AUTOCLUSTER_GO_LIVE_ON, MODULE_KEYS, offFor } from "@/lib/modules";
 import { handlePublicRequest, ok } from "@/lib/public-api/server";
 import { signedHeaders } from "@/lib/public-api/signing";
 import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
+// The routes below use the app's own database and request helpers: point them at the test database.
+vi.mock("@/db", () => ({ get db() { return db; } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), connection: async () => {} }));
 const KEY = { keyId: "website-test", secret: "y".repeat(48) };
 
 function signed(path: string, at: Date) {
@@ -34,7 +37,8 @@ describe.skipIf(skip)("module switches (database)", () => {
     await db.insert(s.userRoles).values({ userId: u.id, roleId: admin.id });
   });
   afterAll(async () => {
-    await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+    await db.update(s.settings).set({ disabledModules: [], knownModules: [] }).where(eq(s.settings.id, 1));
+    delete process.env.APP_ENV;
     await pool.end();
   });
 
@@ -65,5 +69,56 @@ describe.skipIf(skip)("module switches (database)", () => {
     expect((await handlePublicRequest(db, { endpoint: "GET /openings", limit: "read" }, handler, signed("/api/public/v1/openings", at), {}, at, KEY)).status).toBe(200);
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
     expect((await handlePublicRequest(db, opts, handler, signed("/api/public/v1/halls?x=1", at), {}, at, KEY)).status).toBe(200);
+  });
+
+  it("on the real ERP (APP_ENV=live) a module never switched on there is off; saving Settings > Modules records every module", async () => {
+    const known = MODULE_KEYS.filter((k) => k !== "meals"); // as if Meals were new in this version
+    await db.update(s.settings).set({ disabledModules: ["audio"], knownModules: known }).where(eq(s.settings.id, 1));
+    process.env.APP_ENV = "live";
+    try {
+      const a = (await readAccess(db, authUserId))!;
+      expect(navFor(a.grants)).not.toContain("/meals");
+      expect(navFor(a.grants)).toContain("/venues");
+      // The same database on the Vercel demo (not live): Meals is on there.
+      delete process.env.APP_ENV;
+      expect(navFor((await readAccess(db, authUserId))!.grants)).toContain("/meals");
+    } finally {
+      delete process.env.APP_ENV;
+      await db.update(s.settings).set({ disabledModules: [], knownModules: [] }).where(eq(s.settings.id, 1));
+    }
+  });
+
+  it("website uploads serve enquiries and job applications: refused only when CRM and Job openings are both off", async () => {
+    const at = new Date();
+    const handler = async () => ok({ fine: true });
+    const opts = { endpoint: "GET /uploads", limit: "read" as const };
+    await db.update(s.settings).set({ disabledModules: ["crm"] }).where(eq(s.settings.id, 1));
+    expect((await handlePublicRequest(db, opts, handler, signed("/api/public/v1/uploads", at), {}, at, KEY)).status).toBe(200);
+    await db.update(s.settings).set({ disabledModules: ["crm", "openings"] }).where(eq(s.settings.id, 1));
+    expect((await handlePublicRequest(db, opts, handler, signed("/api/public/v1/uploads?x=2", at), {}, at, KEY)).status).toBe(404);
+    await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+  });
+
+  it("a switched-off module's scheduled jobs, emailed Payment Desk links and payment webhook don't run", async () => {
+    const secret = "c".repeat(32);
+    process.env.CRON_SECRET = secret;
+    await db.update(s.settings).set({ disabledModules: ["crm", "venues", "payment-desk", "approvals", "openings"] }).where(eq(s.settings.id, 1));
+    try {
+      const cron = { headers: { authorization: `Bearer ${secret}` } };
+      const every15 = await (await import("@/app/api/cron/every-15-minutes/route")).GET(new Request("http://erp.test/api/cron/every-15-minutes", cron));
+      expect(await every15.json()).toMatchObject({ ok: true, websiteReminders: 0, venues: "skipped: Venues is switched off" });
+      const nightly = await (await import("@/app/api/cron/clean-up/route")).GET(new Request("http://erp.test/api/cron/clean-up", cron));
+      expect(await nightly.json()).toMatchObject({ ok: true, venues: "skipped: Venues is switched off", approvalsUploads: "skipped: Approvals is switched off", websiteUploads: "skipped: CRM and Job openings are switched off" });
+      const approvals = await (await import("@/app/api/cron/approvals-cleanup-uploads/route")).GET(new Request("http://erp.test/x", cron));
+      expect(await approvals.json()).toMatchObject({ skipped: "Approvals is switched off" });
+      const link = { params: Promise.resolve({ token: "any-link-token" }) };
+      const approve = await (await import("@/app/api/pd-token/authority/[token]/approve/route")).POST(new Request("http://erp.test/x", { method: "POST" }), link);
+      expect(approve.status).toBe(404);
+      const hook = await (await import("@/app/api/webhooks/razorpay/route")).POST(new Request("http://erp.test/x", { method: "POST", body: "{}" }));
+      expect(hook.status).toBe(404);
+    } finally {
+      delete process.env.CRON_SECRET;
+      await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+    }
   });
 });

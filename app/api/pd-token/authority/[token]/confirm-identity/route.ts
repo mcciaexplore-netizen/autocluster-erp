@@ -8,8 +8,10 @@ import { db } from "@/db";
 import { confirmAuthorityIdentity } from "@/db/payadv/authority-writer";
 import { identityCookieName, identityCookieValue, identitySecret } from "@/lib/payadv/dashboard/authority-identity";
 import { clientIp, failure } from "@/lib/payadv/dashboard/token-route";
+import { moduleOn } from "@/lib/module-switches";
 
 export async function POST(req: Request, { params }: { params: Promise<{ token: string }> }) {
+  if (!(await moduleOn("payment-desk"))) return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "Cache-Control": "no-store" } }); // Settings > Modules: Payment Desk off
   const { token } = await params;
   const secret = identitySecret();
   if (!secret) return NextResponse.json({ error: "Identity confirmation isn't available right now. Please contact the Accounts department." }, { status: 503 });

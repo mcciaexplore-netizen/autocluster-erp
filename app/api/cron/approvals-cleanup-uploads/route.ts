@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteOrphanUploads } from "@/lib/approvals/cleanup";
 import { isVercelCron } from "@/lib/cron-auth";
+import { moduleOn } from "@/lib/module-switches";
 
 /**
  * Daily clean-up of the Approval System's abandoned uploads (files never attached to a request, older than 24 hours). ERPOne runs it from
@@ -10,6 +11,7 @@ import { isVercelCron } from "@/lib/cron-auth";
  */
 export async function GET(req: Request) {
   if (!isVercelCron(req)) return new NextResponse("Unauthorized", { status: 401 });
+  if (!(await moduleOn("approvals"))) return NextResponse.json({ ok: true, skipped: "Approvals is switched off" });
   try {
     const removed = await deleteOrphanUploads();
     console.log(`[cron] removed ${removed.files} abandoned upload(s), ${removed.bytes} bytes`);

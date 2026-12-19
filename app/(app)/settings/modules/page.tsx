@@ -8,7 +8,7 @@ import { AreaGate } from "@/components/auth/area-gate";
 import { PageHeader } from "@/components/common/page-header";
 import { ModuleSwitches } from "@/components/settings/module-switches";
 import { Skeleton } from "@/components/ui/skeleton";
-import { isModuleKey, type ModuleKey } from "@/lib/modules";
+import { effectiveOff, isLiveCopy } from "@/lib/modules";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -31,7 +31,8 @@ export default function ModulesPage() {
 
 async function Body() {
   await connection();
-  const [row] = await db.select({ off: settings.disabledModules }).from(settings).where(eq(settings.id, 1));
-  const off = (row?.off ?? []).filter(isModuleKey) as ModuleKey[];
+  const [row] = await db.select({ off: settings.disabledModules, known: settings.knownModules }).from(settings).where(eq(settings.id, 1));
+  // On the real ERP a module never switched on here shows as off (lib/modules.ts effectiveOff).
+  const off = effectiveOff(row, isLiveCopy());
   return <ModuleSwitches off={off} />;
 }

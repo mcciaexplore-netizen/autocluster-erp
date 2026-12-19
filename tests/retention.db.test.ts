@@ -13,6 +13,7 @@ import { testDb } from "./helpers";
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 vi.mock("@/db", () => ({ db }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), connection: async () => {} })); // the cron routes read the module switches
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 const SECRET = "a-long-test-cron-secret-0123456789";

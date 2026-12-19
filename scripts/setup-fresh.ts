@@ -19,7 +19,7 @@ import { sql } from "drizzle-orm";
 import { createAuth } from "../lib/auth/better-auth";
 import { isDemoMode } from "../lib/auth/demo-mode";
 import { passwordProblem } from "../lib/auth/password-rules";
-import { AUTOCLUSTER_GO_LIVE_ON, offFor } from "../lib/modules";
+import { AUTOCLUSTER_GO_LIVE_ON, MODULE_KEYS, offFor } from "../lib/modules";
 import { DEFAULT_EMAIL_BODY_TEMPLATE, DEFAULT_EMAIL_SUBJECT_TEMPLATE, DEFAULT_WHATSAPP_TEMPLATE } from "../lib/reminder-templates";
 import { DEFAULT_LEAD_EMAIL_BODY_TEMPLATE, DEFAULT_LEAD_EMAIL_SUBJECT_TEMPLATE, DEFAULT_LEAD_WHATSAPP_TEMPLATE } from "../lib/crm/templates";
 import { DEFAULT_ORDER_EMAIL_BODY_TEMPLATE, DEFAULT_ORDER_EMAIL_SUBJECT_TEMPLATE, DEFAULT_ORDER_WHATSAPP_TEMPLATE } from "../lib/inventory/templates";
@@ -188,6 +188,7 @@ async function main() {
       readyWhatsappTemplate: DEFAULT_READY_WHATSAPP_TEMPLATE,
       // 3. The "AutoCluster go-live" module set: everything else is switched off (Settings > Modules).
       disabledModules: offFor(AUTOCLUSTER_GO_LIVE_ON),
+      knownModules: MODULE_KEYS,
     });
     await ensureCrmDefaults(db);
     await ensureInventoryDefaults(db);

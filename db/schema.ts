@@ -298,6 +298,8 @@ export const settings = pgTable("settings", {
   showOrgName: boolean("show_org_name").notNull().default(true),
   /** Settings > Modules: the modules an admin switched off (hidden, never deleted). Keys from lib/modules.ts. */
   disabledModules: text("disabled_modules").array().notNull().default(sql`'{}'::text[]`),
+  /** Every module Settings > Modules has been saved with. On the real ERP (APP_ENV=live) a module not listed here is off until an admin switches it on (lib/modules.ts effectiveOff). */
+  knownModules: text("known_modules").array().notNull().default(sql`'{}'::text[]`),
   /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
   mealsAdminUrl: text("meals_admin_url"),
   mealsScannerUrl: text("meals_scanner_url"),
