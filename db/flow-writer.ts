@@ -8,7 +8,7 @@
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
-import { afterApproval, deciders, FLOW_STAGE_LABEL, mayDecide, nobodyAtStart, startStage, type FlowStage, type FlowState, type FlowStatus } from "@/lib/flow/flow";
+import { afterApproval, askerIds, deciders, FLOW_STAGE_LABEL, mayDecide, nobodyAtStart, startStage, type FlowStage, type FlowState, type FlowStatus } from "@/lib/flow/flow";
 import { mayRequest, nobodyMessage, type Directory } from "@/lib/org/approval-table";
 import { cleanReason, withReason } from "@/lib/reason";
 import type { DB, Tx } from "./client";
@@ -52,6 +52,24 @@ export function whoIs(userId: string, dir: Directory): { levels: number[]; deptC
   const levels = [...dir.levelHolders].filter(([, ids]) => ids.includes(userId)).map(([n]) => n);
   const deptCodes = [...dir.members].filter(([, ids]) => ids.includes(userId)).map(([c]) => c);
   return { levels, deptCodes };
+}
+
+/**
+ * May this person ask for this action, as the approval table says (its "asked by" column)? For row 1 (a special rate or discount)
+ * that is the head of a department, not the person who makes the quotation.
+ */
+export async function mayAsk(db: DB | Tx, ruleKey: string, userId: string): Promise<boolean> {
+  const [rule] = await db.select({ requestedBy: approvalRules.requestedBy }).from(approvalRules).where(eq(approvalRules.key, ruleKey));
+  if (!rule) return false;
+  return mayRequest(rule.requestedBy, whoIs(userId, await loadDirectory(db)));
+}
+
+/** Tells the people the table lets ask for this action that something waits for their request (never the person who made it). */
+export async function tellAskers(db: DB | Tx, ruleKey: string, deptCode: string | null, notice: { title: string; body: string; link: string; key: string }, exceptUserId: string): Promise<void> {
+  const [rule] = await db.select({ requestedBy: approvalRules.requestedBy }).from(approvalRules).where(eq(approvalRules.key, ruleKey));
+  if (!rule) return;
+  const ids = askerIds(rule.requestedBy, await loadDirectory(db), deptCode).filter((id) => id !== exceptUserId);
+  await sendNotices(db, "approval", ids.map((userId) => ({ userId, title: notice.title, body: notice.body, link: notice.link, key: notice.key })));
 }
 
 // ---- Raise ----------------------------------------------------------------------------------------------------------------------

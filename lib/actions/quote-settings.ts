@@ -15,7 +15,7 @@ import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
 import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
-import { patternProblem } from "@/lib/quotes/number";
+import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
 
 const optNum = (max: number, what: string) =>
   z
@@ -33,6 +33,9 @@ const optInt = (max: number, what: string) =>
 const general = z.object({
   numberPattern: z.string().trim(),
   numberPrefix: z.string().trim().max(30),
+  /** "" = not chosen yet. Nothing is chosen for ACDRI. */
+  counterScope: z.string().max(20).refine((x) => x === "" || isCounterScope(x), { message: "Please choose how the running number counts." }),
+  counterReset: z.string().max(20).refine((x) => x === "" || isCounterReset(x), { message: "Please choose when the running number starts again." }),
   isoLine: z.string().trim().max(300),
   letterhead: z.string().trim().max(500),
   website: z.string().trim().max(200),
@@ -54,6 +57,8 @@ export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
     const v = general.parse(input);
     const problem = patternProblem(v.numberPattern);
     if (problem) throw new UserFacingError(problem);
+    const counterProblem = counterPatternProblem(v.numberPattern, v.counterScope || null, v.counterReset || null);
+    if (counterProblem) throw new UserFacingError(counterProblem);
     await ensureQuoteDefaults(db);
     await db.transaction(async (tx) => {
       await tx
@@ -61,6 +66,8 @@ export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
         .set({
           quoteNumberPattern: v.numberPattern,
           quoteNumberPrefix: v.numberPrefix,
+          quoteCounterScope: v.counterScope || null,
+          quoteCounterReset: v.counterReset || null,
           quoteIsoLine: v.isoLine,
           quoteLetterhead: v.letterhead,
           quoteWebsite: v.website,

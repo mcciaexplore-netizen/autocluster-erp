@@ -25,7 +25,7 @@ export function RevisionList({ items }: { items: { id: string; kind: string; lab
           <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5">
             <div className="min-w-0">
               <p className="font-medium">
-                {r.label} <Chip status={r.status} />
+                {r.label} <Chip status={r.status} label={r.status === "TO_ASK" ? "Approval not asked yet" : undefined} />
               </p>
               <p className="text-sm text-muted-foreground">
                 {formatDate(r.createdAt.slice(0, 10))}

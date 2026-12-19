@@ -9,14 +9,12 @@ import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
 import { raiseFlow } from "@/db/flow-writer";
-import { addCompanyIssue, addNegotiation, cancelAcdriQuotation, createAcdriQuotation, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import { addCompanyIssue, addNegotiation, askQuotationApproval, cancelAcdriQuotation, createAcdriQuotation, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { can } from "@/lib/auth/can";
 import { runAction, uuid, day } from "@/lib/actions/run-action";
 import { UserFacingError } from "@/db/quote-writer";
-import { quotations } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { cleanReason } from "@/lib/reason";
 
 
 const num = z.number().finite();
@@ -96,19 +94,13 @@ export async function addNegotiationAction(quotationId: string, input: { heldOn:
   });
 }
 
-/** Ask again for the approval of a quotation whose request was rejected or withdrawn (the same rates, a new reason). */
-export async function askQuotationApprovalAgainAction(id: string, reason: string) {
-  return runAction("quotes.edit", async (me) => {
-    const qid = uuid.parse(id);
-    const [q] = await db.select().from(quotations).where(eq(quotations.id, qid));
-    if (!q || q.layout !== "ACDRI") throw new UserFacingError("This quotation could not be found.");
-    if (q.status !== "DRAFT" || q.approvalState !== "REJECTED") throw new UserFacingError("Only a draft whose approval was not given can ask again.");
-    const why = cleanReason(reason);
-    if (!why.ok) throw new UserFacingError(why.message);
-    const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_rate", subjectId: qid, subjectLabel: `Quotation ${q.quoteNo}`, link: `/quotations/${qid}`, deptCode: q.deptCode, summary: `Quotation ${q.quoteNo}: rates or discount asked for again`, reason: why.reason, requestedBy: me.id, checkRequester: false });
-    await db.update(quotations).set({ approvalState: "WAITING", approvalRequestId: req.id }).where(eq(quotations.id, qid));
-    return { id: req.id };
-  });
+/**
+ * The head of the department (whoever the approval table lists for row 1) asks for the approval of a rate or discount that is waiting for
+ * their request: on a draft quotation (also after an answer of "no"), or on a revision that changes the special discount. The approval
+ * table decides who may ask, so a person who is not listed is told so.
+ */
+export async function askQuotationApprovalAction(id: string, reason: string) {
+  return runAction("quotes.view", async (me) => askQuotationApproval(db, uuid.parse(id), me.id, reason));
 }
 
 /** Escalate a suspicious customer (approval table row 23: HOD, then AGM, then MD). Approved = the red flag is set. */

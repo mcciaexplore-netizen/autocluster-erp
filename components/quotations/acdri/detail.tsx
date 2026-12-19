@@ -27,7 +27,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             <h1 className="font-title text-3xl text-primary tabular-nums md:text-4xl">{q.quoteNo}</h1>
             {q.revLabel && q.revLabel !== "Original" ? <Chip status="ACTIVE" label={q.revLabel} /> : null}
             <Chip status={stateLabel} />
-            {q.approvalState === "WAITING" ? <Chip status="WAITING" label="Waiting for approval" /> : q.approvalState === "REJECTED" ? <Chip status="REJECTED" label="Approval not given" /> : null}
+            {q.approvalState === "WAITING" ? <Chip status="WAITING" label="Waiting for approval" /> : q.approvalState === "TO_ASK" ? <Chip status="WAITING" label="Approval not asked yet" /> : q.approvalState === "REJECTED" ? <Chip status="REJECTED" label="Approval not given" /> : null}
           </div>
           <p className="mt-2 text-lg font-medium">{d.sheet.to.name}</p>
           <p className="mt-1 text-muted-foreground">
@@ -47,7 +47,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             <HistoryButton kind="quotation" id={q.id} name={q.quoteNo} />
           </div>
         </div>
-        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint} />
+        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint} canAsk={d.ask.needed && d.ask.mayAsk} />
       </div>
 
       {d.company?.redFlag ? (
@@ -68,9 +68,17 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
           A rate or discount on this quotation is waiting for approval. It can be sent once it is approved.
         </div>
       ) : null}
+      {d.ask.needed && q.approvalState !== "REJECTED" ? (
+        <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 print:hidden">
+          {d.revisions.some((r) => r.status === "TO_ASK")
+            ? "A special discount on a revision needs approval. The head of the department asks for it from this page; the revision is used once it is approved."
+            : "A rate or discount on this quotation needs approval. The head of the department asks for it from this page. It can be sent once it is approved."}
+          {d.ask.mayAsk ? " You can ask for it with the button above." : ""}
+        </div>
+      ) : null}
       {q.approvalState === "REJECTED" ? (
         <div role="alert" className="mb-4 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 print:hidden">
-          The approval was not given. Edit the rates, or ask for approval again.
+          The approval was not given. Edit the rates, or the head of the department can ask for approval again.{d.ask.mayAsk ? " You can ask again with the button above." : ""}
         </div>
       ) : null}
 

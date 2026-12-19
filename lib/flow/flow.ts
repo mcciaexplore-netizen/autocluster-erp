@@ -12,7 +12,7 @@
  *    request already running.
  * Plain functions: safe in the browser, the server and the tests.
  */
-import { isApproved, resolveApprovers, type Directory } from "@/lib/org/approval-table";
+import { isApproved, parseToken, resolveApprovers, type Directory } from "@/lib/org/approval-table";
 
 export type FlowStatus = "WAITING" | "APPROVED" | "REJECTED" | "CANCELLED";
 export type FlowStage = "FIRST" | "FINAL";
@@ -80,6 +80,23 @@ export const nobodyAtStart = (firstTokens: readonly string[], finalTokens: reado
   const t = startStage(firstTokens) === "FIRST" ? firstTokens : finalTokens;
   return resolveApprovers(t, { deptCode }, dir).nobody;
 };
+
+/**
+ * The people the approval table lets ASK for an action (its "asked by" column: an authority level, or a department). When the action
+ * belongs to a department, the ones who work in that department come first, so the right head is told; if none do, all of them.
+ */
+export function askerIds(tokens: readonly string[], dir: Directory, deptCode: string | null): string[] {
+  const all = new Set<string>();
+  for (const t of tokens) {
+    const p = parseToken(t);
+    if (p?.kind === "level") for (const id of dir.levelHolders.get(p.n) ?? []) all.add(id);
+    else if (p?.kind === "dept") for (const id of dir.members.get(p.code) ?? []) all.add(id);
+  }
+  if (!deptCode) return [...all];
+  const mine = new Set([...(dir.heads.get(deptCode) ?? []), ...(dir.assistants.get(deptCode) ?? []), ...(dir.members.get(deptCode) ?? [])]);
+  const near = [...all].filter((id) => mine.has(id));
+  return near.length ? near : [...all];
+}
 
 /** What a decision is called in the history. */
 export const ACTION_LABEL: Record<string, string> = { RAISE: "Asked for approval", APPROVE: "Approved", REJECT: "Rejected", CANCEL: "Withdrawn" };

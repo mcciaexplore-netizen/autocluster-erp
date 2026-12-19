@@ -26,6 +26,7 @@ import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import {
   addCompanyIssue,
   addNegotiation,
+  askQuotationApproval,
   cancelAcdriQuotation,
   contentOfQuotation,
   createAcdriQuotation,
@@ -33,6 +34,7 @@ import {
   reviseAcdriQuotation,
   setAcdriStatus,
   STAGE_NOT_QUOTABLE,
+  takeQuoteNumber,
   updateAcdriQuotation,
   type QuoteSheetInput,
 } from "@/db/quote-acdri-writer";
@@ -122,7 +124,7 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     await ensureCrmModule3Defaults(db);
     await applyAcdriStages(db);
     await ensureQuoteDefaults(db);
-    await db.update(s.settings).set({ quoteNumberPrefix: "TST", quoteTaxRate: null, quoteMaxDiscountPct: null, trfReminderDays: null }).where(eq(s.settings.id, 1));
+    await db.update(s.settings).set({ quoteNumberPrefix: "TST", quoteTaxRate: null, quoteMaxDiscountPct: null, trfReminderDays: null, quoteCounterScope: "INSTITUTE", quoteCounterReset: "YEAR" }).where(eq(s.settings.id, 1));
 
     neha = await person("Neha Quote-Test");
     hod = await person("Hari HOD-Test");
@@ -226,6 +228,49 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       await expect(cancelAcdriQuotation(db, third.id, neha, "no")).rejects.toThrow(/at least 5 letters/);
     });
 
+    it("refuse to make a quotation while the running number has not been chosen in Settings", async () => {
+      await db.update(s.settings).set({ quoteCounterScope: null, quoteCounterReset: null }).where(eq(s.settings.id, 1));
+      try {
+        await expect(createAcdriQuotation(db, sheet(), neha)).rejects.toThrow(/not set up yet|not been chosen|choose/i);
+        await db.update(s.settings).set({ quoteCounterScope: "INSTITUTE" }).where(eq(s.settings.id, 1));
+        await expect(createAcdriQuotation(db, sheet(), neha)).rejects.toThrow(/not set up yet|not been chosen|choose/i);
+      } finally {
+        await db.update(s.settings).set({ quoteCounterScope: "INSTITUTE", quoteCounterReset: "YEAR" }).where(eq(s.settings.id, 1));
+      }
+    });
+
+    it("count as chosen: per department or institute-wide, and again each month or each financial year", async () => {
+      const base = { quoteNumberPattern: "{prefix}/{dept}/{mm}{yy}/{seq}", quoteNumberPrefix: "CNT" };
+      const take = async (scope: string, reset: string, dept: string, date: string) =>
+        db.transaction((tx) => takeQuoteNumber(tx, { ...base, quoteCounterScope: scope, quoteCounterReset: reset }, dept, date));
+      // Every combination uses its own counters, so they cannot disturb the other tests or each other.
+      const a1 = await take("DEPARTMENT", "MONTH", "AAA", "2031-05-10");
+      const a2 = await take("DEPARTMENT", "MONTH", "AAA", "2031-05-20");
+      const b1 = await take("DEPARTMENT", "MONTH", "BBB", "2031-05-21");
+      expect([a1.seq, a2.seq, b1.seq], "each department counts on its own").toEqual([1, 2, 1]);
+      const a3 = await take("DEPARTMENT", "MONTH", "AAA", "2031-06-02");
+      expect(a3.seq, "a new month starts again").toBe(1);
+      expect(a3.quoteNo).toBe("CNT/AAA/0631/1");
+      const i1 = await take("INSTITUTE", "MONTH", "AAA", "2031-05-10");
+      const i2 = await take("INSTITUTE", "MONTH", "BBB", "2031-05-11");
+      expect([i1.seq, i2.seq], "one counter for the whole institute").toEqual([1, 2]);
+      const y1 = await take("INSTITUTE", "YEAR", "AAA", "2031-05-10"); // financial year 2031-32
+      const y2 = await take("INSTITUTE", "YEAR", "AAA", "2032-02-10"); // still 2031-32
+      const y3 = await take("INSTITUTE", "YEAR", "AAA", "2032-04-02"); // 2032-33 starts on 1 April
+      expect([y1.seq, y2.seq, y3.seq]).toEqual([1, 2, 1]);
+      // The counter key is kept on the quotation (the counter and its number must stay unique together).
+      expect(new Set([a1.fy, b1.fy, a3.fy, i1.fy, y1.fy, y3.fy]).size).toBe(6);
+    });
+
+    it("never use a number twice, even when the counter is reset or the choice changed later", async () => {
+      const first = await createAcdriQuotation(db, sheet(), neha);
+      // Wind the counter back to hand out the same number again: the used number is skipped.
+      const { fy, seq } = await quote(first.id);
+      await db.execute(sql`update quote_counters set last_seq = ${seq - 1} where fy = ${fy}`);
+      const next = await createAcdriQuotation(db, sheet(), neha);
+      expect(next.quoteNo).not.toBe(first.quoteNo);
+    });
+
     it("check the lines in plain words, and a past date needs a reason", async () => {
       await expect(createAcdriQuotation(db, sheet({ lines: [] }), neha)).rejects.toThrow(/at least one line/);
       await expect(createAcdriQuotation(db, sheet({ lines: line(45_000, 0) }), neha)).rejects.toThrow(/Line 1: Please enter the number of hours/);
@@ -268,26 +313,53 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       await db.insert(s.quoteFacilities).values({ deptCode: "ENV", name: "Salt spray chamber", ratePerHour: "450.00", sortOrder: 0 });
     });
 
-    it("a rate that matches the authorised one needs no approval; a different one waits for row 1 (AGM, then MD)", async () => {
+    /** A quotation made by the quotation person, then asked for by the head of the department (row 1 is asked by Level 4). */
+    const askedByHod = async (id: string, reason = "The customer buys every month") => (await askQuotationApproval(db, id, hod, reason)).id;
+
+    it("a rate that matches the authorised one needs no approval; a different one waits for the HOD to ask, then the AGM, then the MD (row 1)", async () => {
       const same = await createAcdriQuotation(db, sheet({ lines: line(45_000) }), neha);
-      expect(same.approvalRequestId).toBeNull();
+      expect(same).toMatchObject({ approvalRequestId: null, needsAsk: false });
+      expect(await quote(same.id)).toMatchObject({ approvalState: "NONE" });
       const low = await createAcdriQuotation(db, sheet({ lines: line(40_000) }), neha);
-      expect(low.approvalRequestId).not.toBeNull();
-      expect(await quote(low.id)).toMatchObject({ approvalState: "WAITING" });
-      expect(await request(low.approvalRequestId)).toMatchObject({ ruleKey: "quote_special_rate", status: "WAITING", stage: "FIRST", subjectKind: "quote_rate" });
+      // The quotation person is not listed for row 1: nothing is raised yet, and the HOD is told.
+      expect(low).toMatchObject({ approvalRequestId: null, needsAsk: true });
+      expect(await quote(low.id)).toMatchObject({ approvalState: "TO_ASK", approvalRequestId: null });
+      const told = await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, hod), eq(hrNotifications.kind, "approval")));
+      expect(told.some((n) => n.link === `/quotations/${low.id}`), "the HOD is told it waits for their request").toBe(true);
+      await expect(setAcdriStatus(db, low.id, "SENT", neha)).rejects.toThrow(/needs approval first/);
+      // Only a person the table lists may ask; the reason is needed.
+      await expect(askQuotationApproval(db, low.id, neha, "Please approve this rate")).rejects.toThrow(/does not list you/);
+      await expect(askQuotationApproval(db, low.id, hod, "no")).rejects.toThrow(/at least 5 letters/);
+      const requestId = await askedByHod(low.id);
+      expect(await quote(low.id)).toMatchObject({ approvalState: "WAITING", approvalRequestId: requestId });
+      expect(await request(requestId)).toMatchObject({ ruleKey: "quote_special_rate", status: "WAITING", stage: "FIRST", subjectKind: "quote_rate", requestedBy: hod });
+      await expect(askedByHod(low.id)).rejects.toThrow(/Nothing on this quotation is waiting|already a request waiting/);
       await expect(updateAcdriQuotation(db, low.id, sheet({ lines: line(40_000), paymentTermId: termA }), neha, "Changing it while it waits")).rejects.toThrow(/waiting for approval/);
       await expect(setAcdriStatus(db, low.id, "SENT", neha)).rejects.toThrow(/waiting for approval/);
-      await decideFlow(db, low.approvalRequestId as string, agm, "APPROVE", "Within what we allow");
+      await decideFlow(db, requestId, agm, "APPROVE", "Within what we allow");
       expect((await quote(low.id)).approvalState).toBe("WAITING"); // the MD is still to answer
-      await decideFlow(db, low.approvalRequestId as string, md, "APPROVE", "Approved for this customer");
+      await decideFlow(db, requestId, md, "APPROVE", "Approved for this customer");
       expect((await quote(low.id)).approvalState).toBe("APPROVED");
     });
 
-    it("a rejection stops the quotation being sent until it is changed and asked for again", async () => {
+    it("when the HOD saves a quotation with a different rate, the request is raised at once", async () => {
+      const q = await createAcdriQuotation(db, sheet({ lines: line(41_000) }), hod);
+      expect(q.needsAsk).toBe(false);
+      expect(q.approvalRequestId).not.toBeNull();
+      expect(await quote(q.id)).toMatchObject({ approvalState: "WAITING" });
+      expect(await request(q.approvalRequestId)).toMatchObject({ requestedBy: hod, status: "WAITING" });
+    });
+
+    it("a rejection stops the quotation being sent until it is changed and asked for again by the HOD", async () => {
       const low = await createAcdriQuotation(db, sheet({ lines: line(30_000), paymentTermId: termA }), neha);
-      await decideFlow(db, low.approvalRequestId as string, agm, "REJECT", "Too far below the list rate");
+      const requestId = await askedByHod(low.id);
+      await decideFlow(db, requestId, agm, "REJECT", "Too far below the list rate");
       expect((await quote(low.id)).approvalState).toBe("REJECTED");
       await expect(setAcdriStatus(db, low.id, "SENT", neha)).rejects.toThrow(/not given/);
+      await expect(askQuotationApproval(db, low.id, neha, "Asking again please")).rejects.toThrow(/does not list you/);
+      const again = await askQuotationApproval(db, low.id, hod, "The customer will order twice as much");
+      expect(again.id).not.toBe(requestId);
+      expect(await quote(low.id)).toMatchObject({ approvalState: "WAITING", approvalRequestId: again.id });
     });
 
     it("a customer's rate card is the authorised rate for that customer, only while it is in force", async () => {
@@ -295,10 +367,11 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       const onCard = await createAcdriQuotation(db, sheet({ lines: line(42_000) }), neha);
       expect(onCard.approvalRequestId, "the card rate is what is authorised").toBeNull();
       const onList = await createAcdriQuotation(db, sheet({ lines: line(45_000) }), neha);
-      expect(onList.approvalRequestId, "the list rate now differs from the card").not.toBeNull();
+      expect(onList.needsAsk, "the list rate now differs from the card").toBe(true);
       await db.update(s.quoteRates).set({ validTo: addDays(today, -1) }).where(eq(s.quoteRates.companyId, company.id));
       const ended = await createAcdriQuotation(db, sheet({ lines: line(45_000) }), neha);
-      expect(ended.approvalRequestId, "an ended card is ignored").toBeNull();
+      expect(ended.needsAsk, "an ended card is ignored").toBe(false);
+      expect(ended.approvalRequestId).toBeNull();
     });
 
     it("MCCIA and MSME ticks need a certificate that has not run out; Startup and Incubatee do not", async () => {
@@ -324,10 +397,12 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       await db.update(s.settings).set({ quoteMaxDiscountPct: null }).where(eq(s.settings.id, 1));
     });
 
-    it("a special discount always goes to row 1", async () => {
+    it("a special discount always goes to row 1, asked by the HOD", async () => {
       const q = await createAcdriQuotation(db, sheet({ specialDiscountPct: 4 }), neha);
-      expect(q.approvalRequestId).not.toBeNull();
-      expect((await request(q.approvalRequestId)).ruleKey).toBe("quote_special_rate");
+      expect(q.needsAsk).toBe(true);
+      expect(await quote(q.id)).toMatchObject({ approvalState: "TO_ASK" });
+      const requestId = (await askQuotationApproval(db, q.id, hod, "A big customer, asked by the MD")).id;
+      expect((await request(requestId)).ruleKey).toBe("quote_special_rate");
       await expect(createAcdriQuotation(db, sheet({ specialDiscountPct: 150 }), neha)).rejects.toThrow(/more than 100/);
     });
   });
@@ -373,6 +448,20 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       expect((await quote(id)).paymentTermId).toBe(termA);
       const next = await reviseAcdriQuotation(db, id, sheet({ lines: line(40_000, 6), paymentTermId: termA }), neha, { kind: "REVISION", reason: "Fewer hours again" });
       expect(next).toMatchObject({ label: "R4", applied: true });
+    });
+
+    it("a revision with a special discount (row 1) waits for the HOD to ask, and applies only when approved", async () => {
+      const r = await reviseAcdriQuotation(db, id, sheet({ lines: line(40_000, 6), paymentTermId: termA, specialDiscountPct: 3 }), neha, { kind: "REVISION", reason: "The customer wants a special discount" });
+      expect(r).toMatchObject({ applied: false, needsAsk: true, requestId: null });
+      const [rev] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.label, r.label)));
+      expect(rev, "the revision is kept").toBeTruthy();
+      expect(rev.status).toBe("TO_ASK");
+      await expect(askQuotationApproval(db, id, neha, "Please ask for this one")).rejects.toThrow(/does not list you/);
+      const asked = await askQuotationApproval(db, id, hod, "A special discount for a regular customer");
+      expect(await request(asked.id)).toMatchObject({ ruleKey: "quote_special_rate", subjectKind: "quote_revision", status: "WAITING", requestedBy: hod });
+      const [after] = await db.select().from(s.quoteRevisions).where(eq(s.quoteRevisions.id, rev.id));
+      expect(after).toMatchObject({ status: "WAITING", requestId: asked.id });
+      await cancelFlow(db, asked.id, hod, "The customer changed their mind");
     });
 
     it("S1: a supplementary quotation is kept beside the quotation and does not change it", async () => {

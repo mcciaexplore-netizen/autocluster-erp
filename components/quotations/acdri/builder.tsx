@@ -151,9 +151,15 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     termsOverridden: overridden,
   });
 
-  const done = (r: { quoteNo: string; id: string; approvalRequestId?: string | null; applied?: boolean; label?: string; requestId?: string | null }, text: string) => {
+  const done = (r: { quoteNo: string; id: string; approvalRequestId?: string | null; applied?: boolean; label?: string; requestId?: string | null; needsAsk?: boolean }, text: string) => {
     const approval = r.approvalRequestId || r.requestId;
-    toast.success(approval ? `${text} It needs approval first: see My approvals.` : text);
+    toast.success(
+      r.needsAsk
+        ? `${text} A rate or discount needs approval: the head of the department will be asked to request it.`
+        : approval
+          ? `${text} It needs approval first: see My approvals.`
+          : text,
+    );
     router.push(`/quotations/${r.id}`);
     router.refresh();
   };
@@ -200,6 +206,12 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           <p>
             This enquiry is at the step “{lead.stageName}”. A quotation is made at the Quotation, Approvals, Quotation to Customer, Negotiation or ERP Quotation step. Move the enquiry there first.
           </p>
+        </div>
+      ) : null}
+      {mode === "new" && data.numberingProblem ? (
+        <div role="alert" className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>{data.numberingProblem} You can fill in the form, but it cannot be saved until then.</p>
         </div>
       ) : null}
       {data.company.redFlag ? (
@@ -403,7 +415,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         </ul>
         {data.maxDiscountPct != null ? <p className="mt-2 text-sm text-muted-foreground">The ticked discounts together are never more than {data.maxDiscountPct}%.</p> : null}
         <div className="mt-4 max-w-sm">
-          <Labelled label="Special discount (%)" hint="Not a tick box. It always needs the MD's approval, through My approvals.">
+          <Labelled label="Special discount (%)" hint="Not a tick box. It always needs approval: the head of the department asks, then the AGM and the MD answer (My approvals).">
             <Input inputMode="decimal" value={special} onChange={(e) => setSpecial(e.target.value.replace(/[^0-9.]/g, ""))} />
           </Labelled>
         </div>
@@ -499,14 +511,14 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           <dd className="text-right text-lg font-semibold">{formatINR(totals.totalPaise)}</dd>
         </dl>
         {!taxRate ? <p className="mt-1 text-right text-sm text-muted-foreground">Tax as applicable (no tax rate set in Settings).</p> : null}
-        {specialPct != null ? <p className="mt-1 text-right text-sm text-amber-800">A special discount needs the MD&apos;s approval before the quotation is sent.</p> : null}
+        {specialPct != null ? <p className="mt-1 text-right text-sm text-amber-800">A special discount needs approval before the quotation is sent: the head of the department asks for it, then the AGM and the MD answer.</p> : null}
       </Panel>
 
       <div className="flex flex-wrap justify-end gap-3">
         <Button type="button" variant="outline" size="lg" onClick={() => router.back()} disabled={pending}>
           Cancel
         </Button>
-        <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && !!lead && !lead.quotable)}>
+        <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && ((!!lead && !lead.quotable) || !!data.numberingProblem))}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
           {mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : "Save revision"}
         </Button>

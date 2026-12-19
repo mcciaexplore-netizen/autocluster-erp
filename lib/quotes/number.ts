@@ -51,3 +51,45 @@ export const revisionLabel = (kind: "REVISION" | "AMENDMENT" | "SUPPLEMENTARY", 
 
 /** The number with its revision: ACDRI/ENV/1220/72 R1. */
 export const withRevision = (quoteNo: string, label: string): string => (label ? `${quoteNo} ${label}` : quoteNo);
+
+// ---- How the running number counts (Settings > Quotations) -------------------------------------------------------------------------
+// ACDRI has not decided whether the running number is one for the whole institute or one for each department, nor whether it starts
+// again every month or every year. Both are settings that start EMPTY: nothing is chosen for ACDRI, and a quotation cannot be numbered
+// until an admin has chosen both. "Year" is the financial year (April to March), the same as the earlier quotations' numbers.
+
+export const COUNTER_SCOPES = ["INSTITUTE", "DEPARTMENT"] as const;
+export const COUNTER_RESETS = ["YEAR", "MONTH"] as const;
+export type CounterScope = (typeof COUNTER_SCOPES)[number];
+export type CounterReset = (typeof COUNTER_RESETS)[number];
+
+export const COUNTER_SCOPE_LABEL: Record<CounterScope, string> = { INSTITUTE: "One running number for the whole institute", DEPARTMENT: "A separate running number for each department" };
+export const COUNTER_RESET_LABEL: Record<CounterReset, string> = { YEAR: "Starts again every financial year (April to March)", MONTH: "Starts again every month" };
+
+export const isCounterScope = (v: unknown): v is CounterScope => (COUNTER_SCOPES as readonly unknown[]).includes(v);
+export const isCounterReset = (v: unknown): v is CounterReset => (COUNTER_RESETS as readonly unknown[]).includes(v);
+
+/** What is still to be chosen before a quotation can get a number, in plain words; null when both are chosen. */
+export function counterChoiceProblem(scope: string | null | undefined, reset: string | null | undefined): string | null {
+  if (!isCounterScope(scope) && !isCounterReset(reset)) return "The running number is not set up yet. An admin chooses how it counts and when it starts again in Settings > Quotations.";
+  if (!isCounterScope(scope)) return "The running number is not set up yet: an admin has to choose whether it is for the whole institute or for each department (Settings > Quotations).";
+  if (!isCounterReset(reset)) return "The running number is not set up yet: an admin has to choose whether it starts again every month or every year (Settings > Quotations).";
+  return null;
+}
+
+/** Does the pattern show what the choices count by? Checked for the choices that are made (an empty choice is fine here). */
+export function counterPatternProblem(pattern: string, scope: string | null | undefined, reset: string | null | undefined): string | null {
+  const has = (t: string) => pattern.includes(t);
+  if (scope === "DEPARTMENT" && !has("{dept}")) return "With a running number for each department, the number pattern needs {dept}, so two departments never show the same number.";
+  if (reset === "MONTH" && !(has("{mm}") && (has("{yy}") || has("{fy}")))) return "With a running number that starts again every month, the number pattern needs the month and the year ({mm} and {yy}), so a number is not repeated next month.";
+  if (reset === "YEAR" && !(has("{yy}") || has("{fy}"))) return "With a running number that starts again every year, the number pattern needs the year ({fy} or {yy}), so a number is not repeated next year.";
+  return null;
+}
+
+/**
+ * The counter a quotation takes its running number from. It is kept in the same place as the earlier quotations' counters, under a key
+ * that cannot clash with theirs, and it is also stored on the quotation (its "fy" column) so that the pair (counter, running number) stays
+ * unique. A new key (a new month, a new year, a department) starts again at 1.
+ */
+export function counterKey(scope: CounterScope, reset: CounterReset, deptCode: string, date: string, fy: string): string {
+  return `ACDRI|${reset === "MONTH" ? date.slice(0, 7) : fy}|${scope === "DEPARTMENT" ? deptCode : "ALL"}`;
+}

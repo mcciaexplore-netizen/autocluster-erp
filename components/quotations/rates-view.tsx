@@ -145,14 +145,17 @@ export function RatesView({ data, today, uploadEnv }: { data: RatesPage; today: 
         title="Special rates"
         icon={BadgePercent}
         action={
-          canEdit ? (
+          canEdit && data.canAskSpecial ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setMode({ kind: "SPECIAL", edit: null })}>
               <Plus aria-hidden /> Ask for a special rate
             </Button>
           ) : null
         }
       >
-        <p className="mb-3 text-sm text-muted-foreground">A special rate is approved first (HOD, AGM, then MD). It is used only once it is approved.</p>
+        <p className="mb-3 text-sm text-muted-foreground">
+          A special rate is asked for by the head of the department and approved by the AGM, then the MD. It is used only once it is approved.
+          {canEdit && !data.canAskSpecial ? " You are not one of the people the approval table lets ask for it, so you can only see them here." : ""}
+        </p>
         {rateTable(specials, "SPECIAL")}
       </Panel>
 

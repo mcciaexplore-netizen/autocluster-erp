@@ -53,6 +53,13 @@ describe("db/manual/2026-12-quotations-module.sql (the structure)", () => {
     expect(code).toContain('"crm_company_id"'); // the customer a draft shadow customer stands in for
   });
 
+  it("adds the two running-number choices to Settings, empty (nothing is chosen for ACDRI), and no default value", () => {
+    for (const c of ["quote_counter_scope", "quote_counter_reset"]) {
+      expect(code, c).toMatch(new RegExp(`ADD COLUMN IF NOT EXISTS "${c}" text\\s*(,|;)`));
+      expect(code, c).not.toMatch(new RegExp(`"${c}"[^,;]*DEFAULT`));
+    }
+  });
+
   it("holds no person, password, key or company name of its own", () => {
     expect(code).not.toMatch(/@[a-z0-9-]+\.(com|in|org)/i);
     expect(code).not.toMatch(/password|secret|api[_-]?key|token\s*=/i);

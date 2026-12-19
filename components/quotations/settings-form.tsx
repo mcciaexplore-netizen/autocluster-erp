@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction } from "@/lib/actions/quote-settings";
-import { DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
+import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
 import type { BlobEnv } from "@/lib/files";
@@ -36,6 +36,8 @@ function General({ data }: { data: QuoteSettingsData }) {
   const [v, setV] = useState({
     numberPattern: data.numberPattern,
     numberPrefix: data.numberPrefix,
+    counterScope: data.counterScope,
+    counterReset: data.counterReset,
     isoLine: data.isoLine,
     letterhead: data.letterhead,
     website: data.website,
@@ -52,7 +54,9 @@ function General({ data }: { data: QuoteSettingsData }) {
   });
   const [discounts, setDiscounts] = useState(Object.fromEntries(data.discountKinds.map((d) => [d.key, d.pct])));
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
-  const problem = patternProblem(v.numberPattern);
+  const setChoice = (k: "counterScope" | "counterReset") => (e: React.ChangeEvent<HTMLSelectElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
+  const problem = patternProblem(v.numberPattern) ?? counterPatternProblem(v.numberPattern, v.counterScope || null, v.counterReset || null);
+  const notChosen = counterChoiceProblem(v.counterScope, v.counterReset);
   const example = problem ? "" : formatQuoteNumber(v.numberPattern, { prefix: v.numberPrefix, dept: "ENV", date: "2026-12-19", fy: "2026-27", seq: 72 });
   const save = () =>
     start(async () => {
@@ -86,12 +90,37 @@ function General({ data }: { data: QuoteSettingsData }) {
         </section>
 
         <section className="grid gap-4 sm:grid-cols-2">
-          <Labelled label="Number pattern" hint={problem ?? `Example: ${example}. Use {prefix}, {dept}, {mm}, {yy}, {fy} and {seq}. The running number is shared and a number is never used twice.`}>
+          <Labelled label="Number pattern" hint={problem ?? `Example: ${example}. Use {prefix}, {dept}, {mm}, {yy}, {fy} and {seq}. The running number counts as chosen below, and a number is never used twice.`}>
             <Input value={v.numberPattern} onChange={set("numberPattern")} maxLength={80} placeholder={DEFAULT_NUMBER_PATTERN} />
           </Labelled>
           <Labelled label="Prefix ({prefix})">
             <Input value={v.numberPrefix} onChange={set("numberPrefix")} maxLength={30} />
           </Labelled>
+          <Labelled label="How the running number counts" hint="Not chosen for you: ACDRI decides.">
+            <select className={selectCls} value={v.counterScope} onChange={setChoice("counterScope")} aria-label="How the running number counts">
+              <option value="">Not chosen yet</option>
+              {COUNTER_SCOPES.map((k) => (
+                <option key={k} value={k}>
+                  {COUNTER_SCOPE_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <Labelled label="When the running number starts again" hint="Not chosen for you: ACDRI decides. A number already used is never used again, whatever is chosen.">
+            <select className={selectCls} value={v.counterReset} onChange={setChoice("counterReset")} aria-label="When the running number starts again">
+              <option value="">Not chosen yet</option>
+              {COUNTER_RESETS.map((k) => (
+                <option key={k} value={k}>
+                  {COUNTER_RESET_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          {notChosen ? (
+            <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900 sm:col-span-2">
+              Until both are chosen, no quotation can be saved: it would have no number. Changing a choice later starts a new running number; numbers already given stay as they are.
+            </p>
+          ) : null}
           <Labelled label="SAC code" hint="Shown on the sheet. Left empty until ACDRI gives it.">
             <Input value={v.sacCode} onChange={set("sacCode")} maxLength={40} />
           </Labelled>

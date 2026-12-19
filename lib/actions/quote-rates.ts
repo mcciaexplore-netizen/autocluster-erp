@@ -84,7 +84,7 @@ export async function addSpecialRateAction(input: z.input<typeof rateSchema>, re
     if (!why.ok) throw new UserFacingError(why.message);
     const [r] = await db.insert(quoteRates).values({ companyId: v.companyId, kind: "SPECIAL", deptCode: v.deptCode || null, facility: v.facility, ratePerHour: paise(v.ratePaise), validFrom: v.validFrom, validTo: v.validTo || null, note: v.note || null, status: "WAITING", createdBy: me.id }).returning();
     try {
-      const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: `Special rate for ${name}`, link: "/quotations/rates", deptCode: v.deptCode || null, summary: `Special rate for ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} per hour from ${v.validFrom}`, reason: why.reason, requestedBy: me.id, checkRequester: false });
+      const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: `Special rate for ${name}`, link: "/quotations/rates", deptCode: v.deptCode || null, summary: `Special rate for ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} per hour from ${v.validFrom}`, reason: why.reason, requestedBy: me.id });
       await db.update(quoteRates).set({ requestId: req.id }).where(eq(quoteRates.id, r.id));
       return { id: r.id, requestId: req.id };
     } catch (e) {

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useCan } from "@/components/auth/permissions-provider";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
-import { askQuotationApprovalAgainAction, cancelQuotationAction, setQuotationStatusAction } from "@/lib/actions/quotes-acdri";
+import { askQuotationApprovalAction, cancelQuotationAction, setQuotationStatusAction } from "@/lib/actions/quotes-acdri";
 
 /** The buttons on a quotation: print and PDF, edit while a draft, send, the customer's answer, revise, cancel, ask for approval again. */
 export function AcdriActions({
@@ -18,6 +18,7 @@ export function AcdriActions({
   approvalState,
   cancelled,
   autoPrint,
+  canAsk,
 }: {
   id: string;
   quoteNo: string;
@@ -25,6 +26,8 @@ export function AcdriActions({
   approvalState: string;
   cancelled: boolean;
   autoPrint: boolean;
+  /** A rate or discount waits for the request for approval, and the signed-in person is one the approval table lets ask. */
+  canAsk: boolean;
 }) {
   const router = useRouter();
   const can = useCan();
@@ -60,11 +63,16 @@ export function AcdriActions({
       if (!reason) return;
       finish(await cancelQuotationAction(id, reason), "Quotation cancelled.");
     });
-  const askAgain = () =>
+  const ask = () =>
     start(async () => {
-      const reason = await askReason({ title: "Ask for approval again", description: "Say what is different this time.", confirmLabel: "Ask again" });
+      const again = approvalState === "REJECTED";
+      const reason = await askReason({
+        title: again ? "Ask for approval again" : "Ask for approval",
+        description: again ? "Say what is different this time." : "Say why this rate or discount is right for this customer. The AGM and then the MD are asked.",
+        confirmLabel: again ? "Ask again" : "Ask for approval",
+      });
       if (!reason) return;
-      finish(await askQuotationApprovalAgainAction(id, reason), "Asked again. You can follow it in My approvals.");
+      finish(await askQuotationApprovalAction(id, reason), "Asked. You can follow it in My approvals.");
     });
 
   const live = !cancelled;
@@ -98,16 +106,14 @@ export function AcdriActions({
       {live ? (
         <div className="flex flex-wrap gap-3">
           {status === "DRAFT" && can("quotes.edit") ? (
-            <>
-              <Button type="button" onClick={send} disabled={pending || approvalState === "WAITING"}>
-                <Send aria-hidden /> Mark as sent
-              </Button>
-              {approvalState === "REJECTED" ? (
-                <Button type="button" variant="outline" onClick={askAgain} disabled={pending}>
-                  <RefreshCw aria-hidden /> Ask for approval again
-                </Button>
-              ) : null}
-            </>
+            <Button type="button" onClick={send} disabled={pending || approvalState === "WAITING" || approvalState === "TO_ASK"}>
+              <Send aria-hidden /> Mark as sent
+            </Button>
+          ) : null}
+          {canAsk ? (
+            <Button type="button" variant="outline" onClick={ask} disabled={pending}>
+              <RefreshCw aria-hidden /> {approvalState === "REJECTED" ? "Ask for approval again" : "Ask for approval"}
+            </Button>
           ) : null}
           {status === "SENT" && can("quotes.status") ? (
             <>

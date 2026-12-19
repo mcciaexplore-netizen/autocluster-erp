@@ -14,12 +14,12 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
-import { formatQuoteNumber, revisionLabel } from "@/lib/quotes/number";
+import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, isCounterScope, revisionLabel } from "@/lib/quotes/number";
 import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
-import { raiseFlow } from "./flow-writer";
+import { mayAsk, raiseFlow, tellAskers } from "./flow-writer";
 import { syncLeadValueFromQuotation } from "./lead-links";
 import { logLeadEvent, moveLead } from "./lead-writer";
 import { nextQuoteSeq, snapshotOf, UserFacingError } from "./quote-writer";
@@ -367,6 +367,28 @@ function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "special
 
 // ---- Create ----------------------------------------------------------------------------------------------------------------------------
 
+// ---- The running number ----------------------------------------------------------------------------------------------------------------
+
+/**
+ * The next free number, from the counter the Settings choose (one for the institute or one for each department; starting again every
+ * month or every financial year). Nothing is chosen for ACDRI: without both choices no number is given. A number that is already on a
+ * quotation is skipped, so a number is never used twice, even if the pattern or the choices are changed later.
+ * "fy" is the counter key (stored on the quotation so that (fy, seq) stays unique); it is not the financial year.
+ */
+export async function takeQuoteNumber(tx: Tx, s: Pick<Settings, "quoteNumberPattern" | "quoteNumberPrefix" | "quoteCounterScope" | "quoteCounterReset">, deptCode: string, quoteDate: string) {
+  const problem = counterChoiceProblem(s.quoteCounterScope, s.quoteCounterReset);
+  if (problem || !isCounterScope(s.quoteCounterScope) || !isCounterReset(s.quoteCounterReset)) throw new UserFacingError(problem ?? "The running number is not set up yet.");
+  const year = financialYear(new Date(`${quoteDate}T00:00:00`));
+  const key = counterKey(s.quoteCounterScope, s.quoteCounterReset, deptCode, quoteDate, year);
+  for (let i = 0; i < 50; i++) {
+    const seq = await nextQuoteSeq(tx, key);
+    const quoteNo = formatQuoteNumber(s.quoteNumberPattern, { prefix: s.quoteNumberPrefix, dept: deptCode, date: quoteDate, fy: year, seq });
+    const [used] = await tx.select({ id: quotations.id }).from(quotations).where(eq(quotations.quoteNo, quoteNo)).limit(1);
+    if (!used) return { quoteNo, fy: key, seq };
+  }
+  throw new UserFacingError("A free quotation number could not be found. Please check the number pattern in Settings > Quotations.");
+}
+
 /** "backdatedReason" is needed when the quotation is dated before today (a backdated change always has a reason). */
 export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userId: string, backdatedReason?: string, today: string = todayInIndia()) {
   let backdated = "";
@@ -388,9 +410,7 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
     const b = await buildContent(tx, input);
     const customerId = await ensureCustomerForCompany(tx, b.company.id);
     const [cust] = await tx.select().from(customers).where(eq(customers.id, customerId));
-    const fy = financialYear(new Date(`${input.quoteDate}T00:00:00`));
-    const seq = await nextQuoteSeq(tx, fy);
-    const quoteNo = formatQuoteNumber(b.settings.quoteNumberPattern, { prefix: b.settings.quoteNumberPrefix, dept: input.deptCode, date: input.quoteDate, fy, seq });
+    const { quoteNo, fy, seq } = await takeQuoteNumber(tx, b.settings, input.deptCode, input.quoteDate);
     const [q] = await tx
       .insert(quotations)
       .values({ ...headerOf(b, input), quoteNo, fy, seq, customerId, customerSnapshot: snapshotOf(cust), status: "DRAFT" })
@@ -400,8 +420,13 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
     await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
 
     let approvalRequestId: string | null = null;
-    if (b.deviations.length || b.specialPct != null) approvalRequestId = (await askRateApproval(tx, q.id, q.quoteNo, b, input.deptCode, userId, "A rate or discount on this quotation needs approval before it is sent.")).id;
-    if (approvalRequestId) await tx.update(quotations).set({ approvalState: "WAITING", approvalRequestId }).where(eq(quotations.id, q.id));
+    let needsAsk = false;
+    if (b.deviations.length || b.specialPct != null) {
+      const a = await rateApproval(tx, q.id, q.quoteNo, b, input.deptCode, userId, "A rate or discount on this quotation needs approval before it is sent.");
+      approvalRequestId = a.requestId;
+      needsAsk = a.needsAsk;
+      await tx.update(quotations).set({ approvalState: needsAsk ? "TO_ASK" : "WAITING", approvalRequestId }).where(eq(quotations.id, q.id));
+    }
 
     let movedTo: string | null = null;
     if (lead) {
@@ -416,23 +441,87 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
         movedTo = target.name;
       }
     }
-    return { id: q.id, quoteNo: q.quoteNo, movedTo, approvalRequestId };
+    return { id: q.id, quoteNo: q.quoteNo, movedTo, approvalRequestId, needsAsk };
   });
 }
 
-async function askRateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pick<Built, "deviations" | "specialPct">, deptCode: string, userId: string, reason: string) {
-  return raiseFlow(tx, {
-    ruleKey: "quote_special_rate",
-    subjectKind: "quote_rate",
-    subjectId: quotationId,
-    subjectLabel: `Quotation ${quoteNo}`,
-    link: `/quotations/${quotationId}`,
-    deptCode,
-    summary: approvalSummary(quoteNo, b),
-    reason,
-    payload: { deviations: b.deviations, specialPct: b.specialPct },
-    requestedBy: userId,
-    checkRequester: false,
+/**
+ * Row 1 (a rate that differs from the authorised one, or a special discount) follows the approval table: it is asked for by the people
+ * the table lists (the head of a department), not by whoever makes the quotation. When the person saving may ask, the request is raised
+ * now. Otherwise nothing is raised yet: the quotation waits (approvalState "TO_ASK") and those people are told.
+ */
+async function rateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pick<Built, "deviations" | "specialPct">, deptCode: string, userId: string, reason: string): Promise<{ requestId: string | null; needsAsk: boolean }> {
+  if (await mayAsk(tx, "quote_special_rate", userId)) {
+    const req = await raiseFlow(tx, {
+      ruleKey: "quote_special_rate",
+      subjectKind: "quote_rate",
+      subjectId: quotationId,
+      subjectLabel: `Quotation ${quoteNo}`,
+      link: `/quotations/${quotationId}`,
+      deptCode,
+      summary: approvalSummary(quoteNo, b),
+      reason,
+      payload: { deviations: b.deviations, specialPct: b.specialPct },
+      requestedBy: userId,
+    });
+    return { requestId: req.id, needsAsk: false };
+  }
+  await tellAskers(tx, "quote_special_rate", deptCode, { title: "A quotation needs your request for approval", body: approvalSummary(quoteNo, b), link: `/quotations/${quotationId}`, key: `${quotationId}:toask:${Date.now()}` }, userId);
+  return { requestId: null, needsAsk: true };
+}
+
+/** What is different on a saved quotation, for the request the head of the department makes later. */
+async function deviationsOf(tx: Tx | DB, id: string): Promise<Pick<Built, "deviations" | "specialPct">> {
+  const c = await contentOfQuotation(tx, id);
+  return {
+    deviations: c.lines.filter((l) => l.authorisedRatePaise != null && l.ratePaise !== l.authorisedRatePaise).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise as number })),
+    specialPct: c.specialDiscountPct,
+  };
+}
+
+/**
+ * The head of the department (whoever the approval table lists for row 1) asks for the approval of a rate or discount that was left
+ * waiting for them: on a draft quotation (also after an answer of "no"), or on a revision that changes the special discount.
+ */
+export async function askQuotationApproval(db: DB, id: string, userId: string, reason: string) {
+  const why = cleanReason(reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return db.transaction(async (tx) => {
+    const q = await lockQuote(tx, id);
+    const [rev] = await tx.select().from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), eq(quoteRevisions.status, "TO_ASK"))).orderBy(desc(quoteRevisions.createdAt)).limit(1);
+    if (rev) {
+      const kindName = rev.kind === "SUPPLEMENTARY" ? "supplementary quotation" : rev.kind === "AMENDMENT" ? "amendment" : "revision";
+      const flow = await raiseFlow(tx, {
+        ruleKey: "quote_special_rate",
+        subjectKind: "quote_revision",
+        subjectId: rev.id,
+        subjectLabel: `Quotation ${q.quoteNo} ${rev.label}`,
+        link: `/quotations/${id}`,
+        deptCode: rev.snapshot.deptCode,
+        summary: `${kindName[0].toUpperCase()}${kindName.slice(1)} ${rev.label} of quotation ${q.quoteNo}: a special discount`,
+        reason: why.reason,
+        payload: { quotationId: id, revisionId: rev.id },
+        requestedBy: userId,
+      });
+      await tx.update(quoteRevisions).set({ status: "WAITING", requestId: flow.id }).where(eq(quoteRevisions.id, rev.id));
+      return { id: flow.id };
+    }
+    if (q.status !== "DRAFT" || (q.approvalState !== "TO_ASK" && q.approvalState !== "REJECTED")) throw new UserFacingError("Nothing on this quotation is waiting for a request for approval.");
+    const d = await deviationsOf(tx, id);
+    const flow = await raiseFlow(tx, {
+      ruleKey: "quote_special_rate",
+      subjectKind: "quote_rate",
+      subjectId: id,
+      subjectLabel: `Quotation ${q.quoteNo}`,
+      link: `/quotations/${id}`,
+      deptCode: q.deptCode,
+      summary: approvalSummary(q.quoteNo, d),
+      reason: why.reason,
+      payload: { deviations: d.deviations, specialPct: d.specialPct },
+      requestedBy: userId,
+    });
+    await tx.update(quotations).set({ approvalState: "WAITING", approvalRequestId: flow.id }).where(eq(quotations.id, id));
+    return { id: flow.id };
   });
 }
 
@@ -460,12 +549,15 @@ export async function updateAcdriQuotation(db: DB, id: string, input: QuoteSheet
     // The first snapshot stays what was first issued; edits of a draft are in the history with their reasons.
     await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
     let approvalRequestId: string | null = null;
+    let needsAsk = false;
     if (b.deviations.length || b.specialPct != null) {
-      approvalRequestId = (await askRateApproval(tx, id, q.quoteNo, b, input.deptCode, userId, why.reason)).id;
-      await tx.update(quotations).set({ approvalState: "WAITING", approvalRequestId }).where(eq(quotations.id, id));
+      const a = await rateApproval(tx, id, q.quoteNo, b, input.deptCode, userId, why.reason);
+      approvalRequestId = a.requestId;
+      needsAsk = a.needsAsk;
+      await tx.update(quotations).set({ approvalState: needsAsk ? "TO_ASK" : "WAITING", approvalRequestId }).where(eq(quotations.id, id));
     }
     if (q.leadId) await syncLeadValueFromQuotation(tx, id);
-    return { id, quoteNo: q.quoteNo, approvalRequestId };
+    return { id, quoteNo: q.quoteNo, approvalRequestId, needsAsk };
   });
 }
 
@@ -497,7 +589,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     if (!supplementary) {
       const t = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.quotationId, id)).limit(1);
       if (t.length) throw new UserFacingError("Work has already started on this quotation. Make a supplementary quotation instead.");
-      const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), eq(quoteRevisions.status, "WAITING"), inArray(quoteRevisions.kind, ["REVISION", "AMENDMENT"])));
+      const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.status, ["WAITING", "TO_ASK"]), inArray(quoteRevisions.kind, ["REVISION", "AMENDMENT"])));
       if (waiting) throw new UserFacingError("A revision of this quotation is already waiting for approval.");
     }
     const b = await buildContent(tx, { ...input, leadId: q.leadId });
@@ -513,6 +605,8 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       return base != null && l.ratePaise < base;
     });
     const needsApproval = rateApproval || belowApproved || termsChanged;
+    // A special discount is row 1: asked by the head of the department. Rows 2 and 3 stay with the person who revises.
+    const askAllowed = rateApproval ? await mayAsk(tx, "quote_special_rate", userId) : true;
 
     const group = supplementary ? ["SUPPLEMENTARY"] : ["REVISION", "AMENDMENT"];
     const [last] = await tx.select({ no: sql<number>`coalesce(max(${quoteRevisions.no}), 0)::int` }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.kind, group)));
@@ -520,11 +614,15 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     const label = revisionLabel(extra.kind, no);
     const [rev] = await tx
       .insert(quoteRevisions)
-      .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? "WAITING" : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, poFileId: extra.poFileId ?? null, createdBy: userId })
+      .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? (rateApproval && !askAllowed ? "TO_ASK" : "WAITING") : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, poFileId: extra.poFileId ?? null, createdBy: userId })
       .returning();
     const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
     await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
 
+    if (needsApproval && !askAllowed) {
+      await tellAskers(tx, "quote_special_rate", b.content.deptCode, { title: "A revision needs your request for approval", body: `${label} of quotation ${q.quoteNo}: a special discount`, link: `/quotations/${id}`, key: `${rev.id}:toask` }, userId);
+      return { id, quoteNo: q.quoteNo, label, applied: false, requestId: null as string | null, needsAsk: true };
+    }
     if (needsApproval) {
       const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
       const flow = await raiseFlow(tx, {
@@ -538,13 +636,13 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
         reason: why.reason,
         payload: { quotationId: id, revisionId: rev.id },
         requestedBy: userId,
-        checkRequester: false,
+        checkRequester: rateApproval ? undefined : false,
       });
       await tx.update(quoteRevisions).set({ requestId: flow.id }).where(eq(quoteRevisions.id, rev.id));
-      return { id, quoteNo: q.quoteNo, label, applied: false, requestId: flow.id };
+      return { id, quoteNo: q.quoteNo, label, applied: false, requestId: flow.id as string | null, needsAsk: false };
     }
     if (!supplementary) await applyRevision(tx, rev.id);
-    return { id, quoteNo: q.quoteNo, label, applied: true, requestId: null as string | null };
+    return { id, quoteNo: q.quoteNo, label, applied: true, requestId: null as string | null, needsAsk: false };
   });
 }
 
@@ -609,7 +707,8 @@ export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId
     if (q.status === to) return { quoteNo: q.quoteNo };
     if (to === "SENT") {
       if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. It can be sent once it is approved.");
-      if (q.approvalState === "REJECTED") throw new UserFacingError("The approval for this quotation was not given. Change the rates and ask again.");
+      if (q.approvalState === "TO_ASK") throw new UserFacingError("A rate or discount on this quotation needs approval first. The head of the department asks for it on this page.");
+      if (q.approvalState === "REJECTED") throw new UserFacingError("The approval for this quotation was not given. Change the rates, or ask for approval again.");
       if (!q.paymentTermId) throw new UserFacingError("Please choose the payment terms before sending the quotation.");
       if (q.status !== "DRAFT") throw new UserFacingError("Only a draft can be sent.");
     }

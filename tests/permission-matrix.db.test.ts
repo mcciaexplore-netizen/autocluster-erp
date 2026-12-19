@@ -143,7 +143,7 @@ const NEEDS: Record<string, Need[]> = {
   setQuotationStatus: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   // Quotations (Module 4): the ACDRI quotation sheet, rates, the Test Request Form, Settings > Quotations, the customer history, and the approval flow
   createQuotationAction: p("quotes.edit"), updateQuotationAction: p("quotes.edit"), reviseQuotationAction: p("quotes.edit"), cancelQuotationAction: p("quotes.edit"),
-  addNegotiationAction: p("quotes.edit"), askQuotationApprovalAgainAction: p("quotes.edit"), addCompanyIssueAction: p("quotes.edit"),
+  addNegotiationAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
   setQuotationStatusAction: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
   addCardRateAction: p("quotes.rates"), updateCardRateAction: p("quotes.rates"), endRateAction: p("quotes.rates"), addSpecialRateAction: p("quotes.rates"), addContractAction: p("quotes.rates"), endContractAction: p("quotes.rates"),

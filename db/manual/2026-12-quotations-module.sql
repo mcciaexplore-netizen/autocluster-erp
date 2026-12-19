@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS "quote_signoffs" (
 ALTER TABLE "settings"
 	ADD COLUMN IF NOT EXISTS "quote_number_pattern" text DEFAULT '{prefix}/{dept}/{mm}{yy}/{seq}' NOT NULL,
 	ADD COLUMN IF NOT EXISTS "quote_number_prefix" text DEFAULT '' NOT NULL,
+	ADD COLUMN IF NOT EXISTS "quote_counter_scope" text,
+	ADD COLUMN IF NOT EXISTS "quote_counter_reset" text,
 	ADD COLUMN IF NOT EXISTS "quote_iso_line" text DEFAULT '' NOT NULL,
 	ADD COLUMN IF NOT EXISTS "quote_letterhead" text DEFAULT '' NOT NULL,
 	ADD COLUMN IF NOT EXISTS "quote_website" text DEFAULT '' NOT NULL,

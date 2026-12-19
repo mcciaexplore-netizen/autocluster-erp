@@ -1,12 +1,13 @@
 /**
  * Demo data for Quotations (Module 4): facility lists (no rates: ACDRI has not given them), a customer rate card, a special rate and a
- * rate contract waiting for approval, two quotations on ACDRI's sheet (one sent and revised with a negotiation round, one waiting for
- * a rate approval), a Test Request Form with its outbox email, a past issue and a red flag. Every company and person here is made up.
+ * rate contract waiting for approval, two quotations on ACDRI's sheet (one sent and revised with a negotiation round, one whose different rate
+ * waits for the head of the department to ask for approval), a Test Request Form with its outbox email, a past issue and a red flag. Every company and person here is made up.
  * Run from loadModuleDemos (scripts/demo-modules.ts), after the CRM demo. Safe to run again: it only adds what is missing.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { raiseFlow } from "../db/flow-writer";
+import { loadDirectory } from "../db/org-writer";
 import "../db/flow-hooks";
 import { addCompanyIssue, addNegotiation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, type QuoteSheetInput } from "../db/quote-acdri-writer";
 import { buildTrf, markTrf } from "../db/trf-writer";
@@ -57,6 +58,9 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
     .update(s.settings)
     .set({
       quoteNumberPrefix: "ACDRI",
+      // A DEMO choice so the demo quotations can be numbered. A real database leaves both empty until ACDRI decides (Settings > Quotations).
+      quoteCounterScope: "INSTITUTE",
+      quoteCounterReset: "YEAR",
       quoteIsoLine: "An ISO certified testing institute (demo text)",
       quoteLetterhead: "Demo Address Line, Pune 411000\nPhone: 020 0000 0000, email: info@institute.example",
       quoteWebsite: "www.institute.example",
@@ -85,9 +89,13 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
     await db.insert(s.quoteRates).values({ companyId: western.c, kind: "CARD", deptCode: "ENV", facility: "Thermal shock chamber", ratePerHour: "900.00", validFrom: addDays(today, -60), validTo: null, note: "Rate card (demo)", status: "ACTIVE", createdBy: neha });
   }
   const pune = await companyId(db, "Pune Precision Moulds Pvt Ltd");
+  // A special rate (approval table row 1) is asked for by the head of the department; if the demo has none, the quotation person asks.
+  const dir = await loadDirectory(db);
+  const level4 = dir.levelHolders.get(4) ?? []; // row 1 is asked by Level 4 (HOD)
+  const hod = level4.find((id) => dir.heads.get("RPL")?.includes(id)) ?? level4[0] ?? null;
   if (pune) {
     const [r] = await db.insert(s.quoteRates).values({ companyId: pune, kind: "SPECIAL", deptCode: "RPL", facility: "Universal testing machine", ratePerHour: "380.00", validFrom: today, validTo: addDays(today, 180), note: "For the new moulds programme (demo)", status: "WAITING", createdBy: neha }).returning({ id: s.quoteRates.id });
-    const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: "Special rate for Pune Precision Moulds Pvt Ltd", link: "/quotations/rates", deptCode: "RPL", summary: "Special rate for Pune Precision Moulds Pvt Ltd: Universal testing machine at Rs 380.00 per hour", reason: "A large order of tests is expected over the next six months.", requestedBy: neha, checkRequester: false });
+    const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: "Special rate for Pune Precision Moulds Pvt Ltd", link: "/quotations/rates", deptCode: "RPL", summary: "Special rate for Pune Precision Moulds Pvt Ltd: Universal testing machine at Rs 380.00 per hour", reason: "A large order of tests is expected over the next six months.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
     await db.update(s.quoteRates).set({ requestId: req.id }).where(eq(s.quoteRates.id, r.id));
     const [c] = await db.insert(s.quoteRateContracts).values({ companyId: pune, title: "Annual testing contract (demo)", validFrom: today, validTo: addDays(today, 365), note: "Rates as in the attached sheet (demo)", status: "WAITING", createdBy: neha }).returning({ id: s.quoteRateContracts.id });
     const creq = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: "Rate contract: Annual testing contract (demo)", link: "/quotations/rates", summary: 'Rate contract "Annual testing contract (demo)" with Pune Precision Moulds Pvt Ltd', reason: "The customer asked for fixed rates for a year.", requestedBy: neha, checkRequester: false });
@@ -135,7 +143,8 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
   await buildTrf(db, lumenLead, neha).catch((e) => log(`TRF demo: ${e instanceof Error ? e.message : e}`));
   await markTrf(db, lumenLead, "SENT", addDays(today, -3), neha).catch(() => undefined);
 
-  // 2) Western Drive: a rate that differs from the rate card, so it waits for approval before it can be sent.
+  // 2) Western Drive: a rate that differs from the rate card. The quotation person cannot ask for approval (row 1 is asked by the head of
+  // the department), so it shows "Approval not asked yet" and the head of the department asks for it on the quotation page.
   if (westernLead && western?.c) {
     const wInput = await sheet(westernLead, western.c, "ENV", "Thermal shock and UTM tests for mounts", [{ testDetails: "Thermal shock, 100 cycles, 6 mounts", facility: "Thermal shock chamber", ratePaise: 80000, hours: 40 }]);
     await createAcdriQuotation(db, wInput, neha);

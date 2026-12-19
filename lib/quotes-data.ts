@@ -7,6 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
 import {
@@ -47,6 +48,7 @@ import { buildSheet, type SheetModel, type SheetOrg, type SheetSign } from "@/li
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { QUOTE_STAGE_KEYS } from "@/db/quote-acdri-writer";
 import { signatureDataUrl } from "@/lib/quotes/signature";
+import { counterChoiceProblem } from "@/lib/quotes/number";
 import { todayInIndia } from "@/lib/tickets";
 
 const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -56,6 +58,9 @@ const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{
 export interface QuoteSettingsData {
   numberPattern: string;
   numberPrefix: string;
+  /** "" = not chosen yet. */
+  counterScope: string;
+  counterReset: string;
   isoLine: string;
   letterhead: string;
   website: string;
@@ -94,6 +99,8 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
   return {
     numberPattern: row.quoteNumberPattern,
     numberPrefix: row.quoteNumberPrefix,
+    counterScope: row.quoteCounterScope ?? "",
+    counterReset: row.quoteCounterReset ?? "",
     isoLine: row.quoteIsoLine,
     letterhead: row.quoteLetterhead,
     website: row.quoteWebsite,
@@ -169,6 +176,8 @@ export interface BuilderData {
   paymentTerms: { id: string; name: string }[];
   defaults: { sacCode: string; taxRate: string | null; leadTimeDays: number | null; validityDays: number; chequePayee: string; generalTerms: string; deptTerms: Record<string, string> };
   alertDays: number;
+  /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
+  numberingProblem: string | null;
   today: string;
   existing: { id: string; quoteNo: string; status: string; revLabel: string; content: QuoteContent } | null;
   /** For a supplementary quotation: the emails of the enquiry and a note on the PO. */
@@ -258,6 +267,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
       deptTerms: Object.fromEntries(ds.filter((d) => d.terms?.trim()).map((d) => [d.deptCode, d.terms as string])),
     },
     alertDays: row.certificateAlertDays,
+    numberingProblem: counterChoiceProblem(row.quoteCounterScope, row.quoteCounterReset),
     today: todayInIndia(),
     existing,
     uploadEnv: opts.uploadEnv,
@@ -277,11 +287,16 @@ export interface AcdriDetail {
   company: { id: string; name: string; redFlag: boolean; redFlagReason: string | null } | null;
   hasTickets: boolean;
   trf: { id: string; status: string } | null;
+  /**
+   * A rate or discount waits for the request for approval (row 1 is asked by the head of the department): "needed" when something is
+   * waiting for it; "mayAsk" when the signed-in person is one the approval table lists.
+   */
+  ask: { needed: boolean; mayAsk: boolean };
 }
 
 export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   await connection();
-  await need("quotes.view");
+  const me = await need("quotes.view");
   if (!isUuid(id)) return null;
   const [q] = await db.select().from(quotations).where(and(eq(quotations.id, id), isNull(quotations.deletedAt)));
   if (!q || q.layout !== "ACDRI") return null;
@@ -337,6 +352,10 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
     company: company ?? null,
     hasTickets: !!t,
     trf: trf ?? null,
+    ask: await (async () => {
+      const needed = !q.cancelledAt && ((q.status === "DRAFT" && (q.approvalState === "TO_ASK" || q.approvalState === "REJECTED")) || revRows.some((r) => r.status === "TO_ASK"));
+      return { needed, mayAsk: needed ? await mayAsk(db, "quote_special_rate", me.id) : false };
+    })(),
   };
 }
 
@@ -380,11 +399,13 @@ export interface RatesPage {
   departments: { code: string; name: string }[];
   rates: { id: string; companyId: string; companyName: string; kind: string; deptCode: string | null; facility: string; ratePaise: number; validFrom: string; validTo: string | null; note: string | null; status: string; requestId: string | null }[];
   contracts: { id: string; companyId: string; companyName: string; title: string; validFrom: string; validTo: string | null; note: string | null; status: string; fileId: string | null }[];
+  /** A special rate (row 1) is asked for by the people the approval table lists (the head of a department). */
+  canAskSpecial: boolean;
 }
 
 export async function getRatesPage(): Promise<RatesPage> {
   await connection();
-  await need("quotes.view");
+  const me = await need("quotes.view");
   const companies = await db.select({ id: crmCompanies.id, name: crmCompanies.name }).from(crmCompanies).where(isNull(crmCompanies.deletedAt)).orderBy(asc(crmCompanies.name));
   const name = new Map(companies.map((c) => [c.id, c.name]));
   const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder));
@@ -392,6 +413,7 @@ export async function getRatesPage(): Promise<RatesPage> {
   const rates = await db.select().from(quoteRates).where(ne(quoteRates.status, "CANCELLED")).orderBy(desc(quoteRates.validFrom)).limit(500);
   const contracts = await db.select().from(quoteRateContracts).where(ne(quoteRateContracts.status, "CANCELLED")).orderBy(desc(quoteRateContracts.validFrom)).limit(200);
   return {
+    canAskSpecial: await mayAsk(db, "quote_special_rate", me.id),
     companies,
     facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name })),
     departments: depts,

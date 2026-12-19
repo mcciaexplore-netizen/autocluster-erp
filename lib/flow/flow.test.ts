@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDirectory, type Directory } from "@/lib/org/approval-table";
-import { afterApproval, deciders, mayDecide, nobodyAtStart, startStage, tokensOf, type FlowState, type FlowStepRow } from "./flow";
+import { afterApproval, askerIds, deciders, mayDecide, nobodyAtStart, startStage, tokensOf, type FlowState, type FlowStepRow } from "./flow";
 
 const dir = (over: Partial<Directory> = {}): Directory => ({ ...emptyDirectory(), ...over });
 const people = { hod: "u-hod", agm: "u-agm", md: "u-md", neha: "u-neha", admin: "u-admin", fin: "u-fin" };
@@ -88,5 +88,34 @@ describe("the approval flow: first approval, then final approval", () => {
     const s: FlowState = { ...row1, firstTokens: ["dept_head"], finalTokens: [] };
     expect(mayDecide(s, [], people.hod, D).ok).toBe(true);
     expect(mayDecide({ ...s, deptCode: "RPL" }, [], people.hod, D).ok).toBe(false);
+  });
+});
+
+describe("who the table lets ask (the \"asked by\" column)", () => {
+  const other = { hod2: "u-hod-rpt", hodAgain: "u-lvl4-other" };
+  const A = dir({
+    heads: new Map([["ENV", [people.hod]], ["RPT", [other.hod2]]]),
+    levelHolders: new Map([[4, [people.hod, other.hod2, other.hodAgain]], [2, [people.neha]]]),
+    members: new Map([["ENV", [people.neha]]]),
+  });
+
+  it("a level lists the people who hold it; the quotation person (Level 2) is not one of them", () => {
+    expect(askerIds(["level:4"], A, null).sort()).toEqual([people.hod, other.hod2, other.hodAgain].sort());
+    expect(askerIds(["level:4"], A, null)).not.toContain(people.neha);
+  });
+
+  it("for an action of one department, the people who work in that department come first", () => {
+    expect(askerIds(["level:4"], A, "ENV")).toEqual([people.hod]);
+    expect(askerIds(["level:4"], A, "RPT")).toEqual([other.hod2]);
+  });
+
+  it("when nobody of that department holds the level, everyone who holds it is told", () => {
+    expect(askerIds(["level:4"], A, "MOB").sort()).toEqual([people.hod, other.hod2, other.hodAgain].sort());
+  });
+
+  it("a department token lists the people of that department; AGM and MD do not ask", () => {
+    expect(askerIds(["dept:ENV"], A, null)).toEqual([people.neha]);
+    expect(askerIds(["agm", "md"], A, null)).toEqual([]);
+    expect(askerIds([], A, "ENV")).toEqual([]);
   });
 });

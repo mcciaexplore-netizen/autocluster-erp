@@ -350,6 +350,10 @@ export const settings = pgTable("settings", {
   /** Tokens: {prefix} {dept} {mm} {yy} {fy} {seq} {seq3}. */
   quoteNumberPattern: text("quote_number_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq}"),
   quoteNumberPrefix: text("quote_number_prefix").notNull().default(""),
+  /** How the running number counts: INSTITUTE (one for everything) or DEPARTMENT (one for each). Empty until ACDRI has decided. */
+  quoteCounterScope: text("quote_counter_scope"),
+  /** When the running number starts again at 1: YEAR (the financial year, April to March) or MONTH. Empty until ACDRI has decided. */
+  quoteCounterReset: text("quote_counter_reset"),
   quoteIsoLine: text("quote_iso_line").notNull().default(""),
   quoteLetterhead: text("quote_letterhead").notNull().default(""),
   quoteWebsite: text("quote_website").notNull().default(""),
