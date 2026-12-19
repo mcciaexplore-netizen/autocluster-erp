@@ -368,11 +368,13 @@ export interface CustomerHistory {
   issues: { id: string; note: string; at: string; by: string }[];
   /** An escalation already waiting for approval. */
   escalation: { id: string; status: string } | null;
+  /** Row 23 is asked for by the people the approval table lists (the head of a department). */
+  mayEscalate: boolean;
 }
 
 export async function getCustomerHistory(companyId: string): Promise<CustomerHistory | null> {
   await connection();
-  await need("quotes.view");
+  const me = await need("quotes.view");
   if (!isUuid(companyId)) return null;
   const [c] = await db.select().from(crmCompanies).where(eq(crmCompanies.id, companyId));
   if (!c) return null;
@@ -388,6 +390,7 @@ export async function getCustomerHistory(companyId: string): Promise<CustomerHis
     negotiations: negs.map((n) => ({ quoteNo: qs.find((q) => q.id === n.quotationId)?.quoteNo ?? "", roundNo: n.roundNo, heldOn: n.heldOn, note: n.note })),
     issues: issues.map((i) => ({ id: i.id, note: i.note, at: i.createdAt.toISOString(), by: i.createdBy ? (users.get(i.createdBy) ?? "") : "" })),
     escalation: esc ?? null,
+    mayEscalate: await mayAsk(db, "suspicious_party_escalation", me.id),
   };
 }
 
@@ -401,6 +404,8 @@ export interface RatesPage {
   contracts: { id: string; companyId: string; companyName: string; title: string; validFrom: string; validTo: string | null; note: string | null; status: string; fileId: string | null }[];
   /** A special rate (row 1) is asked for by the people the approval table lists (the head of a department). */
   canAskSpecial: boolean;
+  /** A rate contract (row 17) likewise: Level 4 or Level 9 in the starting table. */
+  canAskContract: boolean;
 }
 
 export async function getRatesPage(): Promise<RatesPage> {
@@ -414,6 +419,7 @@ export async function getRatesPage(): Promise<RatesPage> {
   const contracts = await db.select().from(quoteRateContracts).where(ne(quoteRateContracts.status, "CANCELLED")).orderBy(desc(quoteRateContracts.validFrom)).limit(200);
   return {
     canAskSpecial: await mayAsk(db, "quote_special_rate", me.id),
+    canAskContract: await mayAsk(db, "rate_contract", me.id),
     companies,
     facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name })),
     departments: depts,

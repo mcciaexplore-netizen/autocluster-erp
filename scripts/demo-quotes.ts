@@ -89,7 +89,8 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
     await db.insert(s.quoteRates).values({ companyId: western.c, kind: "CARD", deptCode: "ENV", facility: "Thermal shock chamber", ratePerHour: "900.00", validFrom: addDays(today, -60), validTo: null, note: "Rate card (demo)", status: "ACTIVE", createdBy: neha });
   }
   const pune = await companyId(db, "Pune Precision Moulds Pvt Ltd");
-  // A special rate (approval table row 1) is asked for by the head of the department; if the demo has none, the quotation person asks.
+  // A special rate (row 1) and a rate contract (row 17) are asked for by the people the approval table lists (Level 4, a head of department);
+  // if the demo has none, the quotation person asks (the table check is skipped for the demo only).
   const dir = await loadDirectory(db);
   const level4 = dir.levelHolders.get(4) ?? []; // row 1 is asked by Level 4 (HOD)
   const hod = level4.find((id) => dir.heads.get("RPL")?.includes(id)) ?? level4[0] ?? null;
@@ -97,8 +98,8 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
     const [r] = await db.insert(s.quoteRates).values({ companyId: pune, kind: "SPECIAL", deptCode: "RPL", facility: "Universal testing machine", ratePerHour: "380.00", validFrom: today, validTo: addDays(today, 180), note: "For the new moulds programme (demo)", status: "WAITING", createdBy: neha }).returning({ id: s.quoteRates.id });
     const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: "Special rate for Pune Precision Moulds Pvt Ltd", link: "/quotations/rates", deptCode: "RPL", summary: "Special rate for Pune Precision Moulds Pvt Ltd: Universal testing machine at Rs 380.00 per hour", reason: "A large order of tests is expected over the next six months.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
     await db.update(s.quoteRates).set({ requestId: req.id }).where(eq(s.quoteRates.id, r.id));
-    const [c] = await db.insert(s.quoteRateContracts).values({ companyId: pune, title: "Annual testing contract (demo)", validFrom: today, validTo: addDays(today, 365), note: "Rates as in the attached sheet (demo)", status: "WAITING", createdBy: neha }).returning({ id: s.quoteRateContracts.id });
-    const creq = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: "Rate contract: Annual testing contract (demo)", link: "/quotations/rates", summary: 'Rate contract "Annual testing contract (demo)" with Pune Precision Moulds Pvt Ltd', reason: "The customer asked for fixed rates for a year.", requestedBy: neha, checkRequester: false });
+    const [c] = await db.insert(s.quoteRateContracts).values({ companyId: pune, title: "Annual testing contract (demo)", validFrom: today, validTo: addDays(today, 365), note: "Rates as in the attached sheet (demo)", status: "WAITING", createdBy: hod ?? neha }).returning({ id: s.quoteRateContracts.id });
+    const creq = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: "Rate contract: Annual testing contract (demo)", link: "/quotations/rates", summary: 'Rate contract "Annual testing contract (demo)" with Pune Precision Moulds Pvt Ltd', reason: "The customer asked for fixed rates for a year.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
     await db.update(s.quoteRateContracts).set({ requestId: creq.id }).where(eq(s.quoteRateContracts.id, c.id));
   }
 

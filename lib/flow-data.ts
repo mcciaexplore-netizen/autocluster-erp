@@ -6,6 +6,7 @@ import { listDepartmentOptions, loadFlowFor, requestableRules } from "@/db/flow-
 import { approvalRules } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
 import { FLOW_STAGE_LABEL, type FlowStage } from "@/lib/flow/flow";
+import { getToAsk, type ToAskSection } from "@/lib/quotes-to-ask";
 
 export interface ApprovalCard {
   id: string;
@@ -30,6 +31,8 @@ export interface MyApprovals {
   cards: ApprovalCard[];
   requestable: { key: string; no: number; action: string; note: string | null }[];
   departments: { code: string; name: string }[];
+  /** Quotations whose rate or discount needs approval but is not asked yet: for the people the approval table lets ask (row 1). */
+  toAsk: ToAskSection;
   focus: string | null;
 }
 
@@ -37,11 +40,12 @@ export interface MyApprovals {
 export async function getMyApprovals(focus: string | null): Promise<MyApprovals> {
   await connection();
   const me = await need("org.requests");
-  const [rows, requestable, departments, rules] = await Promise.all([
+  const [rows, requestable, departments, rules, toAsk] = await Promise.all([
     loadFlowFor(db, me.id),
     requestableRules(db, me.id),
     listDepartmentOptions(db),
     db.select({ key: approvalRules.key, action: approvalRules.action }).from(approvalRules).orderBy(asc(approvalRules.sortNo)),
+    getToAsk(me.id),
   ]);
   const ruleName = new Map(rules.map((r) => [r.key, r.action]));
   return {
@@ -65,6 +69,7 @@ export async function getMyApprovals(focus: string | null): Promise<MyApprovals>
     })),
     requestable,
     departments,
+    toAsk,
     focus,
   };
 }

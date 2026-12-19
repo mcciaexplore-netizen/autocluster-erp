@@ -8,7 +8,7 @@ import "@/db/flow-hooks";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { raiseFlow } from "@/db/flow-writer";
+import { mayAsk, raiseFlow } from "@/db/flow-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { crmCompanies, quoteRateContracts, quoteRates } from "@/db/schema";
 import { reportActivity } from "@/lib/auth/actor";
@@ -75,8 +75,12 @@ export async function endRateAction(id: string, reason: string) {
   });
 }
 
+/** The approval table decides who may ask (rows 1 and 17): the permission alone is not enough. */
+const NOT_LISTED = "The approval table does not list you as someone who may ask for this.";
+
 export async function addSpecialRateAction(input: z.input<typeof rateSchema>, reason: string) {
   return runAction("quotes.rates", async (me) => {
+    if (!(await mayAsk(db, "quote_special_rate", me.id))) throw new UserFacingError(NOT_LISTED);
     const v = rateSchema.parse(input);
     period(v);
     const name = await company(v.companyId);
@@ -98,6 +102,7 @@ const contractSchema = z.object({ companyId: uuid, title: z.string().trim().min(
 
 export async function addContractAction(input: z.input<typeof contractSchema>, reason: string) {
   return runAction("quotes.rates", async (me) => {
+    if (!(await mayAsk(db, "rate_contract", me.id))) throw new UserFacingError(NOT_LISTED);
     const v = contractSchema.parse(input);
     period(v);
     const name = await company(v.companyId);
@@ -105,7 +110,7 @@ export async function addContractAction(input: z.input<typeof contractSchema>, r
     if (!why.ok) throw new UserFacingError(why.message);
     const [c] = await db.insert(quoteRateContracts).values({ companyId: v.companyId, title: v.title, validFrom: v.validFrom, validTo: v.validTo || null, note: v.note || null, fileId: v.fileId || null, status: "WAITING", createdBy: me.id }).returning();
     try {
-      const req = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: `Rate contract: ${v.title}`, link: "/quotations/rates", summary: `Rate contract "${v.title}" with ${name}, from ${v.validFrom}`, reason: why.reason, requestedBy: me.id, checkRequester: false });
+      const req = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: `Rate contract: ${v.title}`, link: "/quotations/rates", summary: `Rate contract "${v.title}" with ${name}, from ${v.validFrom}`, reason: why.reason, requestedBy: me.id });
       await db.update(quoteRateContracts).set({ requestId: req.id }).where(eq(quoteRateContracts.id, c.id));
       return { id: c.id, requestId: req.id };
     } catch (e) {

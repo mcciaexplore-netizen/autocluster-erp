@@ -20,7 +20,7 @@ import { createCompany, saveCertificate } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
-import { cancelFlow, decideFlow, raiseFlow } from "@/db/flow-writer";
+import { cancelFlow, decideFlow, mayAsk, raiseFlow } from "@/db/flow-writer";
 import { createLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import {
@@ -38,6 +38,7 @@ import {
   updateAcdriQuotation,
   type QuoteSheetInput,
 } from "@/db/quote-acdri-writer";
+import { loadToAsk } from "@/db/quote-to-ask";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
@@ -157,6 +158,25 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       expect(ok.firstTokens).toEqual(["agm"]);
       expect(ok.finalTokens).toEqual(["md"]);
       await cancelFlow(db, ok.id, hod, "Asked by mistake");
+    });
+
+    it("rows 1, 17 and 23 are asked for by the people the table lists, and nobody else: not the quotation person, not the AGM", async () => {
+      const ninth = await person("Nina Level-Nine");
+      await giveLevel(ninth, 9);
+      for (const ruleKey of ["quote_special_rate", "rate_contract", "suspicious_party_escalation"]) {
+        expect(await mayAsk(db, ruleKey, neha), `${ruleKey}: not the quotation person`).toBe(false);
+        expect(await mayAsk(db, ruleKey, agm), `${ruleKey}: not the AGM`).toBe(false);
+        expect(await mayAsk(db, ruleKey, hod), `${ruleKey}: the HOD`).toBe(true);
+      }
+      expect(await mayAsk(db, "rate_contract", ninth), "row 17 is also asked by Level 9").toBe(true);
+      expect(await mayAsk(db, "quote_special_rate", ninth)).toBe(false);
+      expect(await mayAsk(db, "suspicious_party_escalation", ninth)).toBe(false);
+      const common = { subjectKind: "general", subjectLabel: "A request", summary: "A request for a test", reason: "A good reason", deptCode: "ENV" };
+      await expect(raiseFlow(db, { ...common, ruleKey: "rate_contract", requestedBy: neha })).rejects.toThrow(/does not list you/);
+      await expect(raiseFlow(db, { ...common, ruleKey: "suspicious_party_escalation", requestedBy: neha })).rejects.toThrow(/does not list you/);
+      const contract = await raiseFlow(db, { ...common, ruleKey: "rate_contract", requestedBy: ninth });
+      expect(contract.status).toBe("WAITING");
+      await cancelFlow(db, contract.id, ninth, "Asked by mistake");
     });
 
     it("first approval, then final approval; each needs a reason, the wrong person is refused, and the answer is kept", async () => {
@@ -342,6 +362,27 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       expect((await quote(low.id)).approvalState).toBe("APPROVED");
     });
 
+    it("a quotation waiting for the HOD to ask is listed in My approvals for the HOD of its department only, until it is asked", async () => {
+      const hod2 = await person("Hema HOD-Other");
+      await giveLevel(hod2, 4);
+      await saveDeptPeople(db, "RPL", { head: hod2, assistants: [] });
+      const low = await createAcdriQuotation(db, sheet({ lines: line(39_000) }), neha);
+      const mine = await loadToAsk(db, hod);
+      expect(mine.canAsk).toBe(true);
+      const item = mine.items.find((i) => i.quotationId === low.id);
+      expect(item).toMatchObject({ label: "", quoteNo: low.quoteNo, deptCode: "ENV", company: company.name });
+      expect(item?.madeBy).toBe("Neha Quote-Test");
+      // A Level 4 person of another department may ask in general, but is not the one told for an Environmental Testing quotation.
+      const other = await loadToAsk(db, hod2);
+      expect(other.canAsk).toBe(true);
+      expect(other.items.some((i) => i.quotationId === low.id)).toBe(false);
+      // The quotation person and the AGM are not listed for row 1: no section for them.
+      expect(await loadToAsk(db, neha)).toEqual({ canAsk: false, items: [] });
+      expect(await loadToAsk(db, agm)).toEqual({ canAsk: false, items: [] });
+      await askQuotationApproval(db, low.id, hod, "Regular customer, the rate was agreed");
+      expect((await loadToAsk(db, hod)).items.some((i) => i.quotationId === low.id), "gone once asked").toBe(false);
+    });
+
     it("when the HOD saves a quotation with a different rate, the request is raised at once", async () => {
       const q = await createAcdriQuotation(db, sheet({ lines: line(41_000) }), hod);
       expect(q.needsAsk).toBe(false);
@@ -456,11 +497,13 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       const [rev] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.label, r.label)));
       expect(rev, "the revision is kept").toBeTruthy();
       expect(rev.status).toBe("TO_ASK");
+      expect((await loadToAsk(db, hod)).items.find((i) => i.quotationId === id)).toMatchObject({ label: rev.label, what: "A special discount in a revision" });
       await expect(askQuotationApproval(db, id, neha, "Please ask for this one")).rejects.toThrow(/does not list you/);
       const asked = await askQuotationApproval(db, id, hod, "A special discount for a regular customer");
       expect(await request(asked.id)).toMatchObject({ ruleKey: "quote_special_rate", subjectKind: "quote_revision", status: "WAITING", requestedBy: hod });
       const [after] = await db.select().from(s.quoteRevisions).where(eq(s.quoteRevisions.id, rev.id));
       expect(after).toMatchObject({ status: "WAITING", requestId: asked.id });
+      expect((await loadToAsk(db, hod)).items.some((i) => i.quotationId === id), "gone once asked").toBe(false);
       await cancelFlow(db, asked.id, hod, "The customer changed their mind");
     });
 

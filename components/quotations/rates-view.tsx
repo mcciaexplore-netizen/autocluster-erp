@@ -163,13 +163,16 @@ export function RatesView({ data, today, uploadEnv }: { data: RatesPage; today: 
         title="Rate contracts"
         icon={FileSignature}
         action={
-          canEdit ? (
+          canEdit && data.canAskContract ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setContractOpen(true)}>
               <Plus aria-hidden /> Add a contract
             </Button>
           ) : null
         }
       >
+        {canEdit && !data.canAskContract ? (
+          <p className="mb-3 text-sm text-muted-foreground">You are not one of the people the approval table lets ask for a rate contract, so you can only see them here.</p>
+        ) : null}
         {contracts.length === 0 ? (
           <p className="text-sm text-muted-foreground">No rate contract yet.</p>
         ) : (

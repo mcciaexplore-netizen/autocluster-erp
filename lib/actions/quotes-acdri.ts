@@ -103,7 +103,7 @@ export async function askQuotationApprovalAction(id: string, reason: string) {
   return runAction("quotes.view", async (me) => askQuotationApproval(db, uuid.parse(id), me.id, reason));
 }
 
-/** Escalate a suspicious customer (approval table row 23: HOD, then AGM, then MD). Approved = the red flag is set. */
+/** Escalate a suspicious customer (approval table row 23: asked by the HOD, then the AGM, then the MD). Approved = the red flag is set. */
 export async function escalateCompanyAction(companyId: string, reason: string) {
   return runAction("quotes.view", async (me) => {
     const { crmCompanies } = await import("@/db/schema");
@@ -111,7 +111,7 @@ export async function escalateCompanyAction(companyId: string, reason: string) {
     const [c] = await db.select().from(crmCompanies).where(eq(crmCompanies.id, cid));
     if (!c) throw new UserFacingError("This company could not be found.");
     if (c.redFlag) throw new UserFacingError("This company already has a red flag.");
-    const req = await raiseFlow(db, { ruleKey: "suspicious_party_escalation", subjectKind: "company_flag", subjectId: cid, subjectLabel: c.name, link: `/crm/companies/${cid}`, summary: `Escalation: ${c.name} looks suspicious`, reason, requestedBy: me.id, checkRequester: false });
+    const req = await raiseFlow(db, { ruleKey: "suspicious_party_escalation", subjectKind: "company_flag", subjectId: cid, subjectLabel: c.name, link: `/crm/companies/${cid}`, summary: `Escalation: ${c.name} looks suspicious`, reason, requestedBy: me.id });
     return { id: req.id };
   });
 }

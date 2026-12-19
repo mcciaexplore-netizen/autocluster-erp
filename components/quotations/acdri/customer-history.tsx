@@ -87,13 +87,17 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                 </p>
               ) : data.escalation ? (
                 <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Asked to mark this customer as suspicious: waiting for approval.</p>
-              ) : (
+              ) : data.mayEscalate ? (
                 <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
                   <p className="text-sm text-muted-foreground">Something looks wrong with this customer?</p>
                   <Button type="button" variant="outline" size="sm" onClick={escalate} disabled={pending}>
                     <Flag aria-hidden /> Ask to mark as suspicious
                   </Button>
                 </div>
+              ) : (
+                <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+                  Something looks wrong with this customer? Note the problem below and tell the head of the department: only they ask for a customer to be marked as suspicious.
+                </p>
               )}
 
               <section>

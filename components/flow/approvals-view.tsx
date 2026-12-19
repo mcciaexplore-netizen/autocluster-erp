@@ -12,12 +12,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { askApprovalAction, decideApprovalAction, withdrawApprovalAction } from "@/lib/actions/flow";
-import { formatDate } from "@/lib/format";
+import { askQuotationApprovalAction } from "@/lib/actions/quotes-acdri";
+import { formatDate, money } from "@/lib/format";
 import type { ApprovalCard, MyApprovals } from "@/lib/flow-data";
+import type { ToAskItem } from "@/lib/quotes-to-ask";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { key: "waiting", label: "Waiting for me" },
+  { key: "toask", label: "Waiting for me to ask" },
   { key: "asked", label: "Asked by me" },
   { key: "done", label: "Decided" },
 ] as const;
@@ -31,8 +34,13 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
   const waiting = data.cards.filter((c) => c.mine);
   const asked = data.cards.filter((c) => c.requestedByMe && c.status === "WAITING");
   const done = data.cards.filter((c) => c.status !== "WAITING");
-  const lists: Record<Tab, ApprovalCard[]> = { waiting, asked, done };
-  const [tab, setTab] = useState<Tab>(focus ? (focus.mine ? "waiting" : focus.status === "WAITING" ? "asked" : "done") : waiting.length ? "waiting" : "asked");
+  const toAsk = data.toAsk.items;
+  // "Waiting for me to ask" is its own section, shown only to the people the approval table lets ask for a quotation's rates.
+  const showToAsk = data.toAsk.canAsk || toAsk.length > 0;
+  const tabs = TABS.filter((t) => t.key !== "toask" || showToAsk);
+  const counts: Record<Tab, number> = { waiting: waiting.length, toask: toAsk.length, asked: asked.length, done: done.length };
+  const lists: Record<Exclude<Tab, "toask">, ApprovalCard[]> = { waiting, asked, done };
+  const [tab, setTab] = useState<Tab>(focus ? (focus.mine ? "waiting" : focus.status === "WAITING" ? "asked" : "done") : waiting.length ? "waiting" : toAsk.length ? "toask" : "asked");
   const [askOpen, setAskOpen] = useState(false);
   const [pending, start] = useTransition();
   const [reasonDialog, askReason] = useAskReason();
@@ -50,6 +58,19 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
       toast.success(decision === "REJECT" ? "Rejected." : r.data.status === "APPROVED" ? "Approved. It was the last approval." : "Approved. It now waits for the final approval.");
       router.refresh();
     });
+  const askQuotation = (it: ToAskItem) =>
+    start(async () => {
+      const reason = await askReason({
+        title: `Ask for approval: quotation ${it.quoteNo}${it.label ? ` ${it.label}` : ""}`,
+        description: "Say why this rate or discount is right for this customer. The AGM and then the MD are asked.",
+        confirmLabel: "Ask for approval",
+      });
+      if (!reason) return;
+      const r = await askQuotationApprovalAction(it.quotationId, reason);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Asked. It now waits for the AGM, then the MD.");
+      router.refresh();
+    });
   const withdraw = (c: ApprovalCard) =>
     start(async () => {
       const reason = await askReason({ title: `Withdraw: ${c.summary}`, description: "The request is cancelled. Say why.", confirmLabel: "Withdraw the request" });
@@ -65,7 +86,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
       {reasonDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="My approvals" className="flex flex-wrap gap-1">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.key}
               role="tab"
@@ -75,7 +96,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
               className={cn("inline-flex h-11 items-center gap-2 rounded-xl px-4 text-base font-medium", tab === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-primary")}
             >
               {t.label}
-              <span className={cn("rounded-full px-2 text-sm", tab === t.key ? "bg-primary-foreground/20" : "bg-secondary")}>{lists[t.key].length}</span>
+              <span className={cn("rounded-full px-2 text-sm", tab === t.key ? "bg-primary-foreground/20" : "bg-secondary")}>{counts[t.key]}</span>
             </button>
           ))}
         </div>
@@ -86,7 +107,49 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
         ) : null}
       </div>
 
-      {lists[tab].length === 0 ? (
+      {tab === "toask" ? (
+        toAsk.length === 0 ? (
+          <p className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">No quotation is waiting for your request.</p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              A rate or discount that differs from the authorised one is asked for by the head of the department. These quotations wait until you ask. Nothing is sent to the AGM until you do.
+            </p>
+            <ul className="flex flex-col gap-4">
+            {toAsk.map((it) => (
+              <li key={`${it.quotationId}:${it.label}`} className="rounded-2xl border bg-card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">{it.what}</p>
+                    <h2 className="text-lg font-semibold">
+                      Quotation {it.quoteNo}
+                      {it.label ? ` ${it.label}` : ""}
+                      {it.company ? ` · ${it.company}` : ""}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {it.madeBy ? `Made by ${it.madeBy} on ` : "Made on "}
+                      {formatDate(it.madeAt.slice(0, 10))}
+                      {it.deptCode ? ` · ${it.deptCode}` : ""} · {money(it.total)}
+                    </p>
+                  </div>
+                  <Chip status="WAITING" label="Approval not asked yet" />
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Button type="button" onClick={() => askQuotation(it)} disabled={pending}>
+                    <Plus aria-hidden /> Ask for approval
+                  </Button>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={`/quotations/${it.quotationId}`}>
+                      <ExternalLink aria-hidden /> Open the quotation
+                    </Link>
+                  </Button>
+                </div>
+              </li>
+            ))}
+            </ul>
+          </div>
+        )
+      ) : lists[tab].length === 0 ? (
         <p className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">
           {tab === "waiting" ? "Nothing is waiting for you." : tab === "asked" ? "You have no request waiting." : "Nothing has been decided yet."}
         </p>
