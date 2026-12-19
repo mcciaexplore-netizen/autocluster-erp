@@ -82,7 +82,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void) {
   /** A new enquiry of one department, confirmed by a PO: the project opens. */
   const make = async (title: string, dept: string, opts: { outsourced?: boolean; promiseInDays?: number; byEmail?: boolean } = {}): Promise<Made> => {
     const c = companies[n++ % companies.length];
-    const lead = await createLead(db, { title, companyId: c.id, companyName: c.name, contactName: "Demo Contact", phone: "9000000000", email: "contact@demo-customer.example", deptCodes: [dept] });
+    const lead = await createLead(db, { title, companyId: c.id, companyName: c.name, contactName: "Demo Contact", phone: "9000100990", email: "contact@demo-customer.example", deptCodes: [dept] });
     await moveLead(db, lead.id, stageRow.id, { confirmation: opts.byEmail ? { kind: "EMAIL", note: "Email of the customer accepting the quotation" } : { kind: "PO", note: `PO 45${String(1000 + n)} received by email` } });
     const { id } = await openProject(db, lead.id, P["Kavita Rao"]);
     if (opts.outsourced) await setProjectOutsourced(db, id, true, P["Kavita Rao"], "The work is done by a vendor");
