@@ -5,10 +5,10 @@ import { todayInIndia } from "@/lib/tickets";
 const lead = (p: Partial<FilterableLead> = {}): FilterableLead => ({
   leadNo: "ACDRI/EN/2026-27/0001",
   title: "3D printing of 20 prototype parts",
-  companyName: "Sahyadri Auto Components",
+  companyName: "Demo Auto Components",
   contactName: "Rohan Kulkarni",
   phone: "9822012345",
-  email: "rohan@sahyadri.example",
+  email: "rohan@demoauto.example",
   stageId: "s1",
   priority: 1,
   sourceId: "web",
@@ -41,7 +41,7 @@ describe("activity colours use India time", () => {
 describe("filters", () => {
   const f = (q: Record<string, string>) => filtersFromParams(new URLSearchParams(q));
   it("search covers title, company, contact, mobile, email and enquiry no.", () => {
-    for (const q of ["prototype", "sahyadri", "rohan", "98220", "+91 98220 12345".slice(4), "sahyadri.example", "EN/2026-27/0001"]) expect(matchesFilters(lead(), f({ q }), TODAY)).toBe(true);
+    for (const q of ["prototype", "components", "rohan", "98220", "+91 98220 12345".slice(4), "demoauto.example", "EN/2026-27/0001"]) expect(matchesFilters(lead(), f({ q }), TODAY)).toBe(true);
     expect(matchesFilters(lead(), f({ q: "machining" }), TODAY)).toBe(false);
   });
   it("source, department, priority, tag", () => {
@@ -84,10 +84,10 @@ import { parseMobileOrEmail } from "./contact";
 describe("one 'Mobile or email' box", () => {
   it("treats text with @ as email and the rest as a mobile, checking whichever was typed", () => {
     expect(parseMobileOrEmail("+91 98220 12345")).toEqual({ phone: "9822012345", email: null, problem: null });
-    expect(parseMobileOrEmail(" Neha@Kalyani.Example ")).toEqual({ phone: null, email: "neha@kalyani.example", problem: null });
+    expect(parseMobileOrEmail(" Neha@SampleTooling.Example ")).toEqual({ phone: null, email: "neha@sampletooling.example", problem: null });
     expect(parseMobileOrEmail("98220").problem).toMatch(/10 digits/);
-    expect(parseMobileOrEmail("neha@kalyani").problem).toMatch(/email/);
-    expect(parseMobileOrEmail("neha kalyani").problem).toMatch(/mobile number or an email/);
+    expect(parseMobileOrEmail("neha@sampletooling").problem).toMatch(/email/);
+    expect(parseMobileOrEmail("neha sampletooling").problem).toMatch(/mobile number or an email/);
     expect(parseMobileOrEmail("  ").problem).toMatch(/Please enter/);
   });
 });
@@ -146,14 +146,14 @@ describe("filters added in Module 3: by person name and by date", () => {
 import { mobileAndEmail } from "./contact";
 describe("quick add needs a mobile number AND an email address", () => {
   it("accepts both, tidied", () => {
-    expect(mobileAndEmail("+91 98220 12345", " Neha@Kalyani.Example ")).toEqual({ phone: "9822012345", email: "neha@kalyani.example", problem: null });
+    expect(mobileAndEmail("+91 98220 12345", " Neha@SampleTooling.Example ")).toEqual({ phone: "9822012345", email: "neha@sampletooling.example", problem: null });
   });
   it("refuses a missing or wrong mobile number or email, saying which", () => {
-    expect(mobileAndEmail("", "neha@kalyani.example").problem).toMatch(/mobile number/);
+    expect(mobileAndEmail("", "neha@sampletooling.example").problem).toMatch(/mobile number/);
     expect(mobileAndEmail(null, null).problem).toMatch(/mobile number/);
-    expect(mobileAndEmail("98220", "neha@kalyani.example").problem).toMatch(/10 digits/);
+    expect(mobileAndEmail("98220", "neha@sampletooling.example").problem).toMatch(/10 digits/);
     expect(mobileAndEmail("9822012345", "").problem).toMatch(/email address/);
     expect(mobileAndEmail("9822012345", null).problem).toMatch(/email address/);
-    expect(mobileAndEmail("9822012345", "neha@kalyani").problem).toMatch(/email address/);
+    expect(mobileAndEmail("9822012345", "neha@sampletooling").problem).toMatch(/email address/);
   });
 });

@@ -14,7 +14,7 @@ describe("payment reminders", () => {
     expect(amountForMessage(400050)).toBe("4,000.50");
     const r = buildReminder({
       templates: { whatsapp: DEFAULT_WHATSAPP_TEMPLATE, emailSubject: DEFAULT_EMAIL_SUBJECT_TEMPLATE, emailBody: DEFAULT_EMAIL_BODY_TEMPLATE },
-      company: "Sahyadri",
+      company: "Demo Auto Components",
       orgName: "Demo Manufacturing Co., Pune",
       contactName: "Rohan Kulkarni",
       phone: "9822012345",

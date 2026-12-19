@@ -74,8 +74,8 @@ const LEADS: DemoLead[] = [
     activity: { type: "EMAIL", in: 2, note: "Send test standards and sample size", who: "Amit Patil" },
   },
   {
-    key: "lumen", stage: "Contacted", source: "Phone call", priority: 3, title: "Dust and water spray tests for headlamps",
-    company: "Lumen Auto Lights Pvt Ltd", contact: "Sunil Rao", designation: "QA Manager", phone: "9000100007", email: "sunil.rao@lumenauto.example",
+    key: "lights", stage: "Contacted", source: "Phone call", priority: 3, title: "Dust and water spray tests for headlamps",
+    company: "Demo Auto Lights Pvt Ltd", contact: "Sunil Rao", designation: "QA Manager", phone: "9000100007", email: "sunil.rao@demolights.example",
     city: "Bhosari", category: "TIER1", member: true, depts: ["ENV"], services: ["Dust spray chamber", "Water spray chamber"], value: 1_20_000, closeIn: 10,
     who: "Rohan Deshpande", tags: ["Urgent"], createdDaysAgo: 9, stageDaysAgo: 6, notes: "IP6K5 and IP6K9K for a new headlamp. Launch date is close.",
     activity: { type: "CALL", in: -2, time: "10:00", note: "Call back with chamber dates", who: "Rohan Deshpande" },
@@ -107,13 +107,13 @@ const LEADS: DemoLead[] = [
     activity: { type: "SITE_VISIT", in: 4, time: "11:00", note: "Visit their design centre with sample parts", who: "Amit Patil" },
   },
   {
-    key: "sahyadri", stage: "Won", source: "Phone call", priority: 2, title: "5-axis finishing of mould inserts",
-    company: "Sahyadri Auto Components Pvt Ltd", customer: "Sahyadri", contact: "Rohan Kulkarni", phone: "9000100012", city: "Pune",
+    key: "demoAuto", stage: "Won", source: "Phone call", priority: 2, title: "5-axis finishing of mould inserts",
+    company: "Demo Auto Components Pvt Ltd", customer: "Demo Auto Components", contact: "Rohan Kulkarni", phone: "9000100012", city: "Pune",
     depts: ["PPF"], services: ["5-axis machining"], value: 7_200, who: "Rohan Deshpande", tags: ["Repeat customer"], createdDaysAgo: 75, stageDaysAgo: 3,
   },
   {
     key: "pune-moulds", stage: "Won", source: "Website", priority: 1, title: "Trial parts machined for a new mould",
-    company: "Pune Precision Moulds Pvt Ltd", contact: "Farhan Shaikh", designation: "Director", phone: "9000100013", email: "farhan@punemoulds.example",
+    company: "Demo Precision Moulds Pvt Ltd", contact: "Farhan Shaikh", designation: "Director", phone: "9000100013", email: "farhan@punemoulds.example",
     city: "Pune", category: "MSME", member: true, depts: ["PPF"], services: ["3+1 axis machining"], value: 55_000, who: "Priya Shah",
     createdDaysAgo: 20, stageDaysAgo: 6, notes: "Converted to a customer after the trial order was confirmed.",
     activity: { type: "FOLLOW_UP", in: 7, note: "Check the trial parts and plan the next batch", who: "Priya Shah" },
@@ -134,7 +134,7 @@ const LEADS: DemoLead[] = [
 
 /** The customer the "converted" demo enquiry became (only in the full demo). */
 const CONVERTED_CUSTOMER = {
-  companyName: "Pune Precision Moulds Pvt Ltd",
+  companyName: "Demo Precision Moulds Pvt Ltd",
   category: "MSME" as const,
   udyamNo: "UDYAM-MH-26-0123456",
   addressLine1: "Plot 22, Sector 10, PCNTDA Bhosari",
@@ -259,14 +259,14 @@ export async function loadCrmDemo(db: DB | Tx, opts: CrmDemoOptions) {
         ? await tx.select().from(s.quotations).where(and(eq(s.quotations.customerId, western.id), eq(s.quotations.status, "SENT"), isNull(s.quotations.deletedAt))).limit(1)
         : [];
       if (sent) await linkQuote(tx, made.western, sent, "QUOTATION", 6);
-      // Won enquiry -> Sahyadri's accepted quotation (the one already Paid on the Orders board).
-      const sahyadri = custs.find((c) => c.companyName.startsWith("Sahyadri"));
-      const [accepted] = sahyadri
-        ? await tx.select().from(s.quotations).where(and(eq(s.quotations.customerId, sahyadri.id), eq(s.quotations.status, "ACCEPTED"), isNull(s.quotations.deletedAt))).limit(1)
+      // Won enquiry -> Demo Auto Components' accepted quotation (the one already Paid on the Orders board).
+      const demoAuto = custs.find((c) => c.companyName.startsWith("Demo Auto Components"));
+      const [accepted] = demoAuto
+        ? await tx.select().from(s.quotations).where(and(eq(s.quotations.customerId, demoAuto.id), eq(s.quotations.status, "ACCEPTED"), isNull(s.quotations.deletedAt))).limit(1)
         : [];
       if (accepted) {
-        await linkQuote(tx, made.sahyadri, accepted, "QUOTATION", 70);
-        await tx.insert(s.leadEvents).values({ leadId: made.sahyadri, type: "WON", message: `Marked as won: quotation ${accepted.quoteNo} was accepted`, createdBy: "Demo User", createdAt: at(3) });
+        await linkQuote(tx, made.demoAuto, accepted, "QUOTATION", 70);
+        await tx.insert(s.leadEvents).values({ leadId: made.demoAuto, type: "WON", message: `Marked as won: quotation ${accepted.quoteNo} was accepted`, createdBy: "Demo User", createdAt: at(3) });
       }
       // Won enquiry -> converted to a new customer.
       if (converted) {

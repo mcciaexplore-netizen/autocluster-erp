@@ -41,7 +41,7 @@ The demo company is **Demo Manufacturing Co., Pune**, with numbers like DMC/QT/�
    - **Company name**, **Contact person** and a 10-digit **Mobile**
 
    Click **Save enquiry**. A message says **Enquiry … added**.
-5. Click **Quotations**, then open **DMC/QT/2026-27/0042** (Sahyadri Auto Components Pvt Ltd, status Sent, ₹8,496).
+5. Click **Quotations**, then open **DMC/QT/2026-27/0042** (Demo Auto Components Pvt Ltd, status Sent, ₹8,496).
 6. In **Status**, choose **Accepted**, then confirm **Yes, mark Accepted**.
    - A message says the status changed to Accepted and a ticket opened.
    - The page now shows **Locked: tickets opened** with the new ticket number (DMC/TK/2026-27/0302 after a fresh reset). Note it for step 2.

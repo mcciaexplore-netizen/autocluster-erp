@@ -125,14 +125,14 @@ const NO_MATERIALS = new Set(["Thermal shock chamber", "Water spray chamber", "H
 // Fictional companies. GST / PAN / TAN numbers are valid in format only.
 const CUSTOMERS = [
   {
-    companyName: "Sahyadri Auto Components Pvt Ltd",
+    companyName: "Demo Auto Components Pvt Ltd",
     category: "MSME" as const,
     udyamNo: "UDYAM-MH-26-0012345",
     addressLine1: "Plot 42, MIDC Bhosari",
     addressLine2: "Near Landewadi Chowk",
     city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "411026",
     gstin: "27AAKCS1234F1Z5", pan: "AAKCS1234F", tan: "PNES12345A",
-    pocName: "Rohan Kulkarni", pocDesignation: "Purchase Manager", pocPhone: "9000100012", pocEmail: "rohan.k@sahyadri-auto.example",
+    pocName: "Rohan Kulkarni", pocDesignation: "Purchase Manager", pocPhone: "9000100012", pocEmail: "rohan.k@demo-auto.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2019/04512", creditDays: 45,
     depts: ["RPT", "PPF"],
     services: ["SLA - imported resin", "SLA - local resin", "5-axis machining"],
@@ -301,7 +301,7 @@ export async function loadDemoData(db: DB | Tx, opts: { quiet?: boolean; orders?
 
   const samples = [
     {
-      customer: "Sahyadri Auto Components Pvt Ltd",
+      customer: "Demo Auto Components Pvt Ltd",
       date: daysAgo(12),
       // Sent, not Accepted: marking it Accepted is the first step of the demo (a ₹8,496 ticket appears).
       status: "SENT" as const,

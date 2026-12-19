@@ -130,7 +130,7 @@ describe.skipIf(skip)("enquiries linked to quotations and customers (database)",
 
   it("a quotation for a different customer than the enquiry's is refused", async () => {
     const { lead, input } = await setup();
-    const [other] = (await db.select().from(s.customers)).filter((c) => c.companyName.startsWith("Sahyadri"));
+    const [other] = (await db.select().from(s.customers)).filter((c) => c.companyName.startsWith("Demo Auto Components"));
     await expect(createQuotationFromLead(db, { ...input, customerId: other.id }, lead.id)).rejects.toThrow(/different customer/);
   });
 

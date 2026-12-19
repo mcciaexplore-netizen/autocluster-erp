@@ -7,7 +7,7 @@ import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
-const base = { title: "Enquiry", companyName: "Kalyani Tooling", contactName: "Neha Patil", phone: "9822012345" };
+const base = { title: "Enquiry", companyName: "Sample Tooling", contactName: "Neha Patil", phone: "9822012345" };
 
 const stages = () => db.select().from(s.crmStages).orderBy(asc(s.crmStages.sortOrder));
 const names = async () => (await stages()).map((x) => x.name);

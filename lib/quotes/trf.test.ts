@@ -10,11 +10,11 @@ const data = (over: Partial<TrfData> = {}): TrfData => ({
   intro: "Please read the sample rules first.",
   dateSampleSent: "2026-12-10",
   dateSampleReceived: null,
-  customerName: "Lumen Auto Lights Pvt Ltd",
+  customerName: "Demo Auto Lights Pvt Ltd",
   address: "Plot 5, Demo Estate, Pune",
-  certificateName: "Lumen Auto Lights",
+  certificateName: "Demo Auto Lights",
   gstin: "27AAAAA0000A1Z5",
-  technical: { name: "Asha Demo", cell: "9000000001", email: "asha@lumen.example" },
+  technical: { name: "Asha Demo", cell: "9000000001", email: "asha@demolights.example" },
   account: emptyPerson(),
   hr: emptyPerson(),
   types: { msme: true, mccia: false, oem: false },
@@ -42,7 +42,7 @@ describe("the Test Request Form", () => {
 
   it("the Word body carries the customer, the sample, the department's extra question and ticked boxes, with special characters escaped", () => {
     const xml = trfBodyXml(data());
-    for (const t of ["Lumen Auto Lights Pvt Ltd", "27AAAAA0000A1Z5", "Salt spray", "Is the sample painted?", "Please read the sample rules first.", "Samples are kept for 30 days.", "Test Institute"]) expect(xml, t).toContain(t);
+    for (const t of ["Demo Auto Lights Pvt Ltd", "27AAAAA0000A1Z5", "Salt spray", "Is the sample painted?", "Please read the sample rules first.", "Samples are kept for 30 days.", "Test Institute"]) expect(xml, t).toContain(t);
     expect(xml).toContain("Headlamp housing &lt;A&amp;B&gt;");
     expect(xml).not.toContain("<A&B>");
     expect(xml).toContain("\u2611"); // a ticked box (returnable = Yes)
@@ -60,7 +60,7 @@ describe("the Test Request Form", () => {
     expect(Object.keys(zip.files).sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "word/document.xml"]);
     const doc = await zip.file("word/document.xml")!.async("string");
     expect(doc.startsWith("<?xml")).toBe(true);
-    expect(doc).toContain("Lumen Auto Lights Pvt Ltd");
+    expect(doc).toContain("Demo Auto Lights Pvt Ltd");
     // Well formed: every opening paragraph is closed.
     expect(doc.match(/<w:p>/g)?.length).toBe(doc.match(/<\/w:p>/g)?.length);
   });
@@ -69,7 +69,7 @@ describe("the Test Request Form", () => {
     const m = trfEmail(data(), "Asha");
     expect(m.subject).toBe("Test Request Form for your enquiry DMC/EN/2026-27/0021");
     expect(m.body).toContain("Dear Asha,");
-    expect(m.body).toContain("Lumen Auto Lights Pvt Ltd");
+    expect(m.body).toContain("Demo Auto Lights Pvt Ltd");
     expect(m.body.trim().endsWith("Test Institute")).toBe(true);
     expect(trfEmail(data(), "").body).toContain("Dear Sir or Madam,");
   });

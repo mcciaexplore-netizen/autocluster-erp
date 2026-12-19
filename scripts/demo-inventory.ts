@@ -161,7 +161,7 @@ const NEW_CUSTOMERS = [
   },
 ];
 
-/** 41 past jobs: [days ago, service, customer, quantity]. Story customers (Sahyadri, Western Drive) are left out. */
+/** 41 past jobs: [days ago, service, customer, quantity]. Story customers (Demo Auto Components, Western Drive) are left out. */
 const NASHIK = "Nashik Precision Tools";
 const INDUS = "Indus Forge Tier One Pvt Ltd";
 const KAVERI = "Kaveri Mobility Parts Pvt Ltd";

@@ -76,19 +76,19 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
   await db.insert(s.quoteDeptSettings).values({ deptCode: "ENV", terms: ENV_TERMS, trfIntro: "Environmental tests: please send the samples with their fixtures.", trfExtraQuestions: "Test standard and class, if any\nDuration of the test in hours" }).onConflictDoNothing();
   await db.insert(s.quoteDeptSettings).values({ deptCode: "RPL", terms: null, trfIntro: "Rubber and polymer tests: please state the compound and the batch.", trfExtraQuestions: "Conditioning needed before testing" }).onConflictDoNothing();
 
-  const lumen = await companyId(db, "Lumen Auto Lights Pvt Ltd");
+  const lights = await companyId(db, "Demo Auto Lights Pvt Ltd");
   const westernLead = await leadId(db, "DMC/EN/2026-27/0007");
-  const lumenLead = await leadId(db, "DMC/EN/2026-27/0021");
+  const lightsLead = await leadId(db, "DMC/EN/2026-27/0021");
   const [western] = westernLead ? await db.select({ c: s.leads.companyId }).from(s.leads).where(eq(s.leads.id, westernLead)) : [];
   const [terms] = await db.select({ id: s.crmPaymentTerms.id }).from(s.crmPaymentTerms).orderBy(s.crmPaymentTerms.sortOrder).limit(1);
-  if (!lumen || !lumenLead) return void log("Quotations demo skipped: the demo companies are missing");
+  if (!lights || !lightsLead) return void log("Quotations demo skipped: the demo companies are missing");
 
   // A customer rate card (valid for a year) and a special rate and a contract waiting for approval.
-  await db.insert(s.quoteRates).values({ companyId: lumen, kind: "CARD", deptCode: "ENV", facility: "Salt spray chamber", ratePerHour: "450.00", validFrom: addDays(today, -30), validTo: addDays(today, 335), note: "Agreed at the yearly review (demo)", status: "ACTIVE", createdBy: neha });
+  await db.insert(s.quoteRates).values({ companyId: lights, kind: "CARD", deptCode: "ENV", facility: "Salt spray chamber", ratePerHour: "450.00", validFrom: addDays(today, -30), validTo: addDays(today, 335), note: "Agreed at the yearly review (demo)", status: "ACTIVE", createdBy: neha });
   if (western?.c) {
     await db.insert(s.quoteRates).values({ companyId: western.c, kind: "CARD", deptCode: "ENV", facility: "Thermal shock chamber", ratePerHour: "900.00", validFrom: addDays(today, -60), validTo: null, note: "Rate card (demo)", status: "ACTIVE", createdBy: neha });
   }
-  const pune = await companyId(db, "Pune Precision Moulds Pvt Ltd");
+  const pune = await companyId(db, "Demo Precision Moulds Pvt Ltd");
   // A special rate (row 1) and a rate contract (row 17) are asked for by the people the approval table lists (Level 4, a head of department);
   // if the demo has none, the quotation person asks (the table check is skipped for the demo only).
   const dir = await loadDirectory(db);
@@ -96,10 +96,10 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
   const hod = level4.find((id) => dir.heads.get("RPL")?.includes(id)) ?? level4[0] ?? null;
   if (pune) {
     const [r] = await db.insert(s.quoteRates).values({ companyId: pune, kind: "SPECIAL", deptCode: "RPL", facility: "Universal testing machine", ratePerHour: "380.00", validFrom: today, validTo: addDays(today, 180), note: "For the new moulds programme (demo)", status: "WAITING", createdBy: neha }).returning({ id: s.quoteRates.id });
-    const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: "Special rate for Pune Precision Moulds Pvt Ltd", link: "/quotations/rates", deptCode: "RPL", summary: "Special rate for Pune Precision Moulds Pvt Ltd: Universal testing machine at Rs 380.00 per hour", reason: "A large order of tests is expected over the next six months.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
+    const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: "Special rate for Demo Precision Moulds Pvt Ltd", link: "/quotations/rates", deptCode: "RPL", summary: "Special rate for Demo Precision Moulds Pvt Ltd: Universal testing machine at Rs 380.00 per hour", reason: "A large order of tests is expected over the next six months.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
     await db.update(s.quoteRates).set({ requestId: req.id }).where(eq(s.quoteRates.id, r.id));
     const [c] = await db.insert(s.quoteRateContracts).values({ companyId: pune, title: "Annual testing contract (demo)", validFrom: today, validTo: addDays(today, 365), note: "Rates as in the attached sheet (demo)", status: "WAITING", createdBy: hod ?? neha }).returning({ id: s.quoteRateContracts.id });
-    const creq = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: "Rate contract: Annual testing contract (demo)", link: "/quotations/rates", summary: 'Rate contract "Annual testing contract (demo)" with Pune Precision Moulds Pvt Ltd', reason: "The customer asked for fixed rates for a year.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
+    const creq = await raiseFlow(db, { ruleKey: "rate_contract", subjectKind: "rate_contract", subjectId: c.id, subjectLabel: "Rate contract: Annual testing contract (demo)", link: "/quotations/rates", summary: 'Rate contract "Annual testing contract (demo)" with Demo Precision Moulds Pvt Ltd', reason: "The customer asked for fixed rates for a year.", requestedBy: hod ?? neha, checkRequester: hod ? undefined : false });
     await db.update(s.quoteRateContracts).set({ requestId: creq.id }).where(eq(s.quoteRateContracts.id, c.id));
   }
 
@@ -132,17 +132,17 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
     };
   };
 
-  // 1) Lumen: a quotation at the rate card, sent, then revised, with a negotiation round and a Test Request Form.
-  const lumenInput = await sheet(lumenLead, lumen, "ENV", "Environmental and tensile tests for a new tail-lamp housing", [
+  // 1) Demo Auto Lights: a quotation at the rate card, sent, then revised, with a negotiation round and a Test Request Form.
+  const lightsInput = await sheet(lightsLead, lights, "ENV", "Environmental and tensile tests for a new tail-lamp housing", [
     { testDetails: "Salt spray test, 96 hours, 12 housings", facility: "Salt spray chamber", ratePaise: 45000, hours: 96 },
     { testDetails: "Thermal shock, 50 cycles", facility: "Thermal shock chamber", ratePaise: 90000, hours: 20 },
   ], { discountKinds: ["MCCIA"] });
-  const q1 = await createAcdriQuotation(db, lumenInput, neha);
+  const q1 = await createAcdriQuotation(db, lightsInput, neha);
   await setAcdriStatus(db, q1.id, "SENT", neha);
-  await reviseAcdriQuotation(db, q1.id, { ...lumenInput, lines: [{ ...lumenInput.lines[0], hours: 72 }, lumenInput.lines[1]] }, neha, { kind: "REVISION", reason: "The customer asked for 72 hours of salt spray instead of 96." });
+  await reviseAcdriQuotation(db, q1.id, { ...lightsInput, lines: [{ ...lightsInput.lines[0], hours: 72 }, lightsInput.lines[1]] }, neha, { kind: "REVISION", reason: "The customer asked for 72 hours of salt spray instead of 96." });
   await addNegotiation(db, q1.id, { heldOn: addDays(today, -1), note: "The customer asked for a lower rate on the thermal shock test; we held the rate card rate." }, neha);
-  await buildTrf(db, lumenLead, neha).catch((e) => log(`TRF demo: ${e instanceof Error ? e.message : e}`));
-  await markTrf(db, lumenLead, "SENT", addDays(today, -3), neha).catch(() => undefined);
+  await buildTrf(db, lightsLead, neha).catch((e) => log(`TRF demo: ${e instanceof Error ? e.message : e}`));
+  await markTrf(db, lightsLead, "SENT", addDays(today, -3), neha).catch(() => undefined);
 
   // 2) Western Drive: a rate that differs from the rate card. The quotation person cannot ask for approval (row 1 is asked by the head of
   // the department), so it shows "Approval not asked yet" and the head of the department asks for it on the quotation page.
@@ -152,7 +152,7 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void) {
   }
 
   // A past issue, and a red flag on a customer (made up).
-  await addCompanyIssue(db, lumen, "A cheque for an earlier job came back once and was paid again the next week (demo note).", neha).catch(() => undefined);
+  await addCompanyIssue(db, lights, "A cheque for an earlier job came back once and was paid again the next week (demo note).", neha).catch(() => undefined);
   const sunrise = await companyId(db, "Sunrise Plastics");
   if (sunrise) {
     await addCompanyIssue(db, sunrise, "Two cheques for earlier jobs bounced (demo note).", neha).catch(() => undefined);

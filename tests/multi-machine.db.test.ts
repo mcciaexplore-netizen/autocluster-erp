@@ -25,7 +25,7 @@ describe.skipIf(skip)("one person running several machines at once (database)", 
 
   /** n jobs (2 hours each), machines as asked, and Amit. */
   async function setup(n: number, ms: { name: string; runsNonstop?: boolean; operatorMustStay?: boolean; parallelJobs?: number }[]) {
-    const q = await makeQuote(db, "Sahyadri", Array.from({ length: n }, () => ({ name: "5-axis machining", q: { hours: 2 } })));
+    const q = await makeQuote(db, "Demo Auto Components", Array.from({ length: n }, () => ({ name: "5-axis machining", q: { hours: 2 } })));
     await changeQuotationStatus(db, q.id, "ACCEPTED", "2026-11-27");
     const ts = await ticketsOf(db, q.id);
     await addPurchaseOrder(db, { ticketIds: ts.map((t) => t.id), poNumber: "SAC-1", poDate: "2026-11-27", poAmountPaise: 1_00, fileId: null, notes: null }, "2026-11-27");

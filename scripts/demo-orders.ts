@@ -185,10 +185,10 @@ export async function loadDemoOrders(conn: DB | Tx, custIds: Record<string, stri
   await backdate(p3.tickets, { OPENED: day(-55), PO_ADDED: day(-52), INVOICE_UPLOADED: day(-42), PAYMENT: day(-6), NOTE: day(-5) }, day(-42));
 
   // 6) Paid.
-  log("  Paid: Sahyadri (paid in full, with TDS)");
-  const p4 = await quote("Sahyadri Auto Components Pvt Ltd", day(-70), "Quotation for Prototype Production Facility services", [{ name: "5-axis machining", q: { hours: 4 }, notes: "Mould insert finishing" }]);
-  await po("Sahyadri Auto Components Pvt Ltd", p4.tickets, p4.quoteNo, "SAC/PO/2026/0391", day(-63));
-  const inv4 = await invoice("Sahyadri Auto Components Pvt Ltd", p4.tickets, invNo(day(-55)), day(-55), 45);
+  log("  Paid: Demo Auto Components (paid in full, with TDS)");
+  const p4 = await quote("Demo Auto Components Pvt Ltd", day(-70), "Quotation for Prototype Production Facility services", [{ name: "5-axis machining", q: { hours: 4 }, notes: "Mould insert finishing" }]);
+  await po("Demo Auto Components Pvt Ltd", p4.tickets, p4.quoteNo, "SAC/PO/2026/0391", day(-63));
+  const inv4 = await invoice("Demo Auto Components Pvt Ltd", p4.tickets, invNo(day(-55)), day(-55), 45);
   const tds4 = Math.round(sum(p4.tickets, "taxableValue") * 0.02);
   await recordPayment(db, { invoiceId: inv4, amountPaise: sum(p4.tickets, "totalAmount") - tds4, tdsPaise: tds4, paidOn: day(-15), mode: "UPI", reference: "UPI 6123 4567 8901" }, today);
   await db.execute(sql`update payments set created_at = (${day(-15)}::date + time '11:00') at time zone 'Asia/Kolkata' where invoice_id = ${inv4}`);

@@ -3,6 +3,7 @@
  * group. Every mobile number in the demo scripts (and in the import template's example row) is in the 90001 00000 range, which is plainly
  * a made-up block, and none of the well-known Indian group names appears there.
  */
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { IMPORT_COLUMNS } from "./import";
@@ -32,5 +33,17 @@ describe("demo data is plainly made up (issue #33)", () => {
     expect(example("phone").startsWith("90001")).toBe(true);
     expect(example("companyName")).toBe("Demo Tooling Works Pvt Ltd");
     expect(example("email")).toMatch(/\.example$/);
+  });
+
+  it("three company names that sounded real are gone from every demo, test and sample file (they are now \"Demo Auto Components\", \"Demo Precision Moulds\" and \"Demo Auto Lights\")", () => {
+    const names = [/sahyadri auto components/i, /pune precision moulds/i, /lumen auto lights/i, /\bKalyani Tooling\b(?! Pvt Ltd")/, /\blumax\b/i];
+    const files = execFileSync("git", ["ls-files", "scripts", "tests", "lib", "components", "README.md", "DEMO-SCRIPT.md"], { encoding: "utf8" })
+      .split("\n")
+      .filter((f) => /\.(ts|tsx|json|md)$/.test(f) && f !== "lib/crm/demo-data-fake.test.ts");
+    expect(files.length).toBeGreaterThan(100);
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      for (const re of names) expect(re.test(text), `${f}: ${re}`).toBe(false);
+    }
   });
 });

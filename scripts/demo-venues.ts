@@ -53,7 +53,7 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   let orderNo = 0;
 
   type Who = { company: string; gstin?: string; contact: string; email: string; phone: string };
-  const SAHYADRI: Who = { company: "Sahyadri Auto Components Pvt Ltd", gstin: "27AAKCS1234F1Z5", contact: "Rohan Kulkarni", email: "rohan.k@sahyadri-auto.example", phone: "9000100012" };
+  const DEMO_AUTO: Who = { company: "Demo Auto Components Pvt Ltd", gstin: "27AAKCS1234F1Z5", contact: "Rohan Kulkarni", email: "rohan.k@demo-auto.example", phone: "9000100012" };
   const DECCAN: Who = { company: "Deccan Polymers LLP", gstin: "27AAJFD5678K1ZQ", contact: "Sneha Joshi", email: "sneha@deccanpolymers.example", phone: "9000100019" };
   const EXPO: Who = { company: "Pune Auto Expo Organisers", contact: "Meera Gokhale", email: "meera@puneautoexpo.example", phone: "9000100034" };
   const EVCLUB: Who = { company: "Maharashtra EV Club", contact: "Arjun Patwardhan", email: "arjun@mhevclub.example", phone: "9000100035" };
@@ -104,12 +104,12 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   await payOnline(full.payment!.paymentId, at(d(-1), "11:04"));
 
   // Pay later (a request waiting for approval), and a pencil with a deposit paid online.
-  await web("exhibition-centre", d(40), d(41), "later", SAHYADRI, "Dealer and supplier meet");
+  await web("exhibition-centre", d(40), d(41), "later", DEMO_AUTO, "Dealer and supplier meet");
   const dep = await web("exhibition-centre", d(60), d(62), "part", DECCAN, "Polymers in mobility expo", { depositAmount: 450000 });
   await payOnline(dep.payment!.paymentId, at(today, "09:35"));
 
   // Confirmed: an auditorium half-day, paid in full online.
-  const aud = await web("auditorium", d(14), d(14), "full", SAHYADRI, "Quality circle convention", { tierHours: 4, startTime: "10:00", guests: 120, layout: "Theatre" });
+  const aud = await web("auditorium", d(14), d(14), "full", DEMO_AUTO, "Quality circle convention", { tierHours: 4, startTime: "10:00", guests: 120, layout: "Theatre" });
   await payOnline(aud.payment!.paymentId, at(today, "09:40"));
 
   // Staff bookings wait for approval. One includes a meal; one is approved, then cancelled after an advance (refund to pay back).
@@ -121,7 +121,7 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   // Time slots: Meeting Room 1 takes two bookings on the same day, as long as their times don't overlap (10:00 to 12:00 and 2:30 to 3:30 pm).
   const board = await staff("meeting-room-1", d(2), d(2), DECCAN, "Board meeting", { startTime: "10:00", endTime: "12:00" });
   await approveBooking(db, board.id, ADMIN, now);
-  await staff("meeting-room-1", d(2), d(2), SAHYADRI, "Vendor review", { startTime: "14:30", endTime: "15:30" });
+  await staff("meeting-room-1", d(2), d(2), DEMO_AUTO, "Vendor review", { startTime: "14:30", endTime: "15:30" });
 
   // Approval mode (the setting is switched on just for these, then back): requested, approved, advance paid, declined.
   const [s0] = await db.select({ mode: settings.venuePaymentMode }).from(settings).where(eq(settings.id, 1));
@@ -129,7 +129,7 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   await web("training-seminar-hall", d(18), d(18), "full", INST, "Faculty development programme", { tierHours: 8, startTime: "09:00", guests: 40 });
   const appr = await web("auditorium", d(21), d(21), "full", EXPO, "Exhibitor briefing", { tierHours: 4, startTime: "15:00", guests: 90 });
   await approveBooking(db, appr.booking.id, ADMIN, now);
-  const adv = await web("training-seminar-hall", d(28), d(28), "full", SAHYADRI, "Supplier quality workshop", { tierHours: 8, startTime: "09:00", guests: 35 });
+  const adv = await web("training-seminar-hall", d(28), d(28), "full", DEMO_AUTO, "Supplier quality workshop", { tierHours: 8, startTime: "09:00", guests: 35 });
   await approveBooking(db, adv.booking.id, ADMIN, now);
   const [advB] = await db.select({ total: venueBookings.totalPaise }).from(venueBookings).where(eq(venueBookings.id, adv.booking.id));
   await recordOfflinePayment(db, adv.booking.id, { amountPaise: Math.ceil(advB.total / 2 / 100) * 100, method: "BANK", reference: "NEFT UTIB0000412 88123", paidOn: today, note: "" }, ACCOUNTS, now);

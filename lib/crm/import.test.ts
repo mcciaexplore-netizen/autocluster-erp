@@ -18,7 +18,7 @@ const lists: ImportLists = {
     { code: "RPL", name: "Rubber & Polymer Lab" },
   ],
 };
-const good: RawRow = { title: "UTM tests", companyName: "Kalyani Tooling", contactName: "Neha Patil", phone: "98220 12345", source: "website" };
+const good: RawRow = { title: "UTM tests", companyName: "Sample Tooling", contactName: "Neha Patil", phone: "98220 12345", source: "website" };
 
 describe("import rows", () => {
   it("a good row becomes an enquiry in the first open stage", () => {

@@ -38,7 +38,7 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     const put = (r: number, vals: unknown[]) => vals.forEach((v, i) => (ws.getCell(r, i + 1).value = v as ExcelJS.CellValue));
     put(3, ["Salt spray test", "Bharat Fasteners", "Amit Joshi", "", "9890011122", "", "Chakan", "Phone call", "Negotiation", "ENV", new Date(Date.UTC(2026, 11, 15)), 3, "Urgent"]);
     put(4, ["Bad row", "Nowhere Ltd", "Ravi", "", "12345", "", "", "LinkedIn", "Site visit"]);
-    put(5, ["Email only", "Lumax Pune", "Sunil Rao", "", "", "sunil@lumax.example", "", "Website"]);
+    put(5, ["Email only", "Sample Lights Pune", "Sunil Rao", "", "", "sunil@samplelights.example", "", "Website"]);
     const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
 
     const read = await readImportFile(bytes);

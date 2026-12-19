@@ -374,7 +374,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
         <form onSubmit={submitDetails} noValidate className="flex flex-col gap-6">
           <FormSection title="Company" icon={<Building2 className="size-5" />}>
             <div className="grid gap-5 md:grid-cols-2">
-              <Field label="Company name" required error={errors.companyName?.message} helper="e.g. Sahyadri Auto Components Pvt Ltd" className="md:col-span-2">
+              <Field label="Company name" required error={errors.companyName?.message} helper="e.g. Demo Auto Components Pvt Ltd" className="md:col-span-2">
                 {(p) => <Input {...p} autoComplete="organization" {...register("companyName")} />}
               </Field>
 

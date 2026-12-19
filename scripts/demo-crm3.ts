@@ -32,18 +32,18 @@ interface DemoCompany {
 
 const COMPANIES: DemoCompany[] = [
   {
-    name: "Lumen Auto Lights Pvt Ltd", city: "Bhosari", stateCode: "27", pincode: "411026", address: "Plot 41, MIDC Bhosari", gstin: "27AABCL4471R1ZP",
+    name: "Demo Auto Lights Pvt Ltd", city: "Bhosari", stateCode: "27", pincode: "411026", address: "Plot 41, MIDC Bhosari", gstin: "27AABCL4471R1ZP",
     types: ["MCCIA member"], tags: ["Tier 1", "MNC"],
     contacts: [
-      { name: "Sunil Rao", designation: "QA Manager", mobile: "9000100007", email: "sunil.rao@lumenauto.example" },
-      { name: "Geeta Phadke", designation: "Accounts Officer", accounts: true, mobile: "9000100015", email: "accounts@lumenauto.example", office: "02000010001" },
-      { name: "Ravindra Kane", designation: "Plant Head", senior: true, mobile: "9000100016", email: "ravindra.kane@lumenauto.example" },
+      { name: "Sunil Rao", designation: "QA Manager", mobile: "9000100007", email: "sunil.rao@demolights.example" },
+      { name: "Geeta Phadke", designation: "Accounts Officer", accounts: true, mobile: "9000100015", email: "accounts@demolights.example", office: "02000010001" },
+      { name: "Ravindra Kane", designation: "Plant Head", senior: true, mobile: "9000100016", email: "ravindra.kane@demolights.example" },
     ],
     cert: { kind: "MCCIA", number: "MCCIA/M/04417", expiresIn: 12 },
     nda: "shared",
   },
   {
-    name: "Pune Precision Moulds Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411019", address: "Gat 214, Moshi Road", gstin: "27AAECP3380K1ZB",
+    name: "Demo Precision Moulds Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411019", address: "Gat 214, Moshi Road", gstin: "27AAECP3380K1ZB",
     types: ["MSME", "MCCIA member"], tags: ["Tier 2"],
     contacts: [
       { name: "Farhan Shaikh", designation: "Director", senior: true, mobile: "9000100013", email: "farhan@punemoulds.example" },
@@ -52,11 +52,11 @@ const COMPANIES: DemoCompany[] = [
     cert: { kind: "MSME", number: "UDYAM-MH-26-0044172", expiresIn: -20 },
   },
   {
-    name: "Sahyadri Auto Components Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411057", address: "B-12, Hinjewadi Phase 2", gstin: "27AAJCS8841M1ZC",
+    name: "Demo Auto Components Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411057", address: "B-12, Hinjewadi Phase 2", gstin: "27AAJCS8841M1ZC",
     types: ["MSME", "OEM"], tags: ["OEM", "Tier 1"],
     contacts: [
-      { name: "Rohan Kulkarni", designation: "Purchase Head", mobile: "9000100012", email: "rohan@sahyadriauto.example" },
-      { name: "Pallavi Sathe", designation: "Finance Executive", accounts: true, mobile: "9000100011", email: "finance@sahyadriauto.example" },
+      { name: "Rohan Kulkarni", designation: "Purchase Head", mobile: "9000100012", email: "rohan@demoauto.example" },
+      { name: "Pallavi Sathe", designation: "Finance Executive", accounts: true, mobile: "9000100011", email: "finance@demoauto.example" },
     ],
     cert: { kind: "MSME", number: "UDYAM-MH-26-0031209", expiresIn: 300 },
   },
@@ -144,23 +144,23 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void) {
   const existing = new Set((await db.select({ t: s.leads.title }).from(s.leads).where(isNull(s.leads.deletedAt))).map((l) => l.t));
 
   // Enquiries made with the full form: several items, customer types, a company and contact picked from the list.
-  const lumen = idOf["Lumen Auto Lights Pvt Ltd"];
-  const [lumenContact] = await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, lumen), eq(s.crmContacts.name, "Sunil Rao")));
-  const [lumenSenior] = await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, lumen), eq(s.crmContacts.name, "Ravindra Kane")));
+  const lights = idOf["Demo Auto Lights Pvt Ltd"];
+  const [lightsContact] = await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, lights), eq(s.crmContacts.name, "Sunil Rao")));
+  const [lightsSenior] = await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, lights), eq(s.crmContacts.name, "Ravindra Kane")));
   const TITLE_A = "Environmental and tensile tests for a new tail-lamp housing";
-  if (!existing.has(TITLE_A) && source && lumenContact) {
+  if (!existing.has(TITLE_A) && source && lightsContact) {
     const quotation = await stage("quotation");
     await createLead(db, {
       title: TITLE_A,
       sourceId: source.id,
       stageId: quotation?.id ?? null,
-      companyId: lumen,
-      contactId: lumenContact.id,
-      seniorContactId: lumenSenior?.id ?? null,
-      companyName: "Lumen Auto Lights Pvt Ltd",
+      companyId: lights,
+      contactId: lightsContact.id,
+      seniorContactId: lightsSenior?.id ?? null,
+      companyName: "Demo Auto Lights Pvt Ltd",
       contactName: "Sunil Rao",
       phone: "9000100007",
-      email: "sunil.rao@lumenauto.example",
+      email: "sunil.rao@demolights.example",
       city: "Bhosari",
       enquiryDate: addDays(today, -6),
       items: [

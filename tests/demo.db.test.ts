@@ -99,13 +99,13 @@ describe.skipIf(skip)("demo data (database)", () => {
     expect(JSON.stringify(env.l.websiteDetails)).toContain("IS 9000 Part 11");
   });
 
-  it("CRM links: Won with Sahyadri's accepted quotation, Won converted to a new customer, Negotiation with a Sent quotation; values match the quotation before GST", async () => {
+  it("CRM links: Won with Demo Auto Components' accepted quotation, Won converted to a new customer, Negotiation with a Sent quotation; values match the quotation before GST", async () => {
     const linked = await db.select({ q: s.quotations, l: s.leads, stage: s.crmStages.name }).from(s.quotations).innerJoin(s.leads, eq(s.leads.id, s.quotations.leadId)).innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId));
-    expect(linked.map((x) => `${x.stage}:${x.q.status}:${x.q.customerSnapshot.companyName.split(" ")[0]}`).sort()).toEqual(["Negotiation:SENT:Western", "Won:ACCEPTED:Sahyadri"]);
+    expect(linked.map((x) => `${x.stage}:${x.q.status}:${x.q.customerSnapshot.companyName.split(" Pvt")[0]}`).sort()).toEqual(["Negotiation:SENT:Western Drive Systems Ltd", "Won:ACCEPTED:Demo Auto Components"]);
     for (const x of linked) expect(x.l.expectedValue).toBe(toPaise(x.q.taxableValue));
-    const [conv] = await db.select({ l: s.leads, c: s.customers }).from(s.leads).innerJoin(s.customers, eq(s.customers.id, s.leads.customerId)).where(eq(s.customers.companyName, "Pune Precision Moulds Pvt Ltd"));
+    const [conv] = await db.select({ l: s.leads, c: s.customers }).from(s.leads).innerJoin(s.customers, eq(s.customers.id, s.leads.customerId)).where(eq(s.customers.companyName, "Demo Precision Moulds Pvt Ltd"));
     expect(conv.c.status).toBe("ACTIVE");
     const events = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, conv.l.id));
-    expect(events.map((e) => e.message)).toContain("Converted to customer: Pune Precision Moulds Pvt Ltd");
+    expect(events.map((e) => e.message)).toContain("Converted to customer: Demo Precision Moulds Pvt Ltd");
   });
 });

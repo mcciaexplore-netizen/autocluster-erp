@@ -24,7 +24,7 @@ describe.skipIf(skip)("operators' work on jobs (database)", () => {
   });
 
   async function setup() {
-    const q = await makeQuote(db, "Sahyadri", [
+    const q = await makeQuote(db, "Demo Auto Components", [
       { name: "5-axis machining", q: { hours: 6 } },
       { name: "5-axis machining", q: { hours: 2 } },
     ]);
@@ -59,8 +59,8 @@ describe.skipIf(skip)("operators' work on jobs (database)", () => {
     const [job] = await db.select().from(s.jobs).where(eq(s.jobs.id, a.id));
     expect(job).toMatchObject({ status: "DONE", doneNote: "Impeller finished and deburred", qtyDone: "4 of 4" });
     await expect(handOverJob(db, a.id, "2026-12-01", "")).rejects.toThrow(/who received/);
-    await handOverJob(db, a.id, "2026-12-01", "Rohan Kulkarni (Sahyadri)");
-    expect((await db.select().from(s.jobs).where(eq(s.jobs.id, a.id)))[0]).toMatchObject({ status: "HANDED_OVER", handedOverTo: "Rohan Kulkarni (Sahyadri)" });
+    await handOverJob(db, a.id, "2026-12-01", "Rohan Kulkarni (Demo Auto Components)");
+    expect((await db.select().from(s.jobs).where(eq(s.jobs.id, a.id)))[0]).toMatchObject({ status: "HANDED_OVER", handedOverTo: "Rohan Kulkarni (Demo Auto Components)" });
     const ev = await db.select().from(s.jobEvents).where(eq(s.jobEvents.jobId, a.id));
     expect(ev.map((e) => e.type)).toEqual(["OPENED", "BOOKED", "STARTED", "PAUSED", "RESUMED", "DONE", "HANDED_OVER"]);
   });

@@ -12,11 +12,11 @@ const content = (over: Partial<QuoteContent> = {}): QuoteContent => ({
   sacCode: "998346",
   leadTimeDays: 12,
   taxRate: "18",
-  company: { name: "Lumen Auto Lights Pvt Ltd", addressLines: ["Plot 5, Demo Estate"], gstin: "27AAAAA0000A1Z5", city: "Pune", pincode: "411001" },
+  company: { name: "Demo Auto Lights Pvt Ltd", addressLines: ["Plot 5, Demo Estate"], gstin: "27AAAAA0000A1Z5", city: "Pune", pincode: "411001" },
   contactId: null,
   kindAttention: "Asha Demo",
   contactDetails: "9000000001",
-  contactEmail: "asha@lumen.example",
+  contactEmail: "asha@demolights.example",
   refEmailSubject: "Enquiry for salt spray",
   refEmailDate: "2026-12-10",
   lines: [{ testDetails: "Salt spray, 96 hours", facility: "Salt spray chamber", ratePaise: 45_000, hours: 96, authorisedRatePaise: null, rateSource: "TYPED" }],
@@ -38,7 +38,7 @@ describe("the quotation sheet model (what the screen, the print page and the PDF
   it("shows the number with its revision, the date and the customer as saved", () => {
     expect(sheet.refNo).toBe("ACDRI/ENV/1226/111 R1");
     expect(sheet.date).toBe("2026-12-19");
-    expect(sheet.to.name).toBe("Lumen Auto Lights Pvt Ltd");
+    expect(sheet.to.name).toBe("Demo Auto Lights Pvt Ltd");
     expect(sheet.to.addressLines).toEqual(["Plot 5, Demo Estate", "Pune 411001"]);
     expect(sheet.to.gstin).toBe("27AAAAA0000A1Z5");
     expect(sheet.refEmail).toBe("Enquiry for salt spray dated 2026-12-10");

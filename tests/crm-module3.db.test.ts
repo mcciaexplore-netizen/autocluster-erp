@@ -57,7 +57,7 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
-const one = { name: "Meera Kulkarni", designation: "Purchase head", phones: [{ number: "98220 12345", kind: "MOBILE" as const }], emails: [{ email: "Meera@Lumen.example" }] };
+const one = { name: "Meera Kulkarni", designation: "Purchase head", phones: [{ number: "98220 12345", kind: "MOBILE" as const }], emails: [{ email: "Meera@DemoLights.example" }] };
 
 async function typeId(name: string) {
   return (await db.select().from(s.crmCustomerTypes).where(eq(s.crmCustomerTypes.name, name)))[0].id;
@@ -91,8 +91,8 @@ async function events(leadId: string) {
 }
 const stageByKey = async (key: string) => (await db.select().from(s.crmStages).where(eq(s.crmStages.key, key)))[0];
 const stageByName = async (name: string) => (await db.select().from(s.crmStages).where(eq(s.crmStages.name, name)))[0];
-const base = { title: "3D printing of 20 prototype parts", companyName: "Lumen Auto Lights", contactName: "Meera Kulkarni", phone: "9822012345", email: "meera@lumen.example" };
-const email = (id: string): InboxEmail => ({ id, subject: "Need a quote for moulds", fromName: "Rohan Test", fromEmail: "rohan@sahyadri.example", receivedAt: "2026-12-10T05:00:00.000Z", preview: "Hello", body: "Hello, please quote.", hasAttachments: false, webLink: null });
+const base = { title: "3D printing of 20 prototype parts", companyName: "Demo Auto Lights", contactName: "Meera Kulkarni", phone: "9822012345", email: "meera@demolights.example" };
+const email = (id: string): InboxEmail => ({ id, subject: "Need a quote for moulds", fromName: "Rohan Test", fromEmail: "rohan@demoauto.example", receivedAt: "2026-12-10T05:00:00.000Z", preview: "Hello", body: "Hello, please quote.", hasAttachments: false, webLink: null });
 
 describe.skipIf(skip)("CRM Module 3 (database)", () => {
   beforeAll(async () => {
@@ -131,26 +131,26 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       await expect(createCompany(db, { name: "Bad Gst Co", gstRegistered: true, gstin: "123" })).rejects.toThrow();
       await expect(createCompany(db, { name: "No Gst Co", gstRegistered: false, gstin: "27AABCU9603R1ZM" })).rejects.toThrow(/not registered/);
       await expect(createCompany(db, { name: "Bad Pan Co", pan: "123" })).rejects.toThrow(/PAN/);
-      const ok = await createCompany(db, { name: "Lumen Auto Lights Pvt Ltd", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [await typeId("MSME")] });
+      const ok = await createCompany(db, { name: "Demo Auto Lights Pvt Ltd", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [await typeId("MSME")] });
       expect(ok.gstin).toBe("27AABCU9603R1ZM");
     });
 
     it("the same company can't be added twice, however the name is spelled", async () => {
-      await expect(createCompany(db, { name: "LUMEN  auto lights pvt. ltd." })).rejects.toThrow(/already in the list/);
-      await expect(createCompany(db, { name: "Lumen Auto Lights" })).rejects.toThrow(/already in the list/);
+      await expect(createCompany(db, { name: "DEMO  auto lights pvt. ltd." })).rejects.toThrow(/already in the list/);
+      await expect(createCompany(db, { name: "Demo Auto Lights" })).rejects.toThrow(/already in the list/);
     });
 
     it("a contact needs a mobile AND an email; it can have several of each; only one is the main contact", async () => {
-      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Lumen Auto Lights Pvt Ltd"));
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
       await expect(saveContact(db, co.id, null, { ...one, emails: [] })).rejects.toThrow(/email/);
       await expect(saveContact(db, co.id, null, { ...one, phones: [{ number: "022 2567 1234", kind: "OFFICE" as never }] })).rejects.toThrow(/mobile/);
       await expect(saveContact(db, co.id, null, { ...one, phones: [{ number: "12345", kind: "MOBILE" }] })).rejects.toThrow(/10 digits/);
-      const a = await saveContact(db, co.id, null, { ...one, phones: [...one.phones, { number: "9922011111", kind: "MOBILE" }], emails: [...one.emails, { email: "purchase@lumen.example" }] });
-      const b = await saveContact(db, co.id, null, { name: "Sunil Rao", designation: "MD", isSenior: true, isPrimary: true, phones: [{ number: "9811122233", kind: "MOBILE" }], emails: [{ email: "sunil@lumen.example" }] });
+      const a = await saveContact(db, co.id, null, { ...one, phones: [...one.phones, { number: "9922011111", kind: "MOBILE" }], emails: [...one.emails, { email: "purchase@demolights.example" }] });
+      const b = await saveContact(db, co.id, null, { name: "Sunil Rao", designation: "MD", isSenior: true, isPrimary: true, phones: [{ number: "9811122233", kind: "MOBILE" }], emails: [{ email: "sunil@demolights.example" }] });
       const phones = await db.select().from(s.crmContactPhones).where(eq(s.crmContactPhones.contactId, a));
       const emails = await db.select().from(s.crmContactEmails).where(eq(s.crmContactEmails.contactId, a));
       expect(phones.map((p) => p.number)).toEqual(["9822012345", "9922011111"]);
-      expect(emails.map((e) => e.email)).toEqual(["meera@lumen.example", "purchase@lumen.example"]); // written in lower case
+      expect(emails.map((e) => e.email)).toEqual(["meera@demolights.example", "purchase@demolights.example"]); // written in lower case
       const people = await db.select().from(s.crmContacts).where(eq(s.crmContacts.companyId, co.id));
       expect(people.filter((p) => p.isPrimary).map((p) => p.id)).toEqual([b]);
       // Removing the main contact hands the role to the next one.
@@ -160,7 +160,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
 
     it("GST can be noted later: registered needs a real number, not registered must have none", async () => {
-      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Lumen Auto Lights Pvt Ltd"));
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
       await expect(setCompanyGst(db, co.id, { registered: true, gstin: "abc" })).rejects.toThrow();
       await expect(setCompanyGst(db, co.id, { registered: false, gstin: "27AABCU9603R1ZM" })).rejects.toThrow(/not registered/);
       await setCompanyGst(db, co.id, { registered: false });
@@ -168,8 +168,8 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
 
     it("an edit or removal is written to the Activity log with its reason", async () => {
-      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Lumen Auto Lights Pvt Ltd"));
-      await updateCompany(db, co.id, { name: "Lumen Auto Lights Pvt Ltd", city: "Chakan" }, "City was wrong");
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
+      await updateCompany(db, co.id, { name: "Demo Auto Lights Pvt Ltd", city: "Chakan" }, "City was wrong");
       expect((await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, co.id)))[0].city).toBe("Chakan");
       const log = await db.execute<{ summary: string }>(sql`select summary from activity_log where entity_type = 'crm_company' and entity_id = ${co.id}`);
       expect(log.rows.some((r) => /City was wrong/.test(r.summary))).toBe(true);
@@ -178,7 +178,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
 
   describe("certificates and NDAs", () => {
     it("a certificate needs MSME or MCCIA, a number, and an expiry that is not before the issue date", async () => {
-      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Lumen Auto Lights Pvt Ltd"));
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
       await expect(saveCertificate(db, co.id, null, { kind: "ISO", number: "1" })).rejects.toThrow(/MSME or MCCIA/);
       await expect(saveCertificate(db, co.id, null, { kind: "MSME", number: " " })).rejects.toThrow(/number/);
       await expect(saveCertificate(db, co.id, null, { kind: "MSME", number: "UDYAM-MH-01-0000001", issuedOn: "2026-05-01", expiresOn: "2026-01-01" })).rejects.toThrow(/before the issue/);
@@ -188,7 +188,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
 
     it("ACDRI's NDA: shared first, then the signed copy; the customer's own NDA is only a document", async () => {
-      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Lumen Auto Lights Pvt Ltd"));
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
       await expect(recordNda(db, { companyId: co.id, kind: "ACDRI", status: "ATTACHED", fileId: await crmFile() })).rejects.toThrow(/shared first/);
       await expect(recordNda(db, { companyId: co.id, kind: "CUSTOMER", status: "SHARED" })).rejects.toThrow(/attach the document/);
       await expect(recordNda(db, { companyId: co.id, kind: "CUSTOMER", status: "ATTACHED" })).rejects.toThrow(/attach/);
@@ -486,9 +486,9 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
 
     it("the same company is found again, and the company list fills itself with contacts", async () => {
-      const lumen = await db.select().from(s.crmCompanies).where(sql`lower(name) like 'lumen auto lights%'`);
-      expect(lumen).toHaveLength(1); // enquiries for "Lumen Auto Lights" found the company added above, not a second one
-      const leadsOfIt = await db.select().from(s.leads).where(eq(s.leads.companyId, lumen[0].id));
+      const lights = await db.select().from(s.crmCompanies).where(sql`lower(name) like 'demo auto lights%'`);
+      expect(lights).toHaveLength(1); // enquiries for "Demo Auto Lights" found the company added above, not a second one
+      const leadsOfIt = await db.select().from(s.leads).where(eq(s.leads.companyId, lights[0].id));
       expect(leadsOfIt.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -509,10 +509,10 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
 
     it("'New Customer' becomes 'Repeat Customer' from the second enquiry", async () => {
-      const company = await createCompany(db, { name: "Pune Precision Moulds" });
-      await createLead(db, { ...base, companyName: "Pune Precision Moulds", title: "First job", companyId: company.id });
+      const company = await createCompany(db, { name: "Demo Precision Moulds" });
+      await createLead(db, { ...base, companyName: "Demo Precision Moulds", title: "First job", companyId: company.id });
       expect(await tagNamesOf(company.id)).toEqual(["New Customer"]);
-      await createLead(db, { ...base, companyName: "Pune Precision Moulds", title: "Second job", companyId: company.id });
+      await createLead(db, { ...base, companyName: "Demo Precision Moulds", title: "Second job", companyId: company.id });
       expect(await tagNamesOf(company.id)).toEqual(["Repeat Customer"]);
     });
 
@@ -669,7 +669,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     it("asks for GST and pending details before moving; once answered, they are saved and the move goes through", async () => {
       const target = await stageByName("Negotiation");
       await setStageAsks(db, target.id, ["gst", "pending"]);
-      const l = await createLead(db, { ...base, companyName: "Kalyani Tooling", title: "Fixtures" });
+      const l = await createLead(db, { ...base, companyName: "Sample Tooling", title: "Fixtures" });
       let caught: unknown;
       try {
         await moveLead(db, l.id, target.id);
@@ -780,7 +780,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       await expect(createLead(db, { ...base, title: "Quick two", phone: null, requireContact: true })).rejects.toThrow(/mobile/);
       const ok = await createLead(db, { ...base, title: "Quick three", requireContact: true });
       expect(ok.phone).toBe("9822012345");
-      expect(ok.email).toBe("meera@lumen.example");
+      expect(ok.email).toBe("meera@demolights.example");
     });
 
     it("website and imported records stay flexible, and are marked 'details missing' until completed", async () => {
@@ -904,9 +904,9 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
         expect(Object.keys(row).sort()).toEqual(["city", "contacts", "id", "name"]);
         for (const c of row.contacts) expect(Object.keys(c).sort()).toEqual(["designation", "emails", "id", "name", "phones"]);
       }
-      const lumen = all.rows.find((r) => r.name === "Lumen Auto Lights Pvt Ltd")!;
-      expect(lumen.contacts).toEqual([expect.objectContaining({ name: "Meera Kulkarni", designation: "Purchase head", phones: ["9822012345", "9922011111"], emails: ["meera@lumen.example", "purchase@lumen.example"] })]);
-      for (const q of ["lumen", "CHAKAN", "meera", "kulk"]) expect((await customerListRows(q)).rows.map((r) => r.name), q).toContain("Lumen Auto Lights Pvt Ltd");
+      const lights = all.rows.find((r) => r.name === "Demo Auto Lights Pvt Ltd")!;
+      expect(lights.contacts).toEqual([expect.objectContaining({ name: "Meera Kulkarni", designation: "Purchase head", phones: ["9822012345", "9922011111"], emails: ["meera@demolights.example", "purchase@demolights.example"] })]);
+      for (const q of ["lights", "CHAKAN", "meera", "kulk"]) expect((await customerListRows(q)).rows.map((r) => r.name), q).toContain("Demo Auto Lights Pvt Ltd");
       expect((await customerListRows("zzzz-no-such")).rows).toEqual([]);
       // Typing % or _ does not turn into a wildcard.
       expect((await customerListRows("%")).rows.length).toBe(all.rows.length);

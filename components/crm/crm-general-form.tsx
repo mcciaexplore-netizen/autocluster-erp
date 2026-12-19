@@ -23,7 +23,7 @@ import {
 import { financialYear, formatQuoteNo } from "@/lib/pricing";
 import { crmSettingsSchema, type CrmSettingsInput } from "@/lib/validation/settings";
 
-const LEAD_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Sahyadri Auto Components Pvt Ltd", enquiry_title: "3D printing of 20 prototype parts" };
+const LEAD_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Demo Auto Components Pvt Ltd", enquiry_title: "3D printing of 20 prototype parts" };
 const DONT_MOVE = "none";
 
 /**

@@ -40,11 +40,11 @@ const ORDER_SAMPLE = {
   items: "1. SLA resin, imported (grey): 3 bottles (3,000 ml)\n2. IPA for cleaning: 2 cans (10 L)",
   date: "20 Nov 2026",
 };
-const READY_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Sahyadri Auto Components Pvt Ltd", service: "SLA - imported resin" };
+const READY_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Demo Auto Components Pvt Ltd", service: "SLA - imported resin" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const SAMPLE_VALUES: Omit<TemplateValues, "org_name"> = {
-  company: "Sahyadri Auto Components Pvt Ltd",
+  company: "Demo Auto Components Pvt Ltd",
   contact_name: "Rohan Kulkarni",
   invoice_no: "INV/2026-27/0456",
   invoice_date: "10 Nov 2026",

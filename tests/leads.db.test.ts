@@ -7,7 +7,7 @@ import { freshDemoData, testDb } from "./helpers";
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 
-const base = { title: "3D printing of 20 prototype parts", companyName: "Kalyani Tooling", contactName: "Neha Patil", phone: "98220 12345" };
+const base = { title: "3D printing of 20 prototype parts", companyName: "Sample Tooling", contactName: "Neha Patil", phone: "98220 12345" };
 
 async function stage(name: string) {
   const [st] = await db.select().from(s.crmStages).where(eq(s.crmStages.name, name));
@@ -46,7 +46,7 @@ describe.skipIf(skip)("enquiries (database)", () => {
     await expect(createLead(db, { ...base, phone: "12345" })).rejects.toThrow(/10 digits/);
     await expect(createLead(db, { ...base, phone: null })).rejects.toThrow(/mobile number or an email/);
     await expect(createLead(db, { ...base, phone: null, email: "nope" })).rejects.toThrow(/email address/);
-    await expect(createLead(db, { ...base, phone: null, email: "neha@kalyani.example" })).resolves.toBeTruthy();
+    await expect(createLead(db, { ...base, phone: null, email: "neha@sampletooling.example" })).resolves.toBeTruthy();
   });
 
   it("moving to Lost without a reason is refused; with a reason it records it", async () => {

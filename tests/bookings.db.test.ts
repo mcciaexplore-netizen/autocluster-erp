@@ -63,7 +63,7 @@ describe.skipIf(skip)("jobs and booking machine time (database)", () => {
   });
 
   it("jobs at the same time = 1: an overlapping booking is refused with a plain message; back-to-back is fine; the end follows working hours", async () => {
-    const [a, b2] = await acceptedJobs("Sahyadri", [
+    const [a, b2] = await acceptedJobs("Demo Auto Components", [
       { name: "5-axis machining", q: { hours: 4 } },
       { name: "5-axis machining", q: { hours: 2 } },
     ]);
@@ -118,7 +118,7 @@ describe.skipIf(skip)("jobs and booking machine time (database)", () => {
   });
 
   it("find next free slot: earliest valid start across machines, respecting working hours, blocked time and jobs at the same time", async () => {
-    const [a, b2] = await acceptedJobs("Sahyadri", [
+    const [a, b2] = await acceptedJobs("Demo Auto Components", [
       { name: "5-axis machining", q: { hours: 5 } },
       { name: "5-axis machining", q: { hours: 4 } },
     ]);
@@ -146,7 +146,7 @@ describe.skipIf(skip)("jobs and booking machine time (database)", () => {
   });
 
   it("past bookings need a confirmation; a started booking can't be moved, only its end changed; it can't be removed", async () => {
-    const [a] = await acceptedJobs("Sahyadri", [{ name: "5-axis machining", q: { hours: 4 } }]);
+    const [a] = await acceptedJobs("Demo Auto Components", [{ name: "5-axis machining", q: { hours: 4 } }]);
     const m = await createMachine(db, { ...EMPTY_MACHINE_FORM, name: "VMC", deptCode: "PPF" });
     await expect(bookTime(db, { jobId: a.job.id, machineId: m.id, start: at("2026-11-26", "10:00"), hours: 4 }, { now: NOW })).rejects.toBeInstanceOf(PastBookingError);
     const r = await bookTime(db, { jobId: a.job.id, machineId: m.id, start: at("2026-11-27", "09:00"), hours: 4 }, { now: NOW });
