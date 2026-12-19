@@ -102,7 +102,7 @@ const NEEDS: Record<string, Need[]> = {
   // CRM (Module 3): files and emails on an enquiry, companies with contacts, certificates and NDAs
   attachFilesToLeadAction: p("crm.edit"), removeLeadFileAction: p("crm.edit"), attachEmailAction: p("crm.edit"), removeEmailAction: p("crm.edit"), earlierEnquiriesAction: p("crm.view"),
   createCompanyAction: p("crm.edit"), updateCompanyAction: p("crm.edit"), deleteCompanyAction: p("crm.edit"), setCompanyGstAction: p("crm.edit"), saveContactAction: p("crm.edit"),
-  deleteContactAction: p("crm.edit"), saveCertificateAction: p("crm.edit"), deleteCertificateAction: p("crm.edit"), recordNdaAction: p("crm.edit"), markNdaSignedAction: p("crm.edit"),
+  deleteContactAction: p("crm.edit"), mergeContactAction: p("crm.edit"), clearContactMatchAction: p("crm.edit"), saveCertificateAction: p("crm.edit"), deleteCertificateAction: p("crm.edit"), recordNdaAction: p("crm.edit"), markNdaSignedAction: p("crm.edit"),
   deleteNdaAction: p("crm.edit"), searchCompaniesAction: p("crm.view"),
   // CRM set-up (Settings > CRM): the stages and who owns them need crm.stages; certificate alerts and the NDA template need settings.edit
   applyAcdriStagesAction: p("crm.stages"), setStageOwnerAction: p("crm.stages"), setStageAsksAction: p("crm.stages"), addProjectStageAction: p("crm.stages"),

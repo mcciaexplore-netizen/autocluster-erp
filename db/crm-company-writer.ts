@@ -44,7 +44,9 @@ import {
   crmNdas,
   customers,
   files,
+  leadEvents,
   leads,
+  quotations,
   type CrmCompany,
 } from "./schema";
 
@@ -403,20 +405,28 @@ export interface LeadParty {
  * at it, or adds them. A new contact gets the mobile and email as written; an existing one gains any it did not have.
  * Used by every way an enquiry is made (form, website, import, quick add) so the Companies list fills itself.
  */
-export async function ensureCompanyAndContact(tx: DB | Tx, p: LeadParty): Promise<{ companyId: string; contactId: string | null }> {
-  const companyId = await ensureCompany(tx, p);
-  return { companyId, contactId: await ensureContact(tx, companyId, p) };
+export async function ensureCompanyAndContact(tx: DB | Tx, p: LeadParty, opts: PartyOpts = {}): Promise<{ companyId: string; contactId: string | null }> {
+  const companyId = await ensureCompany(tx, p, opts);
+  return { companyId, contactId: await ensureContact(tx, companyId, p, null, opts) };
+}
+
+/**
+ * `untrusted`: the details come from the website or an import, not from a person at the desk. They never change anything that is
+ * already stored: no existing contact gets a phone, an email or a name, and no existing company is linked to a customer.
+ */
+export interface PartyOpts {
+  untrusted?: boolean;
 }
 
 /** The company with this name (spelled any way), added when it is new. */
-export async function ensureCompany(tx: DB | Tx, p: Pick<LeadParty, "companyName" | "city" | "customerId">): Promise<string> {
+export async function ensureCompany(tx: DB | Tx, p: Pick<LeadParty, "companyName" | "city" | "customerId">, opts: PartyOpts = {}): Promise<string> {
   const key = companyKey(p.companyName);
   const all = await tx.select({ id: crmCompanies.id, name: crmCompanies.name }).from(crmCompanies).where(isNull(crmCompanies.deletedAt));
   let companyId = all.find((c) => companyKey(c.name) === key)?.id;
   if (!companyId) {
     const [c] = await tx.insert(crmCompanies).values({ name: p.companyName.trim().replace(/\s+/g, " "), city: clean(p.city), customerId: p.customerId ?? null }).returning({ id: crmCompanies.id });
     companyId = c.id;
-  } else if (p.customerId) {
+  } else if (p.customerId && !opts.untrusted) {
     await tx.update(crmCompanies).set({ customerId: p.customerId }).where(and(eq(crmCompanies.id, companyId), isNull(crmCompanies.customerId)));
   }
   return companyId;
@@ -425,10 +435,13 @@ export async function ensureCompany(tx: DB | Tx, p: Pick<LeadParty, "companyName
 /**
  * The contact person at a company: the one with this id, else the one of this name, else a new one. Their mobile and email are
  * added when they did not have them. Null when there is no name and no id.
+ * From the website or an import (`untrusted`) it never changes an existing contact: it adds a NEW contact, marked "possible match"
+ * when an existing one looks like the same person, for staff to merge (mergeContact) or clear (clearContactMatch).
  */
-export async function ensureContact(tx: DB | Tx, companyId: string, p: Omit<LeadParty, "companyName">, contactId?: string | null): Promise<string | null> {
+export async function ensureContact(tx: DB | Tx, companyId: string, p: Omit<LeadParty, "companyName">, contactId?: string | null, opts: PartyOpts = {}): Promise<string | null> {
   const cname = clean(p.contactName);
   const people = await tx.select().from(crmContacts).where(and(eq(crmContacts.companyId, companyId), isNull(crmContacts.deletedAt))).orderBy(asc(crmContacts.sortOrder));
+  if (opts.untrusted) return addUntrustedContact(tx, companyId, p, people);
   let contact = contactId ? people.find((c) => c.id === contactId) : undefined;
   if (contactId && !contact) throw new UserFacingError("That contact person is not at this company. Please choose again.");
   if (!contact && !cname) return null;
@@ -448,6 +461,82 @@ export async function ensureContact(tx: DB | Tx, companyId: string, p: Omit<Lead
     if (!have.some((h) => h.e === email)) await tx.insert(crmContactEmails).values({ contactId: contact.id, email, sortOrder: have.length });
   }
   return contact.id;
+}
+
+type ContactRow = typeof crmContacts.$inferSelect;
+
+/** A new contact from the website or an import. Nothing that exists is changed; a likely duplicate is only marked. */
+async function addUntrustedContact(tx: DB | Tx, companyId: string, p: Omit<LeadParty, "companyName">, people: ContactRow[]): Promise<string | null> {
+  const cname = clean(p.contactName);
+  if (!cname) return null;
+  const phone = normalizeMobile(p.phone);
+  const email = clean(p.email)?.toLowerCase() ?? null;
+  const sameName = (c: ContactRow) => c.name.trim().toLowerCase() === cname.toLowerCase();
+  // The same person writing again before staff looked: their earlier (marked) contact is used again, and nothing is written to it.
+  const waiting = people.find((c) => c.possibleMatchOf && sameName(c));
+  if (waiting) return waiting.id;
+  const ids = people.map((c) => c.id);
+  const [phones, emails] = ids.length
+    ? await Promise.all([
+        tx.select({ id: crmContactPhones.contactId, n: crmContactPhones.number }).from(crmContactPhones).where(inArray(crmContactPhones.contactId, ids)),
+        tx.select({ id: crmContactEmails.contactId, e: crmContactEmails.email }).from(crmContactEmails).where(inArray(crmContactEmails.contactId, ids)),
+      ])
+    : [[], []];
+  const looksSame = (c: ContactRow) =>
+    sameName(c) || (!!phone && phones.some((x) => x.id === c.id && x.n === phone)) || (!!email && emails.some((x) => x.id === c.id && x.e.toLowerCase() === email));
+  const match = people.find((c) => !c.possibleMatchOf && looksSame(c));
+  const [made] = await tx
+    .insert(crmContacts)
+    .values({ companyId, name: cname, designation: clean(p.designation), isPrimary: people.length === 0, sortOrder: people.length + 1, possibleMatchOf: match?.id ?? null })
+    .returning({ id: crmContacts.id });
+  if (phone) await tx.insert(crmContactPhones).values({ contactId: made.id, number: phone, kind: "MOBILE", sortOrder: 0 });
+  if (email) await tx.insert(crmContactEmails).values({ contactId: made.id, email, sortOrder: 0 });
+  return made.id;
+}
+
+/**
+ * Merges a contact marked "possible match" into the contact it matched: its phones and emails that the other does not have are moved
+ * across, enquiries and quotations that named it now name the other one, and it is removed. Needs a reason (kept in the History).
+ */
+export async function mergeContact(db: DB | Tx, contactId: string, reason: string) {
+  return db.transaction(async (tx) => {
+    const [from] = await tx.select().from(crmContacts).where(and(eq(crmContacts.id, contactId), isNull(crmContacts.deletedAt))).for("update");
+    if (!from) throw new UserFacingError("This contact could not be found. It may have been removed or merged already.");
+    if (!from.possibleMatchOf) throw new UserFacingError("This contact is not marked as a possible match.");
+    const [into] = await tx.select().from(crmContacts).where(and(eq(crmContacts.id, from.possibleMatchOf), eq(crmContacts.companyId, from.companyId), isNull(crmContacts.deletedAt))).for("update");
+    if (!into) throw new UserFacingError("The contact it was matched with has been removed, so there is nothing to merge into. Use “Not the same person” to clear the mark.");
+    const [havePhones, haveEmails, newPhones, newEmails] = await Promise.all([
+      tx.select({ n: crmContactPhones.number }).from(crmContactPhones).where(eq(crmContactPhones.contactId, into.id)),
+      tx.select({ e: crmContactEmails.email }).from(crmContactEmails).where(eq(crmContactEmails.contactId, into.id)),
+      tx.select().from(crmContactPhones).where(eq(crmContactPhones.contactId, from.id)).orderBy(asc(crmContactPhones.sortOrder)),
+      tx.select().from(crmContactEmails).where(eq(crmContactEmails.contactId, from.id)).orderBy(asc(crmContactEmails.sortOrder)),
+    ]);
+    const addPhones = newPhones.filter((x) => !havePhones.some((h) => h.n === x.number));
+    const addEmails = newEmails.filter((x) => !haveEmails.some((h) => h.e.toLowerCase() === x.email.toLowerCase()));
+    if (addPhones.length) await tx.insert(crmContactPhones).values(addPhones.map((x, i) => ({ contactId: into.id, number: x.number, kind: x.kind, sortOrder: havePhones.length + i })));
+    if (addEmails.length) await tx.insert(crmContactEmails).values(addEmails.map((x, i) => ({ contactId: into.id, email: x.email, label: x.label, sortOrder: haveEmails.length + i })));
+    const moved = await tx.update(leads).set({ contactId: into.id }).where(eq(leads.contactId, from.id)).returning({ id: leads.id });
+    await tx.update(leads).set({ seniorContactId: into.id }).where(eq(leads.seniorContactId, from.id));
+    await tx.update(quotations).set({ contactId: into.id }).where(eq(quotations.contactId, from.id));
+    // Anything else still marked as a match of the removed contact is now a match of the one it was merged into.
+    await tx.update(crmContacts).set({ possibleMatchOf: into.id }).where(and(eq(crmContacts.possibleMatchOf, from.id), isNull(crmContacts.deletedAt)));
+    await tx.update(crmContacts).set({ deletedAt: new Date(), isPrimary: false, possibleMatchOf: null, updatedAt: new Date() }).where(eq(crmContacts.id, from.id));
+    const summary = `Contact ${from.name} was merged into ${into.name}${addPhones.length + addEmails.length ? ` (added ${[addPhones.length ? `${addPhones.length} phone${addPhones.length === 1 ? "" : "s"}` : "", addEmails.length ? `${addEmails.length} email${addEmails.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")})` : ""}`;
+    for (const l of moved) await tx.insert(leadEvents).values({ leadId: l.id, type: "NOTE", message: `${summary}. Reason: ${reason}`, createdBy: await actorName() });
+    await note(tx, "merged", summary, "crm_company", from.companyId, reason);
+    return { intoId: into.id };
+  });
+}
+
+/** "Not the same person": the contact stays as it is and the "possible match" mark is cleared. Needs a reason. */
+export async function clearContactMatch(db: DB | Tx, contactId: string, reason: string) {
+  return db.transaction(async (tx) => {
+    const [c] = await tx.select().from(crmContacts).where(and(eq(crmContacts.id, contactId), isNull(crmContacts.deletedAt))).for("update");
+    if (!c) throw new UserFacingError("This contact could not be found.");
+    if (!c.possibleMatchOf) throw new UserFacingError("This contact is not marked as a possible match.");
+    await tx.update(crmContacts).set({ possibleMatchOf: null, updatedAt: new Date() }).where(eq(crmContacts.id, contactId));
+    await note(tx, "edited", `Contact ${c.name} was checked: not the same person as the one it looked like`, "crm_company", c.companyId, reason);
+  });
 }
 
 /** "New Customer" after the first enquiry, "Repeat Customer" from the second (only when those tags are in the list). */

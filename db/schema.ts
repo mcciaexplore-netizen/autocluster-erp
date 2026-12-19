@@ -2186,6 +2186,8 @@ export const crmContacts = pgTable(
     isPrimary: boolean("is_primary").notNull().default(false),
     notes: text("notes"),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** Set when the website or an import added this person and an existing contact looks like the same person: staff merge or clear it. */
+    possibleMatchOf: uuid("possible_match_of").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },

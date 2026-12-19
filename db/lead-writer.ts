@@ -20,7 +20,7 @@ import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
-import { addCompanyTypes, ensureCompany, ensureCompanyAndContact, ensureContact, setCompanyGst, tagCompanyByHistory } from "./crm-company-writer";
+import { addCompanyTypes, ensureCompany, ensureCompanyAndContact, ensureContact, setCompanyGst, tagCompanyByHistory, type PartyOpts } from "./crm-company-writer";
 import {
   crmCompanies,
   crmContacts,
@@ -270,6 +270,7 @@ async function resolveParty(
   input: LeadInput,
   row: { companyName: string; contactName: string; designation: string | null; phone: string | null; email: string | null; city: string | null; customerId: string | null },
   before?: { companyId: string | null; companyName: string },
+  opts: PartyOpts = {},
 ) {
   let companyId: string | null = null;
   if (input.companyId) {
@@ -281,10 +282,10 @@ async function resolveParty(
     const [c] = await tx.select({ id: crmCompanies.id }).from(crmCompanies).where(and(eq(crmCompanies.id, companyId), isNull(crmCompanies.deletedAt)));
     if (!c) companyId = null;
   }
-  if (!companyId) companyId = await ensureCompany(tx, { companyName: row.companyName, city: row.city, customerId: row.customerId });
-  const contactId = await ensureContact(tx, companyId, row, input.contactId || null);
+  if (!companyId) companyId = await ensureCompany(tx, { companyName: row.companyName, city: row.city, customerId: row.customerId }, opts);
+  const contactId = await ensureContact(tx, companyId, row, opts.untrusted ? null : input.contactId || null, opts);
   let seniorContactId: string | null | undefined;
-  if (input.seniorContactId !== undefined) {
+  if (input.seniorContactId !== undefined && !opts.untrusted) {
     seniorContactId = input.seniorContactId || null;
     if (seniorContactId) {
       const [s] = await tx.select({ id: crmContacts.id }).from(crmContacts).where(and(eq(crmContacts.id, seniorContactId), eq(crmContacts.companyId, companyId), isNull(crmContacts.deletedAt)));
@@ -322,7 +323,11 @@ export interface WebsiteExtras {
   files?: { fileId: string; label: string }[];
 }
 
-export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string; createdBy?: string; website?: WebsiteExtras } = {}) {
+/**
+ * `untrusted` is for the website and for imports: what they bring never changes a contact or company that already exists (a new contact
+ * is added instead, marked "possible match" when it looks like an existing one; see ensureContact).
+ */
+export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdAt?: Date; createdMessage?: string; createdBy?: string; website?: WebsiteExtras; untrusted?: boolean } = {}) {
   return db.transaction(async (tx) => {
     const { row, deptCodes, serviceIds, tagIds, items, customerTypeIds, enquiryDate } = await cleanInput(tx, input);
     const stages = await stagesInOrder(tx);
@@ -368,13 +373,14 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
     if (deptCodes.length) await tx.insert(leadDepartments).values(deptCodes.map((deptCode) => ({ leadId: lead.id, deptCode })));
     if (serviceIds.length) await tx.insert(leadServices).values(serviceIds.map((serviceId) => ({ leadId: lead.id, serviceId })));
     if (tagIds.length) await tx.insert(leadTags).values(tagIds.map((tagId) => ({ leadId: lead.id, tagId })));
-    const party = await resolveParty(tx, input, row);
+    const party = await resolveParty(tx, input, row, undefined, { untrusted: opts.untrusted });
     await tx
       .update(leads)
       .set({ companyId: party.companyId, contactId: party.contactId, ...(party.seniorContactId !== undefined ? { seniorContactId: party.seniorContactId } : {}) })
       .where(eq(leads.id, lead.id));
     if (items) await writeItems(tx, lead.id, items);
-    if (customerTypeIds) await writeCustomerTypes(tx, lead.id, party.companyId, customerTypeIds);
+    if (customerTypeIds && !opts.untrusted) await writeCustomerTypes(tx, lead.id, party.companyId, customerTypeIds);
+    else if (customerTypeIds) await tx.insert(leadCustomerTypes).values(customerTypeIds.map((typeId) => ({ leadId: lead.id, typeId })));
     await tagCompanyByHistory(tx, party.companyId);
     await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: opts.createdBy ?? (await actorName()), createdAt });
     await reportActivity(tx, { area: "CRM", action: "created", summary: opts.createdMessage ?? `Enquiry created in ${stage.name}`, entityType: "lead", entityId: lead.id });
@@ -819,7 +825,7 @@ export async function importLeads(db: DB, rows: { rowNo: number; input: LeadInpu
     for (const r of rows) {
       const stages = await stagesInOrder(tx);
       const stage = stages.find((s) => s.id === r.input.stageId);
-      const lead = await createLead(tx, r.input, { createdMessage: `Enquiry imported from Excel into ${stage?.name ?? "the board"} (${fileName}, row ${r.rowNo})` });
+      const lead = await createLead(tx, r.input, { createdMessage: `Enquiry imported from Excel into ${stage?.name ?? "the board"} (${fileName}, row ${r.rowNo})`, untrusted: true });
       made.push({ rowNo: r.rowNo, leadNo: lead.leadNo });
     }
     return made;

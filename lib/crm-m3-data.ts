@@ -195,6 +195,8 @@ export async function getCompanyDetail(id: string) {
       isSenior: p.isSenior,
       isPrimary: p.isPrimary,
       notes: p.notes,
+      /** Added by the website or an import and looks like another contact here: staff merge it or clear the mark. */
+      possibleMatch: p.possibleMatchOf ? { id: p.possibleMatchOf, name: contacts.find((x) => x.id === p.possibleMatchOf)?.name ?? null } : null,
       phones: phones.filter((x) => x.contactId === p.id).map((x) => ({ number: x.number, kind: x.kind })),
       emails: emails.filter((x) => x.contactId === p.id).map((x) => ({ email: x.email, label: x.label })),
     })),

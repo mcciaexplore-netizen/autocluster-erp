@@ -7,11 +7,13 @@ import {
   createCompany,
   deleteCertificate,
   deleteCompany,
+  clearContactMatch,
   deleteContact,
   deleteNda,
   markNdaSigned,
   recordNda,
   saveCertificate,
+  mergeContact,
   saveContact,
   setCompanyGst,
   updateCompany,
@@ -104,6 +106,16 @@ export type ContactFormInput = z.input<typeof contactSchema>;
 /** Adding a contact needs no reason; changing one does. */
 export async function saveContactAction(companyId: string, contactId: string | null, values: ContactFormInput, reason?: string) {
   return run("crm.edit", async () => ({ id: await saveContact(db, id.parse(companyId), contactId ? id.parse(contactId) : null, contactSchema.parse(values), contactId ? why(reason) : undefined) }));
+}
+
+/** A contact the website or an import added, marked as a possible match of an existing one: merge it into that one. Needs a reason. */
+export async function mergeContactAction(contactId: string, reason: string) {
+  return run("crm.edit", () => mergeContact(db, id.parse(contactId), why(reason)));
+}
+
+/** "Not the same person": clears the possible-match mark. Needs a reason. */
+export async function clearContactMatchAction(contactId: string, reason: string) {
+  return run("crm.edit", () => clearContactMatch(db, id.parse(contactId), why(reason)));
 }
 
 export async function deleteContactAction(contactId: string, reason: string) {

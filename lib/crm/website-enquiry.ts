@@ -133,6 +133,7 @@ export async function receiveWebsiteEnquiry(db: DB, body: WebsiteEnquiryBody, no
       notes: m.notes,
     },
     {
+      untrusted: true,
       createdAt: now,
       createdBy: "Website",
       createdMessage: `Created via website (${route.label})`,

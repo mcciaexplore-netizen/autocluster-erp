@@ -9,7 +9,7 @@
  * - the Project board hook (start, move, outsourced steps); the same email can't be attached twice; follow-up reminders;
  * - a company or enquiry change lands in the Activity log with its reason, which the History pop-up reads.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { ensureFoundation, saveDeptPeople } from "@/db/org-writer";
@@ -18,8 +18,10 @@ import { planActivity, reminderPeople } from "@/db/activity-writer";
 import {
   createCompany,
   deleteCompany,
+  clearContactMatch,
   deleteContact,
   markNdaSigned,
+  mergeContact,
   recordNda,
   saveCertificate,
   saveContact,
@@ -29,7 +31,7 @@ import {
 import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { closeProject, moveProject, reopenProject, setOutsourced, startProject, wonWithoutProject } from "@/db/crm-project-writer";
 import { applyAcdriStages, projectStagesInOrder, setStageAsks, setStageOwner } from "@/db/crm-stage-setup";
-import { createLead, moveLead, NeedsAnswers } from "@/db/lead-writer";
+import { createLead, importLeads, moveLead, NeedsAnswers } from "@/db/lead-writer";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -392,6 +394,103 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const [dept] = await db.select().from(s.departments).limit(1);
       const full = await createLead(db, { ...base, title: "Complete one", deptCodes: [dept.code] });
       expect(missingDetails({ phone: full.phone, email: full.email, depts: await depts(full.id) })).toEqual([]);
+    });
+  });
+
+  describe("the website and imports never change what already exists (issue #26)", () => {
+    const phoneOf = async (id: string) => (await db.select().from(s.crmContactPhones).where(eq(s.crmContactPhones.contactId, id))).map((p) => p.number).sort();
+    const emailOf = async (id: string) => (await db.select().from(s.crmContactEmails).where(eq(s.crmContactEmails.contactId, id))).map((e) => e.email).sort();
+    const rowOf = async (id: string) => (await db.select().from(s.crmContacts).where(eq(s.crmContacts.id, id)))[0];
+
+    it("a website enquiry naming an existing contact adds a NEW contact marked 'possible match', and the real one is untouched", async () => {
+      const co = await createCompany(db, { name: "Match Test Works" });
+      const realId = await saveContact(db, co.id, null, { name: "Ravi Patil", designation: "Head of tooling", phones: [{ number: "9822000111", kind: "MOBILE" }], emails: [{ email: "ravi@match.example" }] });
+      const web = await createLead(db, { title: "From the website", companyName: "Match Test Works", contactName: "ravi  PATIL", phone: "9822999888", email: "someone-else@elsewhere.example" }, { untrusted: true });
+      expect(web.companyId).toBe(co.id); // the enquiry still goes to the same company
+      expect(web.contactId).not.toBe(realId);
+      expect(await phoneOf(realId)).toEqual(["9822000111"]);
+      expect(await emailOf(realId)).toEqual(["ravi@match.example"]);
+      expect((await rowOf(realId)).name).toBe("Ravi Patil");
+      const added = await rowOf(web.contactId!);
+      expect(added.possibleMatchOf).toBe(realId);
+      expect(await phoneOf(added.id)).toEqual(["9822999888"]);
+      expect(await emailOf(added.id)).toEqual(["someone-else@elsewhere.example"]);
+      // The same person writing again before staff looked: the marked contact is used again, nothing new is written to either contact.
+      const again = await createLead(db, { title: "Website again", companyName: "Match Test Works", contactName: "Ravi Patil", phone: "9000000001", email: "third@elsewhere.example" }, { untrusted: true });
+      expect(again.contactId).toBe(added.id);
+      expect(await phoneOf(added.id)).toEqual(["9822999888"]);
+      expect(await phoneOf(realId)).toEqual(["9822000111"]);
+    });
+
+    it("a different name with the same phone or email is also a possible match; a new name is just a new contact", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const real = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, co.id), eq(s.crmContacts.name, "Ravi Patil"))))[0];
+      const sameEmail = await createLead(db, { title: "Same email", companyName: "Match Test Works", contactName: "R. Patil", phone: null, email: "RAVI@match.example" }, { untrusted: true });
+      expect((await rowOf(sameEmail.contactId!)).possibleMatchOf).toBe(real.id);
+      expect(await emailOf(real.id)).toEqual(["ravi@match.example"]);
+      const stranger = await createLead(db, { title: "Stranger", companyName: "Match Test Works", contactName: "Zoya Stranger", phone: "9811111111", email: "zoya@zoya.example" }, { untrusted: true });
+      expect((await rowOf(stranger.contactId!)).possibleMatchOf).toBeNull();
+    });
+
+    it("a website enquiry never links an existing company to a customer record", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const [cust] = await db.select().from(s.customers).limit(1);
+      await createLead(db, { title: "With a GSTIN", companyName: "Match Test Works", contactName: "Nobody Special", phone: null, email: "n@n.example", customerId: cust.id }, { untrusted: true });
+      expect((await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, co.id)))[0].customerId).toBeNull();
+      // A person at the desk can still link it.
+      await createLead(db, { title: "Staff link", companyName: "Match Test Works", contactName: "Nobody Special", phone: null, email: "n@n.example", customerId: cust.id });
+      expect((await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, co.id)))[0].customerId).toBe(cust.id);
+    });
+
+    it("an Excel import does the same: new contact, marked, the existing one untouched", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const real = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, co.id), eq(s.crmContacts.name, "Ravi Patil"))))[0];
+      const [stage] = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder).limit(1);
+      const [src] = await db.select().from(s.crmSources).limit(1);
+      const made = await importLeads(db, [{ rowNo: 2, input: { title: "Imported", companyName: "Match Test Works", contactName: "Ravi Patil", phone: "9700000000", email: "imported@x.example", stageId: stage.id, sourceId: src.id } }], "old-enquiries.xlsx");
+      const lead = (await db.select().from(s.leads).where(eq(s.leads.leadNo, made[0].leadNo)))[0];
+      expect(lead.contactId).not.toBe(real.id);
+      expect((await rowOf(lead.contactId!)).possibleMatchOf).toBe(real.id);
+      expect(await phoneOf(real.id)).toEqual(["9822000111"]);
+    });
+
+    it("staff can still pick an existing contact for an enquiry, and a typed one adds to it as before", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const real = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, co.id), eq(s.crmContacts.name, "Ravi Patil"))))[0];
+      const picked = await createLead(db, { title: "Picked at the desk", companyName: "Match Test Works", companyId: co.id, contactId: real.id, contactName: "Ravi Patil", phone: "9822000222", email: "ravi@match.example" });
+      expect(picked.contactId).toBe(real.id);
+      expect(await phoneOf(real.id)).toEqual(["9822000111", "9822000222"]);
+    });
+
+    it("Merge moves the phones, emails and enquiries to the real contact, removes the marked one, and keeps the reason in the History", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const real = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, co.id), eq(s.crmContacts.name, "Ravi Patil"))))[0];
+      const marked = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.possibleMatchOf, real.id), isNull(s.crmContacts.deletedAt)))).find((c) => c.name.toLowerCase() === "ravi patil")!;
+      const leadsBefore = await db.select().from(s.leads).where(eq(s.leads.contactId, marked.id));
+      expect(leadsBefore.length).toBeGreaterThanOrEqual(2);
+      await mergeContact(db, marked.id, "Same Ravi, checked on the phone");
+      expect(await phoneOf(real.id)).toEqual(expect.arrayContaining(["9822000111", "9822999888"]));
+      expect(await emailOf(real.id)).toEqual(expect.arrayContaining(["ravi@match.example", "someone-else@elsewhere.example"]));
+      expect((await rowOf(marked.id)).deletedAt).not.toBeNull();
+      expect((await db.select().from(s.leads).where(eq(s.leads.contactId, real.id))).length).toBeGreaterThanOrEqual(leadsBefore.length);
+      expect(await db.select().from(s.leads).where(eq(s.leads.contactId, marked.id))).toHaveLength(0);
+      const log = await db.execute<{ summary: string }>(sql`select summary from activity_log where entity_type = 'crm_company' and entity_id = ${co.id} and action = 'merged'`);
+      expect(log.rows.some((r) => /Same Ravi, checked on the phone/.test(r.summary))).toBe(true);
+      const events = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, leadsBefore[0].id));
+      expect(events.some((e) => /merged into Ravi Patil/.test(e.message) && /Same Ravi/.test(e.message))).toBe(true);
+      await expect(mergeContact(db, marked.id, "Again")).rejects.toThrow(/removed or merged already/);
+      await expect(mergeContact(db, real.id, "It is not marked")).rejects.toThrow(/not marked/);
+    });
+
+    it("'Not the same person' keeps both contacts and clears the mark, with a reason in the History", async () => {
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Match Test Works"));
+      const marked = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, co.id), eq(s.crmContacts.name, "R. Patil"))))[0];
+      expect(marked.possibleMatchOf).not.toBeNull();
+      await clearContactMatch(db, marked.id, "Different Patil, in the stores");
+      const after = await rowOf(marked.id);
+      expect(after.possibleMatchOf).toBeNull();
+      expect(after.deletedAt).toBeNull();
+      await expect(clearContactMatch(db, marked.id, "Again")).rejects.toThrow(/not marked/);
     });
   });
 

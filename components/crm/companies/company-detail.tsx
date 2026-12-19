@@ -10,7 +10,7 @@ import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { deleteCertificateAction, deleteCompanyAction, deleteContactAction, deleteNdaAction } from "@/lib/actions/crm-companies";
+import { clearContactMatchAction, deleteCertificateAction, deleteCompanyAction, deleteContactAction, deleteNdaAction, mergeContactAction } from "@/lib/actions/crm-companies";
 import type { CompanyDetail } from "@/lib/crm-m3-data";
 import { ContactDetailsMissing } from "@/components/crm/details-missing";
 import { CERTIFICATE_KINDS, CONTACT_KINDS, NDA_KINDS, NDA_STATUSES, PHONE_KINDS, type PhoneKind } from "@/lib/crm/companies";
@@ -161,6 +161,37 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
                 </div>
               </div>
               <ContactDetailsMissing contact={p} className="w-fit" />
+              {p.possibleMatch ? (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+                  <p className="font-medium">Possible match{p.possibleMatch.name ? ` with ${p.possibleMatch.name}` : ""}</p>
+                  <p>The website or an import added this person, and they look like a contact already here. Nothing of the other contact was changed.</p>
+                  <Can perm="crm.edit">
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        disabled={pending || !p.possibleMatch.name}
+                        onClick={async () => {
+                          const reason = await askReason({ title: `Merge ${p.name} into ${p.possibleMatch?.name}?`, description: "Their phones and emails are added to the other contact, enquiries move to it, and this one is removed. Say why you are sure it is the same person.", confirmLabel: "Merge" });
+                          if (reason) act(() => mergeContactAction(p.id, reason), "Contacts merged");
+                        }}
+                      >
+                        Merge
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={async () => {
+                          const reason = await askReason({ title: `Is ${p.name} a different person?`, description: "The mark is cleared and both contacts stay. Say how you know.", confirmLabel: "Not the same person" });
+                          if (reason) act(() => clearContactMatchAction(p.id, reason), "Mark cleared");
+                        }}
+                      >
+                        Not the same person
+                      </Button>
+                    </div>
+                  </Can>
+                </div>
+              ) : null}
               <ul className="text-sm">
                 {p.phones.map((x) => (
                   <li key={x.number}>
