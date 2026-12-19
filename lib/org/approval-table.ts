@@ -9,6 +9,7 @@
  *   dept_assistant     an Assistant Manager of that department          -- approvers
  *   head_of:RPT        the head of one named department                 -- approvers
  *   agm, md            the people assigned as AGM or MD in Settings     -- approvers
+ *   hr_admin_head      the person assigned as "HR & Admin head" in Settings > Organisation (one person, not a name in the code) -- approvers
  *   dept:SKILL         anyone in that department                        -- requesters
  *   website            the public website                                -- requesters
  *   level:10+level:11  BOTH of these, two different people              -- approvers ("Admin and Accounts")
@@ -35,6 +36,17 @@ export interface ApprovalRuleSeed {
 
 const r = (no: number, key: string, action: string, requestedBy: Token[], first: Token[], final: Token[], note = ""): ApprovalRuleSeed => ({ key, no, action, requestedBy, first, final, note });
 
+/**
+ * The three rows that use the "HR & Admin head" role (Issue #31, decision 7): 18 final, 20 first and 21 first. The foundation SQL file, already
+ * applied on the databases, has them as "dept_head" (the head of the asking department); db/manual/2026-12-org-hr-admin-head.sql moves the rows
+ * nobody has edited. Settings > Organisation changes any of them by hand too.
+ */
+export const HR_ADMIN_HEAD_ROWS: { key: string; step: "first" | "final" }[] = [
+  { key: "training_program", step: "final" },
+  { key: "incubation_extension", step: "first" },
+  { key: "rent_electricity_rate", step: "first" },
+];
+
 /** The 23 actions of ACDRI's approval table, as the starting rows. */
 export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(1, "quote_special_rate", "Special rate or rate deviation in a quotation", ["level:4"], ["agm"], ["md"], "A special discount needs the MD's approval. Other discounts are tick boxes with no approval."),
@@ -54,10 +66,10 @@ export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(15, "po_amendment", "PO amendment", ["level:4"], ["level:11"], ["agm"]),
   r(16, "vendor_registration", "New vendor registration and the services they may provide", ["level:9"], ["agm"], ["level:11"]),
   r(17, "rate_contract", "Rate contract (customer or vendor)", ["level:4", "level:9"], ["agm", "level:10+level:11"], ["md"], "First approval: the AGM alone, or Admin and Accounts both. Admin alone cannot approve."),
-  r(18, "training_program", "Training program", ["dept:SKILL"], ["level:11"], ["dept_head"], "Skill Development informs Admin. Final approval: the HR and Admin head."),
+  r(18, "training_program", "Training program", ["dept:SKILL"], ["level:11"], ["hr_admin_head"], "Skill Development informs Admin. Final approval: the HR and Admin head."),
   r(19, "industrial_visit", "Industrial visit", ["dept:SKILL"], ["level:10"], ["agm"]),
-  r(20, "incubation_extension", "Incubation tenure extension", ["dept:INC"], ["dept_head"], ["md"], "First approval: the HR and Admin head."),
-  r(21, "rent_electricity_rate", "Rent or electricity rate change", ["level:10"], ["dept_head"], ["md"], "First approval: the HR and Admin head."),
+  r(20, "incubation_extension", "Incubation tenure extension", ["dept:INC"], ["hr_admin_head"], ["md"], "First approval: the HR and Admin head."),
+  r(21, "rent_electricity_rate", "Rent or electricity rate change", ["level:10"], ["hr_admin_head"], ["md"], "First approval: the HR and Admin head."),
   r(22, "hall_booking", "Hall booking", ["website", "level:10"], ["level:10"], ["level:10"], "Paid website bookings confirm by themselves; pay-later and back-office bookings need Admin (Venues keeps its own approval screen)."),
   r(23, "suspicious_party_escalation", "Escalation of a suspicious customer or vendor", ["level:4"], ["agm"], ["md"]),
 ];
@@ -71,6 +83,8 @@ export type ParsedToken =
   | { kind: "head_of"; code: string }
   | { kind: "agm" }
   | { kind: "md" }
+  /** The one person given the "HR & Admin head" role in Settings > Organisation. */
+  | { kind: "hr_admin_head" }
   | { kind: "dept"; code: string }
   | { kind: "website" }
   /** "level:10+level:11": all of these, given by different people. Approvers only. */
@@ -92,14 +106,14 @@ export function parseToken(t: string): ParsedToken | null {
 }
 
 function parseSingle(t: string): ParsedToken | null {
-  if (t === "dept_head" || t === "dept_assistant" || t === "agm" || t === "md" || t === "website") return { kind: t };
+  if (t === "dept_head" || t === "dept_assistant" || t === "agm" || t === "md" || t === "hr_admin_head" || t === "website") return { kind: t };
   const m = /^(level|head_of|dept):(.+)$/.exec(t);
   if (!m) return null;
   if (m[1] === "level") return /^\d{1,2}$/.test(m[2]) && isLevelNo(Number(m[2])) ? { kind: "level", n: Number(m[2]) } : null;
   return CODE.test(m[2]) ? { kind: m[1] === "head_of" ? "head_of" : "dept", code: m[2] } : null;
 }
 
-const APPROVER_KINDS = new Set(["level", "dept_head", "dept_assistant", "head_of", "agm", "md", "all"]);
+const APPROVER_KINDS = new Set(["level", "dept_head", "dept_assistant", "head_of", "agm", "md", "hr_admin_head", "all"]);
 const REQUESTER_KINDS = new Set(["level", "dept", "website"]);
 export const isApproverToken = (t: string): boolean => {
   const p = parseToken(t);
@@ -121,6 +135,7 @@ export function tokenLabel(t: string, deptName: (code: string) => string = (c) =
     case "head_of": return `Head of ${deptName(p.code)}`;
     case "agm": return "AGM";
     case "md": return "MD";
+    case "hr_admin_head": return "HR & Admin head";
     case "dept": return `Anyone in ${deptName(p.code)}`;
     case "website": return "The website";
     case "all": return `both ${p.tokens.map((x) => tokenLabel(x, deptName)).join(" and ")}`;
@@ -149,9 +164,11 @@ export interface Directory {
   members: ReadonlyMap<string, readonly string[]>;
   agm: readonly string[];
   md: readonly string[];
+  /** The person given the "HR & Admin head" role (Settings > Organisation): none or one. */
+  hrAdminHead: readonly string[];
 }
 
-export const emptyDirectory = (): Directory => ({ levelHolders: new Map(), heads: new Map(), assistants: new Map(), members: new Map(), agm: [], md: [] });
+export const emptyDirectory = (): Directory => ({ levelHolders: new Map(), heads: new Map(), assistants: new Map(), members: new Map(), agm: [], md: [], hrAdminHead: [] });
 
 /** The people any one of whom may approve, and the tokens that point at nobody yet (so the page can warn). */
 export function resolveApprovers(tokens: readonly string[], ctx: { deptCode?: string | null }, dir: Directory): { userIds: string[]; nobody: string[] } {
@@ -185,6 +202,7 @@ function peopleFor(t: string, ctx: { deptCode?: string | null }, dir: Directory)
     case "head_of": return dir.heads.get(p.code) ?? [];
     case "agm": return dir.agm;
     case "md": return dir.md;
+    case "hr_admin_head": return dir.hrAdminHead;
     default: return [];
   }
 }

@@ -6,7 +6,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { LEADER_POSITIONS, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveLeaders, type LeaderPosition } from "@/db/org-writer";
+import { HR_ADMIN_HEAD_POSITION, LEADER_POSITIONS, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveHrAdminHead, saveLeaders, type LeaderPosition } from "@/db/org-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
@@ -52,6 +52,23 @@ export async function saveLeadersAction(input: { agm: string[]; md: string[]; re
     const picked: Record<LeaderPosition, string[]> = { AGM: strings(input.agm), MD: strings(input.md) };
     const summary = await saveLeaders(db, picked);
     await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+"), data: { reason: why.reason } });
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Who the HR & Admin head is: one person, or nobody (org.setup). Approval-table rows that name this role go to them. */
+export async function saveHrAdminHeadAction(input: { person: string | null; reason: string }): Promise<Result> {
+  const g = await allow("org.setup");
+  if (!g.ok) return g;
+  if (!isObject(input)) return BAD_INPUT;
+  const why = cleanReason(input.reason);
+  if (!why.ok) return why;
+  try {
+    const summary = await saveHrAdminHead(db, typeof input.person === "string" && input.person ? input.person : null);
+    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION, data: { reason: why.reason } });
     done();
     return { ok: true };
   } catch (e) {

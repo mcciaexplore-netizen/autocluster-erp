@@ -121,10 +121,10 @@ const NEEDS: Record<string, Need[]> = {
   saveEventAction: p("events.edit"), setEventWebsiteAction: p("events.edit"), setEventCancelledAction: p("events.edit"), deleteEventAction: p("events.edit"),
   saveEventPageAction: p("events.edit"),
   // Settings > Organisation (Foundation): heads, AGM and MD, the approval table, the emergency receipt limit. History pop-up: each kind needs its own permission.
-  saveDeptPeopleAction: p("org.setup"), saveLeadersAction: p("org.setup"), saveApprovalRuleAction: p("org.setup"), saveEmergencyLimitAction: p("org.setup"),
+  saveDeptPeopleAction: p("org.setup"), saveLeadersAction: p("org.setup"), saveHrAdminHeadAction: p("org.setup"), saveApprovalRuleAction: p("org.setup"), saveEmergencyLimitAction: p("org.setup"),
   historyAction: [
     { any: ["org.setup"], args: ["approval_rule", "quote_special_rate"] }, { any: ["org.setup"], args: ["department", "RPT"] },
-    { any: ["org.setup"], args: ["org_leaders", "AGM+MD"] }, { any: ["org.setup"], args: ["org_setting", "emergency_receipt_limit"] },
+    { any: ["org.setup"], args: ["org_leaders", "AGM+MD"] }, { any: ["org.setup"], args: ["org_leaders", "HR_ADMIN"] }, { any: ["org.setup"], args: ["org_setting", "emergency_receipt_limit"] },
     { any: ["quotes.view"], args: ["quotation", "00000000-0000-4000-8000-000000000000"] }, { any: ["org.requests"], args: ["flow_request", "00000000-0000-4000-8000-000000000000"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],

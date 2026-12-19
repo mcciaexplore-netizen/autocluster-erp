@@ -45,6 +45,10 @@ export interface OrganisationPage {
   departments: OrgDepartment[];
   people: { id: string; name: string }[];
   leaders: { AGM: string[]; MD: string[] };
+  /** The person given the "HR & Admin head" role, or null (the page warns while nobody holds it). */
+  hrAdminHead: string | null;
+  /** The approval-table steps that point at the HR & Admin head, for the warning ("Training program (final approval)"). */
+  hrAdminHeadSteps: string[];
   levels: OrgLevel[];
   rules: OrgRule[];
   emergencyLimit: number;
@@ -91,6 +95,7 @@ export async function getOrganisationPage(): Promise<OrganisationPage> {
     { value: "dept_assistant", label: tokenLabel("dept_assistant") },
     { value: "agm", label: "AGM" },
     { value: "md", label: "MD" },
+    { value: "hr_admin_head", label: tokenLabel("hr_admin_head") },
     ...depts.map((d) => ({ value: `head_of:${d.code}`, label: `Head of ${d.name}` })),
   ];
   const requesterOptions: Option[] = [
@@ -103,6 +108,8 @@ export async function getOrganisationPage(): Promise<OrganisationPage> {
     departments: depts.map((d) => ({ code: d.code, name: d.name, isLab: d.isLab, head: dir.heads.get(d.code)?.[0] ?? null, assistants: [...(dir.assistants.get(d.code) ?? [])] })),
     people,
     leaders: { AGM: [...dir.agm], MD: [...dir.md] },
+    hrAdminHead: dir.hrAdminHead[0] ?? null,
+    hrAdminHeadSteps: ruleRows.flatMap((r) => [...(r.firstApprovers.includes("hr_admin_head") ? [`${r.action} (first approval)`] : []), ...(r.finalApprovers.includes("hr_admin_head") ? [`${r.action} (final approval)`] : [])]),
     levels,
     rules: ruleRows.map((r) => ({
       key: r.key,

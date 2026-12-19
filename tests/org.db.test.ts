@@ -3,6 +3,7 @@
  * - the 13 authority levels exist as roles, numbered 1 to 13, and one cannot be deleted;
  * - ACDRI's departments and the 23 approval rows are added once, never twice, and never MET or CMM;
  * - a department's head and Assistant Managers, the AGM and MD: saved, checked, and read back as "who is who";
+ * - the HR & Admin head (Issue #31) is one person given in Settings; rows 18, 20 and 21 go to them; the page warns while nobody holds it;
  * - an approval row only takes codes from the lists offered, needs someone at every step, and says what changed;
  * - the emergency goods receipt limit starts at Rs 5,000 and takes only whole rupees;
  * - every change needs the "org.setup" permission AND a reason, which the History pop-up shows;
@@ -11,7 +12,7 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteRole, ensureDefaultRoles } from "@/db/role-writer";
-import { ensureFoundation, loadDirectory, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveLeaders } from "@/db/org-writer";
+import { ensureFoundation, loadDirectory, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveHrAdminHead, saveLeaders } from "@/db/org-writer";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -116,6 +117,62 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     await expect(saveLeaders(db, { AGM: many, MD: [] })).rejects.toThrow(/at most 3/);
   });
 
+  it("the HR & Admin head is one person; saving the AGM and MD leaves them alone; rows 18, 20 and 21 go to them; the page warns while nobody holds it (issue #31)", async () => {
+    const steps = ["Training program (final approval)", "Incubation tenure extension (first approval)", "Rent or electricity rate change (first approval)"].sort();
+    const { getOrganisationPage } = await import("@/lib/org-data");
+    current = as("Admin");
+    const leadersBefore = await loadDirectory(db);
+
+    // Nobody holds the role at first: the rows have nobody to decide them, and Settings says so.
+    await saveHrAdminHead(db, null);
+    let dir = await loadDirectory(db);
+    expect(dir.hrAdminHead).toEqual([]);
+    const rows = await db.select().from(s.approvalRules).where(sql`${s.approvalRules.key} in ('training_program','incubation_extension','rent_electricity_rate')`);
+    expect(rows).toHaveLength(3);
+    expect(resolveApprovers(rows.find((r) => r.key === "training_program")!.finalApprovers, { deptCode: "SKILL" }, dir)).toEqual({ userIds: [], nobody: ["hr_admin_head"] });
+    let page = await getOrganisationPage();
+    expect(page.hrAdminHead).toBeNull();
+    expect([...page.hrAdminHeadSteps].sort()).toEqual(steps);
+    expect(page.rules.find((r) => r.key === "training_program")!.warnings.join(" ")).toContain("Nobody is assigned yet: HR & Admin head.");
+    expect(page.approverOptions).toContainEqual({ value: "hr_admin_head", label: "HR & Admin head" });
+
+    // One person is given the role: all three rows route to them, for any asking department, and the warning goes.
+    expect(await saveHrAdminHead(db, anilId)).toContain("HR & Admin head Anil Test");
+    dir = await loadDirectory(db);
+    expect(dir.hrAdminHead).toEqual([anilId]);
+    for (const r of rows) {
+      const cell = r.key === "training_program" ? r.finalApprovers : r.firstApprovers;
+      expect(cell, r.key).toEqual(["hr_admin_head"]);
+      for (const deptCode of ["SKILL", "INC", "ADM", "RPT"]) expect(resolveApprovers(cell, { deptCode }, dir).userIds, `${r.key} ${deptCode}`).toEqual([anilId]);
+    }
+    page = await getOrganisationPage();
+    expect(page.hrAdminHead).toBe(anilId);
+    expect(page.rules.find((r) => r.key === "training_program")!.warnings.join(" ")).not.toContain("HR & Admin head");
+
+    // Saving the AGM and the MD does not touch the HR & Admin head, and the other way round.
+    await saveLeaders(db, { AGM: [bhaktiId], MD: [] });
+    expect((await loadDirectory(db)).hrAdminHead).toEqual([anilId]);
+    expect(await saveHrAdminHead(db, anilId)).toBe("HR & Admin head: no change.");
+    expect(await saveHrAdminHead(db, bhaktiId)).toContain("(was Anil Test)");
+    dir = await loadDirectory(db);
+    expect(dir.hrAdminHead).toEqual([bhaktiId]);
+    expect(dir.agm).toEqual([bhaktiId]);
+    expect(await db.select().from(s.orgLeaders).where(eq(s.orgLeaders.position, "HR_ADMIN"))).toHaveLength(1);
+
+    // Only a real, active person; and a person who has left the ERP drops out, so the warning comes back.
+    await expect(saveHrAdminHead(db, "not-a-person")).rejects.toThrow(/choose the HR & Admin head from the list/);
+    const gone = await person("Gone Head Test", { deactivatedAt: new Date() });
+    await expect(saveHrAdminHead(db, gone)).rejects.toThrow(/no longer active/);
+    const leaving = await person("Leaving Head Test");
+    await saveHrAdminHead(db, leaving);
+    await db.update(s.appUsers).set({ deactivatedAt: new Date() }).where(eq(s.appUsers.id, leaving));
+    expect((await loadDirectory(db)).hrAdminHead).toEqual([]);
+    expect((await getOrganisationPage()).hrAdminHead).toBeNull();
+    await saveHrAdminHead(db, null);
+    expect(await db.select().from(s.orgLeaders).where(eq(s.orgLeaders.position, "HR_ADMIN"))).toHaveLength(0);
+    await saveLeaders(db, { AGM: [...leadersBefore.agm], MD: [...leadersBefore.md] }); // leave the AGM and MD as this test found them
+  });
+
   it("an approval row takes only the offered codes, needs someone at every step, and says what changed", async () => {
     await expect(saveApprovalRule(db, "quote_special_rate", { requestedBy: ["level:4"], first: ["level:99"], final: ["md"], note: "" }, adminId)).rejects.toThrow(/lists offered/);
     await expect(saveApprovalRule(db, "quote_special_rate", { requestedBy: ["level:4"], first: [], final: ["md"], note: "" }, adminId)).rejects.toThrow(/first approval/);
@@ -149,7 +206,7 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
   });
 
   it("every change needs the permission and a reason; the History pop-up shows the reason, and only to someone who may see it", async () => {
-    const { saveApprovalRuleAction, saveDeptPeopleAction, saveLeadersAction, saveEmergencyLimitAction } = await import("@/lib/actions/org");
+    const { saveApprovalRuleAction, saveDeptPeopleAction, saveLeadersAction, saveHrAdminHeadAction, saveEmergencyLimitAction } = await import("@/lib/actions/org");
     const { historyAction } = await import("@/lib/actions/history");
     const input = { key: "project_cancel", requestedBy: ["level:4"], first: ["agm"], final: ["md", "agm"], note: "" };
 
@@ -157,10 +214,20 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     expect(await saveApprovalRuleAction({ ...input, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
     expect(await saveDeptPeopleAction({ deptCode: "RPT", head: null, assistants: [], reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
     expect(await saveLeadersAction({ agm: [], md: [], reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
+    expect(await saveHrAdminHeadAction({ person: anilId, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
+    expect((await loadDirectory(db)).hrAdminHead).toEqual([]);
     expect(await saveEmergencyLimitAction({ rupees: 5000, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
     expect(await historyAction("approval_rule", "project_cancel")).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
 
     current = as("Admin");
+    expect(await saveHrAdminHeadAction({ person: anilId, reason: "" })).toMatchObject({ ok: false, message: expect.stringMatching(/at least 5 letters/) });
+    expect((await loadDirectory(db)).hrAdminHead).toEqual([]);
+    expect(await saveHrAdminHeadAction({ person: anilId, reason: "  Anil leads HR and Admin  " })).toEqual({ ok: true });
+    expect((await loadDirectory(db)).hrAdminHead).toEqual([anilId]);
+    const hrLog = await db.select().from(s.activityLog).where(sql`${s.activityLog.entityType} = 'org_leaders' and ${s.activityLog.entityId} = 'HR_ADMIN'`);
+    expect(hrLog).toHaveLength(1);
+    expect(hrLog[0].summary).toContain("Reason: Anil leads HR and Admin");
+    expect(await saveHrAdminHeadAction({ person: null, reason: "Nobody holds it for now" })).toEqual({ ok: true });
     expect(await saveApprovalRuleAction({ ...input, reason: "" })).toMatchObject({ ok: false, message: expect.stringMatching(/at least 5 letters/) });
     expect(await saveApprovalRuleAction({ ...input, reason: "no" })).toMatchObject({ ok: false });
     const before = Number((await db.execute<{ n: number }>(sql`select count(*) as n from activity_log where entity_type = 'approval_rule'`)).rows[0].n);

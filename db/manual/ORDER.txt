@@ -44,3 +44,4 @@
 2026-12-quotations-permissions.sql
 2026-12-crm-contact-match.sql
 2026-12-crm-levels-edit.sql
+2026-12-org-hr-admin-head.sql

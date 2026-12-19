@@ -19,7 +19,7 @@ export interface HistoryKind {
 export const HISTORY_KINDS: Record<string, HistoryKind> = {
   approval_rule: { perms: ["org.setup"], label: "Approval table row" },
   department: { perms: ["org.setup"], label: "Department" },
-  org_leaders: { perms: ["org.setup"], label: "AGM and MD" },
+  org_leaders: { perms: ["org.setup"], label: "AGM, MD and HR & Admin head" },
   org_setting: { perms: ["org.setup"], label: "Organisation setting" },
   // CRM (Module 3). An enquiry's history is also limited to the departments the person works in: see lib/actions/history.ts.
   crm_company: { perms: ["crm.view"], label: "Company" },

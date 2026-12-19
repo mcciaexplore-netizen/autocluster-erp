@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
-import { APPROVAL_RULES } from "./approval-table";
+import { APPROVAL_RULES, HR_ADMIN_HEAD_ROWS } from "./approval-table";
 import { ACDRI_DEPARTMENTS } from "./departments";
 
 const sql = readFileSync("db/manual/2026-12-foundation.sql", "utf8");
@@ -57,9 +57,12 @@ describe("db/manual/2026-12-foundation.sql", () => {
   });
 
   it("has the 23 approval rows as the app has them, and gives the Admin role the new permission", () => {
+    // This file was applied before Issue #31, so it still says "dept_head" where the app now says "hr_admin_head" (rows 18, 20, 21);
+    // db/manual/2026-12-org-hr-admin-head.sql moves those three cells.
+    const asApplied = (key: string, step: "first" | "final", a: string[]) => (HR_ADMIN_HEAD_ROWS.some((h) => h.key === key && h.step === step) ? a.map((t) => (t === "hr_admin_head" ? "dept_head" : t)) : a);
     for (const r of APPROVAL_RULES) {
       const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;
-      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(r.requestedBy)}, ${arr(r.first)}, ${arr(r.final)}, ${q(r.note)})`);
+      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(r.requestedBy)}, ${arr(asApplied(r.key, "first", r.first))}, ${arr(asApplied(r.key, "final", r.final))}, ${q(r.note)})`);
     }
     expect(sql).toContain(`SELECT r.id, 'org.setup' FROM "roles" r WHERE r.name = 'Admin'`);
   });

@@ -12,6 +12,8 @@ import { appUsers, approvalRules, departments, deptPeople, orgLeaders, roles, se
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const LEADER_POSITIONS = ["AGM", "MD"] as const;
+/** The "HR & Admin head" is kept in the same table as the AGM and MD (org_leaders) under this position; one person at most. */
+export const HR_ADMIN_HEAD_POSITION = "HR_ADMIN";
 export type LeaderPosition = (typeof LEADER_POSITIONS)[number];
 export const MAX_LEADERS = 3;
 export const EMERGENCY_LIMIT_MAX = 1_000_000;
@@ -79,6 +81,7 @@ export async function loadDirectory(db: DB | Tx): Promise<Directory> {
     members: group(inDept.map((m) => ({ key: m.code, userId: m.userId }))),
     agm: leaders.filter((l) => l.position === "AGM").map((l) => l.userId),
     md: leaders.filter((l) => l.position === "MD").map((l) => l.userId),
+    hrAdminHead: leaders.filter((l) => l.position === HR_ADMIN_HEAD_POSITION).map((l) => l.userId),
   };
 }
 
@@ -156,10 +159,25 @@ export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> 
       const same = was.length === next[p].length && was.every((id) => next[p].includes(id));
       if (!same) parts.push(`${p} ${list(next[p].map(nm))} (was ${list(was.map(nm))})`);
     }
-    await tx.delete(orgLeaders);
+    // Only the AGM and MD rows are replaced: the HR & Admin head (same table) is left as it is.
+    await tx.delete(orgLeaders).where(inArray(orgLeaders.position, [...LEADER_POSITIONS]));
     const rows = LEADER_POSITIONS.flatMap((position) => next[position].map((userId) => ({ position, userId })));
     if (rows.length) await tx.insert(orgLeaders).values(rows);
     return parts.length ? `${parts.join("; ")}.` : "AGM and MD: no change.";
+  });
+}
+
+/** Saves who the "HR & Admin head" is: one active person, or nobody (null). Returns a sentence for the Activity log. */
+export async function saveHrAdminHead(db: DB, userId: string | null): Promise<string> {
+  return db.transaction(async (tx) => {
+    const next = userId ? (await checkPeople(tx, [userId], "the HR & Admin head"))[0] : null;
+    const before = (await tx.select({ userId: orgLeaders.userId }).from(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION))).map((b) => b.userId);
+    const names = await namesOf(tx, [...new Set([...before, ...(next ? [next] : [])])]);
+    const nm = (id: string) => names.get(id) ?? "someone";
+    if (before.length === (next ? 1 : 0) && (!next || before[0] === next)) return "HR & Admin head: no change.";
+    await tx.delete(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION));
+    if (next) await tx.insert(orgLeaders).values({ position: HR_ADMIN_HEAD_POSITION, userId: next });
+    return `HR & Admin head ${next ? nm(next) : "nobody"} (was ${list(before.map(nm))}).`;
   });
 }
 

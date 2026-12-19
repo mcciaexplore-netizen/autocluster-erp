@@ -38,6 +38,31 @@ describe("db/manual/2026-12-crm-contact-match.sql", () => {
   });
 });
 
+describe("db/manual/2026-12-org-hr-admin-head.sql (Issue #31)", () => {
+  const file = "2026-12-org-hr-admin-head.sql";
+  const sql = readFileSync(`db/manual/${file}`, "utf8");
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+
+  it("is listed in ORDER.txt once, after the foundation file, and is one transaction that starts with a comment", () => {
+    expect(order.filter((f) => f === file)).toHaveLength(1);
+    expect(order.indexOf(file)).toBeGreaterThan(order.indexOf("2026-12-foundation.sql"));
+    expect(sql.startsWith("--")).toBe(true);
+    expect(code).toMatch(/BEGIN;[\s\S]*COMMIT;/);
+  });
+
+  it("is the one data change among these files: it moves only rows 18, 20 and 21 of the approval table, and only a cell that still has the seeded value", () => {
+    expect(code.match(/UPDATE\s+"approval_rules"/g)).toHaveLength(2);
+    expect(code).not.toMatch(/\b(DROP|DELETE|TRUNCATE|INSERT|ALTER|CREATE)\b/i);
+    expect(code).toMatch(/"key" = 'training_program' AND "final_approvers" = ARRAY\['dept_head'\]::text\[\]/);
+    expect(code).toMatch(/"key" IN \('incubation_extension', 'rent_electricity_rate'\) AND "first_approvers" = ARRAY\['dept_head'\]::text\[\]/);
+    expect(code.match(/ARRAY\['hr_admin_head'\]::text\[\]/g)).toHaveLength(2);
+  });
+
+  it("names nobody: the person is chosen in Settings, so no name, e-mail or id is in the file", () => {
+    expect(sql).not.toMatch(/@|uuid|app_users|org_leaders/i);
+  });
+});
+
 describe("db/manual/2026-12-crm-levels-edit.sql", () => {
   it("gives crm.edit to authority levels 2, 3 and 11 and to no other role", () => {
     const code = readFileSync("db/manual/2026-12-crm-levels-edit.sql", "utf8");

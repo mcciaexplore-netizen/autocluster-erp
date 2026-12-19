@@ -4,6 +4,7 @@ import { AreaGate } from "@/components/auth/area-gate";
 import { PageHeader } from "@/components/common/page-header";
 import { ApprovalTableCard } from "@/components/settings/organisation/approval-table-card";
 import { DepartmentsCard } from "@/components/settings/organisation/departments-card";
+import { HrAdminHeadCard } from "@/components/settings/organisation/hr-admin-head-card";
 import { LeadersCard } from "@/components/settings/organisation/leaders-card";
 import { LevelsCard } from "@/components/settings/organisation/levels-card";
 import { LimitsCard } from "@/components/settings/organisation/limits-card";
@@ -32,6 +33,7 @@ async function Body() {
     <div className="flex flex-col gap-6">
       <DepartmentsCard departments={d.departments} people={d.people} />
       <LeadersCard people={d.people} leaders={d.leaders} />
+      <HrAdminHeadCard people={d.people} head={d.hrAdminHead} steps={d.hrAdminHeadSteps} />
       <LevelsCard levels={d.levels} />
       <ApprovalTableCard rules={d.rules} approverOptions={d.approverOptions} requesterOptions={d.requesterOptions} />
       <LimitsCard emergencyLimit={d.emergencyLimit} />

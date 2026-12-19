@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACDRI_DEPARTMENTS } from "./departments";
-import { APPROVAL_RULES, bothToken, cleanTokens, emptyDirectory, isApproved, isApproverToken, isRequesterToken, LEVEL_COUNT, mayRequest, nobodyMessage, parseToken, resolveApprovers, tokenLabel, type Directory } from "./approval-table";
+import { APPROVAL_RULES, bothToken, HR_ADMIN_HEAD_ROWS, cleanTokens, emptyDirectory, isApproved, isApproverToken, isRequesterToken, LEVEL_COUNT, mayRequest, nobodyMessage, parseToken, resolveApprovers, tokenLabel, type Directory } from "./approval-table";
 
 const dir = (over: Partial<Directory> = {}): Directory => ({ ...emptyDirectory(), ...over });
 const deptCodes = new Set(ACDRI_DEPARTMENTS.map((d) => d.code));
@@ -144,6 +144,40 @@ describe("who approves", () => {
       expect(isApproved([], ["u-agm"], {}, d3)).toBe(false);
     });
     it("a plain 'any one of these' cell: one of them is enough", () => expect(isApproved(["agm", "md"], ["u-md"], {}, dir({ agm: ["u-agm"], md: ["u-md"] }))).toBe(true));
+  });
+
+  describe("the HR & Admin head (Issue #31)", () => {
+    it("is an approver code with its own plain name, not a requester code, and can be one part of a \"both\" choice", () => {
+      expect(parseToken("hr_admin_head")).toEqual({ kind: "hr_admin_head" });
+      expect(isApproverToken("hr_admin_head")).toBe(true);
+      expect(isRequesterToken("hr_admin_head")).toBe(false);
+      expect(tokenLabel("hr_admin_head")).toBe("HR & Admin head");
+      expect(isApproverToken("hr_admin_head+level:11")).toBe(true);
+      expect(nobodyMessage(["hr_admin_head"])).toBe("Nobody is assigned yet: HR & Admin head.");
+    });
+
+    it("rows 18 (final), 20 (first) and 21 (first) use it, and no other row does", () => {
+      expect(HR_ADMIN_HEAD_ROWS).toEqual([
+        { key: "training_program", step: "final" },
+        { key: "incubation_extension", step: "first" },
+        { key: "rent_electricity_rate", step: "first" },
+      ]);
+      const uses = APPROVAL_RULES.flatMap((r) => [...r.first.map((t) => ({ key: r.key, step: "first", t })), ...r.final.map((t) => ({ key: r.key, step: "final", t }))]).filter((x) => x.t === "hr_admin_head");
+      expect(uses.map(({ key, step }) => ({ key, step }))).toEqual(HR_ADMIN_HEAD_ROWS);
+      // The head of the asking department is not what these rows mean any more.
+      for (const { key, step } of HR_ADMIN_HEAD_ROWS) expect(APPROVAL_RULES.find((r) => r.key === key)![step]).toEqual(["hr_admin_head"]);
+    });
+
+    it("goes to the one person given the role, whichever department asks; to nobody (with a warning) while nobody holds it", () => {
+      const held = dir({ hrAdminHead: ["u-hr"], heads: new Map([["SKILL", ["u-skill-head"]], ["INC", ["u-inc-head"]]]) });
+      for (const deptCode of ["SKILL", "INC", "ADM", undefined]) expect(resolveApprovers(["hr_admin_head"], { deptCode }, held), String(deptCode)).toEqual({ userIds: ["u-hr"], nobody: [] });
+      // Another department's head is not the HR & Admin head.
+      expect(resolveApprovers(["hr_admin_head"], { deptCode: "SKILL" }, held).userIds).not.toContain("u-skill-head");
+      expect(isApproved(["hr_admin_head"], ["u-hr"], { deptCode: "SKILL" }, held)).toBe(true);
+      expect(isApproved(["hr_admin_head"], ["u-skill-head"], { deptCode: "SKILL" }, held)).toBe(false);
+      const none = dir({ heads: new Map([["SKILL", ["u-skill-head"]]]) });
+      expect(resolveApprovers(["hr_admin_head"], { deptCode: "SKILL" }, none)).toEqual({ userIds: [], nobody: ["hr_admin_head"] });
+    });
   });
 
   it("says who is missing in plain words", () => {
