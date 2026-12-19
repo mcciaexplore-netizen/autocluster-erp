@@ -103,6 +103,7 @@ When Pratik says "put X live":
 1. Show Pratik what will change: the modules on now and on after, and the database changes. Wait for Pratik's OK.
 2. Back up the database: an RDS snapshot of `erpone-db`.
 3. Apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
+   - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
 4. Install `main`: `sudo /opt/erpone/install-version.sh <the 40-character commit of main>`. It prints the version it replaced as `Was:`. GitHub builds each version of `main` for AWS by itself (Actions → "Docker and S3 check").
 5. Switch on only the modules Pratik names (Settings → Modules). A new module arrives switched off on AWS by itself.
 6. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
@@ -134,7 +135,7 @@ Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`)
 6. **Emergency goods receipt limit:** Rs 5,000, as in ACDRI's approval table, kept as a setting (Settings > Organisation).
 7. **"HR & Admin head" is an approval role** given to a person in Settings, not a name in the code.
 
-Later, not now: money owed in the customer history (comes with Invoicing); vendor rate cards.
+Later, not now: money owed in the customer history (comes with Invoicing); vendor rate cards and outsourcing (come with Purchase).
 
 ## Rolling back
 
