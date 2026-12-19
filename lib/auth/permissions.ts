@@ -93,6 +93,11 @@ export const PERMISSIONS = {
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
   // Meals: a link to the organisation's meal management app (Settings > Meals)
   "meals.open": { area: "Meals", label: "Open Meals (the meal management app, in a new tab)" },
+  // Attendance (ported from the App Hub). "attendance.use" is the App Hub's Attendance application (staff: check in and out, leave, work from
+  // home, regularization, comp-off, time, requests; managers decide the requests sent to them); "attendance.admin" is its HR admin (Attendance Admin).
+  // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
+  "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
+  "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -119,10 +124,12 @@ const AUDIO_DOOR: Permission = "audio.use";
 /** Every role may fill in approval forms and open HR Studio (their own profile and requests). */
 const APPROVALS_DOOR: Permission = "approvals.use";
 const HR_DOOR: Permission = "hr.use";
-/** The doors to the four modules every role opens. */
 /** Every role may see the events; registering them and writing their pages is for Admin and Manager (a role can be given "events.edit" in Settings > Roles). */
 const EVENTS_SEE: Permission = "events.view";
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE];
+/** Attendance: everyone is an employee, so every default role can use it (check in, leave, time); Admin and HR also run it. */
+const ATTENDANCE_DOOR: Permission = "attendance.use";
+/** The doors to the modules every role opens. */
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -201,6 +208,6 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HR",
     description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   },
 ];

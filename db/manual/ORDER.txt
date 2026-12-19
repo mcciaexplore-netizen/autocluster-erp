@@ -36,3 +36,4 @@
 2026-12-events.sql
 2026-12-venue-meal-included.sql
 2026-12-hrstudio-optional-email.sql
+2026-12-attendance.sql

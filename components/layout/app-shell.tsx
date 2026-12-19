@@ -74,17 +74,23 @@ async function LiveNav({ variant }: { variant: "side" | "bottom" }) {
   return <NavLinks variant={variant} allowed={allowed} external={meals ? { "/meals": meals } : undefined} />;
 }
 
+/**
+ * data-erp-chrome marks what HR Studio hides when it shows an ERP1 page in its own frame (components/hr-link/embed.ts): the skip link, the
+ * header, the side menu and the phone bottom bar. The small script that does the hiding is in the root layout (app/layout.tsx), where a
+ * script is rendered once and never again by the browser.
+ */
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <a
+        data-erp-chrome
         href="#main"
         className="sr-only z-50 rounded-lg bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-card/95 px-4 backdrop-blur md:px-6 print:hidden">
+      <header data-erp-chrome className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-card/95 px-4 backdrop-blur md:px-6 print:hidden">
         <Logo />
         <Suspense fallback={<UserMenu name={null} roles={[]} />}>
           <LiveUserMenu />
@@ -93,6 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex flex-1">
         <nav
+          data-erp-chrome
           aria-label="Main"
           className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-card p-3 md:flex print:hidden [&>*]:shrink-0"
         >
@@ -107,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav
+        data-erp-chrome
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
       >

@@ -4,6 +4,7 @@
   "buildCommand": "node scripts/vercel-db-manual.mjs && npm run build",
   "crons": [
     { "path": "/api/cron/clean-up", "schedule": "0 21 * * *" },
-    { "path": "/api/cron/every-15-minutes", "schedule": "*/15 * * * *" }
+    { "path": "/api/cron/every-15-minutes", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/attendance-reminders", "schedule": "*/15 3-13 * * 1-6" }
   ]
 }

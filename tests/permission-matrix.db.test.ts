@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import { buildGrants } from "@/lib/auth/can";
@@ -26,7 +27,8 @@ const { db, pool } = testDb();
 let current: CurrentUser | null = null;
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
 vi.mock("@/db", () => ({ db }));
-vi.mock("next/server", () => ({ connection: async () => {} }));
+// Partial: the Attendance routes use the real NextResponse and NextRequest.
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, updateTag: () => {}, unstable_cache: <T,>(fn: T) => fn, cacheLife: () => {}, cacheTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
@@ -42,8 +44,8 @@ const PAYDESK: Permission[] = ["payadv.access"];
 // has this one permission. An admin can untick it per role under Settings > Roles.
 const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
-// Every role may see the events (Admin and Manager also register them).
-const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view"];
+// Every role may see the events (Admin and Manager also register them). Attendance: every default role uses it (HR and Admin also run it).
+const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
@@ -60,7 +62,7 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
   // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
-  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve"],
+  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -182,6 +184,13 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "payment-desk/vendors/[id]/bank-accounts:GET": p("payadv.access"),
   "payment-desk/staff/import-template:GET": p("payadv.access"),
   "payment-desk/vendors/import-template:GET": p("payadv.access"),
+  // Attendance: a member (attendance.use, every default role), HR (attendance.admin) or the ERP Admin (users.manage).
+  "attendance/debug-ip:GET": p("attendance.use", "attendance.admin", "users.manage"),
+  "attendance/files/[id]:GET": p("attendance.use", "attendance.admin", "users.manage"),
+  "attendance/files/upload:POST": p("attendance.use", "attendance.admin", "users.manage"),
+  "attendance/notifications/unread:GET": p("attendance.use", "attendance.admin", "users.manage"),
+  "attendance/push/latest:GET": p("attendance.use", "attendance.admin", "users.manage"),
+  "attendance/export:GET": p("attendance.admin", "users.manage"), // no ?report= is HR's monthly export
 };
 const ROUTE_EXEMPT: Record<string, string> = {
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
@@ -215,6 +224,8 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "cron/approvals-cleanup-uploads:GET": "Vercel Cron only, by secret (isVercelCron)",
   "public/events/[slug]/poster:GET": "open to everyone on purpose: only the uploaded poster of an event switched on for the website is returned (tests/events.db.test.ts)",
   "public/events-widget:GET": "open to everyone on purpose: it is only the script that draws the public events feed on another website; it holds nothing private (404 while Events is switched off)",
+  "cron/attendance-reminders:GET": "the scheduler only, by secret (tested below: refused without it)",
+  "hr-link/access:GET": "answers every signed-in person with two yes/no flags for HR Studio's tab bar, each Attendance Admin's door (tested below)",
 };
 
 /**
@@ -337,7 +348,7 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
           for (const role of ROLES) {
             current = roleUser(role);
             const id = (need.args?.[0] as string | undefined) ?? item;
-            const req = new Request(`http://localhost/api/${r.replace("[id]", id)}`, method === "GET" ? {} : { method, body: "{}", headers: { "content-type": "application/json" } });
+            const req = new NextRequest(`http://localhost/api/${r.replace("[id]", id)}`, method === "GET" ? {} : { method, body: "{}", headers: { "content-type": "application/json" } });
             let status = 0;
             try {
               const res = (await (fn as (req: Request, ctx: unknown) => Promise<Response>)(req, { params: Promise.resolve({ id }) })) as Response;
@@ -355,4 +366,40 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     expect(unlisted, "add these to ROUTE_NEEDS (or ROUTE_EXEMPT)").toEqual([]);
     expect(wrong).toEqual([]);
   }, 300_000);
+
+  it("the HR Studio link's access answer (hr-link/access) follows Attendance Admin's door for every role; signed out gets all false", async () => {
+    const route = (await import(/* @vite-ignore */ path.join(routesDir, "hr-link/access/route.ts"))) as { GET: () => Promise<Response> };
+    const ask = async () => {
+      const res = await route.GET();
+      return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { attendanceAdmin: boolean; hub: boolean } };
+    };
+    const wrong: string[] = [];
+    for (const role of ROLES) {
+      current = roleUser(role);
+      const got = await ask();
+      const admin = expected(role, { any: ["attendance.admin", "users.manage"] });
+      const want = { attendanceAdmin: admin, hub: admin };
+      if (got.status !== 200 || got.cache !== "private, no-store" || JSON.stringify(got.body) !== JSON.stringify(want)) wrong.push(`${role}: ${got.status} ${JSON.stringify(got.body)}, should be ${JSON.stringify(want)}`);
+    }
+    current = null;
+    const out = await ask();
+    if (out.status !== 200 || out.body.attendanceAdmin || out.body.hub) wrong.push(`signed out: ${out.status} ${JSON.stringify(out.body)}`);
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it("the Attendance cron route is refused without the cron secret (or with a wrong one)", async () => {
+    const { GET } = (await import(/* @vite-ignore */ path.join(routesDir, "cron/attendance-reminders/route.ts"))) as { GET: (req: Request) => Promise<Response> };
+    const saved = process.env.CRON_SECRET;
+    try {
+      delete process.env.CRON_SECRET;
+      expect((await GET(new Request("http://localhost/api/cron/attendance-reminders"))).status, "no secret set: refuses everyone").toBe(401);
+      expect((await GET(new Request("http://localhost/api/cron/attendance-reminders", { headers: { authorization: "Bearer anything-at-all-123456" } }))).status, "no secret set, any bearer").toBe(401);
+      process.env.CRON_SECRET = "a-secret-of-at-least-16-chars";
+      expect((await GET(new Request("http://localhost/api/cron/attendance-reminders"))).status, "no header").toBe(401);
+      expect((await GET(new Request("http://localhost/api/cron/attendance-reminders", { headers: { authorization: "Bearer a-wrong-secret-of-the-same-ln" } }))).status, "wrong secret").toBe(401);
+    } finally {
+      if (saved === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = saved;
+    }
+  });
 });
