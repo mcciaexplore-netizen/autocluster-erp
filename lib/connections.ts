@@ -156,15 +156,6 @@ export const CONNECTIONS: Connection[] = [
     optional: true,
     without: "The scheduled jobs refuse to run.",
   },
-  {
-    key: "tally",
-    name: "Tally",
-    purpose: "Billing exports are Excel files you import into Tally. No live connection, so nothing to set up.",
-    modules: ["Orders & Billing", "Payment Desk"],
-    needs: [],
-    optional: true,
-    without: "Nothing: the export works without any key.",
-  },
 ];
 
 /** A Connection with its status on this copy, and which of its settings are missing (names only). */
