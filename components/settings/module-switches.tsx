@@ -55,7 +55,7 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
               <label htmlFor={`module-${m.key}`} className="min-w-0 cursor-pointer">
                 <span className="block font-medium">{m.label}</span>
                 <span className="block text-sm text-muted-foreground">{m.description}</span>
-                {MODULE_NEEDS[m.key] ? <span className="block text-xs text-muted-foreground">Goes live together with {MODULES.find((x) => x.key === MODULE_NEEDS[m.key])?.label}: it can't be on while that is off.</span> : null}
+                {MODULE_NEEDS[m.key] ? <span className="block text-xs text-muted-foreground">Goes live together with {MODULES.find((x) => x.key === MODULE_NEEDS[m.key])?.label}: it can&apos;t be on while that is off.</span> : null}
               </label>
               <Switch id={`module-${m.key}`} checked={on.has(m.key)} onCheckedChange={(v) => toggle(m.key, v)} />
             </li>

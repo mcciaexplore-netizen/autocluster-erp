@@ -2,7 +2,7 @@
 
 import { AlertTriangle, FileText, Flag, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { useAskReason } from "@/components/common/reason-dialog";
@@ -75,8 +75,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const [paymentTermId, setPaymentTermId] = useState(ex?.paymentTermId ?? "");
   const [overridden, setOverridden] = useState(ex?.termsOverridden ?? false);
   const [termsText, setTermsText] = useState(ex?.terms ?? "");
-  const counter = useState({ n: 100 })[0];
-  const blank = (): FormLine => ({ key: counter.n++, testDetails: "", facility: "", rate: "", hours: "" });
+  // Each added line gets its own key. A ref, not state: nothing is shown from it, and state must never be changed directly.
+  const nextKey = useRef(100);
   const [lines, setLines] = useState<FormLine[]>(() => {
     if (ex) return ex.lines.map((l, i) => ({ key: i, testDetails: l.testDetails, facility: l.facility, rate: paiseToRupees(l.ratePaise), hours: String(l.hours) }));
     const fromItems = (lead?.items ?? []).map((it, i) => ({ key: i, testDetails: [it.description, it.quantity ? `(${it.quantity})` : ""].filter(Boolean).join(" "), facility: "", rate: "", hours: "" }));
@@ -211,7 +211,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
       }
     });
 
-  const addLine = () => setLines((ls) => (ls.length >= 100 ? ls : [...ls, blank()]));
+  const addLine = () => {
+    const key = nextKey.current++;
+    setLines((ls) => (ls.length >= 100 ? ls : [...ls, { key, testDetails: "", facility: "", rate: "", hours: "" }]));
+  };
 
   return (
     <div className="flex flex-col gap-6">

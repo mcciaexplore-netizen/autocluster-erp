@@ -20,18 +20,20 @@ const s = StyleSheet.create({
 });
 const COL = { sr: "7%", test: "34%", fac: "21%", rate: "13%", hrs: "11%", val: "14%" };
 
+/** One label and value on the sheet. Declared here, not inside the page function: a component made while rendering is made again every time. */
+const F = ({ l, v }: { l: string; v: string }) => (
+  <View style={s.fld}>
+    <Text style={s.fl}>{l}</Text>
+    <Text style={s.fv}>{v}</Text>
+  </View>
+);
+
 const Money = ({ paise }: { paise: number | null }) => (paise == null ? <Text> </Text> : <Rupees paise={paise} />);
 
 /** ACDRI's quotation as a PDF, drawn from the same sheet model as the screen (lib/quotes/sheet.ts). */
 export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
   registerFonts();
   const { org, totals } = sheet;
-  const F = ({ l, v }: { l: string; v: string }) => (
-    <View style={s.fld}>
-      <Text style={s.fl}>{l}</Text>
-      <Text style={s.fv}>{v}</Text>
-    </View>
-  );
   return (
     <Document title={`Quotation ${sheet.refNo}`}>
       <Page size="A4" style={s.page}>
