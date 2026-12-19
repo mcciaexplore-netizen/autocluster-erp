@@ -14,7 +14,7 @@ type Result<T> = { ok: true; data: T } | { ok: false; message: string };
 const id = z.string().uuid();
 
 async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Promise<Result<T>> {
-  const g = await allow(perm);
+  const g = await allow(perm, { module: "crm" }); // Settings > CRM: refused while the CRM is switched off
   if (!g.ok) return { ok: false, message: g.message };
   try {
     const data = await fn();

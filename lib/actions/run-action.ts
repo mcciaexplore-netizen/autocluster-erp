@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { UserFacingError } from "@/db/quote-writer";
 import { allow } from "@/lib/auth/guard";
+import type { ModuleKey } from "@/lib/modules";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import type { Permission } from "@/lib/auth/permissions";
 
@@ -12,8 +13,8 @@ export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: stri
  * Runs a server action's work after the permission check: a refusal or a plain-words error comes back as { ok: false, message };
  * anything unexpected is logged and the person gets a friendly line. Not a "use server" file, so it can export a helper.
  */
-export async function runAction<T>(perm: Permission | Permission[], fn: (me: CurrentUser) => Promise<T>): Promise<ActionResult<T>> {
-  const g = await allow(perm);
+export async function runAction<T>(perm: Permission | Permission[], fn: (me: CurrentUser) => Promise<T>, opts: { module?: ModuleKey } = {}): Promise<ActionResult<T>> {
+  const g = await allow(perm, opts);
   if (!g.ok) return { ok: false, message: g.message };
   try {
     const data = await fn(g.me);

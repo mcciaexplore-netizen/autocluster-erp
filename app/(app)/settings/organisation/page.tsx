@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Organisation" };
 
 export default function OrganisationPage() {
   return (
-    <AreaGate perm="org.setup" area="the Organisation set-up">
+    <AreaGate perm="org.setup" module="organisation" area="the Organisation set-up">
       <PageHeader title="Organisation" description="Who heads each department, the AGM and MD, ACDRI's 13 authority levels, and who approves what." />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Body />

@@ -7,6 +7,8 @@ import { forbidden, redirect } from "next/navigation";
 import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
 import { can, canAny } from "./can";
 import { getCurrentUser, type CurrentUser } from "./current-user";
+import { moduleOn } from "@/lib/module-switches";
+import { MODULES, type ModuleKey } from "@/lib/modules";
 import { touchFloor } from "./floor-session";
 import { PERMISSIONS, type Permission } from "./permissions";
 
@@ -25,6 +27,12 @@ export const CHANGE_PASSWORD_FIRST = "Please choose your new password first. Rel
 
 export type Allowed = { ok: true; me: CurrentUser } | { ok: false; message: string };
 
+/** "Quotations is switched off. An admin can switch it on in Settings > Modules." */
+export function moduleOffMessage(key: ModuleKey): string {
+  const label = MODULES.find((m) => m.key === key)?.label ?? key;
+  return `${label} is switched off. An admin can switch it on in Settings > Modules.`;
+}
+
 /** The signed-in person (not still on a temporary password), or null. */
 export async function signedInUser(): Promise<CurrentUser | null> {
   const me = await getCurrentUser();
@@ -33,15 +41,18 @@ export async function signedInUser(): Promise<CurrentUser | null> {
 
 /**
  * For server actions: { ok: true, me } or { ok: false, message } to show as it is.
- * Pass several permissions to allow any one of them. `dept` limits a scoped permission.
+ * Pass several permissions to allow any one of them. `dept` limits a scoped permission. `module` is for work that belongs to a module
+ * but is guarded by a permission no module owns (Settings > CRM and Settings > Quotations use "settings.edit"): it is refused while
+ * that module is switched off (Settings > Modules).
  */
-export async function allow(perm: Permission | Permission[], opts: { dept?: string | null | string[] } = {}): Promise<Allowed> {
+export async function allow(perm: Permission | Permission[], opts: { dept?: string | null | string[]; module?: ModuleKey } = {}): Promise<Allowed> {
   const raw = await getCurrentUser();
   if (raw?.mustChangePassword) return { ok: false, message: CHANGE_PASSWORD_FIRST };
   const me = raw;
   if (!me) return { ok: false, message: SIGNED_OUT_MESSAGE };
   const perms = Array.isArray(perm) ? perm : [perm];
   if (perms.some((p) => can(me, p, opts))) {
+    if (opts.module && !(await moduleOn(opts.module))) return { ok: false, message: moduleOffMessage(opts.module) };
     await touchFloor(me); // a shop-floor PIN session stays open 10 minutes from its last action
     return { ok: true, me };
   }

@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Quotation settings" };
 /** Settings > Quotations: one tab for everything that sets up the quotation sheet, the rates and discounts, and the Test Request Form. */
 export default function QuotationSettingsPage() {
   return (
-    <AreaGate perm="settings.edit" area="the quotation settings">
+    <AreaGate perm="settings.edit" module="quotations" area="the quotation settings">
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Quotations" description="The quotation sheet, number pattern, tax, facility lists and rates, discounts, terms, sign-off lines and the Test Request Form." />
         <Suspense fallback={<FormSkeleton />}>

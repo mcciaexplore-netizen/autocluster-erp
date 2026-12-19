@@ -15,6 +15,7 @@ import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { reminderPeople } from "./activity-writer";
+import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { logLeadEvent } from "./lead-writer";
@@ -150,8 +151,10 @@ export async function buildTrf(db: DB, leadId: string, userId: string | null, op
   });
 }
 
-/** After an enquiry moves: the Test Request Form step builds the form (once). Never throws: a move must not be undone by this. */
+/** After an enquiry moves: the Test Request Form step builds the form (once), only while Quotations is switched on. Never throws: a move must not be undone by this. */
 export async function afterMoveForQuotes(db: DB, leadId: string, stageId: string, userId: string | null): Promise<{ quoteStage: boolean; trfBuilt: boolean; trfMessage: string | null }> {
+  // Settings > Modules: with Quotations switched off, a move builds no form, sends no notices and offers no quotation.
+  if (!(await moduleIsOn(db, "quotations"))) return { quoteStage: false, trfBuilt: false, trfMessage: null };
   const [stage] = await db.select({ key: crmStages.key }).from(crmStages).where(eq(crmStages.id, stageId));
   const quoteStage = !!stage?.key && (QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key);
   if (stage?.key !== TRF_STAGE_KEY) return { quoteStage, trfBuilt: false, trfMessage: null };

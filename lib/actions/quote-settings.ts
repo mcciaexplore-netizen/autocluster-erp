@@ -90,7 +90,7 @@ export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
     });
     await logActivity({ area: "Settings", action: "changed", summary: "Changed the quotation settings (sheet, numbers, tax, discounts, terms and the Test Request Form).", entityType: "settings", entityId: null });
     return {};
-  });
+  }, { module: "quotations" });
 }
 
 const dept = z.object({ deptCode: z.string().min(1).max(10), terms: z.string().max(6000), trfIntro: z.string().max(1000), trfExtraQuestions: z.string().max(3000) });
@@ -104,7 +104,7 @@ export async function saveDeptQuoteSettingsAction(input: z.input<typeof dept>) {
       .onConflictDoUpdate({ target: quoteDeptSettings.deptCode, set: { terms: v.terms.trim() || null, trfIntro: v.trfIntro.trim() || null, trfExtraQuestions: v.trfExtraQuestions.trim() || null } });
     await logActivity({ area: "Settings", action: "changed", summary: `Changed the terms and Test Request Form wording of ${v.deptCode}.`, entityType: "settings", entityId: null });
     return {};
-  });
+  }, { module: "quotations" });
 }
 
 const facility = z.object({
@@ -128,7 +128,7 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
     }
     await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}${rate ? ` at Rs ${rate} per hour` : " (rate not set yet)"}.`, entityType: "settings", entityId: null });
     return {};
-  });
+  }, { module: "quotations" });
 }
 
 const signoff = z.object({ position: z.number().int().min(1).max(3), label: z.string().trim().min(2).max(60), token: z.string().trim().min(1).max(60), signatureFileId: uuid.nullable() });
@@ -145,5 +145,5 @@ export async function saveSignoffAction(input: z.input<typeof signoff>) {
     await db.update(quoteSignoffs).set({ label: v.label, token: v.token, signatureFileId: v.signatureFileId }).where(eq(quoteSignoffs.position, v.position));
     await logActivity({ area: "Settings", action: "changed", summary: `Changed the quotation sign-off line "${v.label}".`, entityType: "settings", entityId: null });
     return {};
-  });
+  }, { module: "quotations" });
 }

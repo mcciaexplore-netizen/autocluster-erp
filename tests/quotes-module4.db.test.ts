@@ -42,6 +42,7 @@ import { loadToAsk } from "@/db/quote-to-ask";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
+import { moduleIsOn } from "@/db/module-switch";
 import { afterMoveForQuotes, buildTrf, markTrf, sendOutboxItem, sendTrfReminders } from "@/db/trf-writer";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
@@ -575,6 +576,29 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       const r = await afterMoveForQuotes(db, trfLead.id, other.id, neha);
       expect(r).toMatchObject({ quoteStage: true, trfBuilt: false, trfMessage: null });
     });
+    it("with Quotations switched off, a move builds no form and sends no notice, and offers no quotation; switched on again, it builds the form (issue #29)", async () => {
+      const off = await createLead(db, { title: "Switched-off check", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
+      const step = await stageByKey("test_request_form");
+      const quoting = await stageByKey("quotation");
+      const noticesBefore = (await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "trf"))).length;
+      await db.update(s.settings).set({ disabledModules: ["quotations"] }).where(eq(s.settings.id, 1));
+      try {
+        expect(await moduleIsOn(db, "quotations")).toBe(false);
+        expect(await moduleIsOn(db, "crm")).toBe(true);
+        expect(await afterMoveForQuotes(db, off.id, step.id, neha)).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
+        expect(await afterMoveForQuotes(db, off.id, quoting.id, neha)).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
+        expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, off.id))).toHaveLength(0);
+        expect(await db.select().from(s.trfOutbox).where(eq(s.trfOutbox.leadId, off.id))).toHaveLength(0);
+        expect(await db.select().from(s.leadEvents).where(and(eq(s.leadEvents.leadId, off.id), eq(s.leadEvents.type, "TRF")))).toHaveLength(0);
+        expect((await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "trf"))).length).toBe(noticesBefore);
+      } finally {
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+      }
+      expect(await moduleIsOn(db, "quotations")).toBe(true);
+      expect(await afterMoveForQuotes(db, off.id, step.id, neha)).toMatchObject({ trfBuilt: true });
+      expect(await afterMoveForQuotes(db, off.id, quoting.id, neha)).toMatchObject({ quoteStage: true, trfBuilt: false });
+    });
+
 
     it("records when it was sent and received, in order, with a reason to change a date", async () => {
       await expect(markTrf(db, trfLead.id, "RECEIVED", today, neha)).rejects.toThrow(/sent first/);

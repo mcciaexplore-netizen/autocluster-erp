@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "CRM settings" };
 /** Settings > CRM: everything that sets up the CRM module in one place (one tab per module). */
 export default function CrmSettingsPage() {
   return (
-    <AreaGate perm="settings.edit" area="the CRM settings">
+    <AreaGate perm="settings.edit" module="crm" area="the CRM settings">
       <div className="mx-auto max-w-4xl">
         <PageHeader title="CRM" description="Enquiry numbers and messages, the lists staff choose from, ACDRI's stages and who owns each one, certificate alerts and the NDA." />
         <div className="flex flex-col gap-8">

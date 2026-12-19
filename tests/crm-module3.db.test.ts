@@ -314,6 +314,52 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
   });
 
+  describe("a module that is switched off refuses its Settings pages' actions (issue #29)", () => {
+    it("Settings > CRM and Settings > Quotations work only while their module is on, although settings.edit belongs to no module", async () => {
+      const { allow } = await import("@/lib/auth/guard");
+      const { addCrmListItem } = await import("@/lib/actions/crm-settings");
+      const { saveCertificateAlertDaysAction } = await import("@/lib/actions/crm-setup");
+      const admin = DEFAULT_ROLES.find((r) => r.name === "Admin")!;
+      current = {
+        id: "00000000-0000-4000-8000-0000000000aa",
+        authUserId: "x",
+        sessionId: "x",
+        name: "Module Test Admin",
+        email: "module.test@example.com",
+        mobile: null,
+        teamMemberId: "00000000-0000-4000-8000-0000000000bb",
+        mustChangePassword: false,
+        isDemo: false,
+        allDepartments: true,
+        departments: [],
+        roles: [],
+        grants: buildGrants([{ scopeOwnDepartments: false, permissions: admin.permissions }], { allDepartments: true, departments: [] }),
+      } as CurrentUser;
+      try {
+        expect(await allow("settings.edit", { module: "crm" })).toMatchObject({ ok: true });
+        await db.update(s.settings).set({ disabledModules: ["crm"] }).where(eq(s.settings.id, 1));
+        const refused = await allow("settings.edit", { module: "crm" });
+        expect(refused).toMatchObject({ ok: false });
+        expect(!refused.ok && refused.message).toMatch(/CRM is switched off.*Settings > Modules/);
+        // The actions themselves refuse too, and change nothing.
+        expect(await addCrmListItem("sources", { name: "Added while the CRM is off" })).toMatchObject({ ok: false });
+        expect(await saveCertificateAlertDaysAction(10)).toMatchObject({ ok: false });
+        expect(await db.select().from(s.crmSources).where(eq(s.crmSources.name, "Added while the CRM is off"))).toHaveLength(0);
+        // Another module's pages are not affected, and the stock lists belong to Inventory, not the CRM.
+        expect(await allow("settings.edit", { module: "quotations" })).toMatchObject({ ok: true });
+        expect(await allow("settings.edit", { module: "inventory" })).toMatchObject({ ok: true });
+        await db.update(s.settings).set({ disabledModules: ["quotations"] }).where(eq(s.settings.id, 1));
+        expect(await allow("settings.edit", { module: "quotations" })).toMatchObject({ ok: false });
+        expect(await allow("settings.edit", { module: "crm" })).toMatchObject({ ok: true });
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+        expect(await addCrmListItem("sources", { name: "Added while the CRM is on" })).toMatchObject({ ok: true });
+      } finally {
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+        current = null;
+      }
+    });
+  });
+
   describe("the enquiry form", () => {
     it("the full form needs a mobile AND an email, a department, and a reason when the source is Other", async () => {
       const [dept] = await db.select().from(s.departments).limit(1);
