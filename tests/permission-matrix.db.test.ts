@@ -70,8 +70,8 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
   // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
   "Level 1: Customer Support": ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
-  "Level 2: Quotation": ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", ...EVERY_LEVEL],
-  "Level 3: ERP / Sales Order": ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
+  "Level 2: Quotation": ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", ...EVERY_LEVEL],
+  "Level 3: ERP / Sales Order": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
   "Level 4: HOD": ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
   "Level 5: Assistant Manager": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
   "Level 6: Execution Team": ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
@@ -79,7 +79,7 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Level 8: Store": ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL],
   "Level 9: Purchase": ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL],
   "Level 10: Admin": ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", ...EVERY_LEVEL],
-  "Level 11: Finance": ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL],
+  "Level 11: Finance": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL],
   // The AGM and MD see everything and change nothing.
   "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
   "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],

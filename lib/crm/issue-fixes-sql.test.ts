@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const FILES = ["2026-12-crm-contact-match.sql"];
+const FILES = ["2026-12-crm-contact-match.sql", "2026-12-crm-levels-edit.sql"];
 const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 describe.each(FILES)("db/manual/%s", (file) => {
@@ -35,5 +35,15 @@ describe("db/manual/2026-12-crm-contact-match.sql", () => {
     const code = readFileSync("db/manual/2026-12-crm-contact-match.sql", "utf8");
     expect(code).toMatch(/ALTER TABLE "crm_contacts" ADD COLUMN IF NOT EXISTS "possible_match_of" uuid/);
     expect(code.match(/ALTER TABLE/g)).toHaveLength(1);
+  });
+});
+
+describe("db/manual/2026-12-crm-levels-edit.sql", () => {
+  it("gives crm.edit to authority levels 2, 3 and 11 and to no other role", () => {
+    const code = readFileSync("db/manual/2026-12-crm-levels-edit.sql", "utf8");
+    expect(code).toMatch(/'crm\.edit'/);
+    expect(code).toMatch(/authority_level IN \(2, 3, 11\)/);
+    expect(code.match(/INSERT INTO/g)).toHaveLength(1);
+    expect(code).toMatch(/ON CONFLICT DO NOTHING/);
   });
 });

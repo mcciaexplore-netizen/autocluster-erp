@@ -49,6 +49,14 @@ describe("ACDRI's 13 authority levels", () => {
     expect(same).toEqual(expect.arrayContaining(["crm.view", "orders.view", "inventory.view", "insights.orders"]));
   });
 
+  it("Quotation (2), ERP / Sales Order (3) and Finance (11) own CRM stages, so they can move enquiries (crm.edit); changing the stages, Settings and the users stay with Admin (issue #24)", () => {
+    const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
+    for (const n of [1, 2, 3, 4, 5, 11]) expect(has(n), `Level ${n}`).toContain("crm.edit");
+    for (const n of [6, 7, 8, 9, 10, 12, 13]) expect(has(n), `Level ${n}`).not.toContain("crm.edit");
+    // No level can change the CRM stages or Settings > CRM (that needs crm.stages and settings.edit, which only Admin has).
+    for (const r of levelRoles) for (const p of ["crm.stages", "crm.import", "settings.edit", "users.manage", "org.setup"] as const) expect(r.permissions, `${r.name}: ${p}`).not.toContain(p);
+  });
+
   it("the work each level does is given where the app can do it today", () => {
     const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
     expect(has(2)).toEqual(expect.arrayContaining(["quotes.edit", "quotes.status", "quotes.rates", "quotes.trf"]));
