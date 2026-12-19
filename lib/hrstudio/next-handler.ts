@@ -165,6 +165,10 @@ function clientAddress(request: Request) {
   return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "127.0.0.1";
 }
 
+/** The internal header that carries the ERP1 organisation profile to the payslip page (set here, never taken from the browser). */
+const PROFILE_HEADER = "x-erp-company-profile";
+const PAYSLIP_PATH = /^\/api\/suite\/payroll\/[^/]+\/payslip\/[^/]+$/;
+
 /** HR Studio's own sign-in, registration, sample-account and password endpoints: sign-in happens in ERP1, so they are not offered. */
 const OWN_SIGN_IN = /^\/api\/auth\/(login|register|demo|password)$/;
 
@@ -222,6 +226,15 @@ export async function runHrStudio(request: Request, expressPath: string, identit
   const headers: Record<string, string> = {};
   request.headers.forEach((value, name) => (headers[name.toLowerCase()] = value));
   if (identity) headers.cookie = cookieHeader;
+  // The organisation profile for a payslip's company block: always dropped from what the browser sent, added here only for a payslip.
+  delete headers[PROFILE_HEADER];
+  if (identity?.companyProfile && request.method === "GET" && PAYSLIP_PATH.test(expressPath)) {
+    try {
+      headers[PROFILE_HEADER] = Buffer.from(JSON.stringify(await identity.companyProfile()), "utf8").toString("base64");
+    } catch {
+      // No profile: the payslip's company fields are simply blank.
+    }
+  }
   // Express reads the host from the header; keep the one the browser sent.
   if (!headers.host) headers.host = url.host;
   // The body parser only reads a body when the request says it has one.

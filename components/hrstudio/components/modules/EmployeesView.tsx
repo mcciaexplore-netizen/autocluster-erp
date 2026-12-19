@@ -161,7 +161,7 @@ export default function EmployeesView({
   const handleOpenEdit = (emp: Employee) => {
     setExtras(emp);
     setName(emp.name);
-    setEmail(emp.email);
+    setEmail(emp.email || "");
     setRole(emp.role);
     setDepartment(emp.department);
     setStatus(emp.status);
@@ -270,7 +270,9 @@ export default function EmployeesView({
                 <div className="flex items-center gap-2 text-xs">
                   <Mail className="w-3.5 h-3.5 text-slate-400" />
                   <span className="text-slate-600 dark:text-slate-300 truncate">
-                    {selectedEmp.email}
+                    {selectedEmp.email || (
+                      <span className="text-slate-400">No email address</span>
+                    )}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -698,16 +700,22 @@ export default function EmployeesView({
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">
-                    Email Address
+                    Email Address (optional)
                   </label>
                   <input
                     type="email"
-                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs rounded-lg p-2.5 text-slate-900 dark:text-white outline-none focus:border-purple-500"
                     placeholder="jdoe@hrstudio.com"
+                    aria-describedby="employee-email-hint"
                   />
+                  <p
+                    id="employee-email-hint"
+                    className="text-[10px] text-slate-400"
+                  >
+                    Needed to link a login or Attendance.
+                  </p>
                 </div>
               </div>
 

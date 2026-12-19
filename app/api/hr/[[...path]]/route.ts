@@ -12,7 +12,7 @@ import { connection, type NextRequest } from "next/server";
 import { can } from "@/lib/auth/can";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { isDemoMode } from "@/lib/auth/demo-mode";
-import { getOrgName } from "@/lib/data";
+import { getOrgName, getOrgProfile } from "@/lib/data";
 import { loadErpDirectory } from "@/lib/hrstudio/erp-directory";
 import { runHrStudio } from "@/lib/hrstudio/next-handler";
 import { moduleOn } from "@/lib/module-switches";
@@ -39,6 +39,10 @@ function identityOf(me: CurrentUser): ErpIdentity {
     demoRole: isDemoMode() ? demoRoleFor(me) : undefined,
     directory: loadErpDirectory,
     companyName: async () => (await getOrgName()).name,
+    companyProfile: async () => {
+      const p = await getOrgProfile();
+      return { address: p.address, phone: p.phone, email: p.email };
+    },
   };
 }
 

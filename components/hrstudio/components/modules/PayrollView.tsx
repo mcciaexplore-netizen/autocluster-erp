@@ -50,6 +50,7 @@ export default function PayrollView({ employees, companyName }: PayrollViewProps
     return { gross, net };
   };
 
+  const slipMetrics = selectedPayslipEmp ? calculateSalaryMetrics(selectedPayslipEmp) : null;
   const payslipRef = useRef<HTMLDivElement>(null);
 
   const handleDownloadPDF = async () => {
@@ -231,19 +232,15 @@ export default function PayrollView({ employees, companyName }: PayrollViewProps
                 
                 <h1 className="text-2xl font-bold mb-2">Payslip</h1>
                 <h2 className="text-xl font-medium mb-1">{companyName}</h2>
-                <p className="text-base text-gray-700">21023 Pearson Point Road</p>
-                <p className="text-base text-gray-700">Gateway Avenue</p>
               </div>
 
               {/* Details Grid */}
               <div className="grid grid-cols-2 gap-x-12 gap-y-3 text-[15px] mb-8">
                 <div className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2">
                   <span className="text-gray-600">Date of Joining</span>
-                  <span className="font-medium">: 2018-06-23</span>
+                  <span className="font-medium">: {selectedPayslipEmp.hireDate}</span>
                   <span className="text-gray-600">Pay Period</span>
                   <span className="font-medium">: {payslipMonth}</span>
-                  <span className="text-gray-600">Worked Days</span>
-                  <span className="font-medium">: 26</span>
                 </div>
                 <div className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2">
                   <span className="text-gray-600">Employee name</span>
@@ -265,59 +262,47 @@ export default function PayrollView({ employees, companyName }: PayrollViewProps
                 </div>
                 
                 <div className="grid grid-cols-[1fr_120px_1fr_120px] divide-x divide-black min-h-[200px]">
-                  {/* Earnings Column */}
+                  {/* Earnings Column: the employee's own salary settings, nothing added */}
                   <div className="p-3 flex flex-col gap-2">
                     <div>Basic</div>
-                    <div>Incentive Pay</div>
                     <div>House Rent Allowance</div>
-                    <div>Meal Allowance</div>
+                    <div>Allowances</div>
                   </div>
                   {/* Earnings Amounts */}
                   <div className="p-3 flex flex-col gap-2 text-right">
                     <div>{selectedPayslipEmp.salary.basic}</div>
-                    <div>{selectedPayslipEmp.salary.allowances > 0 ? selectedPayslipEmp.salary.allowances : 1000}</div>
                     <div>{selectedPayslipEmp.salary.hra}</div>
-                    <div>200</div>
+                    <div>{selectedPayslipEmp.salary.allowances}</div>
                   </div>
                   {/* Deductions Column */}
                   <div className="p-3 flex flex-col gap-2">
-                    <div>Provident Fund</div>
-                    <div>Profesional Tax</div>
-                    <div>Loan</div>
+                    <div>Deductions</div>
                   </div>
                   {/* Deductions Amounts */}
                   <div className="p-3 flex flex-col gap-2 text-right">
-                    <div>{Math.round(selectedPayslipEmp.salary.basic * 0.12)}</div>
                     <div>{selectedPayslipEmp.salary.deductions}</div>
-                    <div>400</div>
                   </div>
                 </div>
 
                 {/* Totals Row */}
                 <div className="grid grid-cols-[1fr_120px_1fr_120px] border-t border-black divide-x divide-black font-medium">
                   <div className="p-3 text-right">Total Earnings</div>
-                  <div className="p-3 text-right">
-                    {(selectedPayslipEmp.salary.basic + selectedPayslipEmp.salary.hra + (selectedPayslipEmp.salary.allowances > 0 ? selectedPayslipEmp.salary.allowances : 1000) + 200)}
-                  </div>
+                  <div className="p-3 text-right">{slipMetrics!.gross}</div>
                   <div className="p-3 text-right flex flex-col font-medium">
                     <span>Total Deductions</span>
                     <span className="mt-1 pb-1">Net Pay</span>
                   </div>
                   <div className="p-3 text-right flex flex-col font-medium">
-                    <span>{(Math.round(selectedPayslipEmp.salary.basic * 0.12) + selectedPayslipEmp.salary.deductions + 400)}</span>
-                    <span className="mt-1 pb-1">{(selectedPayslipEmp.salary.basic + selectedPayslipEmp.salary.hra + (selectedPayslipEmp.salary.allowances > 0 ? selectedPayslipEmp.salary.allowances : 1000) + 200) - (Math.round(selectedPayslipEmp.salary.basic * 0.12) + selectedPayslipEmp.salary.deductions + 400)}</span>
+                    <span>{selectedPayslipEmp.salary.deductions}</span>
+                    <span className="mt-1 pb-1">{slipMetrics!.net}</span>
                   </div>
                 </div>
               </div>
 
               {/* Net Pay Amount in Words */}
               <div className="text-center mb-16">
-                <div className="font-medium text-[15px] mb-1">
-                  {(selectedPayslipEmp.salary.basic + selectedPayslipEmp.salary.hra + (selectedPayslipEmp.salary.allowances > 0 ? selectedPayslipEmp.salary.allowances : 1000) + 200) - (Math.round(selectedPayslipEmp.salary.basic * 0.12) + selectedPayslipEmp.salary.deductions + 400)}
-                </div>
-                <div className="text-[15px] capitalize">
-                  {numberToWords((selectedPayslipEmp.salary.basic + selectedPayslipEmp.salary.hra + (selectedPayslipEmp.salary.allowances > 0 ? selectedPayslipEmp.salary.allowances : 1000) + 200) - (Math.round(selectedPayslipEmp.salary.basic * 0.12) + selectedPayslipEmp.salary.deductions + 400))}
-                </div>
+                <div className="font-medium text-[15px] mb-1">{slipMetrics!.net}</div>
+                <div className="text-[15px] capitalize">{numberToWords(slipMetrics!.net)}</div>
               </div>
 
               {/* Signatures */}
