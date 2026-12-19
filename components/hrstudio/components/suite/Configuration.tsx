@@ -1,5 +1,6 @@
 /* eslint-disable */
 import React, { useState } from "react";
+import { HR_STUDIO_RECRUITMENT_ON } from "../../features";
 import {
   Form,
   Panel,
@@ -38,7 +39,7 @@ export default function Configuration({
     "policies",
     "reports",
     "integrations",
-  ];
+  ].filter((module) => module !== "recruitment" || HR_STUDIO_RECRUITMENT_ON);
   const labels: Row = {
     leaves: "Leave & attendance",
     emailhub: "Email",
