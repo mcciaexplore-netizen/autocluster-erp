@@ -645,6 +645,25 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       expect((await buildTrf(db, trfLead.id, neha, { again: true })).id).toBeTruthy();
     });
 
+    it("moving an enquiry into Contacted builds the form once; moving into it again says nothing and makes no second form; the button still makes it again (issue #23)", async () => {
+      const contacted = await stageByKey("contacted");
+      expect(contacted, "ACDRI's Contacted stage").toBeTruthy();
+      const lead = await createLead(db, { title: "Salt spray test, contacted", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
+      const first = await afterMoveForQuotes(db, lead.id, contacted.id, neha);
+      expect(first).toMatchObject({ trfBuilt: true, quoteStage: false });
+      expect(first.trfMessage).toMatch(/outbox/);
+      expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(1);
+      const again = await afterMoveForQuotes(db, lead.id, contacted.id, neha);
+      expect(again).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
+      expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(1);
+      expect((await buildTrf(db, lead.id, neha, { again: true })).id).toBeTruthy(); // "Make it again"
+      expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(2);
+      // The "Make the form now" button works before any move, once.
+      const other = await createLead(db, { title: "Hardness test, by button", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
+      expect((await buildTrf(db, other.id, neha)).id).toBeTruthy();
+      await expect(buildTrf(db, other.id, neha)).rejects.toThrow(/already made/);
+    });
+
     it("a move to any other step builds nothing; a quoting step is reported so the page can offer 'Create quotation'", async () => {
       const other = await stageByKey("quotation");
       const r = await afterMoveForQuotes(db, trfLead.id, other.id, neha);

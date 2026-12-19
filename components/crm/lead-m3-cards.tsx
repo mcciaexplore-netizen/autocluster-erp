@@ -364,7 +364,7 @@ export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
     >
       {reasonDialog}
       {!form ? (
-        <p className="text-sm text-muted-foreground">No form yet. Make it as a Word file with the button above, while the enquiry is at Contacted.</p>
+        <p className="text-sm text-muted-foreground">No form yet. It is made as a Word file when the enquiry moves to Contacted, or now with the button above.</p>
       ) : (
         <div className="flex flex-col gap-2 text-sm">
           <p>

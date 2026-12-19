@@ -1,6 +1,7 @@
 /**
- * The Test Request Form (TRF), a step inside the Contacted stage (decision 1, 19 Dec 2026): made on request (the button on the enquiry), or by the
- * system when an enquiry reaches a stage keyed "test_request_form" (ACDRI's list no longer has one, but a database that has it still works): it is filled
+ * The Test Request Form (TRF), a step inside the Contacted stage (decision 1, 19 Dec 2026): made by the system when an enquiry is moved into
+ * Contacted (once; 20 Dec 2026), or on request (the "Make the form now" button on the enquiry), or when it reaches a stage keyed
+ * "test_request_form" (ACDRI's list no longer has one, but a database that has it still works): it is filled
  * in from the enquiry, the company and its contact people, kept as a Word file, put in the outbox to go to the customer, and the HOD
  * and Assistant Manager of the enquiry's department are told. Email is not connected yet, so the form waits in the outbox with a
  * preview and a download (lib/quotes/mail.ts). "TRF sent" and "TRF received" dates are recorded on the enquiry, and when the form has
@@ -45,8 +46,10 @@ import {
 } from "./schema";
 
 const AREA = "Quotations";
-/** The CRM stage that builds the form. */
+/** The CRM stage that used to build the form (a database that still has it works as before). */
 export const TRF_STAGE_KEY = "test_request_form";
+/** ACDRI's Contacted stage: moving an enquiry into it builds the form, once. */
+export const CONTACTED_STAGE_KEY = "contacted";
 
 const addr = (c: { addressLine1: string | null; addressLine2: string | null; city: string | null; pincode: string | null }) => [c.addressLine1, c.addressLine2, [c.city, c.pincode].filter(Boolean).join(" ")].filter((x): x is string => !!x && !!x.trim()).join(", ");
 
@@ -152,13 +155,21 @@ export async function buildTrf(db: DB, leadId: string, userId: string | null, op
   });
 }
 
-/** After an enquiry moves: the Test Request Form step builds the form (once), only while Quotations is switched on. Never throws: a move must not be undone by this. */
+/**
+ * After an enquiry moves: moving into Contacted (or the older Test Request Form stage) builds the form, only while Quotations is switched on.
+ * Moving into Contacted again, say after going back, never makes a second form and says nothing (the card has "Make it again"); the older
+ * stage keeps saying that the form already exists. Never throws: a move must not be undone by this.
+ */
 export async function afterMoveForQuotes(db: DB, leadId: string, stageId: string, userId: string | null): Promise<{ quoteStage: boolean; trfBuilt: boolean; trfMessage: string | null }> {
   // Settings > Modules: with Quotations switched off, a move builds no form, sends no notices and offers no quotation.
   if (!(await moduleIsOn(db, "quotations"))) return { quoteStage: false, trfBuilt: false, trfMessage: null };
   const [stage] = await db.select({ key: crmStages.key }).from(crmStages).where(eq(crmStages.id, stageId));
   const quoteStage = !!stage?.key && (QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key);
-  if (stage?.key !== TRF_STAGE_KEY) return { quoteStage, trfBuilt: false, trfMessage: null };
+  if (stage?.key !== TRF_STAGE_KEY && stage?.key !== CONTACTED_STAGE_KEY) return { quoteStage, trfBuilt: false, trfMessage: null };
+  if (stage.key === CONTACTED_STAGE_KEY) {
+    const [made] = await db.select({ id: trfForms.id }).from(trfForms).where(eq(trfForms.leadId, leadId)).limit(1);
+    if (made) return { quoteStage, trfBuilt: false, trfMessage: null };
+  }
   try {
     const r = await buildTrf(db, leadId, userId);
     return { quoteStage, trfBuilt: true, trfMessage: r.toEmail ? `Test Request Form made and put in the outbox for ${r.toEmail}.` : "Test Request Form made. The enquiry has no email address, so it is not in the outbox." };

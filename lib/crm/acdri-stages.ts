@@ -53,7 +53,7 @@ export const ACDRI_CRM_STAGES: AcdriCrmStage[] = [
     probability: 10,
     ownerLevel: 1,
     asks: ["gst", "pending", "nda"],
-    note: "The customer has been contacted. Inside this stage: the NDA (if required), the GST details, what is pending, and the Test Request Form.",
+    note: "The customer has been contacted. Inside this stage: the NDA (if required), the GST details, what is pending, and the Test Request Form (made when the enquiry moves here).",
   },
   { key: "feasibility", no: 4, name: "Feasibility Check", color: "blue", probability: 20, ownerLevel: 4, asks: [] },
   { key: "quotation", no: 5, name: "Quotation", color: "purple", probability: 30, ownerLevel: 2, asks: [] },
