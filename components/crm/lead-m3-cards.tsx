@@ -1,16 +1,17 @@
 "use client";
 
-import { AlertTriangle, Download, FileText, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileText, FolderKanban, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Can } from "@/components/auth/permissions-provider";
+import { Can, useCan } from "@/components/auth/permissions-provider";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction } from "@/lib/actions/crm";
 import { buildTrfAction, markTrfAction } from "@/lib/actions/trf";
+import { openProjectAction } from "@/lib/actions/projects";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { LeadDetail } from "@/lib/crm-data";
@@ -427,6 +428,46 @@ export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+/** Projects (Module 5): once the customer has confirmed, the project opens by itself; this card links to it, or opens it when it could not. */
+export function ProjectCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const can = useCan();
+  if (!m3.confirmation && !m3.projectLink) return null;
+  const link = m3.projectLink;
+  const open = () =>
+    start(async () => {
+      const r = await openProjectAction(leadId);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success(r.data.created ? "The project is open." : "This enquiry already has a project.");
+      router.refresh();
+    });
+  return (
+    <Card title="Project" icon={FolderKanban}>
+      {link ? (
+        <p className="text-sm">
+          {can("projects.view") ? (
+            <Link href={`/projects/${link.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+              Open project {link.ref} on the Project board
+            </Link>
+          ) : (
+            <span>Project {link.ref} is open.</span>
+          )}
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>The customer has confirmed, but no project is open yet.</span>
+          <Can perm="projects.edit">
+            <Button type="button" size="sm" disabled={pending} onClick={open}>
+              Open project
+            </Button>
+          </Can>
+        </div>
+      )}
     </Card>
   );
 }

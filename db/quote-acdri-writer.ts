@@ -22,6 +22,7 @@ import type { DB, Tx } from "./client";
 import { mayAsk, raiseFlow, tellAskers } from "./flow-writer";
 import { syncLeadValueFromQuotation } from "./lead-links";
 import { logLeadEvent, moveLead } from "./lead-writer";
+import { linkAcceptedQuotation } from "./project-writer";
 import { nextQuoteSeq, snapshotOf, UserFacingError } from "./quote-writer";
 import {
   companyIssues,
@@ -744,6 +745,8 @@ export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId
     const verb = to === "SENT" ? "sent to the customer" : to.toLowerCase();
     await reportActivity(tx, { area: AREA, action: "status", summary: note ? withReason(`Quotation ${q.quoteNo} marked ${verb}.`, note) : `Quotation ${q.quoteNo} marked ${verb}.`, entityType: QUOTE_ENTITY, entityId: id });
     if (q.leadId) await logLeadEvent(tx, q.leadId, "QUOTATION", `Quotation ${q.quoteNo} ${verb}${note ? `: ${note}` : ""}`, { quotationId: id });
+    // A project already open for this enquiry takes the accepted quotation's number as its reference (Module 5).
+    if (to === "ACCEPTED" && q.leadId) await linkAcceptedQuotation(tx, q.leadId, id, q.quoteNo, userId);
     return { quoteNo: q.quoteNo, by: await personName(tx, userId) };
   });
 }

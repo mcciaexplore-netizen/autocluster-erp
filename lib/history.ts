@@ -27,6 +27,12 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   // Quotations (Module 4) and the approval flow.
   quotation: { perms: ["quotes.view"], label: "Quotation" },
   flow_request: { perms: ["org.requests"], label: "Approval request" },
+  // Projects (Module 5).
+  project: { perms: ["projects.view"], label: "Project" },
+  project_plan: { perms: ["projects.view"], label: "Plan" },
+  project_challan: { perms: ["projects.view"], label: "Challan" },
+  inward_entry: { perms: ["projects.view"], label: "Inward entry" },
+  project_delivery: { perms: ["projects.view"], label: "Delivery" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

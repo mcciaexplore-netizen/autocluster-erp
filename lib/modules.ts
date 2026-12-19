@@ -7,7 +7,7 @@
 import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
-  | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
+  | "crm" | "customers" | "quotations" | "projects" | "orders" | "planning" | "inventory" | "ratecard"
   | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation";
 
 export interface ModuleInfo {
@@ -22,6 +22,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "crm", label: "CRM", description: "Enquiries (website enquiries included), activities and follow-ups.", permissions: ["crm.", "insights.crm"] },
   { key: "customers", label: "Customers", description: "The customer list.", permissions: ["customers."] },
   { key: "quotations", label: "Quotations", description: "ACDRI's quotation sheet made from an enquiry, revisions, rate cards and discounts, the customer history, and the automatic Test Request Form.", permissions: ["quotes."] },
+  { key: "projects", label: "Projects", description: "The Project board: a confirmed enquiry moves from Material in to Payment, with one timeline per project, the inward register, each department's plan, challans for outsourced jobs, and delivery.", permissions: ["projects."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },

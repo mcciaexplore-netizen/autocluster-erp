@@ -9,6 +9,7 @@ import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadHrDemo } from "./demo-hr";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
+import { loadProjectsDemo } from "./demo-projects";
 import { loadQuotesDemo } from "./demo-quotes";
 
 export async function loadModuleDemos(db: DB, url: string, log: (m: string) => void) {
@@ -22,4 +23,6 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadCrm3Demo(db, log);
   // Quotations (Module 4): facility lists, rate cards, two quotations on ACDRI's sheet, a Test Request Form. After the CRM demo.
   await loadQuotesDemo(db, log);
+  // Projects (Module 5): made-up projects at every column of the Project board, in-house and outsourced. After the Quotations demo.
+  await loadProjectsDemo(db, log);
 }

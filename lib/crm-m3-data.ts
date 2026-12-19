@@ -34,6 +34,7 @@ import {
   services,
   settings,
   trfForms,
+  projects,
   trfOutbox,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
@@ -391,6 +392,8 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
   const [trfRow] = await db.select().from(trfForms).where(eq(trfForms.leadId, leadId)).orderBy(desc(trfForms.createdAt)).limit(1);
   const [outRow] = trfRow ? await db.select().from(trfOutbox).where(eq(trfOutbox.trfId, trfRow.id)).orderBy(desc(trfOutbox.createdAt)).limit(1) : [];
   const projectStage = project.find((p) => p.id === l.projectStageId);
+  // Projects (Module 5): the project of this enquiry, if one has opened.
+  const [projectLink] = await db.select({ id: projects.id, ref: projects.ref, status: projects.status }).from(projects).where(eq(projects.leadId, leadId));
   const c = company[0];
   return {
     enquiryDate: l.enquiryDate,
@@ -408,6 +411,7 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     ndas: ndas.map(({ nda, fileName }) => ({ id: nda.id, kind: nda.kind, status: nda.status, sharedOn: nda.sharedOn, signedOn: nda.signedOn, fileId: docsOk ? nda.fileId : null, fileLocked: !docsOk && !!nda.fileId, fileName: docsOk ? fileName : null, leadId: nda.leadId })),
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
+    projectLink: projectLink ?? null,
     stageAsks: cleanAsks(stageRow[0]?.asks),
     /** MSME / MCCIA certificates this enquiry's customer types depend on that are missing, expired or about to expire. */
     certificateAlerts: certificateChecks(types.map((t) => t.name), certs, todayInIndia(), alertDays).filter((x) => x.state !== "valid"),

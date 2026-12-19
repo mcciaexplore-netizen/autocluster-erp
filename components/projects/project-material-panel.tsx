@@ -1,0 +1,479 @@
+"use client";
+
+import { ArrowDownToLine, ArrowUpFromLine, Info, PackageCheck, Plus, Printer, Trash2, Truck } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { HistoryButton } from "@/components/common/history-button";
+import { useAskReason } from "@/components/common/reason-dialog";
+import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction } from "@/lib/actions/project-material";
+import { challanStatusLabel } from "@/lib/projects/challan";
+import { formatDate } from "@/lib/format";
+import type { ChallanRow, ProjectPage } from "@/lib/projects-data";
+import { FormDialog, Tag, useAct } from "./ui";
+
+export interface ItemDraft {
+  description: string;
+  quantity: string;
+  unit: string;
+  returnable: boolean;
+}
+export const blankItem = (): ItemDraft => ({ description: "", quantity: "", unit: "", returnable: false });
+
+/** Rows of items (what, how many, unit, and whether it comes back). Shared by the inward register and the challan out. */
+export function ItemsEditor({ items, onChange, showReturnable }: { items: ItemDraft[]; onChange: (i: ItemDraft[]) => void; showReturnable?: boolean }) {
+  const set = (i: number, patch: Partial<ItemDraft>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="flex flex-col gap-2">
+      {items.map((it, i) => (
+        <div key={i} className="grid gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_6rem_6rem_auto]">
+          <Input aria-label={`Item ${i + 1}: what it is`} placeholder="What it is" value={it.description} maxLength={300} onChange={(e) => set(i, { description: e.target.value })} className="h-11" />
+          <Input aria-label={`Item ${i + 1}: quantity`} placeholder="Quantity" inputMode="decimal" value={it.quantity} onChange={(e) => set(i, { quantity: e.target.value })} className="h-11" />
+          <Input aria-label={`Item ${i + 1}: unit`} placeholder="Unit (nos, kg)" value={it.unit} maxLength={20} onChange={(e) => set(i, { unit: e.target.value })} className="h-11" />
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={`Remove item ${i + 1}`} disabled={items.length === 1} onClick={() => onChange(items.filter((_, j) => j !== i))}>
+            <Trash2 className="size-4" aria-hidden />
+          </Button>
+          {showReturnable ? (
+            <label className="flex items-center gap-2 text-sm sm:col-span-4">
+              <input type="checkbox" checked={it.returnable} onChange={(e) => set(i, { returnable: e.target.checked })} className="size-4" />
+              Returnable (it goes back to the customer)
+            </label>
+          ) : null}
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onChange([...items, blankItem()])}>
+        <Plus className="size-4" aria-hidden /> Add another item
+      </Button>
+    </div>
+  );
+}
+
+export const toLines = (items: ItemDraft[]) => items.map((i) => ({ description: i.description, quantity: Number(i.quantity.replace(",", ".")), unit: i.unit, returnable: i.returnable }));
+
+const NoticeBox = ({ children }: { children: React.ReactNode }) => (
+  <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+    <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+    <span>{children}</span>
+  </p>
+);
+
+/** Material in (the inward register), challans for an outsourced job, and material out (delivery) of one project. */
+export function ProjectMaterialPanel({ data }: { data: ProjectPage }) {
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <InwardPanel data={data} />
+      <DeliveryPanel data={data} />
+      {data.project.isOutsourced ? (
+        <div className="lg:col-span-2">
+          <ChallanPanel data={data} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function InwardPanel({ data }: { data: ProjectPage }) {
+  const { pending, run } = useAct();
+  const [dialog, askReason] = useAskReason();
+  const [open, setOpen] = useState(false);
+  const [receivedOn, setReceivedOn] = useState(data.today);
+  const [receivedBy, setReceivedBy] = useState("");
+  const [note, setNote] = useState("");
+  const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
+  const p = data.project;
+  const canRecord = data.can.material && p.status !== "CANCELLED";
+  const cancel = async (id: string, number: string) => {
+    const reason = await askReason({ title: `Cancel inward entry ${number}`, description: "The number stays used and is never given again.", confirmLabel: "Cancel entry" });
+    if (reason) run(() => cancelInwardAction(id, reason), "The entry was cancelled.");
+  };
+  return (
+    <Panel
+      title="Material in (inward register)"
+      icon={ArrowDownToLine}
+      action={
+        canRecord ? (
+          <Button type="button" size="sm" onClick={() => setOpen(true)}>
+            <Plus className="size-4" aria-hidden /> Record material in
+          </Button>
+        ) : null
+      }
+    >
+      {dialog}
+      {data.notices.inward ? <NoticeBox>{data.notices.inward}</NoticeBox> : null}
+      {!data.inward.length ? (
+        <p className="mt-2 text-sm text-muted-foreground">No material has been recorded for this project yet.</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-3">
+          {data.inward.map((e) => (
+            <li key={e.id} className="rounded-xl border p-3 text-sm">
+              <p className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-primary">
+                  {e.number} {e.cancelled ? <Tag tone="cancelled">Cancelled</Tag> : null}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatDate(e.receivedOn)} · received by {e.receivedByName}
+                </span>
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {e.items.map((i, k) => (
+                  <li key={k}>
+                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} {i.returnable ? <Tag tone="info">Returnable</Tag> : <span className="text-muted-foreground">(not returned)</span>}
+                  </li>
+                ))}
+              </ul>
+              {e.note ? <p className="mt-1 text-muted-foreground">{e.note}</p> : null}
+              <div className="mt-1 flex gap-1">
+                <HistoryButton kind="inward_entry" id={e.id} name={`Inward ${e.number}`} />
+                {canRecord && !e.cancelled ? (
+                  <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => cancel(e.id, e.number)}>
+                    Cancel entry
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormDialog
+        open={open}
+        onOpenChange={setOpen}
+        wide
+        title="Record material in"
+        description="What the customer sent. The inward number is given when you save."
+        pending={pending}
+        submitLabel={data.notices.inward ? "Not set up yet" : "Save and give an inward number"}
+        onSubmit={() => {
+          if (data.notices.inward) return;
+          run(
+            () => recordInwardAction({ projectId: p.id, receivedOn, receivedBy: receivedBy || null, note, items: toLines(items) }),
+            "Material recorded.",
+            () => {
+              setOpen(false);
+              setItems([blankItem()]);
+              setNote("");
+            },
+          );
+        }}
+      >
+        {data.notices.inward ? <NoticeBox>{data.notices.inward}</NoticeBox> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Labelled label="Date received">
+            <Input type="date" value={receivedOn} max={data.today} onChange={(e) => setReceivedOn(e.target.value)} className="h-11" required />
+          </Labelled>
+          <Labelled label="Received by" hint="Leave as it is if it was you.">
+            <select className={selectCls} value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)}>
+              <option value="">Me</option>
+              {data.people.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+        </div>
+        <ItemsEditor items={items} onChange={setItems} showReturnable />
+        <Labelled label="A note (optional)">
+          <textarea className={textareaCls} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        </Labelled>
+      </FormDialog>
+    </Panel>
+  );
+}
+
+function DeliveryPanel({ data }: { data: ProjectPage }) {
+  const { pending, run } = useAct();
+  const [open, setOpen] = useState(false);
+  const [deliveredOn, setDeliveredOn] = useState(data.today);
+  const [sentBy, setSentBy] = useState("");
+  const [itemsNote, setItemsNote] = useState("");
+  const [note, setNote] = useState("");
+  const p = data.project;
+  const canRecord = data.can.material && p.status !== "CANCELLED";
+  const shown = (v: boolean | null) => (v === null ? "Not a step on this board" : v ? "Shared" : "Not shared yet");
+  return (
+    <Panel
+      title="Material out (delivery)"
+      icon={PackageCheck}
+      action={
+        canRecord ? (
+          <Button type="button" size="sm" onClick={() => setOpen(true)}>
+            <Plus className="size-4" aria-hidden /> Record delivery
+          </Button>
+        ) : null
+      }
+    >
+      {data.notices.delivery ? <NoticeBox>{data.notices.delivery}</NoticeBox> : null}
+      <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-muted-foreground">Test report shared with the customer</dt>
+          <dd className="font-medium">{shown(data.shared.report)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Invoice shared with the customer</dt>
+          <dd className="font-medium">{shown(data.shared.invoice)}</dd>
+        </div>
+        <div className="sm:col-span-2">
+          <dt className="text-muted-foreground">Customer feedback link</dt>
+          <dd className="font-medium">
+            {data.feedbackLink ? (
+              <a href={data.feedbackLink} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-4">
+                {data.feedbackLink}
+              </a>
+            ) : (
+              "Not set yet (Settings > Projects)"
+            )}
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-1 text-xs text-muted-foreground">The test report (Module 6) and the invoice (Module 7) are shared from their own modules later. Until then their steps are marked done on the Steps list.</p>
+      {!data.deliveries.length ? (
+        <p className="mt-3 text-sm text-muted-foreground">Nothing has been delivered yet.</p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2">
+          {data.deliveries.map((d) => (
+            <li key={d.id} className="rounded-xl border p-3 text-sm">
+              <p className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-primary">Delivery challan {d.number}</span>
+                <span className="text-muted-foreground">
+                  {formatDate(d.deliveredOn)} · sent by {d.sentByName}
+                </span>
+              </p>
+              {d.itemsNote ? <p>{d.itemsNote}</p> : null}
+              {d.note ? <p className="text-muted-foreground">{d.note}</p> : null}
+              <HistoryButton kind="project_delivery" id={d.id} name={`Delivery ${d.number}`} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Record delivery"
+        description="The delivery challan number is given when you save."
+        pending={pending}
+        submitLabel={data.notices.delivery ? "Not set up yet" : "Save and give a challan number"}
+        onSubmit={() => {
+          if (data.notices.delivery) return;
+          run(() => recordDeliveryAction({ projectId: p.id, deliveredOn, sentBy: sentBy || null, itemsNote, note }), "Delivery recorded.", () => {
+            setOpen(false);
+            setItemsNote("");
+            setNote("");
+          });
+        }}
+      >
+        {data.notices.delivery ? <NoticeBox>{data.notices.delivery}</NoticeBox> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Labelled label="Delivery date">
+            <Input type="date" value={deliveredOn} max={data.today} onChange={(e) => setDeliveredOn(e.target.value)} className="h-11" required />
+          </Labelled>
+          <Labelled label="Sent by" hint="Leave as it is if it was you.">
+            <select className={selectCls} value={sentBy} onChange={(e) => setSentBy(e.target.value)}>
+              <option value="">Me</option>
+              {data.people.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+        </div>
+        <Labelled label="What was sent">
+          <textarea className={textareaCls} value={itemsNote} maxLength={1000} onChange={(e) => setItemsNote(e.target.value)} required />
+        </Labelled>
+        <Labelled label="A note (optional)">
+          <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className="h-11" />
+        </Labelled>
+      </FormDialog>
+    </Panel>
+  );
+}
+
+function ChallanPanel({ data }: { data: ProjectPage }) {
+  const { pending, run } = useAct();
+  const [dialog, askReason] = useAskReason();
+  const [outOpen, setOutOpen] = useState(false);
+  const [inFor, setInFor] = useState<ChallanRow | null>(null);
+  const [vendorId, setVendorId] = useState("");
+  const [challanDate, setChallanDate] = useState(data.today);
+  const [purpose, setPurpose] = useState("");
+  const [expected, setExpected] = useState("");
+  const [note, setNote] = useState("");
+  const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
+  const [back, setBack] = useState<Record<string, string>>({});
+  const [inDate, setInDate] = useState(data.today);
+  const p = data.project;
+  const canRecord = data.can.material && p.status !== "CANCELLED";
+  const notice = data.notices.challanOut;
+  const inNotice = data.notices.challanIn;
+  const cancel = async (c: ChallanRow) => {
+    const reason = await askReason({ title: `Cancel challan ${c.number}`, description: "The number stays used and is never given again.", confirmLabel: "Cancel challan" });
+    if (reason) run(() => cancelChallanAction(c.id, reason), "The challan was cancelled.");
+  };
+  return (
+    <Panel
+      title="Challans (outsourced job)"
+      icon={Truck}
+      action={
+        canRecord ? (
+          <Button type="button" size="sm" onClick={() => setOutOpen(true)}>
+            <ArrowUpFromLine className="size-4" aria-hidden /> New challan out
+          </Button>
+        ) : null
+      }
+    >
+      {dialog}
+      {notice ? <NoticeBox>{notice}</NoticeBox> : null}
+      {inNotice && inNotice !== notice ? <NoticeBox>{inNotice}</NoticeBox> : null}
+      <p className="mt-2 text-sm text-muted-foreground">
+        Vendor PO, vendor feasibility and GRN belong to Purchase (Module 8). Their steps are marked done on the Steps list by Purchase for now. The vendor list is in Settings &gt; Projects.
+      </p>
+      {!data.challans.length ? (
+        <p className="mt-3 text-sm text-muted-foreground">No challans yet.</p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-3">
+          {data.challans.map((c) => (
+            <li key={c.id} className="rounded-xl border p-3 text-sm">
+              <p className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-primary">
+                  Challan {c.direction === "OUT" ? "out" : "in"} {c.number}{" "}
+                  <Tag tone={c.status === "CANCELLED" ? "cancelled" : c.status === "RETURNED" || c.status === "RECEIVED" ? "ok" : "hold"}>{challanStatusLabel(c.direction, c.status)}</Tag>{" "}
+                  {c.late ? <Tag tone="late">{c.late} {c.late === 1 ? "day" : "days"} late</Tag> : null}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatDate(c.challanDate)} · {c.vendorName}
+                  {c.expectedReturnOn ? ` · back by ${formatDate(c.expectedReturnOn)}` : ""}
+                </span>
+              </p>
+              {c.purpose ? <p>Purpose: {c.purpose}</p> : null}
+              {c.outNumber ? <p className="text-muted-foreground">Against challan out {c.outNumber}</p> : null}
+              <ul className="mt-1 list-disc pl-5">
+                {c.items.map((i) => (
+                  <li key={i.id}>
+                    {i.description} - {Number(i.quantity)} {i.unit ?? ""}
+                    {c.direction === "OUT" ? <span className="text-muted-foreground"> (back: {i.returned})</span> : null}
+                  </li>
+                ))}
+              </ul>
+              {c.cancelReason ? <p className="text-muted-foreground">Cancelled: {c.cancelReason}</p> : null}
+              <div className="mt-1 flex flex-wrap gap-1">
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={`/projects/challans/${c.id}`}>
+                    <Printer className="size-4" aria-hidden /> Print or PDF
+                  </Link>
+                </Button>
+                <HistoryButton kind="project_challan" id={c.id} name={`Challan ${c.number}`} />
+                {canRecord && c.direction === "OUT" && (c.status === "OPEN" || c.status === "PARTLY_RETURNED") ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setBack({});
+                      setInDate(data.today);
+                      setNote("");
+                      setInFor(c);
+                    }}
+                  >
+                    <ArrowDownToLine className="size-4" aria-hidden /> Record challan in
+                  </Button>
+                ) : null}
+                {canRecord && c.status !== "CANCELLED" ? (
+                  <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => cancel(c)}>
+                    Cancel challan
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormDialog
+        open={outOpen}
+        onOpenChange={setOutOpen}
+        wide
+        title="New challan out"
+        description="Items sent to the vendor, and when they should be back. The number is given when you save."
+        pending={pending}
+        submitLabel={notice ? "Not set up yet" : "Save and give a challan number"}
+        onSubmit={() => {
+          if (notice) return;
+          run(
+            () => createChallanOutAction({ projectId: p.id, vendorId, challanDate, purpose, expectedReturnOn: expected || null, note, items: toLines(items).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit })) }),
+            "Challan saved.",
+            () => {
+              setOutOpen(false);
+              setItems([blankItem()]);
+              setPurpose("");
+              setNote("");
+            },
+          );
+        }}
+      >
+        {notice ? <NoticeBox>{notice}</NoticeBox> : null}
+        {!data.vendors.length ? <NoticeBox>There are no vendors yet. An admin adds them in Settings &gt; Projects.</NoticeBox> : null}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Labelled label="Vendor">
+            <select className={selectCls} value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
+              <option value="">Choose the vendor</option>
+              {data.vendors.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <Labelled label="Challan date">
+            <Input type="date" value={challanDate} max={data.today} onChange={(e) => setChallanDate(e.target.value)} className="h-11" required />
+          </Labelled>
+          <Labelled label="Expected back by">
+            <Input type="date" value={expected} min={challanDate} onChange={(e) => setExpected(e.target.value)} className="h-11" />
+          </Labelled>
+        </div>
+        <Labelled label="Purpose (why they are sent)">
+          <Input value={purpose} maxLength={300} onChange={(e) => setPurpose(e.target.value)} className="h-11" required />
+        </Labelled>
+        <ItemsEditor items={items} onChange={setItems} />
+        <Labelled label="A note (optional)">
+          <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className="h-11" />
+        </Labelled>
+      </FormDialog>
+      <FormDialog
+        open={!!inFor}
+        onOpenChange={(o) => !o && setInFor(null)}
+        wide
+        title={`Record challan in (against ${inFor?.number ?? ""})`}
+        description="Enter how much of each item came back. Leave a line empty if nothing came back."
+        pending={pending}
+        submitLabel={inNotice ? "Not set up yet" : "Save and give a challan number"}
+        onSubmit={() => {
+          if (!inFor || inNotice) return;
+          run(
+            () => createChallanInAction({ outChallanId: inFor.id, challanDate: inDate, note, items: inFor.items.map((i) => ({ outItemId: i.id, quantity: Number((back[i.id] ?? "0").replace(",", ".") || 0) })) }),
+            "Challan in saved.",
+            () => setInFor(null),
+          );
+        }}
+      >
+        {inNotice ? <NoticeBox>{inNotice}</NoticeBox> : null}
+        <Labelled label="Date the items came back">
+          <Input type="date" value={inDate} max={data.today} onChange={(e) => setInDate(e.target.value)} className="h-11 sm:w-48" required />
+        </Labelled>
+        <div className="flex flex-col gap-2">
+          {inFor?.items.map((i) => (
+            <div key={i.id} className="grid items-center gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_9rem]">
+              <p className="text-sm">
+                {i.description} - sent {Number(i.quantity)} {i.unit ?? ""}, back so far {i.returned}
+              </p>
+              <Input aria-label={`Quantity back: ${i.description}`} inputMode="decimal" placeholder="Back now" value={back[i.id] ?? ""} onChange={(e) => setBack({ ...back, [i.id]: e.target.value })} className="h-11" />
+            </div>
+          ))}
+        </div>
+        <Labelled label="A note (optional)">
+          <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className="h-11" />
+        </Labelled>
+      </FormDialog>
+    </Panel>
+  );
+}

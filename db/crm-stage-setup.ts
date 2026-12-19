@@ -15,7 +15,7 @@ import { isLevelNo } from "@/lib/org/authority-levels";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, crmStageChanges, crmStages, leads, projectStages, settings } from "./schema";
+import { appUsers, crmStageChanges, crmStages, leads, projectStages, projectSteps, settings, type CrmStage } from "./schema";
 
 
 async function logChange(tx: DB | Tx, action: string, details: Record<string, unknown>) {
@@ -285,6 +285,9 @@ export async function deleteProjectStage(db: DB | Tx, id: string, moveToId?: str
     const s = await projectStage(tx, id);
     const all = await tx.select().from(projectStages).orderBy(asc(projectStages.sortOrder));
     if (all.length <= 1) throw new UserFacingError("There must be at least one project step, so this one can't be deleted.");
+    // A step that is on projects of the Project board (Module 5) is taken off the board instead: choose "No column" in Settings > Projects.
+    const [onBoard] = await tx.select({ n: sql<number>`count(*)::int` }).from(projectSteps).where(eq(projectSteps.stageId, id));
+    if (onBoard?.n) throw new UserFacingError(`“${s.name}” is a step of ${onBoard.n} ${onBoard.n === 1 ? "project" : "projects"} on the Project board, so it can't be deleted. Take it off the board instead: in Settings > Projects choose "No column" for it.`);
     const inStage = await tx.select({ id: leads.id, out: leads.isOutsourced }).from(leads).where(eq(leads.projectStageId, id)).for("update");
     if (inStage.length) {
       if (!moveToId) throw new UserFacingError(`This step has ${inStage.length} ${inStage.length === 1 ? "project" : "projects"}. Please choose where to move ${inStage.length === 1 ? "it" : "them"} first.`);

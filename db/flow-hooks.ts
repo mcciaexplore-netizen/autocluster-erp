@@ -7,11 +7,15 @@
  *   quote_special   a customer's special rate (row 1)
  *   rate_contract   a customer rate contract (row 17)
  *   company_flag    an escalation of a suspicious customer (row 23): approved = the red flag is set
+ *   project_cancel  cancelling a project (row 4): approved = the project is cancelled
+ *   plan_change     a change to a department's plan (rows 6 and 7): approved = the change is made
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { withReason } from "@/lib/reason";
 import { applyRevision } from "./quote-acdri-writer";
+import { applyProjectCancel, cancelRefused } from "./project-writer";
+import { applyApprovedPlanChange, planRequestEnded } from "./project-plan-writer";
 import { registerFlowHook } from "./flow-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
 
@@ -47,4 +51,22 @@ registerFlowHook("company_flag", {
     await tx.update(crmCompanies).set({ redFlag: true, redFlagReason: r.reason, redFlagAt: new Date(), redFlagRequestId: r.id }).where(eq(crmCompanies.id, r.subjectId));
     await reportActivity(tx, { area: "Quotations", action: "red flag", summary: withReason("A red flag was set on this company after the escalation was approved.", r.reason), entityType: "crm_company", entityId: r.subjectId });
   },
+});
+
+registerFlowHook("project_cancel", {
+  onApproved: async (tx, r) => {
+    if (r.subjectId) await applyProjectCancel(tx, r.subjectId, r.reason, r.requestedBy);
+  },
+  onRejected: async (tx, r) => {
+    if (r.subjectId) await cancelRefused(tx, r.subjectId, "rejected");
+  },
+  onCancelled: async (tx, r) => {
+    if (r.subjectId) await cancelRefused(tx, r.subjectId, "withdrawn");
+  },
+});
+
+registerFlowHook("plan_change", {
+  onApproved: async (tx, r) => applyApprovedPlanChange(tx, r),
+  onRejected: async (tx, r) => planRequestEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => planRequestEnded(tx, r, "withdrawn"),
 });

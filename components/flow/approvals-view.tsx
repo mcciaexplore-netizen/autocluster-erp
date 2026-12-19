@@ -15,6 +15,7 @@ import { askApprovalAction, decideApprovalAction, withdrawApprovalAction } from 
 import { askQuotationApprovalAction } from "@/lib/actions/quotes-acdri";
 import { formatDate, money } from "@/lib/format";
 import type { ApprovalCard, MyApprovals } from "@/lib/flow-data";
+import { isSpecialSummary } from "@/lib/projects/plan";
 import type { ToAskItem } from "@/lib/quotes-to-ask";
 import { cn } from "@/lib/utils";
 
@@ -166,7 +167,10 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
                     {c.deptCode ? ` · ${c.deptCode}` : ""}
                   </p>
                 </div>
-                <Chip status={c.status} label={c.status === "WAITING" ? c.stageLabel : undefined} />
+                <div className="flex flex-wrap items-center gap-2">
+                  {isSpecialSummary(c.summary) ? <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-950">Special issue</span> : null}
+                  <Chip status={c.status} label={c.status === "WAITING" ? c.stageLabel : undefined} />
+                </div>
               </div>
               <p className="mt-3 whitespace-pre-line">
                 <span className="text-muted-foreground">Reason: </span>

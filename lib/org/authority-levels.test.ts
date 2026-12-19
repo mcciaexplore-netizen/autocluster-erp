@@ -72,4 +72,17 @@ describe("ACDRI's 13 authority levels", () => {
     expect(has(11)).toEqual(expect.arrayContaining(["orders.billing", "orders.payments", "venues.payments.record", "payadv.finance"]));
     expect(has(11)).not.toContain("venues.bookings.approve");
   });
+
+  it("Projects (Module 5): the head of a department plans, the Execution team runs tests, Material Planning and Store handle material, Management only looks", () => {
+    const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
+    expect(has(4)).toEqual(expect.arrayContaining(["projects.view", "projects.edit", "projects.plan", "projects.run"]));
+    expect(has(5)).toEqual(expect.arrayContaining(["projects.run"]));
+    expect(has(5)).not.toContain("projects.plan"); // only the head of the department edits a plan
+    expect(has(6)).toEqual(expect.arrayContaining(["projects.view", "projects.steps", "projects.run"]));
+    expect(has(6)).not.toContain("projects.plan");
+    for (const n of [7, 8]) expect(has(n), `level ${n}`).toEqual(expect.arrayContaining(["projects.material"]));
+    for (const n of [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13]) expect(has(n), `level ${n}`).not.toContain("projects.material");
+    for (const n of [12, 13]) expect(has(n).filter((p) => p.startsWith("projects.")), `level ${n}`).toEqual(["projects.view"]);
+    expect(has(10).filter((p) => p.startsWith("projects."))).toEqual([]); // Admin (level 10) has no project work in ACDRI's list
+  });
 });

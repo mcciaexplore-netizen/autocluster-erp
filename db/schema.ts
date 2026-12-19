@@ -2318,6 +2318,8 @@ export const projectStages = pgTable(
     path: text("path").notNull().default("ALL"),
     ownerLevel: smallint("owner_level"),
     ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    /** The board column this step sits in (project_columns.key). Null = not chosen yet (the app's default); empty = on purpose no column. */
+    boardColumn: text("board_column"),
     ...timestamps,
   },
   (t) => [index("project_stages_sort_idx").on(t.sortOrder), uniqueIndex("project_stages_key_uq").on(t.key).where(sql`${t.key} is not null`)],
@@ -2400,6 +2402,9 @@ export const quoteFacilities = pgTable(
     ratePerHour: money("rate_per_hour"),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
+    /** Optional machine ID and calibration due date (Settings > Projects); empty until ACDRI gives them. */
+    machineCode: text("machine_code"),
+    calibrationDueOn: date("calibration_due_on"),
   },
   (t) => [index("quote_facilities_dept_idx").on(t.deptCode)],
 );
@@ -2596,3 +2601,277 @@ export type QuoteFacility = typeof quoteFacilities.$inferSelect;
 export type QuoteRevision = typeof quoteRevisions.$inferSelect;
 export type QuoteRate = typeof quoteRates.$inferSelect;
 export type TrfForm = typeof trfForms.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 5: Projects (the Project board, timeline, material in, plans, challans and delivery).
+// ---------------------------------------------------------------------------
+
+/** The columns of the Project board (Settings > Projects). Each project step sits in one of them (project_stages.board_column). */
+export const projectColumns = pgTable("project_columns", {
+  key: text("key").primaryKey(),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** Number patterns and choices (empty until ACDRI chooses) and the customer feedback link. One row. */
+export const projectSettings = pgTable("project_settings", {
+  id: smallint("id").primaryKey().default(1),
+  numberPrefix: text("number_prefix"),
+  inwardPattern: text("inward_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq}"),
+  inwardScope: text("inward_scope"),
+  inwardReset: text("inward_reset"),
+  challanOutPattern: text("challan_out_pattern"),
+  challanInPattern: text("challan_in_pattern"),
+  deliveryPattern: text("delivery_pattern"),
+  challanScope: text("challan_scope"),
+  challanReset: text("challan_reset"),
+  feedbackLink: text("feedback_link"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Running numbers by series: never go backwards, so a number is never used twice. */
+export const projectCounters = pgTable("project_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** The vendor list. Minimal for now (Projects' challans); the Purchase module extends this table. */
+export const vendors = pgTable("vendors", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  address: text("address"),
+  isActive: boolean("is_active").notNull().default(true),
+  ...timestamps,
+});
+
+/** A confirmed enquiry that is now moving along the Project board. Its reference is the accepted quotation's number. */
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references((): AnyPgColumn => leads.id, { onDelete: "restrict" }),
+    quotationId: uuid("quotation_id").references((): AnyPgColumn => quotations.id, { onDelete: "set null" }),
+    companyId: uuid("company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
+    ref: text("ref").notNull(),
+    deptCode: text("dept_code").references(() => departments.code),
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    /** The date promised to the customer. Changing it needs a reason (kept in the timeline). */
+    promiseDate: date("promise_date"),
+    /** ACTIVE, ON_HOLD, CANCELLED or CLOSED. */
+    status: text("status").notNull().default("ACTIVE"),
+    holdReason: text("hold_reason"),
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    confirmedVia: text("confirmed_via"),
+    confirmedNote: text("confirmed_note"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    currentStageId: uuid("current_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
+    openedBy: uuid("opened_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("projects_lead_uq").on(t.leadId),
+    index("projects_status_idx").on(t.status),
+    index("projects_promise_idx").on(t.promiseDate),
+    index("projects_dept_idx").on(t.deptCode),
+    index("projects_stage_idx").on(t.currentStageId),
+  ],
+);
+
+/** One row per project step: pending or done, by whom and when. */
+export const projectSteps = pgTable(
+  "project_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    stageId: uuid("stage_id").notNull().references(() => projectStages.id, { onDelete: "restrict" }),
+    /** PENDING or DONE. */
+    status: text("status").notNull().default("PENDING"),
+    doneBy: uuid("done_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    doneByName: text("done_by_name"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("project_steps_project_stage_uq").on(t.projectId, t.stageId), index("project_steps_stage_idx").on(t.stageId)],
+);
+
+/** The timeline of a project, kept for good (the Activity log is cleaned up after a while; this is not). */
+export const projectEvents = pgTable(
+  "project_events",
+  {
+    id: serial("id").primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    summary: text("summary").notNull(),
+    reason: text("reason"),
+    /** The promise date at the time (so a reschedule shows from which date to which). */
+    promiseDate: date("promise_date"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+  },
+  (t) => [index("project_events_project_idx").on(t.projectId, t.at)],
+);
+
+/** Material received for a project (the inward register): one entry, with a number, holds its items. */
+export const inwardEntries = pgTable(
+  "inward_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    number: text("number").notNull(),
+    receivedOn: date("received_on").notNull(),
+    receivedBy: uuid("received_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    receivedByName: text("received_by_name").notNull(),
+    note: text("note"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("inward_entries_number_uq").on(t.number), index("inward_entries_project_idx").on(t.projectId), index("inward_entries_date_idx").on(t.receivedOn)],
+);
+
+export const inwardItems = pgTable(
+  "inward_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id").notNull().references(() => inwardEntries.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    quantity: qty("quantity").notNull(),
+    unit: text("unit"),
+    returnable: boolean("returnable").notNull().default(false),
+    note: text("note"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("inward_items_entry_idx").on(t.entryId)],
+);
+
+/** The plan of one department for one project. "Start test" stamps started_at and locks it. */
+export const projectPlans = pgTable(
+  "project_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    startedBy: uuid("started_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    startedByName: text("started_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("project_plans_project_dept_uq").on(t.projectId, t.deptCode)],
+);
+
+export const projectPlanEntries = pgTable(
+  "project_plan_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id").notNull().references(() => projectPlans.id, { onDelete: "cascade" }),
+    facilityId: uuid("facility_id").references((): AnyPgColumn => quoteFacilities.id, { onDelete: "set null" }),
+    facilityName: text("facility_name").notNull(),
+    activity: text("activity").notNull(),
+    planDate: date("plan_date").notNull(),
+    startsAt: time("starts_at"),
+    endsAt: time("ends_at"),
+    note: text("note"),
+    /** PLANNED, DONE or REMOVED. */
+    status: text("status").notNull().default("PLANNED"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("project_plan_entries_plan_idx").on(t.planId), index("project_plan_entries_date_idx").on(t.planDate)],
+);
+
+/** Planning negotiation rounds on a project (a date, a note and an attached email), like the quotation negotiation rounds. */
+export const projectPlanNotes = pgTable(
+  "project_plan_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    roundNo: integer("round_no").notNull().default(1),
+    heldOn: date("held_on").notNull(),
+    note: text("note").notNull(),
+    emailId: uuid("email_id").references((): AnyPgColumn => crmLeadEmails.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("project_plan_notes_project_idx").on(t.projectId)],
+);
+
+/** A returnable challan for an outsourced job: OUT (sent to the vendor) or IN (received back, linked to the OUT one). */
+export const projectChallans = pgTable(
+  "project_challans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** OUT or IN. */
+    direction: text("direction").notNull(),
+    number: text("number").notNull(),
+    challanDate: date("challan_date").notNull(),
+    vendorId: uuid("vendor_id").references((): AnyPgColumn => vendors.id, { onDelete: "set null" }),
+    vendorName: text("vendor_name").notNull(),
+    purpose: text("purpose"),
+    expectedReturnOn: date("expected_return_on"),
+    outChallanId: uuid("out_challan_id").references((): AnyPgColumn => projectChallans.id, { onDelete: "set null" }),
+    /** OUT: OPEN, PARTLY_RETURNED, RETURNED or CANCELLED. IN: RECEIVED or CANCELLED. */
+    status: text("status").notNull().default("OPEN"),
+    note: text("note"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("project_challans_number_uq").on(t.number), index("project_challans_project_idx").on(t.projectId), index("project_challans_status_idx").on(t.direction, t.status)],
+);
+
+export const projectChallanItems = pgTable(
+  "project_challan_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    challanId: uuid("challan_id").notNull().references(() => projectChallans.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    quantity: qty("quantity").notNull(),
+    unit: text("unit"),
+    /** On a challan IN: the line of the challan OUT it brings back. */
+    outItemId: uuid("out_item_id").references((): AnyPgColumn => projectChallanItems.id, { onDelete: "set null" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("project_challan_items_challan_idx").on(t.challanId)],
+);
+
+/** Material out / delivery of a project (the delivery challan). */
+export const projectDeliveries = pgTable(
+  "project_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    number: text("number").notNull(),
+    deliveredOn: date("delivered_on").notNull(),
+    sentBy: uuid("sent_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    sentByName: text("sent_by_name").notNull(),
+    itemsNote: text("items_note"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("project_deliveries_number_uq").on(t.number), index("project_deliveries_project_idx").on(t.projectId)],
+);
+
+export type Project = typeof projects.$inferSelect;
+export type ProjectStep = typeof projectSteps.$inferSelect;
+export type ProjectEvent = typeof projectEvents.$inferSelect;
+export type ProjectColumn = typeof projectColumns.$inferSelect;
+export type ProjectSettings = typeof projectSettings.$inferSelect;
+export type Vendor = typeof vendors.$inferSelect;
+export type InwardEntry = typeof inwardEntries.$inferSelect;
+export type ProjectPlan = typeof projectPlans.$inferSelect;
+export type ProjectPlanEntry = typeof projectPlanEntries.$inferSelect;
+export type ProjectChallan = typeof projectChallans.$inferSelect;

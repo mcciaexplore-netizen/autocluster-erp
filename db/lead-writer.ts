@@ -549,6 +549,17 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
     await tx.update(leads).set(patch).where(eq(leads.id, leadId));
     for (const [t, m] of asked) await logLeadEvent(tx, leadId, t, m);
     await logLeadEvent(tx, leadId, type, message, data);
+    // The customer's confirmation was just recorded: the project opens by itself (Module 5). It never stops the move: if it can't open
+    // (no project steps set up yet, say), the "Open project" button on the enquiry does it later.
+    if (patch.confirmedAt) {
+      try {
+        const { openProject } = await import("./project-writer");
+        const { currentActor } = await import("../lib/auth/actor");
+        await openProject(tx, leadId, (await currentActor())?.userId ?? null);
+      } catch {
+        /* the enquiry moved; the project can be opened from its page */
+      }
+    }
     return { ...base, changed: true };
   });
 }
