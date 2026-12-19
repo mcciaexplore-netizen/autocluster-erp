@@ -43,6 +43,13 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "quotes.rates", file: "2026-12-quotations-permissions.sql", levels: [2, 4], statement: /'quotes\.rates' FROM "roles" r WHERE .*authority_level IN \(2, 4\)/ },
     { permission: "quotes.trf", file: "2026-12-quotations-permissions.sql", levels: [1, 2], statement: /'quotes\.trf' FROM "roles" r WHERE .*authority_level IN \(1, 2\)/ },
     { permission: "crm.edit", file: "2026-12-crm-levels-edit.sql", levels: [2, 3, 11], statement: /'crm\.edit' FROM "roles" r WHERE r\.authority_level IN \(2, 3, 11\)/ },
+    // Module 5, Projects
+    { permission: "projects.view", file: "2026-12-projects-permissions.sql", levels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13], statement: /'projects\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13\)/ },
+    { permission: "projects.edit", file: "2026-12-projects-permissions.sql", levels: [1, 2, 4, 5], statement: /'projects\.edit' FROM "roles" r WHERE .*authority_level IN \(1, 2, 4, 5\)/ },
+    { permission: "projects.steps", file: "2026-12-projects-permissions.sql", levels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 11], statement: /'projects\.steps' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(1, 2, 3, 4, 5, 6, 7, 8, 9, 11\)/ },
+    { permission: "projects.plan", file: "2026-12-projects-permissions.sql", levels: [4], statement: /'projects\.plan' FROM "roles" r WHERE .*authority_level = 4/ },
+    { permission: "projects.run", file: "2026-12-projects-permissions.sql", levels: [4, 5, 6], statement: /'projects\.run' FROM "roles" r WHERE .*authority_level IN \(4, 5, 6\)/ },
+    { permission: "projects.material", file: "2026-12-projects-permissions.sql", levels: [7, 8], statement: /'projects\.material' FROM "roles" r WHERE .*authority_level IN \(7, 8\)/ },
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 

@@ -49,7 +49,7 @@ import { testDb } from "./helpers";
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 
-vi.mock("@/db", () => ({ db }));
+vi.mock("@/db", () => ({ get db() { return db; } })); // read when used, not when the first file imports it (some imports reach @/db before this file has made its database)
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
@@ -152,11 +152,11 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
     await giveLevel(finance, 11);
     await giveLevel(support, 1);
     await saveDeptPeople(db, "ENV", { head: hod, assistants: [] });
-    await saveDeptPeople(db, "MEC", { head: otherHod, assistants: [] });
+    await saveDeptPeople(db, "PPF", { head: otherHod, assistants: [] });
     await saveLeaders(db, { AGM: [agm], MD: [md] });
     await inDept(hod, "ENV");
     await inDept(exec, "ENV");
-    await inDept(otherHod, "MEC");
+    await inDept(otherHod, "PPF");
 
     company = await createCompany(db, { name: "Project Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM" });
     const [v] = await db.insert(s.vendors).values({ name: "Demo Plating Works", phone: "9000000003", email: "plating@example.test", address: "Plot 4, Demo Estate" }).returning({ id: s.vendors.id });
@@ -335,7 +335,7 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
     });
 
     it("a pattern that does not show what it counts by is refused when it is saved", async () => {
-      await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{prefix}/{yy}/{seq}", inwardReset: "MONTH" })).rejects.toThrow(/month/i);
+      await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{prefix}/{yy}/{seq}", inwardScope: "INSTITUTE", inwardReset: "MONTH" })).rejects.toThrow(/month/i); // (a department scope would be refused first, for the missing {dept})
       await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{prefix}/{mm}{yy}/{seq}", inwardScope: "DEPARTMENT" })).rejects.toThrow(/\{dept\}/);
       await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{nonsense}/{seq}" })).rejects.toThrow(/not a token/);
       await expect(saveProjectNumbers(db, { ...SET, inwardScope: "SOMETIMES" })).rejects.toThrow(/institute or for each department/);
@@ -355,8 +355,8 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect(c.number).toBe(`TST/ENV/${mm}${yy}/3`);
       // another department counts on its own
       const other = await confirmedProject("Mechanical enquiry");
-      await db.update(s.projects).set({ deptCode: "MEC" }).where(eq(s.projects.id, other.project.id));
-      expect((await mk(other.project.id, today)).number).toBe(`TST/MEC/${mm}${yy}/1`);
+      await db.update(s.projects).set({ deptCode: "PPF" }).where(eq(s.projects.id, other.project.id));
+      expect((await mk(other.project.id, today)).number).toBe(`TST/PPF/${mm}${yy}/1`);
       // a date in the future is refused, and a cancelled entry cannot be cancelled twice
       await expect(mk(main.projectId, tomorrow)).rejects.toThrow(/future/);
       await expect(cancelInward(db, b.id, mat, "Cancelling it again")).rejects.toThrow(/already cancelled/);
@@ -451,7 +451,7 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       const log = (await events(main.projectId)).filter((x) => x.kind === "PLAN");
       expect(log.at(-1)?.reason).toBe("Planning the test");
       // a facility of another department is not accepted
-      const [other] = await db.insert(s.quoteFacilities).values({ deptCode: "MEC", name: "Tensile machine" }).returning({ id: s.quoteFacilities.id });
+      const [other] = await db.insert(s.quoteFacilities).values({ deptCode: "PPF", name: "Tensile machine" }).returning({ id: s.quoteFacilities.id });
       await expect(changePlanDirect(db, target(), { ...add, facilityId: other.id }, hod, "Wrong facility")).rejects.toThrow(/facility of this department/);
     });
 
