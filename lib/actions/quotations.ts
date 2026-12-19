@@ -75,6 +75,13 @@ function check(input: unknown): { ok: true; data: QuotationInput } | { ok: false
 }
 
 /** Marking Accepted or Rejected needs "quotes.status"; other moves (e.g. Sent) are part of editing. */
+/** A quotation on ACDRI's own sheet (Module 4) is changed with its own actions (lib/actions/quotes-acdri.ts), never with these. */
+async function ownSheet(id: string | null): Promise<{ ok: false; message: string } | null> {
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  const [q] = await db.select({ layout: quotations.layout }).from(quotations).where(eq(quotations.id, id));
+  return q?.layout === "ACDRI" ? { ok: false, message: "This quotation is on ACDRI's own sheet. Use the buttons on the quotation page." } : null;
+}
+
 function statusPerm(status: unknown): Permission {
   return status === "ACCEPTED" || status === "REJECTED" ? "quotes.status" : "quotes.edit";
 }
@@ -87,6 +94,8 @@ export async function saveQuotation(
   if (!g.ok) return { ok: false as const, message: g.message };
   const c = check(input);
   if (!c.ok) return c;
+  const own = await ownSheet(id);
+  if (own) return own;
   try {
     // An existing quotation keeps its enquiry link; a new one made from an enquiry gets it here.
     const { leadId, ...data } = c.data;
@@ -107,6 +116,8 @@ export async function previewStatusChange(id: string, status: z.infer<typeof sta
   if (!g.ok) return { ok: false as const, message: g.message };
   const s = statusSchema.safeParse(status);
   if (!s.success) return { ok: false, message: "Unknown status." };
+  const own = await ownSheet(id);
+  if (own) return own;
   return { ok: true, data: await planStatusChange(db, id, s.data) };
 }
 
@@ -118,6 +129,8 @@ export async function setQuotationStatus(
   if (!g.ok) return { ok: false as const, message: g.message };
   const s = statusSchema.safeParse(status);
   if (!s.success) return { ok: false, message: "Unknown status." };
+  const own = await ownSheet(id);
+  if (own) return own;
   try {
     const r = await changeQuotationStatus(db, id, s.data, todayInIndia());
     const [qn] = await db.select({ no: quotations.quoteNo }).from(quotations).where(eq(quotations.id, id));
@@ -145,6 +158,7 @@ export async function duplicateQuotation(id: string): Promise<Result<{ id: strin
   if (!g.ok) return { ok: false as const, message: g.message };
   const [q] = await db.select().from(quotations).where(and(eq(quotations.id, id), isNull(quotations.deletedAt)));
   if (!q) return { ok: false, message: "This quotation could not be found." };
+  if (q.layout === "ACDRI") return { ok: false, message: "To change a quotation on ACDRI's own sheet, use Revise on the quotation page." };
   const items = await db.select().from(quotationItems).where(eq(quotationItems.quotationId, id)).orderBy(quotationItems.sortOrder);
   const [settings] = await db.select().from(settingsTable).where(eq(settingsTable.id, 1));
   const today = todayIso();

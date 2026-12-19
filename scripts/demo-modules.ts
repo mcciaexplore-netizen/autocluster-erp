@@ -9,6 +9,7 @@ import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadHrDemo } from "./demo-hr";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
+import { loadQuotesDemo } from "./demo-quotes";
 
 export async function loadModuleDemos(db: DB, url: string, log: (m: string) => void) {
   // The office departments (Admin, Accounts, HR...) are ACDRI's own list, with the approval table: lib/org/departments.ts.
@@ -19,4 +20,6 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadHrDemo(db, url, log);
   // CRM (Module 3): companies, certificates, NDAs, ACDRI's stages and two running projects. After the demo enquiries exist.
   await loadCrm3Demo(db, log);
+  // Quotations (Module 4): facility lists, rate cards, two quotations on ACDRI's sheet, a Test Request Form. After the CRM demo.
+  await loadQuotesDemo(db, log);
 }

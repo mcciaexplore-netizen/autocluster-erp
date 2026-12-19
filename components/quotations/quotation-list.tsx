@@ -1,10 +1,31 @@
 import Link from "next/link";
 import { StatusChip } from "@/components/common/badges";
+import { Flag } from "lucide-react";
+import { Chip } from "@/components/quotations/ui";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { QuotationListRow } from "@/lib/data";
 import { formatDate, money, todayIso } from "@/lib/format";
 import { QuotationRowActions } from "./row-actions";
+
+/** The extra marks of a quotation on ACDRI's own sheet: version, approval state, cancelled, and the customer's red flag. */
+function Marks({ q }: { q: QuotationListRow }) {
+  if (q.layout !== "ACDRI") return null;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+      {q.revLabel && q.revLabel !== "Original" ? <Chip status="ACTIVE" label={q.revLabel} /> : null}
+      {q.cancelled ? <Chip status="CANCELLED" /> : null}
+      {q.approvalState === "WAITING" ? <Chip status="WAITING" label="Waiting for approval" /> : q.approvalState === "TO_ASK" ? <Chip status="WAITING" label="Approval not asked yet" /> : q.approvalState === "REJECTED" ? <Chip status="REJECTED" label="Approval not given" /> : null}
+      {q.redFlag ? (
+        <span className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-900">
+          <Flag className="size-3" aria-hidden /> Red flag
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+const companyHref = (q: QuotationListRow) => (q.layout === "ACDRI" && q.companyId ? `/crm/companies/${q.companyId}` : `/customers/${q.customerId}`);
 
 export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[]; hideCompany?: boolean }) {
   const today = todayIso();
@@ -31,10 +52,11 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                   <Link href={`/quotations/${q.id}`} className="font-semibold text-primary tabular-nums hover:underline">
                     {q.quoteNo}
                   </Link>
+                  <Marks q={q} />
                 </TableCell>
                 {hideCompany ? null : (
                   <TableCell className="max-w-72 whitespace-normal">
-                    <Link href={`/customers/${q.customerId}`} className="hover:underline">
+                    <Link href={companyHref(q)} className="hover:underline">
                       {q.companyName}
                     </Link>
                   </TableCell>
@@ -49,7 +71,7 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                   <StatusChip status={q.status} />
                 </TableCell>
                 <TableCell className="pr-5">
-                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} />
+                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} />
                 </TableCell>
               </TableRow>
             ))}
@@ -68,6 +90,7 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                   </Link>
                   <StatusChip status={q.status} />
                 </div>
+                <Marks q={q} />
                 {hideCompany ? null : <div className="font-medium">{q.companyName}</div>}
                 <div className="text-sm text-muted-foreground">
                   {formatDate(q.quoteDate)} · valid until {formatDate(q.validUntil)}
@@ -75,7 +98,7 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-xl font-semibold text-primary tabular-nums">{money(q.grandTotal)}</span>
-                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} />
+                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} />
                 </div>
               </div>
             </Card>

@@ -5,6 +5,7 @@
  */
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
+import { sendTrfReminders } from "@/db/trf-writer";
 import { sendWebsiteNudges } from "@/lib/crm/website-notify";
 import { venueEvery15Minutes } from "@/lib/venues/jobs";
 import { moduleOn } from "@/lib/module-switches";
@@ -14,6 +15,8 @@ export async function GET(request: Request) {
   const now = new Date();
   // Settings > Modules: a job of a switched-off module doesn't run.
   const nudges = (await moduleOn("crm")) ? await sendWebsiteNudges(db, now) : { reminded: 0 };
+  // Quotations: the Test Request Form that has not come back after the number of days set in Settings > Quotations.
+  const trf = (await moduleOn("quotations")) ? await sendTrfReminders(db, now) : { reminded: 0 };
   const venues = (await moduleOn("venues")) ? await venueEvery15Minutes(db, now) : "skipped: Venues is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, venues }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, venues }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useCan } from "@/components/auth/permissions-provider";
 import { useConfirm } from "@/components/common/confirm";
 import { moveLeadAction, type StageAnswers } from "@/lib/actions/crm";
 import { LostDialog } from "./lost-dialog";
@@ -19,6 +20,7 @@ type StageLite = { id: string; name: string; type: "OPEN" | "WON" | "LOST"; asks
  */
 export function useLeadMove({ stages, lostReasons, onMoved }: { stages: StageLite[]; lostReasons: { id: string; name: string }[]; onMoved?: () => void }) {
   const router = useRouter();
+  const can = useCan();
   const [pending, start] = useTransition();
   const [dialog, confirm] = useConfirm();
   const [lost, setLost] = useState<{ lead: MovableLead; stageId: string; hooks?: Hooks } | null>(null);
@@ -61,6 +63,10 @@ export function useLeadMove({ stages, lostReasons, onMoved }: { stages: StageLit
       } else if (d.toType === "LOST") toast.success(`“${l.title}” marked as lost`);
       else if (d.fromType !== "OPEN") toast.success(`“${l.title}” reopened in ${d.toName}`);
       else toast.success(`Moved to ${d.toName}`);
+      // Quotations (Module 4): a Test Request Form made by this move, and the offer of a quotation at the quotation steps.
+      if (d.trfBuilt && d.trfMessage) toast.success(d.trfMessage, { action: { label: "Open enquiry", onClick: () => router.push(`/crm/enquiries/${d.leadId}`) }, duration: 10000 });
+      else if (d.trfMessage) toast(d.trfMessage, { duration: 10000 });
+      if (d.quoteStage && can("quotes.edit")) toast("Ready to quote this enquiry?", { action: { label: "Create quotation", onClick: () => router.push(`/quotations/new?lead=${d.leadId}`) }, duration: 10000 });
       // "NDA, if required": offered after the move, never blocking.
       if (d.toType === "OPEN" && stages.find((s) => s.id === stageId)?.asks?.includes("nda"))
         toast("NDA, if required: share ACDRI's NDA or attach the customer's own on the enquiry page.", { action: { label: "Open enquiry", onClick: () => router.push(`/crm/enquiries/${d.leadId}`) }, duration: 10000 });

@@ -48,13 +48,13 @@ const SEE_EVERYTHING: Permission[] = [
 
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(1, "Customer Support", "BDCO", "New enquiries, contacting customers and customer communication.", false,
-    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "ratecard.view"]),
+    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view"]),
   level(2, "Quotation", "BDCO", "Prepares and shares quotations, negotiates them and checks feasibility, in-house or outsourced.", false,
-    ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "ratecard.view", "planning.view"]),
+    ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view"]),
   level(3, "ERP / Sales Order", "BDCO", "Checks the customer's PO against the quotation amount and makes the sales order.", false,
     ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view"]),
   level(4, "HOD", "Own department", "Head of department: feasibility, follows won enquiries, deadlines, purchase and stock requests, planning, machine schedule, utilisation and report approval.", true,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines",
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", "planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines",
       "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory"]),
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning"]),

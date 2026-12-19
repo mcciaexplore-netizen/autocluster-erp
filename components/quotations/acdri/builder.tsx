@@ -1,0 +1,528 @@
+"use client";
+
+import { AlertTriangle, FileText, Flag, Loader2, Plus, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { FileDropzone } from "@/components/common/file-dropzone";
+import { useAskReason } from "@/components/common/reason-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
+import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
+import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
+import { addDaysIso } from "@/lib/format";
+import { formatINR } from "@/lib/pricing";
+import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
+import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
+import { fillTerms, templateFor } from "@/lib/quotes/terms";
+import type { BuilderData } from "@/lib/quotes-data";
+import type { RevisionKind } from "@/db/quote-acdri-writer";
+
+interface FormLine {
+  key: number;
+  testDetails: string;
+  facility: string;
+  rate: string;
+  hours: string;
+}
+
+const RATE_SOURCE_TEXT: Record<Authorised["source"], string> = { SPECIAL: "approved special rate", CARD: "customer rate card", LIST: "facility list" };
+
+/**
+ * ACDRI's quotation form: made from an enquiry (the company, address, GST, contact and reference email are copied in), changed while a
+ * draft, or revised once sent. Rates, discounts and totals are worked out here as you type and again on the server when saved.
+ */
+export function QuotationBuilder({ data }: { data: BuilderData }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [reasonDialog, askReason] = useAskReason();
+  const ex = data.existing?.content ?? null;
+  const lead = data.lead;
+  const mode = data.mode;
+
+  const firstDept = ex?.deptCode ?? (lead && lead.deptCodes.length ? lead.deptCodes[0] : lead?.items[0]?.deptCode ?? "");
+  const [deptCode, setDeptCode] = useState(firstDept && data.departments.some((d) => d.code === firstDept) ? firstDept : "");
+  const [subject, setSubject] = useState(ex?.subject ?? lead?.title ?? "");
+  const [quoteDate, setQuoteDate] = useState(ex?.quoteDate ?? data.today);
+  const [validUntil, setValidUntil] = useState(ex?.validUntil ?? addDaysIso(data.today, data.defaults.validityDays));
+  const [sacCode, setSacCode] = useState(ex?.sacCode ?? data.defaults.sacCode);
+  const [leadTime, setLeadTime] = useState(ex ? String(ex.leadTimeDays ?? "") : String(data.defaults.leadTimeDays ?? ""));
+  const [contactId, setContactId] = useState<string>(ex?.contactId ?? data.contacts[0]?.id ?? "");
+  const startContact = data.contacts.find((c) => c.id === (ex?.contactId ?? data.contacts[0]?.id));
+  const [kindAttention, setKindAttention] = useState(ex?.kindAttention ?? startContact?.name ?? "");
+  const [contactDetails, setContactDetails] = useState(ex?.contactDetails ?? startContact?.phones.join(", ") ?? "");
+  const [contactEmail, setContactEmail] = useState(ex?.contactEmail ?? startContact?.emails[0] ?? "");
+  const [refEmailSubject, setRefEmailSubject] = useState(ex?.refEmailSubject ?? "");
+  const [refEmailDate, setRefEmailDate] = useState(ex?.refEmailDate ?? "");
+  const [ticked, setTicked] = useState<string[]>(ex?.discountKinds ?? []);
+  const [special, setSpecial] = useState(ex?.specialDiscountPct != null ? String(ex.specialDiscountPct) : "");
+  const [paymentTermId, setPaymentTermId] = useState(ex?.paymentTermId ?? "");
+  const [overridden, setOverridden] = useState(ex?.termsOverridden ?? false);
+  const [termsText, setTermsText] = useState(ex?.terms ?? "");
+  const counter = useState({ n: 100 })[0];
+  const blank = (): FormLine => ({ key: counter.n++, testDetails: "", facility: "", rate: "", hours: "" });
+  const [lines, setLines] = useState<FormLine[]>(() => {
+    if (ex) return ex.lines.map((l, i) => ({ key: i, testDetails: l.testDetails, facility: l.facility, rate: paiseToRupees(l.ratePaise), hours: String(l.hours) }));
+    const fromItems = (lead?.items ?? []).map((it, i) => ({ key: i, testDetails: [it.description, it.quantity ? `(${it.quantity})` : ""].filter(Boolean).join(" "), facility: "", rate: "", hours: "" }));
+    return fromItems.length ? fromItems : [{ key: 0, testDetails: "", facility: "", rate: "", hours: "" }];
+  });
+  // Supplementary and revision extras.
+  const [kind, setKind] = useState<RevisionKind>("REVISION");
+  const [emailId, setEmailId] = useState("");
+  const [poFileId, setPoFileId] = useState<string | null>(null);
+
+  const facilities = useMemo(() => data.facilities.filter((f) => f.deptCode === deptCode), [data.facilities, deptCode]);
+  const authFor = (l: FormLine): Authorised | null => {
+    const list = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase())?.ratePaise ?? null;
+    return l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, list) : null;
+  };
+  const parsed = lines.map((l) => ({ ratePaise: rupeesToPaise(l.rate) ?? 0, hours: Number(l.hours) > 0 ? Number(l.hours) : 0 }));
+  const values = Object.fromEntries(data.discountKinds.map((k) => [k.key, k.pct]));
+  const tickedPct = combinedTickedPct(ticked, values, data.maxDiscountPct);
+  const specialPct = Number(special) > 0 ? Number(special) : null;
+  const taxRate = data.defaults.taxRate != null ? Number(data.defaults.taxRate) : null;
+  const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate);
+
+  const paymentName = data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "";
+  const generated = fillTerms(templateFor(data.defaults.deptTerms[deptCode], data.defaults.generalTerms), {
+    leadTimeDays: leadTime ? Number(leadTime) : null,
+    taxRate: data.defaults.taxRate,
+    paymentTerm: paymentName,
+    chequePayee: data.defaults.chequePayee,
+  });
+  const terms = overridden ? termsText : generated;
+
+  const deviations = lines.filter((l, i) => {
+    const a = authFor(l);
+    return a && parsed[i].ratePaise > 0 && isDeviation(parsed[i].ratePaise, a);
+  }).length;
+  // On a revision: below the rate the quotation holds now for that facility (already approved), else below the authorised rate.
+  const below = lines.some((l, i) => {
+    const p = parsed[i].ratePaise;
+    if (!(p > 0)) return false;
+    const live = (ex?.lines ?? []).filter((x) => sameFacility(x.facility, l.facility)).map((x) => x.ratePaise);
+    return live.length ? p < Math.min(...live) : isBelow(p, authFor(l));
+  });
+  const certs = data.company.certificates;
+
+  const setLine = (key: number, patch: Partial<FormLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const pickContact = (id: string) => {
+    setContactId(id);
+    const c = data.contacts.find((x) => x.id === id);
+    if (c) {
+      setKindAttention(c.name);
+      setContactDetails(c.phones.join(", "));
+      setContactEmail(c.emails[0] ?? "");
+    }
+  };
+  const pickEmail = (id: string) => {
+    setEmailId(id);
+  };
+  const pickRefEmail = (id: string) => {
+    const e = lead?.emails.find((x) => x.id === id);
+    if (e) {
+      setRefEmailSubject(e.subject);
+      setRefEmailDate(e.receivedAt ? e.receivedAt.slice(0, 10) : "");
+    }
+  };
+
+  const input = () => ({
+    leadId: lead?.id ?? null,
+    companyId: data.company.id,
+    contactId: contactId || null,
+    deptCode,
+    subject,
+    quoteDate,
+    validUntil,
+    sacCode,
+    leadTimeDays: leadTime ? Number(leadTime) : null,
+    kindAttention,
+    contactDetails,
+    contactEmail,
+    refEmailSubject,
+    refEmailDate: refEmailDate || null,
+    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].hours })),
+    discountKinds: ticked,
+    specialDiscountPct: specialPct,
+    paymentTermId: paymentTermId || null,
+    terms,
+    termsOverridden: overridden,
+  });
+
+  const done = (r: { quoteNo: string; id: string; approvalRequestId?: string | null; applied?: boolean; label?: string; requestId?: string | null; needsAsk?: boolean }, text: string) => {
+    const approval = r.approvalRequestId || r.requestId;
+    toast.success(
+      r.needsAsk
+        ? `${text} A rate or discount needs approval: the head of the department will be asked to request it.`
+        : approval
+          ? `${text} It needs approval first: see My approvals.`
+          : text,
+    );
+    router.push(`/quotations/${r.id}`);
+    router.refresh();
+  };
+
+  const save = () =>
+    start(async () => {
+      if (!deptCode) return void toast.error("Please choose the department.");
+      if (mode === "new") {
+        let reason: string | undefined;
+        if (quoteDate < data.today) {
+          const r = await askReason({ title: "This quotation is dated in the past", description: "Say why it is backdated. It is kept in the history.", confirmLabel: "Save quotation" });
+          if (!r) return;
+          reason = r;
+        }
+        const res = await createQuotationAction(input(), reason);
+        if (!res.ok) return void toast.error(res.message);
+        return done(res.data, `Quotation ${res.data.quoteNo} saved.`);
+      }
+      if (mode === "edit" && data.existing) {
+        const reason = await askReason({ title: `Why are you changing quotation ${data.existing.quoteNo}?`, description: "It has not been sent yet. The reason is kept in the history.", confirmLabel: "Save changes" });
+        if (!reason) return;
+        const res = await updateQuotationAction(data.existing.id, input(), reason);
+        if (!res.ok) return void toast.error(res.message);
+        return done({ ...res.data, id: data.existing.id }, "Changes saved.");
+      }
+      if (mode === "revise" && data.existing) {
+        const what = kind === "SUPPLEMENTARY" ? "supplementary quotation" : kind === "AMENDMENT" ? "amendment" : "revision";
+        const reason = await askReason({ title: `Why this ${what}?`, description: "The earlier version is kept. The reason is kept in the history.", confirmLabel: `Save ${what}` });
+        if (!reason) return;
+        const res = await reviseQuotationAction(data.existing.id, input(), { kind, reason, emailId: emailId || null, poFileId });
+        if (!res.ok) return void toast.error(res.message);
+        return done({ ...res.data, id: data.existing.id }, `${res.data.label} saved.`);
+      }
+    });
+
+  const addLine = () => setLines((ls) => (ls.length >= 100 ? ls : [...ls, blank()]));
+
+  return (
+    <div className="flex flex-col gap-6">
+      {reasonDialog}
+      {lead && !lead.quotable && mode === "new" ? (
+        <div role="alert" className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>
+            This enquiry is at the step “{lead.stageName}”. A quotation is made at the Quotation, Approvals, Quotation to Customer, Negotiation or ERP Quotation step. Move the enquiry there first.
+          </p>
+        </div>
+      ) : null}
+      {mode === "new" && data.numberingProblem ? (
+        <div role="alert" className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>{data.numberingProblem} You can fill in the form, but it cannot be saved until then.</p>
+        </div>
+      ) : null}
+      {data.company.redFlag ? (
+        <div role="alert" className="flex gap-2 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
+          <Flag className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>
+            <strong>Red flag:</strong> {data.company.name} was escalated as a suspicious customer{data.company.redFlagReason ? `: ${data.company.redFlagReason}` : "."} Check the customer history before you go on.
+          </p>
+        </div>
+      ) : null}
+
+      <Panel
+        title="Customer"
+        icon={FileText}
+        action={<CustomerHistoryButton companyId={data.company.id} companyName={data.company.name} />}
+      >
+        <p className="text-sm text-muted-foreground">Copied from the enquiry and the company. A later change to the company does not change a quotation that was already made.</p>
+        <dl className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-[10rem_1fr]">
+          <dt className="text-muted-foreground">Company</dt>
+          <dd className="font-medium">{data.company.name}</dd>
+          <dt className="text-muted-foreground">Address</dt>
+          <dd>{[...data.company.addressLines, [data.company.city, data.company.pincode].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "Not given yet"}</dd>
+          <dt className="text-muted-foreground">GST number</dt>
+          <dd>{data.company.gstin || "Not given yet"}</dd>
+          {lead ? (
+            <>
+              <dt className="text-muted-foreground">Enquiry</dt>
+              <dd>
+                {lead.leadNo} · {lead.title}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Labelled label="Contact person (kind attention)">
+            <select className={selectCls} value={contactId} onChange={(e) => pickContact(e.target.value)} aria-label="Contact person">
+              <option value="">Someone else (type below)</option>
+              {data.contacts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.designation ? `, ${c.designation}` : ""}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <Labelled label="Kind attention">
+            <Input value={kindAttention} onChange={(e) => setKindAttention(e.target.value)} maxLength={200} />
+          </Labelled>
+          <Labelled label="Contact details">
+            <Input value={contactDetails} onChange={(e) => setContactDetails(e.target.value)} maxLength={300} />
+          </Labelled>
+          <Labelled label="Email">
+            <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} maxLength={200} />
+          </Labelled>
+          {lead && lead.emails.length ? (
+            <Labelled label="Reference email (an email on the enquiry)">
+              <select className={selectCls} defaultValue="" onChange={(e) => pickRefEmail(e.target.value)} aria-label="Reference email">
+                <option value="">Choose one, or type below</option>
+                {lead.emails.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.subject}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+          ) : null}
+          <Labelled label="Reference email subject">
+            <Input value={refEmailSubject} onChange={(e) => setRefEmailSubject(e.target.value)} maxLength={300} />
+          </Labelled>
+          <Labelled label="Email dated">
+            <Input type="date" value={refEmailDate} onChange={(e) => setRefEmailDate(e.target.value)} />
+          </Labelled>
+        </div>
+      </Panel>
+
+      <Panel title="Quotation">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Labelled label="Department *" hint="Sets the number, the facility list and the terms.">
+            <select className={selectCls} value={deptCode} onChange={(e) => setDeptCode(e.target.value)} aria-label="Department">
+              <option value="">Choose the department</option>
+              {data.departments.map((d) => (
+                <option key={d.code} value={d.code}>
+                  {d.name} ({d.code})
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <Labelled label="Subject *">
+            <Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={300} />
+          </Labelled>
+          <Labelled label="Date" hint={mode === "new" ? "Today. An earlier date needs a reason." : undefined}>
+            <Input type="date" value={quoteDate} onChange={(e) => setQuoteDate(e.target.value)} />
+          </Labelled>
+          <Labelled label="Valid until">
+            <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+          </Labelled>
+          <Labelled label="SAC code" hint="From Settings > Quotations; change it here for this quotation if needed.">
+            <Input value={sacCode} onChange={(e) => setSacCode(e.target.value)} maxLength={40} />
+          </Labelled>
+          <Labelled label="Lead time (days)" hint="Shown in the terms.">
+            <Input inputMode="numeric" value={leadTime} onChange={(e) => setLeadTime(e.target.value.replace(/\D/g, ""))} maxLength={4} />
+          </Labelled>
+        </div>
+      </Panel>
+
+      <Panel
+        title="Lines"
+        action={
+          <Button type="button" variant="outline" onClick={addLine}>
+            <Plus aria-hidden /> Add a line
+          </Button>
+        }
+      >
+        <datalist id="facility-list">
+          {facilities.map((f) => (
+            <option key={f.name} value={f.name} />
+          ))}
+        </datalist>
+        {!deptCode ? <p className="mb-3 text-sm text-muted-foreground">Choose the department first: its facility list appears when you write the facility.</p> : facilities.length === 0 ? <p className="mb-3 text-sm text-muted-foreground">This department has no facility list yet (Settings &gt; Quotations). Write the facility and the rate by hand.</p> : null}
+        <ol className="flex flex-col gap-4">
+          {lines.map((l, i) => {
+            const a = authFor(l);
+            const rateP = parsed[i].ratePaise;
+            const dev = a && rateP > 0 && isDeviation(rateP, a);
+            return (
+              <li key={l.key} className="rounded-xl border p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-medium">Line {i + 1}</span>
+                  {lines.length > 1 ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={`Remove line ${i + 1}`}>
+                      <Trash2 aria-hidden /> Remove
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[2fr_1.4fr_1fr_0.8fr_1fr]">
+                  <Labelled label="Test details">
+                    <textarea className={textareaCls} rows={2} value={l.testDetails} onChange={(e) => setLine(l.key, { testDetails: e.target.value })} maxLength={600} />
+                  </Labelled>
+                  <Labelled label="Facility used">
+                    <Input
+                      list="facility-list"
+                      value={l.facility}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        const list = facilities.find((f) => f.name.trim().toLowerCase() === v.trim().toLowerCase())?.ratePaise ?? null;
+                        const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, list) : null;
+                        setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
+                      }}
+                      maxLength={200}
+                    />
+                  </Labelled>
+                  <Labelled label="Rate per hour (Rs)">
+                    <Input inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value.replace(/[^0-9.,]/g, "") })} />
+                  </Labelled>
+                  <Labelled label="Hours">
+                    <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
+                  </Labelled>
+                  <div className="flex flex-col gap-1.5 text-base font-medium">
+                    <span>Value (Rs)</span>
+                    <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(lineValuePaise(parsed[i]))}</span>
+                  </div>
+                </div>
+                {a ? (
+                  <p className={`mt-2 text-sm ${dev ? "font-medium text-amber-800" : "text-muted-foreground"}`}>
+                    {dev ? <AlertTriangle className="mr-1 inline size-4" aria-hidden /> : null}
+                    {dev ? `This rate is different from the authorised ${formatINR(a.ratePaise)} (${RATE_SOURCE_TEXT[a.source]}). It will need approval before the quotation is sent.` : `Authorised rate: ${formatINR(a.ratePaise)} per hour (${RATE_SOURCE_TEXT[a.source]}).`}
+                  </p>
+                ) : l.facility.trim() ? (
+                  <p className="mt-2 text-sm text-muted-foreground">No authorised rate is set for this facility yet, so type the rate.</p>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+        {deviations ? (
+          <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            {deviations} line{deviations === 1 ? "" : "s"} differ{deviations === 1 ? "s" : ""} from the authorised rate. When you save, an approval request goes to the approvers in the approval table (row 1) and the quotation cannot be sent until it is approved.
+          </p>
+        ) : null}
+      </Panel>
+
+      <Panel title="Discounts">
+        <p className="mb-3 text-sm text-muted-foreground">Tick the ones that apply. They combine. MCCIA and MSME need a certificate on the company that has not run out.</p>
+        <ul className="flex flex-col gap-2">
+          {data.discountKinds.map((k) => {
+            const def = DISCOUNT_KINDS.find((d) => d.key === k.key)!;
+            const problem = certificateProblem(def, certs, data.today);
+            const warning = certificateWarning(def, certs, data.today, data.alertDays);
+            const on = ticked.includes(k.key);
+            return (
+              <li key={k.key} className="flex flex-col gap-1 rounded-lg border p-3">
+                <label className={`flex items-center gap-3 ${problem && !on ? "opacity-70" : ""}`}>
+                  <Checkbox checked={on} disabled={!!problem && !on} onCheckedChange={(v) => setTicked((t) => (v ? [...new Set([...t, k.key])] : t.filter((x) => x !== k.key)))} aria-label={k.label} />
+                  <span className="font-medium">{k.label}</span>
+                  <span className="text-sm text-muted-foreground">{k.pct != null ? `${k.pct}%` : "percentage not set yet (Settings > Quotations)"}</span>
+                </label>
+                {problem ? <p className="text-sm text-red-700">{problem}</p> : warning ? <p className="text-sm text-amber-800">{warning}</p> : null}
+              </li>
+            );
+          })}
+        </ul>
+        {data.maxDiscountPct != null ? <p className="mt-2 text-sm text-muted-foreground">The ticked discounts together are never more than {data.maxDiscountPct}%.</p> : null}
+        <div className="mt-4 max-w-sm">
+          <Labelled label="Special discount (%)" hint="Not a tick box. It always needs approval: the head of the department asks, then the AGM and the MD answer (My approvals).">
+            <Input inputMode="decimal" value={special} onChange={(e) => setSpecial(e.target.value.replace(/[^0-9.]/g, ""))} />
+          </Labelled>
+        </div>
+      </Panel>
+
+      <Panel title="Payment and terms">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Labelled label="Payment terms *" hint="Choose the one that applies. It is never picked for you.">
+            <select className={selectCls} value={paymentTermId} onChange={(e) => setPaymentTermId(e.target.value)} aria-label="Payment terms">
+              <option value="">Not chosen yet</option>
+              {data.paymentTerms.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <label className="flex items-center gap-3 self-end pb-2">
+            <Checkbox
+              checked={overridden}
+              onCheckedChange={(v) => {
+                if (v) setTermsText(generated);
+                setOverridden(!!v);
+              }}
+              aria-label="Change the terms for this quotation only"
+            />
+            <span>Change the terms for this quotation only</span>
+          </label>
+        </div>
+        <Labelled label="Terms and conditions" className="mt-4" hint={overridden ? "Your own wording for this quotation." : "The department's wording, filled in from the lead time, tax, payment terms and the cheque payee in Settings."}>
+          <textarea className={textareaCls} rows={5} value={terms} readOnly={!overridden} onChange={(e) => setTermsText(e.target.value)} maxLength={6000} aria-label="Terms and conditions" />
+        </Labelled>
+        {overridden ? (
+          <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => setOverridden(false)}>
+            Go back to the standard wording
+          </Button>
+        ) : null}
+      </Panel>
+
+      {mode === "revise" ? (
+        <Panel title="This revision">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Labelled label="What is it?">
+              <select className={selectCls} value={kind} onChange={(e) => setKind(e.target.value as RevisionKind)} aria-label="Kind of revision">
+                <option value="REVISION">Revision (the customer asked for other rates or scope)</option>
+                <option value="AMENDMENT">Amendment (a correction)</option>
+                <option value="SUPPLEMENTARY">Supplementary quotation (more work after the first one)</option>
+              </select>
+            </Labelled>
+            {lead && lead.emails.length ? (
+              <Labelled label="Customer's email about it (optional)">
+                <select className={selectCls} value={emailId} onChange={(e) => pickEmail(e.target.value)} aria-label="Customer email">
+                  <option value="">None</option>
+                  {lead.emails.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.subject}
+                    </option>
+                  ))}
+                </select>
+              </Labelled>
+            ) : null}
+          </div>
+          {kind === "SUPPLEMENTARY" ? (
+            <div className="mt-4">
+              <p className="mb-1 font-medium">Revised PO from the customer (optional)</p>
+              {poFileId ? <p className="text-sm text-emerald-700">PO attached.</p> : <FileDropzone env={data.uploadEnv} multiple={false} onUploaded={(f) => setPoFileId(f[0]?.id ?? null)} id="revised-po" />}
+            </div>
+          ) : null}
+          <p className="mt-3 text-sm text-muted-foreground">
+            Each one keeps its own number (R1, R2 ... or S1 ...) and the earlier version stays in the history. It needs approval only if a rate goes below the approved rate or the payment terms change.
+            {below ? " A rate on this form is below the approved rate." : ""}
+          </p>
+        </Panel>
+      ) : null}
+
+      <Panel title="Total">
+        <dl className="ml-auto grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums">
+          <dt>Sub total</dt>
+          <dd className="text-right">{formatINR(totals.subtotalPaise)}</dd>
+          {totals.discountPaise > 0 ? (
+            <>
+              <dt>Discount ({tickedPct + (specialPct ?? 0)}%)</dt>
+              <dd className="text-right">- {formatINR(totals.discountPaise)}</dd>
+            </>
+          ) : null}
+          {taxRate ? (
+            <>
+              <dt>Tax at {taxRate}%</dt>
+              <dd className="text-right">{formatINR(totals.taxPaise)}</dd>
+            </>
+          ) : null}
+          <dt className="font-semibold">Total amount in Rs</dt>
+          <dd className="text-right text-lg font-semibold">{formatINR(totals.totalPaise)}</dd>
+        </dl>
+        {!taxRate ? <p className="mt-1 text-right text-sm text-muted-foreground">Tax as applicable (no tax rate set in Settings).</p> : null}
+        {specialPct != null ? <p className="mt-1 text-right text-sm text-amber-800">A special discount needs approval before the quotation is sent: the head of the department asks for it, then the AGM and the MD answer.</p> : null}
+      </Panel>
+
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button type="button" variant="outline" size="lg" onClick={() => router.back()} disabled={pending}>
+          Cancel
+        </Button>
+        <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && ((!!lead && !lead.quotable) || !!data.numberingProblem))}>
+          {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+          {mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : "Save revision"}
+        </Button>
+      </div>
+    </div>
+  );
+}

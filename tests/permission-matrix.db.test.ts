@@ -45,15 +45,16 @@ const PAYDESK: Permission[] = ["payadv.access"];
 const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
 // Every role may see the events (Admin and Manager also register them). Attendance: every default role uses it (HR and Admin also run it).
-const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use"];
+// org.requests: raising and deciding approval requests (My approvals); what a person may ask for or approve comes from the approval table.
+const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use", "org.requests"];
 // What all 13 authority levels have on top of their own work: the doors, the Payment Desk door, Audio Translation, and seeing prices and costs.
 const EVERY_LEVEL: Permission[] = ["money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS];
 const LEVEL_SEES_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
+  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
   Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
   Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
   Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...PAYDESK, AUDIO, ...DOORS],
@@ -68,10 +69,10 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
   // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
-  "Level 1: Customer Support": ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "ratecard.view", ...EVERY_LEVEL],
-  "Level 2: Quotation": ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "ratecard.view", "planning.view", ...EVERY_LEVEL],
+  "Level 1: Customer Support": ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
+  "Level 2: Quotation": ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", ...EVERY_LEVEL],
   "Level 3: ERP / Sales Order": ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
-  "Level 4: HOD": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
+  "Level 4: HOD": ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
   "Level 5: Assistant Manager": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
   "Level 6: Execution Team": ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
   "Level 7: Material Planning": ["orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL],
@@ -124,6 +125,7 @@ const NEEDS: Record<string, Need[]> = {
   historyAction: [
     { any: ["org.setup"], args: ["approval_rule", "quote_special_rate"] }, { any: ["org.setup"], args: ["department", "RPT"] },
     { any: ["org.setup"], args: ["org_leaders", "AGM+MD"] }, { any: ["org.setup"], args: ["org_setting", "emergency_receipt_limit"] },
+    { any: ["quotes.view"], args: ["quotation", "00000000-0000-4000-8000-000000000000"] }, { any: ["org.requests"], args: ["flow_request", "00000000-0000-4000-8000-000000000000"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
@@ -139,6 +141,15 @@ const NEEDS: Record<string, Need[]> = {
   saveQuotation: p("quotes.edit"), duplicateQuotation: p("quotes.edit"),
   previewStatusChange: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "ACCEPTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   setQuotationStatus: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
+  // Quotations (Module 4): the ACDRI quotation sheet, rates, the Test Request Form, Settings > Quotations, the customer history, and the approval flow
+  createQuotationAction: p("quotes.edit"), updateQuotationAction: p("quotes.edit"), reviseQuotationAction: p("quotes.edit"), cancelQuotationAction: p("quotes.edit"),
+  addNegotiationAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
+  setQuotationStatusAction: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
+  escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
+  addCardRateAction: p("quotes.rates"), updateCardRateAction: p("quotes.rates"), endRateAction: p("quotes.rates"), addSpecialRateAction: p("quotes.rates"), addContractAction: p("quotes.rates"), endContractAction: p("quotes.rates"),
+  buildTrfAction: p("quotes.trf"), markTrfAction: p("quotes.trf"), sendOutboxAction: p("quotes.trf"),
+  saveQuoteSettingsAction: p("settings.edit"), saveDeptQuoteSettingsAction: p("settings.edit"), saveFacilityAction: p("settings.edit"), saveSignoffAction: p("settings.edit"),
+  askApprovalAction: p("org.requests"), decideApprovalAction: p("org.requests"), withdrawApprovalAction: p("org.requests"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),
@@ -190,6 +201,8 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "settings/onboarding-import:POST": p("users.manage"),
   "crm/import-template:GET": p("crm.import"),
   "crm/export:GET": p("crm.view"),
+  // The Test Request Form as a Word file (Module 4): the people who work on forms, and only for enquiries in their own departments.
+  "trf/[id]/docx:GET": p("quotes.trf"),
   "planning/insights:GET": p("insights.planning"),
   "planning/holidays-template:GET": p("planning.machines"),
   "planning/jobs/export:GET": p("planning.view"),

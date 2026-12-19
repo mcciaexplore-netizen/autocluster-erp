@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle, FileText, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileText, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -9,6 +10,9 @@ import { FileDropzone } from "@/components/common/file-dropzone";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction } from "@/lib/actions/crm";
+import { buildTrfAction, markTrfAction } from "@/lib/actions/trf";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import type { LeadDetail } from "@/lib/crm-data";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { NDA_KINDS, NDA_STATUSES } from "@/lib/crm/companies";
@@ -294,14 +298,132 @@ export function NdaCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
   );
 }
 
-/** Where the Test Request Form will come from (Quotations, the next module). */
-export function TestRequestHook() {
+/**
+ * The Test Request Form of this enquiry (Quotations, Module 4): made on its own when the enquiry moves to the "Test Request Form" step,
+ * sent by email once email is connected (until then it waits in the outbox), and the dates it went out and came back.
+ */
+export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onChanged: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [reasonDialog, askReason] = useAskReason();
+  const [dlg, setDlg] = useState<"SENT" | "RECEIVED" | null>(null);
+  const [on, setOn] = useState("");
+  const t = m3.trf;
+  const form = t.form;
+  const refresh = () => {
+    onChanged();
+    router.refresh();
+  };
+  const make = (again: boolean) =>
+    start(async () => {
+      const r = await buildTrfAction(leadId, again);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success(r.data.toEmail ? `Test Request Form made and put in the outbox for ${r.data.toEmail}.` : "Test Request Form made. The enquiry has no email address yet, so it is not in the outbox.");
+      refresh();
+    });
+  const openDate = (what: "SENT" | "RECEIVED") => {
+    setOn(new Date().toISOString().slice(0, 10));
+    setDlg(what);
+  };
+  const saveDate = () =>
+    start(async () => {
+      const what = dlg;
+      if (!what) return;
+      const existing = what === "SENT" ? t.sentOn : t.receivedOn;
+      let reason: string | undefined;
+      if (existing) {
+        const r = await askReason({ title: "Change the date?", description: `It was recorded as ${formatDate(existing)}. Say why it is changed.`, confirmLabel: "Change the date" });
+        if (!r) return;
+        reason = r;
+      }
+      const res = await markTrfAction(leadId, what, on, reason);
+      if (!res.ok) return void toast.error(res.message);
+      toast.success(what === "SENT" ? "Noted as sent." : "Noted as received.");
+      setDlg(null);
+      refresh();
+    });
   return (
-    <section className="rounded-xl border border-dashed p-4 text-sm">
-      <h3 className="mb-1 flex items-center gap-2 font-semibold text-primary">
-        <FileText className="size-4" aria-hidden /> Test Request Form
-      </h3>
-      <p className="text-muted-foreground">The Test Request Form (as a Word file), rate cards and discounts come with Quotations.</p>
-    </section>
+    <Card
+      title="Test Request Form"
+      icon={FileText}
+      action={
+        <Can perm="quotes.trf">
+          {form ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => make(true)} disabled={pending}>
+              Make it again
+            </Button>
+          ) : (
+            <Button type="button" size="sm" variant="outline" onClick={() => make(false)} disabled={pending}>
+              <Plus aria-hidden /> Make the form now
+            </Button>
+          )}
+        </Can>
+      }
+    >
+      {reasonDialog}
+      {!form ? (
+        <p className="text-sm text-muted-foreground">No form yet. It is made on its own, as a Word file, when this enquiry moves to the “Test Request Form” step.</p>
+      ) : (
+        <div className="flex flex-col gap-2 text-sm">
+          <p>
+            Made {stamp(form.madeAt)}
+            {form.deptCode ? ` for ${form.deptCode}` : ""} · {form.items} {form.items === 1 ? "item" : "items"} · <span className="font-medium">{form.status === "RECEIVED" ? "Received back" : form.status === "SENT" ? "Sent" : "Not sent yet"}</span>
+          </p>
+          <p>
+            <Can perm="quotes.trf">
+              <a className="inline-flex items-center gap-1 text-primary underline" href={`/api/trf/${form.id}/docx`} download>
+                <Download className="size-4" aria-hidden /> Download the Word file
+              </a>
+            </Can>
+          </p>
+          <p className="text-muted-foreground">
+            {t.email
+              ? t.email.status === "SENT"
+                ? `Email sent to ${t.email.toEmail}.`
+                : t.email.status === "FAILED"
+                  ? `The email could not be sent: ${t.email.error ?? "unknown problem"}.`
+                  : `Email to ${t.email.toEmail || "the customer"} is waiting in the outbox (email is not connected yet).`
+              : "No email has been made."}
+          </p>
+          <div className="grid gap-1 sm:grid-cols-2">
+            <p>
+              <span className="text-muted-foreground">Sent to the customer: </span>
+              {t.sentOn ? formatDate(t.sentOn) : "not recorded"}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Received back: </span>
+              {t.receivedOn ? formatDate(t.receivedOn) : "not recorded"}
+            </p>
+          </div>
+          <Can perm="quotes.trf">
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => openDate("SENT")} disabled={pending}>
+                {t.sentOn ? "Change the sent date" : "Record: sent"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => openDate("RECEIVED")} disabled={pending}>
+                {t.receivedOn ? "Change the received date" : "Record: received back"}
+              </Button>
+            </div>
+          </Can>
+        </div>
+      )}
+      <Dialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{dlg === "SENT" ? "When was the form sent?" : "When did the form come back?"}</DialogTitle>
+            <DialogDescription>This is kept on the enquiry and in its history.</DialogDescription>
+          </DialogHeader>
+          <Input type="date" value={on} onChange={(e) => setOn(e.target.value)} aria-label="Date" />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDlg(null)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={saveDate} disabled={pending || !on}>
+              Save the date
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
   );
 }

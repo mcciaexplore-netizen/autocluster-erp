@@ -24,6 +24,9 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   // CRM (Module 3). An enquiry's history is also limited to the departments the person works in: see lib/actions/history.ts.
   crm_company: { perms: ["crm.view"], label: "Company" },
   lead: { perms: ["crm.view"], label: "Enquiry" },
+  // Quotations (Module 4) and the approval flow.
+  quotation: { perms: ["quotes.view"], label: "Quotation" },
+  flow_request: { perms: ["org.requests"], label: "Approval request" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

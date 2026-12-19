@@ -393,6 +393,10 @@ export interface MoveResult {
   toType: CrmStage["type"];
   toName: string;
   changed: boolean;
+  /** Module 4: the enquiry is now at a step it can be quoted from, and a Test Request Form was made by this move. */
+  quoteStage?: boolean;
+  trfBuilt?: boolean;
+  trfMessage?: string | null;
 }
 
 async function lockLead(tx: Tx, leadId: string) {
