@@ -96,7 +96,7 @@ export function AcdriActions({
           </Button>
         ) : null}
         {live && status !== "DRAFT" && can("quotes.edit") ? (
-          <Button asChild variant="outline" size="lg">
+          <Button asChild variant="outline" size="lg" className="h-auto min-h-10 max-w-full py-2 whitespace-normal">
             <Link href={`/quotations/${id}/revise`}>
               <FilePlus2 aria-hidden /> Revise or add a supplementary
             </Link>

@@ -7,15 +7,16 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
   const { org, totals } = sheet;
   const rupees = (p: number | null) => (p == null ? "" : formatINR(p));
   return (
-    <article className="mx-auto w-full max-w-[210mm] rounded-xl border bg-white p-8 text-[13px] leading-snug text-neutral-900 shadow-sm print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none" aria-label="Quotation">
-      <header className="mb-4 border-b-2 border-neutral-800 pb-3 text-center">
+    <article className="mx-auto w-full max-w-[210mm] rounded-xl border bg-white p-4 text-[13px] sm:p-8 leading-snug text-neutral-900 shadow-sm print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none" aria-label="Quotation">
+      <header className="mb-4 border-b-2 border-neutral-800 pb-3 text-center wrap-anywhere">
         {org.isoLine ? <p className="text-xs text-neutral-600">{org.isoLine}</p> : null}
         {org.orgName ? <h2 className="text-xl font-semibold">{org.orgName}</h2> : null}
         {org.letterhead ? <p className="whitespace-pre-line text-xs text-neutral-600">{org.letterhead}</p> : null}
         {org.website ? <p className="text-xs text-neutral-600">{org.website}</p> : null}
       </header>
       <h3 className="mb-3 text-center text-lg font-semibold tracking-wide">Quotation</h3>
-      <dl className="mb-4 grid grid-cols-[11rem_1fr] gap-x-3 gap-y-1">
+      {/* On a phone the labels take less room and a long address, email or GST number wraps instead of pushing the page wider (issue #41). */}
+      <dl className="mb-4 grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-[11rem_minmax(0,1fr)] print:grid-cols-[11rem_minmax(0,1fr)]">
         <Row label="Quotation reference no" value={sheet.refNo} strong />
         <Row label="Date" value={formatDate(sheet.date)} />
         <Row label="SAC code" value={sheet.sacCode} />
@@ -28,7 +29,9 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
         <Row label="Email" value={sheet.contactEmail} />
         {sheet.subject ? <Row label="Subject" value={sheet.subject} /> : null}
       </dl>
-      <table className="mb-3 w-full border-collapse text-xs">
+      {/* The table keeps its shape and scrolls sideways inside its own box on a phone; the page itself stays put. On paper it is not clipped. */}
+      <div className="mb-3 overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Quotation lines (scroll sideways on a phone)">
+      <table className="w-full min-w-[34rem] border-collapse text-xs print:min-w-0">
         <thead>
           <tr className="bg-neutral-100">
             {["Sr no", "Test details", "Facility used", "Rate per hour", "Number of hours", "Value in Rs"].map((h, i) => (
@@ -75,18 +78,19 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
           </tr>
         </tbody>
       </table>
+      </div>
       <section className="mb-5">
         <h4 className="mb-1 text-xs font-semibold">Terms and conditions</h4>
         <ol className="list-none space-y-0.5 text-xs">
           {sheet.terms.map((t, i) => (
-            <li key={i}>{t}</li>
+            <li key={i} className="wrap-anywhere">{t}</li>
           ))}
         </ol>
         <p className="mt-1 text-xs text-neutral-600">Valid until {formatDate(sheet.validUntil)}.</p>
       </section>
-      <div className="mb-4 grid grid-cols-3 gap-4 pt-6 text-center text-xs">
+      <div className="mb-4 grid grid-cols-3 gap-2 pt-6 text-center text-xs sm:gap-4">
         {sheet.signs.map((s) => (
-          <div key={s.label}>
+          <div key={s.label} className="min-w-0 wrap-anywhere">
             <div className="flex h-12 items-end justify-center">{s.signature ? <img src={s.signature} alt={`Signature: ${s.name || s.label}`} className="max-h-12 max-w-full" /> : null}</div>
             <div className="border-t border-neutral-700 pt-1 font-medium">{s.name || "\u00a0"}</div>
             <div className="text-neutral-600">{s.label}</div>
@@ -94,7 +98,7 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
         ))}
       </div>
       {org.cin || org.registeredOffice ? (
-        <footer className="border-t pt-2 text-center text-[11px] text-neutral-600">
+        <footer className="border-t pt-2 text-center text-[11px] text-neutral-600 wrap-anywhere">
           {org.cin ? <p>CIN: {org.cin}</p> : null}
           {org.registeredOffice ? <p>Registered office: {org.registeredOffice}</p> : null}
         </footer>
@@ -106,8 +110,8 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <>
-      <dt className="text-neutral-600">{label}</dt>
-      <dd className={strong ? "font-semibold" : ""}>{value || "\u00a0"}</dd>
+      <dt className="min-w-0 wrap-anywhere text-neutral-600">{label}</dt>
+      <dd className={`min-w-0 wrap-anywhere${strong ? " font-semibold" : ""}`}>{value || "\u00a0"}</dd>
     </>
   );
 }
