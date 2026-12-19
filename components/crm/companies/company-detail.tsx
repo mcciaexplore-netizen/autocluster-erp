@@ -262,6 +262,8 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
                 <a href={`/api/files/${x.fileId}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline">
                   <FileText className="size-4" aria-hidden /> {x.fileName ?? "View"}
                 </a>
+              ) : x.fileLocked ? (
+                <span className="text-sm text-muted-foreground">A copy is kept. Only some people can open it.</span>
               ) : (
                 <span className="text-sm text-muted-foreground">No copy uploaded</span>
               )}
@@ -326,6 +328,8 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
                 <a href={`/api/files/${n.fileId}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline">
                   <FileText className="size-4" aria-hidden /> {n.fileName ?? "View"}
                 </a>
+              ) : n.fileLocked ? (
+                <span className="text-sm text-muted-foreground">A copy is kept. Only some people can open it.</span>
               ) : null}
               <Can perm="crm.edit">
                 <div className="flex gap-1">

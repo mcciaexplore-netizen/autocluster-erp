@@ -282,6 +282,8 @@ export function NdaCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
               <a href={`/api/files/${n.fileId}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline">
                 <FileText className="size-4" aria-hidden /> {n.fileName ?? "View"}
               </a>
+            ) : n.fileLocked ? (
+              <span className="text-muted-foreground">A copy is kept. Only some people can open it.</span>
             ) : null}
             {n.kind === "ACDRI" && n.status === "SHARED" ? (
               <Can perm="crm.edit">

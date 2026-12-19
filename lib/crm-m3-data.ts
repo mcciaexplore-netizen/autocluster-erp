@@ -41,6 +41,7 @@ import { blobEnv } from "@/lib/blob";
 import { need } from "@/lib/auth/guard";
 import { certificateChecks, certificateStatus, neededCertificates, type CertificateCheck } from "@/lib/crm/companies";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
+import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
@@ -144,6 +145,8 @@ export async function getCompanyDetail(id: string) {
   const [c] = await db.select().from(crmCompanies).where(and(eq(crmCompanies.id, id), isNull(crmCompanies.deletedAt)));
   if (!c) return null;
   const lists = await companyLists();
+  // A company's NDA and certificate files are for a few people only (lib/file-access.ts): the others see that a copy exists, not a link.
+  const docsOk = await mayOpenCompanyDocuments(db, me, [id]);
   const [typeRows, tagRows, contacts, certs, ndas, enquiries, set] = await Promise.all([
     db.select({ typeId: crmCompanyTypes.typeId }).from(crmCompanyTypes).where(eq(crmCompanyTypes.companyId, id)),
     db.select({ tagId: crmCompanyTags.tagId }).from(crmCompanyTags).where(eq(crmCompanyTags.companyId, id)),
@@ -207,13 +210,14 @@ export async function getCompanyDetail(id: string) {
       issuedOn: cert.issuedOn,
       expiresOn: cert.expiresOn,
       note: cert.note,
-      fileId: cert.fileId,
-      fileName,
+      fileId: docsOk ? cert.fileId : null,
+      fileLocked: !docsOk && !!cert.fileId,
+      fileName: docsOk ? fileName : null,
       status: certificateStatus(cert, today, alertDays),
     })),
     certificateChecks: certificateChecks(typeNames, certs.map((x) => x.cert), today, alertDays),
     neededCertificates: neededCertificates(typeNames),
-    ndas: ndas.map(({ nda, fileName, leadNo }) => ({ id: nda.id, kind: nda.kind, status: nda.status, sharedOn: nda.sharedOn, signedOn: nda.signedOn, fileId: nda.fileId, fileName, note: nda.note, leadId: nda.leadId, leadNo, createdBy: nda.createdBy })),
+    ndas: ndas.map(({ nda, fileName, leadNo }) => ({ id: nda.id, kind: nda.kind, status: nda.status, sharedOn: nda.sharedOn, signedOn: nda.signedOn, fileId: docsOk ? nda.fileId : null, fileLocked: !docsOk && !!nda.fileId, fileName: docsOk ? fileName : null, note: nda.note, leadId: nda.leadId, leadNo, createdBy: nda.createdBy })),
     enquiries,
     lists,
     alertDays,
@@ -362,7 +366,8 @@ export type CompanyMatch = Awaited<ReturnType<typeof searchCompanies>>[number];
 // ---- Extra facts about an enquiry (Module 3) -----------------------------------------------------------------------------------
 
 /** What Module 3 adds to an enquiry's page: items, types, files, emails, NDAs, GST, confirmation and project. Internal. */
-export async function leadExtras(leadId: string, l: typeof leads.$inferSelect) {
+export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, me: Parameters<typeof mayOpenCompanyDocuments>[1]) {
+  const docsOk = l.companyId ? await mayOpenCompanyDocuments(db, me, [l.companyId]) : false;
   const [items, types, attached, emails, project, company, ndas, stageRow, certs, set] = await Promise.all([
     db
       .select({ i: crmLeadItems, deptName: departments.name, serviceName: services.name })
@@ -400,7 +405,7 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect) {
     files: attached.map((f) => ({ ...f, addedAt: f.addedAt.toISOString() })),
     emails: emails.map((e) => ({ id: e.id, subject: e.subject, fromName: e.fromName, fromEmail: e.fromEmail, receivedAt: iso(e.receivedAt), body: e.body, hasAttachments: e.hasAttachments, webLink: e.webLink, attachedBy: e.attachedBy })),
     gst: c ? { registered: c.gstRegistered, gstin: c.gstin } : null,
-    ndas: ndas.map(({ nda, fileName }) => ({ id: nda.id, kind: nda.kind, status: nda.status, sharedOn: nda.sharedOn, signedOn: nda.signedOn, fileId: nda.fileId, fileName, leadId: nda.leadId })),
+    ndas: ndas.map(({ nda, fileName }) => ({ id: nda.id, kind: nda.kind, status: nda.status, sharedOn: nda.sharedOn, signedOn: nda.signedOn, fileId: docsOk ? nda.fileId : null, fileLocked: !docsOk && !!nda.fileId, fileName: docsOk ? fileName : null, leadId: nda.leadId })),
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
     stageAsks: cleanAsks(stageRow[0]?.asks),

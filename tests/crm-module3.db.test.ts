@@ -32,6 +32,8 @@ import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { closeProject, moveProject, reopenProject, setOutsourced, startProject, wonWithoutProject } from "@/db/crm-project-writer";
 import { applyAcdriStages, mapStages, projectStagesInOrder, setStageAsks, setStageOwner } from "@/db/crm-stage-setup";
 import { createLead, importLeads, moveLead, NeedsAnswers } from "@/db/lead-writer";
+import { getCompanyDetail } from "@/lib/crm-m3-data";
+import { mayOpenFile } from "@/lib/file-access";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -183,6 +185,132 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       expect((await db.select().from(s.crmNdas).where(eq(s.crmNdas.id, shared.id)))[0]).toMatchObject({ status: "SIGNED", signedOn: "2026-12-01" });
       const theirs = await recordNda(db, { companyId: co.id, kind: "CUSTOMER", status: "ATTACHED", fileId: await crmFile("their-nda.pdf") });
       await expect(markNdaSigned(db, theirs.id, { fileId: await crmFile() })).rejects.toThrow(/Only ACDRI/);
+    });
+  });
+
+  describe("a company's NDA and certificate files (issue #28)", () => {
+    /** A signed-in person like the file route sees them: real roles, departments and Organisation entries. */
+    async function someone(name: string, roleNames: string[], opts: { depts?: string[]; allDepartments?: boolean; headOf?: string; assistantOf?: string; leader?: "AGM" | "MD" } = {}) {
+      await ensureDefaultRoles(db);
+      await ensureFoundation(db);
+      const [m] = await db.insert(s.teamMembers).values({ name }).returning({ id: s.teamMembers.id });
+      const [u] = await db.insert(s.appUsers).values({ teamMemberId: m.id, fullName: name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@example.com`, canSignIn: true, allDepartments: !!opts.allDepartments }).returning({ id: s.appUsers.id });
+      const defs = roleNames.map((n) => DEFAULT_ROLES.find((r) => r.name === n)!);
+      for (const n of roleNames) await db.insert(s.userRoles).values({ userId: u.id, roleId: (await db.select().from(s.roles).where(eq(s.roles.name, n)))[0].id });
+      for (const d of opts.depts ?? []) await db.insert(s.userDepartments).values({ userId: u.id, deptCode: d });
+      if (opts.headOf) await db.insert(s.deptPeople).values({ deptCode: opts.headOf, userId: u.id, position: "HEAD" });
+      if (opts.assistantOf) await db.insert(s.deptPeople).values({ deptCode: opts.assistantOf, userId: u.id, position: "ASSISTANT" });
+      if (opts.leader) await db.insert(s.orgLeaders).values({ position: opts.leader, userId: u.id });
+      const grants = buildGrants(
+        defs.map((r) => ({ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions })),
+        { allDepartments: !!opts.allDepartments, departments: opts.depts ?? [] },
+      );
+      return { id: u.id, grants, teamMemberId: m.id };
+    }
+    const docFiles = async () => {
+      const lead = await createLead(db, { ...base, companyName: "Fileaccess Testing Pvt Ltd", contactName: "Test Person", phone: "9000000001", email: "test.person@fileaccess.example", title: "Rule check", deptCodes: ["RPT"] });
+      const companyId = lead.companyId!;
+      const cert = { id: await crmFile("msme.pdf") };
+      await saveCertificate(db, companyId, null, { kind: "MSME", number: "TEST-0001", expiresOn: "2999-01-01", fileId: cert.id });
+      const nda = { id: await crmFile("their-nda.pdf") };
+      await recordNda(db, { companyId, kind: "CUSTOMER", status: "ATTACHED", fileId: nda.id });
+      const attachment = { id: await crmFile("drawing.pdf") };
+      await db.insert(s.leadFiles).values({ leadId: lead.id, fileId: attachment.id, label: "Drawing" });
+      return { companyId, cert, nda, attachment, lead };
+    };
+    const opens = async (who: Awaited<ReturnType<typeof someone>>, fileId: string) => mayOpenFile(db, who, { id: fileId, kind: "CRM" });
+
+    it("Customer Support, Quotation, AGM, MD, Admin, a named AGM and the department's HOD and Assistant Manager can open them", async () => {
+      const f = await docFiles();
+      const allowed: [string, Awaited<ReturnType<typeof someone>>][] = [
+        ["Admin", await someone("Doc Admin", ["Admin"])],
+        ["Level 1: Customer Support", await someone("Doc Support", ["Level 1: Customer Support"])],
+        ["Level 2: Quotation", await someone("Doc Quote", ["Level 2: Quotation"])],
+        ["Level 12: AGM", await someone("Doc Agm", ["Level 12: AGM"])],
+        ["Level 13: MD", await someone("Doc Md", ["Level 13: MD"])],
+        ["Level 10: Admin (with the CRM)", await someone("Doc Office Admin", ["Level 10: Admin", "Viewer"])],
+        ["named MD in Organisation", await someone("Doc Named Md", ["Viewer"], { leader: "MD" })],
+        ["HOD named for the enquiry's department", await someone("Doc Hod Named", ["HOD"], { depts: ["RPT"], headOf: "RPT" })],
+        ["Assistant Manager named for it", await someone("Doc Am Named", ["Level 5: Assistant Manager"], { depts: ["RPT"], assistantOf: "RPT" })],
+        ["Level 4 working in that department", await someone("Doc Hod Level", ["Level 4: HOD"], { depts: ["RPT"] })],
+        ["Level 5 working in that department", await someone("Doc Am Level", ["Level 5: Assistant Manager"], { depts: ["RPT"] })],
+        ["Level 4 with all departments", await someone("Doc Hod All", ["Level 4: HOD"], { allDepartments: true })],
+      ];
+      for (const [label, who] of allowed) {
+        expect(await opens(who, f.cert.id), `${label}: certificate`).toBe(true);
+        expect(await opens(who, f.nda.id), `${label}: NDA`).toBe(true);
+      }
+    });
+
+    it("everyone else with the CRM is refused: Sales, Manager, Marketing, Viewer, HR, Level 3, Level 11, and an HOD of another department", async () => {
+      const f = await docFiles();
+      const refused: [string, Awaited<ReturnType<typeof someone>>][] = [
+        ["Sales", await someone("Doc Sales", ["Sales"], { allDepartments: true })],
+        ["Manager", await someone("Doc Manager", ["Manager"], { allDepartments: true })],
+        ["Marketing", await someone("Doc Marketing", ["Marketing"], { allDepartments: true })],
+        ["Viewer", await someone("Doc Viewer", ["Viewer"], { allDepartments: true })],
+        ["HR", await someone("Doc Hr", ["HR"], { allDepartments: true })],
+        ["Training coordinator", await someone("Doc Training", ["Training coordinator"], { allDepartments: true })],
+        ["Level 3: ERP / Sales Order", await someone("Doc Sales Order", ["Level 3: ERP / Sales Order"])],
+        ["Level 11: Finance", await someone("Doc Finance", ["Level 11: Finance"])],
+        ["HOD of another department", await someone("Doc Hod Other", ["HOD"], { depts: ["RPL"], headOf: "RPL" })],
+        ["Level 4 in another department", await someone("Doc Level Other", ["Level 4: HOD"], { depts: ["MET"] })],
+        ["Level 5 with no department", await someone("Doc Am None", ["Level 5: Assistant Manager"])],
+        ["Level 10 without the CRM", await someone("Doc Office Only", ["Level 10: Admin"])],
+        ["someone with no CRM at all", await someone("Doc Planner", ["Planner"], { allDepartments: true })],
+      ];
+      for (const [label, who] of refused) {
+        expect(await opens(who, f.cert.id), `${label}: certificate`).toBe(false);
+        expect(await opens(who, f.nda.id), `${label}: NDA`).toBe(false);
+      }
+    });
+
+    it("an enquiry's attachments still follow the enquiry, and ACDRI's blank NDA template stays open to the CRM", async () => {
+      const f = await docFiles();
+      const sales = await someone("Att Sales", ["Sales"], { allDepartments: true });
+      const hodHere = await someone("Att Hod Here", ["HOD"], { depts: ["RPT"] });
+      const hodElsewhere = await someone("Att Hod There", ["HOD"], { depts: ["RPL"] });
+      const planner = await someone("Att Planner", ["Planner"], { allDepartments: true });
+      expect(await opens(sales, f.attachment.id)).toBe(true);
+      expect(await opens(hodHere, f.attachment.id)).toBe(true);
+      expect(await opens(hodElsewhere, f.attachment.id)).toBe(false);
+      expect(await opens(planner, f.attachment.id)).toBe(false);
+      const tpl = await crmFile("acdri-nda-template.pdf");
+      await db.update(s.settings).set({ ndaTemplateFileId: tpl }).where(eq(s.settings.id, 1));
+      expect(await opens(sales, tpl)).toBe(true);
+      expect(await opens(planner, tpl)).toBe(false);
+    });
+
+    it("a certificate that was also attached to an enquiry is still a company document; a company with no enquiry has no department HOD", async () => {
+      const f = await docFiles();
+      await db.insert(s.leadFiles).values({ leadId: f.lead.id, fileId: f.cert.id, label: "Certificate" });
+      const sales = await someone("Both Sales", ["Sales"], { allDepartments: true });
+      expect(await opens(sales, f.cert.id)).toBe(false);
+      // A company that has no enquiry: only the people named for every company can open its files.
+      const [lonely] = await db.insert(s.crmCompanies).values({ name: "Lonely Fileaccess Works" }).returning();
+      const lonelyCert = await crmFile("lonely.pdf");
+      await saveCertificate(db, lonely.id, null, { kind: "MCCIA", number: "TEST-0002", expiresOn: "2999-01-01", fileId: lonelyCert });
+      const hod = await someone("Lonely Hod", ["HOD"], { depts: ["RPT"], headOf: "RPT" });
+      const support = await someone("Lonely Support", ["Level 1: Customer Support"]);
+      expect(await opens(hod, lonelyCert)).toBe(false);
+      expect(await opens(support, lonelyCert)).toBe(true);
+    });
+
+    it("the company page shows a refused person that a copy is kept, but no link to it", async () => {
+      const f = await docFiles();
+      const asSales = await someone("Page Sales", ["Sales"], { allDepartments: true });
+      const asSupport = await someone("Page Support", ["Level 1: Customer Support"]);
+      const view = async (who: Awaited<ReturnType<typeof someone>>) => {
+        current = { ...(who as unknown as CurrentUser), mustChangePassword: false, departments: [], allDepartments: true, roles: [] } as CurrentUser;
+        return getCompanyDetail(f.companyId);
+      };
+      const refusedView = await view(asSales);
+      expect(refusedView?.certificates[0]).toMatchObject({ fileId: null, fileLocked: true, fileName: null });
+      expect(refusedView?.ndas[0]).toMatchObject({ fileId: null, fileLocked: true });
+      const allowedView = await view(asSupport);
+      expect(allowedView?.certificates[0]).toMatchObject({ fileId: f.cert.id, fileLocked: false });
+      expect(allowedView?.ndas[0]).toMatchObject({ fileId: f.nda.id, fileLocked: false });
+      current = null;
     });
   });
 

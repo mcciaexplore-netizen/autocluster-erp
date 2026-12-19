@@ -276,7 +276,7 @@ export async function getLeadDetail(id: string) {
     s?.orgName ?? "",
   );
   const c = customer[0];
-  const m3 = await leadExtras(id, l);
+  const m3 = await leadExtras(id, l, me);
   return {
     m3,
     lead: {
