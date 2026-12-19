@@ -53,12 +53,12 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   let orderNo = 0;
 
   type Who = { company: string; gstin?: string; contact: string; email: string; phone: string };
-  const SAHYADRI: Who = { company: "Sahyadri Auto Components Pvt Ltd", gstin: "27AAKCS1234F1Z5", contact: "Rohan Kulkarni", email: "rohan.k@sahyadri-auto.example", phone: "9822012345" };
-  const DECCAN: Who = { company: "Deccan Polymers LLP", gstin: "27AAJFD5678K1ZQ", contact: "Sneha Joshi", email: "sneha@deccanpolymers.example", phone: "9890123456" };
-  const EXPO: Who = { company: "Pune Auto Expo Organisers", contact: "Meera Gokhale", email: "meera@puneautoexpo.example", phone: "9850011122" };
-  const EVCLUB: Who = { company: "Maharashtra EV Club", contact: "Arjun Patwardhan", email: "arjun@mhevclub.example", phone: "9767012345" };
-  const TOOLING: Who = { company: "Bhosari Tooling Cluster", contact: "Sanjay Bhide", email: "sanjay@bhosaritools.example", phone: "9922334455" };
-  const INST: Who = { company: "Institute of Production Engineers, Pune", contact: "Dr. Anjali Kale", email: "events@ipe-pune.example", phone: "9881122334" };
+  const SAHYADRI: Who = { company: "Sahyadri Auto Components Pvt Ltd", gstin: "27AAKCS1234F1Z5", contact: "Rohan Kulkarni", email: "rohan.k@sahyadri-auto.example", phone: "9000100012" };
+  const DECCAN: Who = { company: "Deccan Polymers LLP", gstin: "27AAJFD5678K1ZQ", contact: "Sneha Joshi", email: "sneha@deccanpolymers.example", phone: "9000100019" };
+  const EXPO: Who = { company: "Pune Auto Expo Organisers", contact: "Meera Gokhale", email: "meera@puneautoexpo.example", phone: "9000100034" };
+  const EVCLUB: Who = { company: "Maharashtra EV Club", contact: "Arjun Patwardhan", email: "arjun@mhevclub.example", phone: "9000100035" };
+  const TOOLING: Who = { company: "Bhosari Tooling Cluster", contact: "Sanjay Bhide", email: "sanjay@bhosaritools.example", phone: "9000100036" };
+  const INST: Who = { company: "Institute of Production Engineers, Pune", contact: "Dr. Anjali Kale", email: "events@ipe-pune.example", phone: "9000100037" };
 
   const web = (hall: string, start: string, end: string, choice: "later" | "part" | "full", who: Who, event: string, extra: { tierHours?: number; startTime?: string; depositAmount?: number; guests?: number; layout?: string } = {}, when = now) =>
     createWebsiteBooking(

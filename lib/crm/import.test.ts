@@ -92,6 +92,9 @@ describe("import rows", () => {
     expect(columnForHeader("expected value (₹)")).toBe("expectedValue");
     expect(columnForHeader("Mobile number")).toBe("phone");
     expect(columnForHeader("Shoe size")).toBeNull();
+    expect(isExampleRow({ title: "3D printing of 20 prototype parts", companyName: "Demo Tooling Works Pvt Ltd" })).toBe(true);
+    // A template downloaded before the example was renamed still has the earlier company in it: that row is skipped too (issue #33).
     expect(isExampleRow({ title: "3D printing of 20 prototype parts", companyName: "Kalyani Tooling Pvt Ltd" })).toBe(true);
+    expect(isExampleRow({ title: "3D printing of 20 prototype parts", companyName: "Some Other Works" })).toBe(false);
   });
 });

@@ -10,11 +10,11 @@ import { EMAIL_RE, normalizeMobile } from "./contact";
 
 export const IMPORT_COLUMNS = [
   { key: "title", header: "Enquiry title", required: true, width: 36, example: "3D printing of 20 prototype parts" },
-  { key: "companyName", header: "Company", required: true, width: 30, example: "Kalyani Tooling Pvt Ltd" },
+  { key: "companyName", header: "Company", required: true, width: 30, example: "Demo Tooling Works Pvt Ltd" },
   { key: "contactName", header: "Contact person", required: true, width: 22, example: "Neha Patil" },
   { key: "designation", header: "Designation", required: false, width: 18, example: "Purchase Manager" },
-  { key: "phone", header: "Mobile", required: false, width: 15, example: "9822012345" },
-  { key: "email", header: "Email", required: false, width: 28, example: "neha@kalyani.example" },
+  { key: "phone", header: "Mobile", required: false, width: 15, example: "9000100999" },
+  { key: "email", header: "Email", required: false, width: 28, example: "neha@demotooling.example" },
   { key: "city", header: "City", required: false, width: 14, example: "Pune" },
   { key: "source", header: "Source", required: true, width: 18, example: "Website" },
   { key: "stage", header: "Stage", required: false, width: 14, example: "New" },
@@ -232,7 +232,11 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
   return { rowNo, raw, input, problems: p };
 }
 
-/** A row the template's example came from, left in by mistake: skipped. */
+/** The company the template's example row used before Issue #33 (it sounded like a real group). Templates already downloaded still have it. */
+const EARLIER_EXAMPLE_COMPANIES = ["Kalyani Tooling Pvt Ltd"];
+
+/** A row the template's example came from, left in by mistake: skipped (also from a template downloaded before the example was renamed). */
 export function isExampleRow(raw: RawRow): boolean {
-  return (raw.title ?? "").trim() === EXAMPLE_TITLE && (raw.companyName ?? "").trim() === IMPORT_COLUMNS[1].example;
+  const company = (raw.companyName ?? "").trim();
+  return (raw.title ?? "").trim() === EXAMPLE_TITLE && (company === IMPORT_COLUMNS[1].example || EARLIER_EXAMPLE_COMPANIES.includes(company));
 }

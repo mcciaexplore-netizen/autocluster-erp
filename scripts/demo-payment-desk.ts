@@ -19,9 +19,9 @@ import type { PaRequestType } from "../lib/payadv/permissions";
 const BRANCHES = ["Head office", "Plant"];
 const DESIGNATIONS = ["Manager", "Executive", "Engineer", "Officer"];
 const VENDORS = [
-  { companyName: "Sharma Printers", contactPerson: "Rakesh Sharma", contactPhone: "9822000101", address: "Shivajinagar, Pune", isMsme: true },
-  { companyName: "Precision Tools Pvt Ltd", contactPerson: "Anita Rao", contactPhone: "9822000102", address: "Bhosari MIDC, Pune", isMsme: false },
-  { companyName: "Green Leaf Caterers", contactPerson: "Farhan Shaikh", contactPhone: "9822000103", address: "Kothrud, Pune", isMsme: true },
+  { companyName: "Sharma Printers", contactPerson: "Rakesh Sharma", contactPhone: "9000100031", address: "Shivajinagar, Pune", isMsme: true },
+  { companyName: "Precision Tools Pvt Ltd", contactPerson: "Anita Rao", contactPhone: "9000100032", address: "Bhosari MIDC, Pune", isMsme: false },
+  { companyName: "Green Leaf Caterers", contactPerson: "Farhan Shaikh", contactPhone: "9000100033", address: "Kothrud, Pune", isMsme: true },
 ];
 
 /** Who holds which organisation role, by their demo name (people not listed are Employees). */
