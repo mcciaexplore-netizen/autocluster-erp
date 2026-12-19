@@ -6,7 +6,7 @@ describe("orgInitials", () => {
     expect(orgInitials("Demo Manufacturing Co., Pune")).toBe("DM");
     expect(orgInitials("Auto Cluster Development and Research Institute (ACDRI)")).toBe("AC");
     expect(orgInitials("Kale Engineering Pvt Ltd")).toBe("KE");
-    expect(orgInitials("sahyadri")).toBe("S");
+    expect(orgInitials("sample")).toBe("S");
     expect(orgInitials("")).toBe("•");
   });
 });

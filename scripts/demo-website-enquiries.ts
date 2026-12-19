@@ -39,8 +39,8 @@ const ENQUIRIES: { daysAgo: number; body: Record<string, unknown> }[] = [
   {
     daysAgo: 3,
     body: {
-      serviceId: "rubber-polymer-testing", kind: "testing", name: "Sneha Joshi", company: "Sahyadri Seals", companyType: "MSME",
-      email: "sneha@sahyadriseals.example", phone: "9000100041", subject: "Hardness and tensile on O-rings",
+      serviceId: "rubber-polymer-testing", kind: "testing", name: "Sneha Joshi", company: "Demo Seals", companyType: "MSME",
+      email: "sneha@demoseals.example", phone: "9000100041", subject: "Hardness and tensile on O-rings",
       message: "Hardness (Shore A) and tensile testing on two batches of NBR O-rings.",
       fields: { sampleDescription: "NBR O-rings", batchId: "B-2211, B-2212", standardOrTest: "ASTM D2240, ASTM D412", sampleCount: "10", sampleReturnable: false },
     },

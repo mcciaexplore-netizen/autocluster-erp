@@ -35,8 +35,8 @@ describe("demo data is plainly made up (issue #33)", () => {
     expect(example("email")).toMatch(/\.example$/);
   });
 
-  it("three company names that sounded real are gone from every demo, test and sample file (they are now \"Demo Auto Components\", \"Demo Precision Moulds\" and \"Demo Auto Lights\")", () => {
-    const names = [/sahyadri auto components/i, /pune precision moulds/i, /lumen auto lights/i, /\bKalyani Tooling\b(?! Pvt Ltd")/, /\blumax\b/i];
+  it("company names that sounded real are gone from every demo, test and sample file (they are now \"Demo Auto Components\", \"Demo Precision Moulds\" and \"Demo Auto Lights\")", () => {
+    const names = [/\bsahyadri\b/i, /pune precision moulds/i, /lumen auto lights/i, /\bKalyani Tooling\b(?! Pvt Ltd")/, /\blumax\b/i];
     const files = execFileSync("git", ["ls-files", "scripts", "tests", "lib", "components", "README.md", "DEMO-SCRIPT.md"], { encoding: "utf8" })
       .split("\n")
       .filter((f) => /\.(ts|tsx|json|md)$/.test(f) && f !== "lib/crm/demo-data-fake.test.ts");

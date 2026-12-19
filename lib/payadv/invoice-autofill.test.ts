@@ -41,7 +41,7 @@ describe("findConfidentInvoiceVendor", () => {
   });
 
   it("still declines when stripping tags makes two real vendor rows collide (e.g. a duplicated ledger entry)", () => {
-    expect(findConfidentInvoiceVendor("Sahyadri Motors Private Limited", [vendor("1", "SAHYADRI MOTORS PRIVATE LIMITED"), vendor("2", "SAHYADRI MOTORS PRIVATE LIMITED-CR")])).toBeNull();
+    expect(findConfidentInvoiceVendor("Demo Motors Private Limited", [vendor("1", "DEMO MOTORS PRIVATE LIMITED"), vendor("2", "DEMO MOTORS PRIVATE LIMITED-CR")])).toBeNull();
   });
 
   it("never matches without a name, or a name too short to mean anything", () => {

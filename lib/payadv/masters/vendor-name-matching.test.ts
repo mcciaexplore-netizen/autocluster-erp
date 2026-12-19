@@ -6,9 +6,9 @@ describe("normalizedVendorName", () => {
     expect(normalizedVendorName("Example Pvt. Ltd.")).toBe("example");
   });
   it("strips an organisation's own ledger tags only when asked to", () => {
-    expect(normalizedVendorName("SAHYADRI MOTORS PRIVATE LIMITED-CR", ["cr", "new", "jw"])).toBe("sahyadri motors");
-    expect(normalizedVendorName("Sahyadri Motors-NEW-JW", ["-cr", "-new", "-jw"])).toBe("sahyadri motors");
-    expect(normalizedVendorName("SAHYADRI MOTORS PRIVATE LIMITED-CR")).toBe("sahyadri motors cr");
+    expect(normalizedVendorName("DEMO MOTORS PRIVATE LIMITED-CR", ["cr", "new", "jw"])).toBe("demo motors");
+    expect(normalizedVendorName("Demo Motors-NEW-JW", ["-cr", "-new", "-jw"])).toBe("demo motors");
+    expect(normalizedVendorName("DEMO MOTORS PRIVATE LIMITED-CR")).toBe("demo motors cr");
   });
 });
 
