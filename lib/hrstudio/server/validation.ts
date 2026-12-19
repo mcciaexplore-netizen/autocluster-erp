@@ -35,6 +35,12 @@ export function email(value: unknown) {
     throw new HttpError(400, "Enter a valid email address.");
   return result;
 }
+/** An employee's email: optional (empty, null or missing gives ""); when given it must be valid. Uniqueness is the database's job. */
+export function optionalEmail(value: unknown) {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string" && !value.trim()) return "";
+  return email(value);
+}
 export function choice(
   value: unknown,
   label: string,
@@ -209,7 +215,7 @@ export async function validateRecord(
         ...(await employeeExtras(store, actor, body, existing)),
         onboarding,
         name: text(body.name, "Name"),
-        email: email(body.email),
+        email: optionalEmail(body.email),
         role: text(body.role, "Designation"),
         department: choice(body.department, "department", company.departments),
         contact: text(body.contact, "Contact", 80),

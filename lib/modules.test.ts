@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS } from "@/lib/auth/permissions";
-import { AUTOCLUSTER_GO_LIVE_ON, moduleOfPermission, moduleOfPublicPath, offFor, withoutOffModules } from "./modules";
+import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, moduleOfPermission, modulesOfPublicPath, offFor, withoutOffModules } from "./modules";
 
 describe("module switches", () => {
   it("every permission belongs to a module, except Settings, Users, Money and General ones", () => {
@@ -13,9 +13,26 @@ describe("module switches", () => {
     expect(withoutOffModules(g, [])).toBe(g);
   });
   it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals and HR", () => {
-    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["audio", "customers", "inventory", "orders", "planning", "quotations", "ratecard"]);
+    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "orders", "planning", "quotations", "ratecard"]); // Events and Attendance arrive off until they are switched on
   });
   it("public website calls map to their module", () => {
-    expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/gst/27ABC", "/ping"].map(moduleOfPublicPath)).toEqual(["venues", "venues", "venues", "openings", "crm", null, null]);
+    expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/uploads/sign", "/gst/27ABC", "/ping"].map(modulesOfPublicPath)).toEqual([["venues"], ["venues"], ["venues"], ["openings"], ["crm"], ["crm", "openings"], [], []]);
+  });
+});
+
+describe("effectiveOff: a new module arrives switched off on the real ERP only", () => {
+  const today = MODULE_KEYS.filter((k) => k !== "meals"); // pretend Meals is a module this database has never been asked about
+  it("on the real ERP (live), a module not yet known counts as off; known ones follow the off list", () => {
+    expect(effectiveOff({ off: ["audio"], known: today }, true)).toEqual(["audio", "meals"]);
+  });
+  it("once Settings > Modules is saved (every module known), only the off list counts", () => {
+    expect(effectiveOff({ off: ["audio"], known: MODULE_KEYS }, true)).toEqual(["audio"]);
+  });
+  it("the Vercel demo and Previews (not live) ignore the known list: new modules are on there", () => {
+    expect(effectiveOff({ off: [], known: [] }, false)).toEqual([]);
+    expect(effectiveOff({ off: ["audio", "no-such-module"], known: [] }, false)).toEqual(["audio"]);
+  });
+  it("a live database with no settings row yet has everything off", () => {
+    expect(effectiveOff(undefined, true)).toEqual(MODULE_KEYS);
   });
 });

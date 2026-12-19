@@ -1,0 +1,417 @@
+/*
+ * Attendance's own look (copied from the App Hub module): green (#16A34A) on an off-white page (#F8F9FA), white cards with a soft
+ * shadow, a white sidebar with green pill items and a green blob, and a colour per day status. Dark mode: .att-root.att-dark (end of the
+ * file). Everything is prefixed att- or scoped under .att-root, so nothing can change an ERP page: the variables that the App Hub kept on
+ * :root and html.att-dark live on the one .att-root element (the Attendance layout). Buttons and inputs use .btn and .input, which are
+ * defined (scoped) in components/attendance/attendance-theme.css.
+ */
+.att-root {
+  /* The theme: light by default; .att-dark on the same element (set by Theme.tsx, see theme below) switches every colour at once. */
+  --att-bg: #f8f9fa;
+  --att-card: #ffffff;
+  --att-text: #111827;
+  --att-text-2: #374151;
+  --att-text-muted: #6b7280;
+  --att-border: #e5e7eb;
+  --att-primary: #16a34a;
+  --att-primary-light: #dcfce7;
+  --att-sidebar: #ffffff;
+  --att-hover: #f3f4f6;
+  --att-sunken: #f3f4f6;
+  --att-card-hover: #f9fafb;
+  --att-input-bg: #ffffff;
+  --att-nav-bg: #ffffff;
+
+  --att-primary-2: #15803d;
+  --att-primary-tint: #ecfdf3;
+  --att-primary-line: rgba(22, 163, 74, 0.22);
+  --att-info: #2563eb;
+  --att-info-tint: #eff6ff;
+  --att-orange: #ea580c;
+  --att-orange-tint: #fff7ed;
+  --att-green: #16a34a;
+  --att-green-dark: #15803d;
+  --att-green-tint: rgba(22, 163, 74, 0.1);
+  --att-red: #dc2626;
+  --att-red-tint: rgba(220, 38, 38, 0.08);
+  --att-amber: #d97706;
+  --att-amber-text: #b45309;
+  --att-amber-strong: #92400e;
+  --att-amber-tint: rgba(217, 119, 6, 0.11);
+  --att-purple: #7c3aed;
+  --att-purple-tint: rgba(124, 58, 237, 0.09);
+  --att-teal: #0d9488;
+  --att-teal-text: #0f766e;
+  --att-teal-tint: rgba(13, 148, 136, 0.1);
+  --att-grey: var(--att-text-muted);
+  --att-grey-tint: #f1f5f9;
+  --att-grey-text: #475569;
+  --att-page: var(--att-bg);
+  --att-line: var(--att-border);
+  --att-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
+  --att-blob-1: #bbf7d0;
+  --att-blob-2: #dcfce7;
+  --att-blob-3: #f0fdf4;
+}
+
+.att-root { background: var(--att-page); color: var(--att-text); border-radius: 16px; --c-primary: var(--att-primary); --grad-primary: linear-gradient(135deg, var(--att-primary) 0%, var(--att-primary-2) 100%); --c-border-hover: var(--att-primary-line); --c-blue-tint: var(--att-primary-tint); --c-blue-tint-border: var(--att-primary-line); }
+.att-root .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+/* The hub's primary button, in Attendance's green (only inside .att-root). */
+.att-root .btn-primary { background: linear-gradient(180deg, #22c55e 0%, #16a34a 60%, #15803d 100%); border-color: #15803d; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(22, 163, 74, 0.28); }
+.att-root .btn-primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(22, 163, 74, 0.34); }
+.att-root .input:focus { border-color: var(--att-primary); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15); outline: none; }
+
+.att-card { background: var(--att-card); border: 1px solid var(--att-line); border-radius: 16px; box-shadow: var(--att-shadow); }
+.att-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--att-grey); }
+.att-muted { color: var(--att-grey); }
+.att-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.att-table th { text-align: left; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--att-grey); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--att-line); white-space: nowrap; }
+.att-table td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--att-line); vertical-align: top; }
+.att-table tr:last-child td { border-bottom: none; }
+.att-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* Badges */
+.att-badge { display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 99px; padding: 0.12rem 0.55rem; font-size: 0.72rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; line-height: 1.5; }
+.att-tone-neutral, .att-tone-grey, .att-tone-none { background: var(--att-grey-tint); color: var(--att-grey-text); border-color: var(--att-border); }
+.att-tone-primary { background: var(--att-primary-tint); color: var(--att-primary-2); border-color: var(--att-primary-line); }
+.att-tone-blue { background: var(--att-info-tint); color: var(--att-info); border-color: rgba(37, 99, 235, 0.2); }
+.att-tone-green { background: var(--att-green-tint); color: var(--att-green-dark); border-color: rgba(22, 163, 74, 0.22); }
+.att-tone-red { background: var(--att-red-tint); color: var(--att-red); border-color: rgba(220, 38, 38, 0.2); }
+.att-tone-amber { background: var(--att-amber-tint); color: var(--att-amber-text); border-color: rgba(217, 119, 6, 0.22); }
+.att-tone-purple { background: var(--att-purple-tint); color: var(--att-purple); border-color: rgba(124, 58, 237, 0.2); }
+.att-tone-teal { background: var(--att-teal-tint); color: var(--att-teal-text); border-color: rgba(13, 148, 136, 0.22); }
+.att-tone-orange { background: var(--att-orange-tint); color: var(--att-orange); border-color: rgba(234, 88, 12, 0.25); }
+
+/* Where a punch was made: a small dot (green = in office, orange = remote). */
+.att-place-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 99px; flex-shrink: 0; }
+.att-place-in_office { background: var(--att-green); }
+.att-place-remote { background: var(--att-orange); }
+.att-text-remote { color: var(--att-orange); }
+.att-remote-cell { background: var(--att-orange-tint); box-shadow: inset 3px 0 0 var(--att-orange); }
+
+/* Time worked today. */
+.att-timer { font-variant-numeric: tabular-nums; font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; letter-spacing: 0.02em; color: var(--att-text); line-height: 1.15; }
+
+/* Day colours: calendar cells and dots. */
+.att-st-green { background: var(--att-green-tint); color: var(--att-green-dark); }
+.att-st-red { background: var(--att-red-tint); color: var(--att-red); }
+.att-st-amber { background: var(--att-amber-tint); color: var(--att-amber-text); }
+.att-st-purple { background: var(--att-purple-tint); color: var(--att-purple); }
+.att-st-grey { background: var(--att-grey-tint); color: var(--att-grey-text); }
+.att-st-blue { background: var(--att-info-tint); color: var(--att-info); }
+.att-st-teal { background: var(--att-teal-tint); color: var(--att-teal-text); }
+.att-st-none { background: var(--att-card); color: var(--att-text-2); }
+.att-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.att-cal-cell { min-height: 4.4rem; border-radius: 8px; padding: 0.35rem 0.4rem; border: 1px solid var(--att-line); font-size: 0.72rem; line-height: 1.25; display: flex; flex-direction: column; gap: 2px; }
+.att-cal-cell.att-today { outline: 2px solid var(--att-primary); outline-offset: -1px; }
+@media (max-width: 640px) { .att-cal-cell { min-height: 3.2rem; padding: 0.25rem; font-size: 0.62rem; } .att-cal-cell .att-cal-extra { display: none; } }
+
+/* Tabs */
+.att-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--att-sunken); }
+.att-tab { padding: 0.4rem 0.9rem; border-radius: 8px; font-size: 0.86rem; font-weight: 700; color: var(--att-grey-text); }
+.att-tab[aria-current="page"] { background: var(--att-card); color: var(--att-primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1); }
+
+/* Avatars */
+.att-avatar { display: inline-grid; place-items: center; border-radius: 999px; background: var(--att-primary-tint); color: var(--att-primary-2); font-weight: 700; flex-shrink: 0; }
+
+/* The phone's bottom bar (hidden from a laptop up, where the sidebar shows). Space is left under the page so nothing hides behind it. */
+/* In the ERP it sits above the ERP's own phone bar (h-16 plus the safe area, components/layout/app-shell.tsx). */
+.att-bottom-nav { position: fixed; inset: auto 0 calc(4rem + env(safe-area-inset-bottom)) 0; z-index: 40; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--att-nav-bg); border-top: 1px solid var(--att-border); box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06); }
+.att-bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 0.45rem 0 0.4rem; font-size: 0.7rem; font-weight: 700; color: var(--att-text-muted); -webkit-tap-highlight-color: transparent; }
+.att-bottom-nav a[aria-current="page"] { color: var(--att-primary); }
+@media (min-width: 768px) { .att-bottom-nav { display: none; } }
+@media (max-width: 767px) { .att-root .att-has-bottom-nav { padding-bottom: 4.5rem; } }
+
+/* Org chart */
+.att-org { position: relative; overflow: hidden; height: min(70vh, 640px); background: radial-gradient(circle, #e2e8f0 1px, transparent 1px) 0 0 / 22px 22px, #fafbfc; border-radius: 12px; cursor: grab; touch-action: none; }
+.att-org:active { cursor: grabbing; }
+.att-org-node { position: absolute; width: 180px; background: var(--att-card); color: var(--att-text); border: 1px solid var(--att-line); border-radius: 10px; padding: 0.5rem 0.6rem; box-shadow: var(--att-shadow); font-size: 0.78rem; }
+.att-org-node.att-org-root { background: var(--att-primary); color: #fff; border-color: var(--att-primary); }
+.att-org-node.att-org-me { border: 2px solid var(--att-green); }
+
+/* Sidebar: white, green pill for the page you are on, a soft green blob at the bottom left. */
+.att-side { position: relative; overflow: hidden; background: var(--att-sidebar); border: 1px solid var(--att-line); border-radius: 18px; box-shadow: var(--att-shadow); padding: 1.25rem 0.75rem 7rem; }
+.att-side::after { content: ""; position: absolute; left: -3.5rem; bottom: -3.5rem; width: 11rem; height: 11rem; border-radius: 46% 54% 60% 40% / 52% 44% 56% 48%; background: radial-gradient(circle at 35% 35%, var(--att-blob-1) 0%, var(--att-blob-2) 55%, var(--att-blob-3) 100%); opacity: 0.9; pointer-events: none; }
+.att-side::before { content: ""; position: absolute; left: 4.5rem; bottom: 1.25rem; width: 2.2rem; height: 2.2rem; border-radius: 999px; background: var(--att-blob-2); pointer-events: none; }
+.att-side-item { display: flex; align-items: center; gap: 0.75rem; border-radius: 999px; padding: 0.55rem 1rem; font-size: 0.9rem; font-weight: 600; color: var(--att-text-2); transition: background 0.15s ease, color 0.15s ease; }
+.att-side-item:hover { background: var(--att-hover); }
+.att-install-app { display: flex; width: 100%; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 999px; background: var(--att-green); padding: 0.6rem 1rem; font-size: 0.9rem; font-weight: 700; color: #fff; transition: background 0.15s ease; }
+.att-install-app:hover { background: var(--att-green-dark); }
+.att-install-app:focus-visible { outline: 2px solid var(--att-green-dark); outline-offset: 2px; }
+.att-side-item[aria-current="page"] { background: var(--att-primary-tint); color: var(--att-primary); }
+.att-side-item[aria-current="page"] svg { color: var(--att-primary); }
+.att-side-item svg { color: var(--att-text-muted); }
+
+/* Round icon badges on card headings (Today, Coming up, Announcements …). */
+.att-icon { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px; flex-shrink: 0; }
+.att-icon-green { background: var(--att-primary-tint); color: var(--att-primary); }
+.att-icon-blue { background: var(--att-info-tint); color: var(--att-info); }
+.att-icon-purple { background: var(--att-purple-tint); color: var(--att-purple); }
+.att-icon-orange { background: var(--att-orange-tint); color: var(--att-orange); }
+.att-icon-grey { background: var(--att-sunken); color: var(--att-text-muted); }
+
+/* Check In / Check Out buttons on the Home card (Check Out is grey while disabled, green once it opens). */
+.att-btn-in, .att-btn-out { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 12px; padding: 0.75rem 1.5rem; font-size: 0.95rem; font-weight: 700; min-width: 9rem; transition: background 0.15s ease, transform 0.1s ease; }
+.att-btn-in { background: var(--att-primary); color: #fff; box-shadow: 0 6px 18px rgba(22, 163, 74, 0.28); }
+.att-btn-in:hover:not(:disabled) { background: var(--att-primary-2); }
+.att-btn-out { background: var(--att-card); color: var(--att-text); border: 1px solid var(--att-border); }
+.att-btn-out:hover:not(:disabled) { background: var(--att-hover); }
+.att-btn-in:active:not(:disabled), .att-btn-out:active:not(:disabled) { transform: scale(0.98); }
+.att-btn-in:disabled, .att-btn-out:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Day pill and status dot in the work schedule. */
+.att-day-pill { display: inline-grid; place-items: center; width: 3.25rem; flex-shrink: 0; border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.78rem; font-weight: 700; background: var(--att-primary-tint); color: var(--att-primary-2); }
+.att-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 999px; flex-shrink: 0; }
+
+/* ── Phones and touch ─────────────────────────────────────────────────────
+   Below 768 px: the bottom bar instead of the sidebar, full-width 56 px Check In / Check Out, a large centred timer. On any touch screen: every
+   tap target at least 44 px, and inputs at 16 px so phones do not zoom in on a tapped field. */
+.att-link-btn { font-weight: 600; color: var(--att-primary-2); text-decoration: underline; text-underline-offset: 2px; }
+.att-btn-out:disabled { background: var(--att-sunken); color: var(--att-text-muted); border: 1px dashed var(--att-border); opacity: 1; box-shadow: none; }
+.att-queued { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 12px; padding: 0.75rem 1rem; font-size: 0.85rem; font-weight: 700; background: var(--att-amber-tint); color: var(--att-amber-strong); text-align: center; }
+.att-root .input { min-height: 44px; }
+
+/* Until 1024 px the check-in card is stacked: its button runs the full width. */
+@media (max-width: 1023px) {
+  .att-checkin .att-btn-in, .att-checkin .att-btn-out { width: 100%; }
+}
+@media (max-width: 767px) {
+  .att-btn-in, .att-btn-out { width: 100%; min-height: 56px; font-size: 18px; }
+  .att-checkin .att-timer { font-size: 2.6rem; }
+  .att-root .input, .att-root select, .att-root textarea { font-size: 16px; }
+  .att-root .btn { min-height: 44px; }
+  .att-root h1 { font-size: 1.55rem; }
+}
+@media (pointer: coarse) {
+  .att-root .btn, .att-root .att-tab, .att-side-item { min-height: 44px; }
+  .att-root .att-tab { display: inline-flex; align-items: center; }
+  .att-root button.att-badge, .att-root a.att-badge { min-height: 44px; padding: 0.5rem 0.9rem; }
+  .att-link-btn { display: inline-block; padding: 0.6rem 0.2rem; margin: -0.6rem 0; }
+}
+
+/* Offline: a strip across the top of the screen. */
+.att-offline { position: fixed; inset: 0 0 auto 0; z-index: 60; display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: calc(0.5rem + env(safe-area-inset-top)) 1rem 0.5rem; background: #92400e; color: #fff; font-size: 0.82rem; font-weight: 600; text-align: center; }
+
+/* "Install Attendance": a green bar above the bottom bar, on phones. */
+.att-install { position: fixed; left: 0.75rem; right: 0.75rem; bottom: calc(8.75rem + env(safe-area-inset-bottom)); z-index: 45; display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 0.85rem; border-radius: 16px; background: var(--att-primary); color: #fff; box-shadow: 0 10px 30px rgba(22, 101, 52, 0.35); }
+.att-install-btn { min-height: 44px; padding: 0 1rem; border-radius: 12px; background: #fff; color: var(--att-primary-2); font-weight: 800; font-size: 0.9rem; }
+.att-install-later { min-height: 44px; min-width: 44px; padding: 0 0.6rem; border-radius: 12px; color: #fff; font-weight: 700; font-size: 0.9rem; display: inline-grid; place-items: center; }
+
+/* Leave on a phone: "Apply leave" floats above the bottom bar. */
+.att-fab { position: fixed; right: 1rem; bottom: calc(9.25rem + env(safe-area-inset-bottom)); z-index: 44; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 52px; padding: 0 1.25rem; border-radius: 999px; background: var(--att-primary); color: #fff; font-weight: 800; box-shadow: 0 10px 24px rgba(22, 163, 74, 0.35); }
+@media (min-width: 768px) { .att-fab { display: none; } }
+
+/* Loading skeletons. */
+.att-skel { border-radius: 12px; background: linear-gradient(90deg, var(--att-sunken) 0%, var(--att-card) 50%, var(--att-sunken) 100%); background-size: 200% 100%; animation: att-shimmer 1.2s ease-in-out infinite; }
+@keyframes att-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .att-skel { animation: none; } }
+
+/* Approvals on a phone: a request card can be swiped (right: approve, left: reject). */
+.att-swipe { position: relative; touch-action: pan-y; transition: transform 0.2s ease; }
+.att-swipe.att-dragging { transition: none; }
+.att-swipe-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 1.25rem; font-size: 0.8rem; font-weight: 800; pointer-events: none; }
+
+/* ── Time picker: scroll wheels (TimePicker.tsx). One row is 44 px, three rows show, the middle one is chosen. ── */
+.att-wheel-box { display: flex; align-items: center; justify-content: center; gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--att-line); border-radius: 14px; background: var(--att-card); }
+.att-wheel { display: flex; flex-direction: column; align-items: stretch; width: 4.25rem; }
+.att-wheel-arrow { display: grid; place-items: center; height: 44px; border-radius: 10px; color: var(--att-grey); }
+.att-wheel-arrow:hover:not(:disabled) { background: var(--att-grey-tint); color: var(--att-text); }
+.att-wheel-arrow:disabled { opacity: 0.3; }
+.att-wheel-window { position: relative; height: 132px; }
+.att-wheel-band { position: absolute; inset: 44px 0; border-radius: 10px; background: var(--att-primary-tint); border: 1px solid var(--att-primary-line); pointer-events: none; }
+.att-wheel-scroll { position: relative; height: 132px; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; padding: 44px 0; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); border-radius: 10px; }
+.att-wheel-scroll::-webkit-scrollbar { display: none; }
+.att-wheel-scroll:focus-visible { outline: 2px solid var(--att-primary); outline-offset: 2px; }
+.att-wheel-item { height: 44px; display: grid; place-items: center; scroll-snap-align: center; font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--att-grey); cursor: pointer; user-select: none; }
+.att-wheel-item.is-on { color: var(--att-text); font-weight: 700; font-size: 1.35rem; }
+.att-wheel-colon { font-size: 1.4rem; font-weight: 700; color: var(--att-text); padding-bottom: 2px; }
+.att-wheel-caption { display: flex; justify-content: center; gap: 2.4rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--att-grey); }
+
+/* ── Regularization calendar: every date a button (44 px+ tall), coloured by what it needs. ── */
+.att-regcal { position: relative; min-height: 3.6rem; border-radius: 10px; padding: 0.35rem 0.4rem; border: 1px solid var(--att-line); background: var(--att-card); font-size: 0.8rem; line-height: 1.2; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; color: var(--att-text); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.att-regcal:hover:not(:disabled) { border-color: var(--att-primary-line); background: var(--att-card-hover); }
+.att-regcal:focus-visible { outline: 2px solid var(--att-primary); outline-offset: 1px; }
+.att-regcal:disabled { opacity: 0.35; cursor: default; }
+.att-regcal.att-today { outline: 2px solid var(--att-primary); outline-offset: -1px; }
+.att-regcal.is-picked { box-shadow: 0 0 0 2px var(--att-primary) inset; }
+.att-regcal-none, .att-regcal-out { color: var(--att-grey); }
+.att-regcal-tag { font-size: 0.66rem; font-weight: 700; }
+.att-regcal-dot { display: none; width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
+.att-regcal-missed { background: var(--att-amber-tint); border-color: color-mix(in srgb, var(--att-amber) 45%, var(--att-line)); color: var(--att-amber-text); }
+.att-regcal-sent, .att-regcal-done { background: var(--att-grey-tint); color: var(--att-grey); }
+.att-regcal-plan_pending { border: 1px dashed var(--att-amber); color: var(--att-amber-text); }
+.att-regcal-planned { background: var(--att-primary-tint); border-color: var(--att-primary-line); color: var(--att-primary-2); }
+.att-regcal-plan_rejected { color: var(--att-red); }
+.att-regcal-key { display: inline-block; width: 12px; height: 12px; min-height: 0; padding: 0; border-radius: 4px; border: 1px solid var(--att-line); }
+.att-regcal-key.att-regcal-missed { background: var(--att-amber); border-color: var(--att-amber); }
+.att-regcal-key.att-regcal-sent { background: var(--att-grey); border-color: var(--att-grey); }
+.att-regcal-key.att-regcal-plan_pending { background: transparent; border: 2px dashed var(--att-amber); }
+.att-regcal-key.att-regcal-planned { background: var(--att-primary); border-color: var(--att-primary); }
+.att-cal-navbtn { min-width: 44px; min-height: 44px; justify-content: center; }
+@media (max-width: 640px) {
+  .att-regcal { min-height: 2.9rem; padding: 0.3rem; align-items: center; justify-content: center; font-size: 0.8rem; }
+  .att-regcal-tag { display: none; }
+  .att-regcal-dot { display: block; }
+}
+
+/* ── Day cards (Regularization): one column on a phone, two on a tablet, three on a desktop. Many cards on a phone become a row to swipe. ── */
+.att-cards { display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .att-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .att-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767.98px) {
+  .att-cards-swipe { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 0.5rem; margin-inline: -0.25rem; padding-inline: 0.25rem; scrollbar-width: thin; }
+  .att-cards-swipe > * { flex: 0 0 86%; scroll-snap-align: start; }
+}
+.att-daycard { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; padding: 1rem; border: 1px solid var(--att-line); border-radius: 14px; background: var(--att-card); }
+.att-daycard-warn { border-color: color-mix(in srgb, var(--att-amber) 40%, var(--att-line)); background: color-mix(in srgb, var(--att-amber-tint) 60%, var(--att-card)); }
+.att-daycard-muted { background: var(--att-grey-tint); color: var(--att-grey); }
+.att-daycard-ok { border-color: var(--att-primary-line); background: var(--att-primary-tint); }
+.att-daycard .btn { min-height: 44px; margin-top: auto; }
+
+/* ── Dark mode ────────────────────────────────────────────────────────────
+   .att-root.att-dark is set only while an Attendance page is open (components/attendance/pwa/Theme.tsx: the person's choice in Profile, else the
+   device's setting), so nothing here reaches an ERP page. It switches Attendance's variables, the hub's own variables (header, buttons,
+   inputs, dialogs, toasts) and Tailwind's grey scale (inverted), and makes the browser's own controls (date pickers, scrollbars) dark.
+   Pure black: #000000 backgrounds, #0D0D0D cards, neutral greys, green (#22C55E) the only accent. */
+.att-root.att-dark {
+  color-scheme: dark;
+  /* Pure black: black backgrounds, near-black cards, neutral greys only (no blue or slate), green the one accent. */
+  --att-bg: #000000;
+  --att-card: #0d0d0d;
+  --att-card-hover: #141414;
+  --att-sidebar: #000000;
+  --att-text: #f5f5f5;
+  --att-text-2: #e5e5e5;
+  --att-text-muted: #a3a3a3;
+  --att-border: #1a1a1a;
+  --att-primary: #22c55e;
+  --att-primary-light: #052e16;
+  --att-input-bg: #0d0d0d;
+  --att-nav-bg: #000000;
+  --att-hover: #141414;
+  --att-sunken: #000000;
+
+  --att-primary-2: #86efac;
+  --att-primary-tint: #052e16;
+  --att-primary-line: rgba(34, 197, 94, 0.35);
+  /* Day-status colours keep their meaning as text; their backgrounds are near-black. */
+  --att-info: #93c5fd;
+  --att-info-tint: #141414;
+  --att-orange: #fdba74;
+  --att-orange-tint: #1a0d05;
+  --att-green: #22c55e;
+  --att-green-dark: #86efac;
+  --att-green-tint: #052e16;
+  --att-red: #fca5a5;
+  --att-red-tint: #2a0707;
+  --att-amber: #f59e0b;
+  --att-amber-text: #fcd34d;
+  --att-amber-strong: #fde68a;
+  --att-amber-tint: #1f1503;
+  --att-purple: #d8b4fe;
+  --att-purple-tint: #1a0b26;
+  --att-teal: #2dd4bf;
+  --att-teal-text: #5eead4;
+  --att-teal-tint: #04201d;
+  --att-grey-tint: #1a1a1a;
+  --att-grey-text: #d4d4d4;
+  --att-shadow: none;
+  --att-blob-1: #14532d;
+  --att-blob-2: #052e16;
+  --att-blob-3: #000000;
+
+  /* The hub's own colours (header, .btn, .input, .glass dialogs, toasts) */
+  --c-primary: #22c55e;
+  --c-text: #f5f5f5;
+  --c-muted: #d4d4d4;
+  --c-subtle: #a3a3a3;
+  --c-alt: #000000;
+  --c-white: #0d0d0d;
+  --c-card: #0d0d0d;
+  --c-card-hover: #141414;
+  --c-border: #1a1a1a;
+  --c-canvas: #000000;
+  --grad-page: #000000;
+  --c-overlay: rgba(0, 0, 0, 0.75);
+  --c-green-tint: rgba(34, 197, 94, 0.15);
+  --c-red-tint: rgba(239, 68, 68, 0.15);
+
+  /* Tailwind's greys, inverted and neutral (no blue cast): text-gray-900 near white, text-gray-500 a mid grey, bg-gray-50 near black. */
+  --color-gray-50: #0d0d0d;
+  --color-gray-100: #141414;
+  --color-gray-200: #1a1a1a;
+  --color-gray-300: #262626;
+  --color-gray-400: #a3a3a3;
+  --color-gray-500: #a3a3a3;
+  --color-gray-600: #d4d4d4;
+  --color-gray-700: #e5e5e5;
+  --color-gray-800: #f5f5f5;
+  --color-gray-900: #f5f5f5;
+  --color-slate-100: #141414;
+  --color-slate-300: #262626;
+  --color-slate-600: #d4d4d4;
+  background: var(--att-bg);
+}
+.att-root.att-dark .bg-white, .att-root.att-dark .\!bg-white, .att-root.att-dark .\!bg-white\/90 { background-color: var(--att-card) !important; }
+.att-root.att-dark .text-\[\#b45309\] { color: var(--att-amber-text); }
+.att-root.att-dark .text-\[\#92400e\] { color: var(--att-amber-strong); }
+.att-root.att-dark .text-\[\#0f766e\] { color: var(--att-teal-text); }
+.att-root.att-dark .btn-ghost { background: var(--att-card); border-color: var(--att-border); box-shadow: none; }
+.att-root.att-dark .btn-ghost:hover:not(:disabled) { background: var(--att-card-hover); }
+.att-root.att-dark .input { background: var(--att-input-bg); border-color: var(--att-border); }
+.att-root.att-dark .att-card:hover { border-color: #262626; }
+.att-root.att-dark .btn-primary { background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%); border-color: #16a34a; color: #fff; }
+.att-root.att-dark .att-btn-in { color: #fff; background: #16a34a; }
+.att-root.att-dark .att-btn-in:hover:not(:disabled) { background: #15803d; }
+.att-root.att-dark .att-fab, .att-root.att-dark .att-install, .att-root.att-dark .att-org-node.att-org-root { background: #16a34a; color: #fff; }
+.att-root.att-dark .att-install-btn { background: #fff; color: #15803d; }
+.att-root.att-dark .att-offline { background: #422006; }
+.att-root.att-dark .att-cal-cell.att-today { outline-color: #22c55e; }
+
+/* Everything else a dark page can show. Dialogs, toasts and the user menu (hub components) paint with --c-white, #0D0D0D here. Only
+   backgrounds and borders are set for whole element types, never the text colour, so status colours (present green, absent red, pending
+   amber) and links keep their meaning. Plain selectors without !important, so a component's own colour still wins where it sets one. */
+.att-root.att-dark { --att-input-bg: #000000; --c-overlay: rgba(0, 0, 0, 0.8); scrollbar-color: #2a2a2a #000000; }
+.att-root.att-dark :focus-visible { outline-color: #22c55e; }
+
+/* Form fields, with or without the hub's .input class: black, light text, #2A2A2A border; placeholders a dim grey; option lists dark. */
+.att-root.att-dark :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select),
+.att-root.att-dark .input { background-color: var(--att-input-bg); color: var(--att-text); border-color: #2a2a2a; }
+.att-root.att-dark :is(input, textarea)::placeholder { color: #6b6b6b; opacity: 1; }
+.att-root.att-dark select option, .att-root.att-dark select optgroup { background-color: #0d0d0d; color: #f5f5f5; }
+.att-root.att-dark input:-webkit-autofill { -webkit-text-fill-color: #f5f5f5; box-shadow: 0 0 0 1000px #000000 inset; caret-color: #f5f5f5; }
+
+/* Tables: black rows, #0D0D0D header and hover, #1A1A1A lines. */
+.att-root.att-dark table { background-color: #000000; }
+.att-root.att-dark thead, .att-root.att-dark th { background-color: #0d0d0d; border-color: #1a1a1a; }
+.att-root.att-dark td, .att-root.att-dark tr { border-color: #1a1a1a; }
+.att-root.att-dark tbody tr:hover > td { background-color: #0d0d0d; }
+
+/* Buttons: the hub's red "Reject"/"Delete" and the grey ghost button, without their light gradients and white inner highlight. */
+.att-root.att-dark .btn-danger { background: #2a0707; border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; box-shadow: none; }
+.att-root.att-dark .btn-danger:hover:not(:disabled) { background: #3a0a0a; border-color: #ef4444; box-shadow: none; }
+.att-root.att-dark .btn-ghost, .att-root.att-dark .btn-ghost:hover:not(:disabled) { color: var(--att-text); box-shadow: none; }
+
+/* Dividers and loading skeletons. */
+.att-root.att-dark hr { border-color: #1a1a1a; }
+.att-root.att-dark .att-skel { background: linear-gradient(90deg, #141414 0%, #1a1a1a 50%, #141414 100%); background-size: 200% 100%; }
+
+/* The Dark mode switch (Profile → Appearance). */
+.att-switch { position: relative; flex-shrink: 0; width: 3.5rem; height: 2rem; border-radius: 999px; background: #d1d5db; transition: background 0.2s ease; }
+.att-switch[aria-checked="true"] { background: var(--att-primary); }
+.att-switch-knob { position: absolute; top: 0.2rem; left: 0.2rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 999px; background: #fff; color: #f59e0b; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.2s ease; }
+.att-switch[aria-checked="true"] .att-switch-knob { transform: translateX(1.5rem); color: #4f46e5; }
+@media (pointer: coarse) { .att-switch { width: 3.75rem; height: 2.25rem; } .att-switch-knob { width: 1.85rem; height: 1.85rem; } .att-switch[aria-checked="true"] .att-switch-knob { transform: translateX(1.5rem); } }
+@media (prefers-reduced-motion: reduce) { .att-switch, .att-switch-knob { transition: none; } }
+.att-root.att-dark .att-org { background: radial-gradient(circle, #1a1a1a 1px, transparent 1px) 0 0 / 22px 22px, #000000; }
+
+/* Leave dates (From / To / Half day): every box the same width and height. Phones (iOS Safari especially) give a date input its own
+   intrinsic width and centre the text, so the two boxes came out uneven; this pins them to the grid column. */
+.att-date { display: block; width: 100%; min-width: 0; max-width: 100%; height: 2.875rem; box-sizing: border-box;
+  padding: 0 0.5rem 0 0.85rem; line-height: 2.875rem; -webkit-appearance: none; appearance: none; text-align: left; }
+select.att-date { padding-right: 2rem; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 1.05rem) 50%, calc(100% - 0.75rem) 50%; background-size: 0.3rem 0.3rem; background-repeat: no-repeat; }
+.att-date::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.att-date::-webkit-datetime-edit { padding: 0; line-height: 1; }
+.att-date::-webkit-calendar-picker-indicator { margin: 0 0 0 0.25rem; padding: 0; opacity: 0.7; }
+.att-root.att-dark .att-date::-webkit-calendar-picker-indicator { filter: invert(1); }

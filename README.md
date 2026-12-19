@@ -15,7 +15,7 @@ Five modules for front office, department coordinators, the stores and accounts:
 3. **Orders & Billing**: a board that follows every accepted service from PO to payment.
    - Marking a quotation **Accepted** opens one ticket per service in **Waiting for PO**.
    - **Add PO** (with the PO copy) moves it to **Billing**. One PO can cover several services.
-   - **Export to Tally** (coming soon) downloads the billing details as Excel; **Upload tax invoice** moves it to **Payment follow-up**.
+   - **Upload tax invoice** moves it to **Payment follow-up**. (Invoices made in the ERP itself are still to be built; there is no Tally link.)
    - There, staff send ready-written WhatsApp or email reminders, add follow-up notes and record payments (with TDS). Fully paid invoices move to **Paid**.
    - Cards can be dragged one step at a time. Moving back or cancelling asks for a reason, and every step is kept in the ticket's timeline.
 4. **Inventory**: materials and consumables, from delivery to the job that used them.
@@ -295,7 +295,7 @@ Then commit the updated `package.json` and `package-lock.json`. No project-wide 
 | `scripts/demo-data.ts`, `scripts/demo-orders.ts`, `scripts/seed.ts`, `scripts/reset.ts` | Demo data (incl. the Orders & Billing board and sample PDFs), safe seed, and reset. |
 | `lib/tickets.ts` | Board rules: steps, moving one step at a time, splitting a quotation into tickets, due chips, amount left, follow-up due. Tested in `lib/tickets.test.ts`. |
 | `db/ticket-writer.ts`, `db/po-writer.ts`, `db/invoice-writer.ts`, `db/payment-writer.ts` | Opening/cancelling/moving tickets, POs, tax invoices, payments, notes and reminders. Each runs in one transaction with row locks. Tested in `tests/*.db.test.ts`. |
-| `lib/tally/` | Billing export behind one `exportBilling(tickets)` interface. Today: manual Excel (`excel.ts`). A TallyPrime version can be added later. |
+| `lib/tally/` | Billing details as an Excel file (`/api/billing-export`). No longer shown in the app: ACDRI keeps Tally separate, and invoicing will be built in the ERP. |
 | `app/api/files/` | Upload ticket for Blob (signed-in only, PDF/JPG/PNG up to 10 MB) and the file viewer `/api/files/[id]` (signed-in only; the storage link is never shown). |
 | `app/(app)/orders`, `components/orders` | The board, cards, ticket details panel and the step forms. |
 | `app/(app)/crm`, `components/crm` | CRM: board, list, enquiry panel and page, enquiry form, activities, stage editor, import. |

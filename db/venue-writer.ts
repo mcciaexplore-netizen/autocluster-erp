@@ -8,9 +8,11 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
-import { venueDays, venueHalls } from "./schema";
+import { venueBookings, venueDays, venueHalls } from "./schema";
 import { UserFacingError } from "./quote-writer";
-import { dayControlSchema, hallSchema, STAFF_STATUSES, type DayControlInput, type HallInput } from "@/lib/venues/rules";
+import { ACTIVE } from "@/lib/venues/booking-rules";
+import { addDaysTo, dayControlSchema, hallSchema, STAFF_STATUSES, type DayControlInput, type HallInput } from "@/lib/venues/rules";
+import { fromMin } from "@/lib/venues/slots";
 
 const PG_UNIQUE = "23505";
 const isUnique = (e: unknown) => (e as { code?: string })?.code === PG_UNIQUE || (e as { cause?: { code?: string } })?.cause?.code === PG_UNIQUE;
@@ -105,6 +107,8 @@ export async function setVenueDays(db: DB, input: DayControlInput, by: string, t
   return db.transaction(async (tx) => {
     const existing = await tx.select().from(venueDays).where(and(eq(venueDays.hallId, hall.id), inArray(venueDays.date, dates))).for("update");
     const held = new Set(existing.filter((r) => !staff.includes(r.status)).map((r) => r.date));
+    // An hourly hall's bookings hold time slots, not date rows: a date that has one can't be blocked or held either.
+    if (hourly && d.status !== "OPEN") for (const b of await bookedSlotsBetween(tx, [hall.id], dates[0], dates[dates.length - 1])) if (dates.includes(b.date)) held.add(b.date);
     const changed: string[] = [];
     for (const date of dates) {
       if (held.has(date)) continue;
@@ -142,3 +146,36 @@ export async function venueDaysBetween(db: DB | Tx, from: string, to: string, ha
   return db.select().from(venueDays).where(where);
 }
 
+/** A booking's time on one date of an hourly hall. */
+export interface BookedSlot {
+  hallId: string;
+  date: string;
+  from: string;
+  to: string;
+  bookingId: string;
+  bookingNo: string;
+  companyName: string;
+  status: string;
+}
+
+/**
+ * The time slots the bookings of these halls take on each date between two dates (one entry per booking per date): a booking's
+ * start and end time on every one of its event days. A booking with no times takes the whole day. Bookings that still hold their
+ * time (including ones paying now) and finished ones count; cancelled, expired and released ones don't.
+ */
+export async function bookedSlotsBetween(db: DB | Tx, hallIds: string[], from: string, to: string): Promise<BookedSlot[]> {
+  if (!hallIds.length) return [];
+  const rows = await db
+    .select({ b: venueBookings })
+    .from(venueBookings)
+    .where(and(inArray(venueBookings.hallId, hallIds), inArray(venueBookings.status, [...ACTIVE, "COMPLETED"]), sql`${venueBookings.eventStart} <= ${to}`, sql`${venueBookings.eventEnd} >= ${from}`));
+  const out: BookedSlot[] = [];
+  for (const { b } of rows) {
+    const first = b.eventStart > from ? b.eventStart : from;
+    const last = b.eventEnd < to ? b.eventEnd : to;
+    for (let d = first; d <= last; d = addDaysTo(d, 1)) {
+      out.push({ hallId: b.hallId, date: d, from: b.startTime ?? fromMin(0), to: b.endTime ?? fromMin(24 * 60), bookingId: b.id, bookingNo: b.bookingNo, companyName: b.companyName, status: b.status });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.from.localeCompare(b.from));
+}

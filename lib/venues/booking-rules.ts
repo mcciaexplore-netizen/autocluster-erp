@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { VenuePriceLine, VenueTier } from "@/db/schema";
 import { addDaysTo, isDate, priceForDate, type DayOverride, type DayStatus, type HallPricing } from "./rules";
+import { fromMin, tierFor, toMin } from "./slots";
 
 export const BOOKING_STATUSES = ["PAYING", "PENCIL", "REQUESTED", "APPROVED", "ADVANCE_PAID", "CONFIRMED", "COMPLETED", "DECLINED", "CANCELLED", "EXPIRED", "RELEASED", "FAILED"] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -16,7 +17,7 @@ export const BOOKING_STATUS: Record<BookingStatus, { label: string; help: string
   REQUESTED: { label: "Requested", help: "Waiting for approval", cls: "bg-orange-100 text-orange-900 border-orange-200 dark:bg-orange-950 dark:text-orange-100 dark:border-orange-800", day: "PENCILLED" },
   APPROVED: { label: "Approved, awaiting payment", help: "Approved; the payment link has gone out", cls: "bg-yellow-100 text-yellow-900 border-yellow-200 dark:bg-yellow-950 dark:text-yellow-100 dark:border-yellow-800", day: "PENCILLED" },
   ADVANCE_PAID: { label: "Advance paid", help: "Dates booked; balance still due", cls: "bg-teal-100 text-teal-900 border-teal-200 dark:bg-teal-950 dark:text-teal-100 dark:border-teal-800", day: "BOOKED" },
-  CONFIRMED: { label: "Confirmed", help: "Paid in full; dates booked", cls: "bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-100 dark:border-emerald-800", day: "BOOKED" },
+  CONFIRMED: { label: "Booked", help: "The hall is booked; payments are recorded on the booking", cls: "bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-100 dark:border-emerald-800", day: "BOOKED" },
   COMPLETED: { label: "Completed", help: "The event is over", cls: "bg-zinc-100 text-zinc-800 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:border-zinc-700", day: "BOOKED" },
   DECLINED: { label: "Declined", help: "Request turned down, with a reason", cls: "bg-rose-50 text-rose-900 border-rose-200 dark:bg-rose-950 dark:text-rose-100 dark:border-rose-800", day: null },
   CANCELLED: { label: "Cancelled", help: "Cancelled; refund as per policy", cls: "bg-rose-50 text-rose-900 border-rose-200 dark:bg-rose-950 dark:text-rose-100 dark:border-rose-800", day: null },
@@ -31,8 +32,13 @@ export const BOOKING_SHOWS = { "ending-today": "Holds and payment windows ending
 
 export const ACTIVE: BookingStatus[] = ["PAYING", "PENCIL", "REQUESTED", "APPROVED", "ADVANCE_PAID", "CONFIRMED"];
 export const isActive = (s: string) => (ACTIVE as string[]).includes(s);
+/**
+ * An unpaid hold that another visitor can take over by paying in full online: a pencil, or a pay-later (pencil)
+ * request still waiting for approval. A staff request, or anything approved or paid, can't be taken over.
+ */
+export const canBeTakenOver = (b: { status: string; paymentChoice: string }) => b.status === "PENCIL" || (b.status === "REQUESTED" && b.paymentChoice === "LATER");
 /** Bookings a visitor still owes money on. */
-export const AWAITING_PAYMENT: BookingStatus[] = ["PENCIL", "APPROVED", "ADVANCE_PAID"];
+export const AWAITING_PAYMENT: BookingStatus[] = ["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"];
 
 /** The board's columns, in order. Closed bookings share the last one. */
 export const BOARD_COLUMNS: { key: string; title: string; statuses: BookingStatus[] }[] = [
@@ -40,7 +46,7 @@ export const BOARD_COLUMNS: { key: string; title: string; statuses: BookingStatu
   { key: "pencil", title: "Pencil", statuses: ["PENCIL", "PAYING"] },
   { key: "approved", title: "Approved, awaiting payment", statuses: ["APPROVED"] },
   { key: "advance", title: "Advance paid", statuses: ["ADVANCE_PAID"] },
-  { key: "confirmed", title: "Confirmed", statuses: ["CONFIRMED"] },
+  { key: "confirmed", title: "Booked", statuses: ["CONFIRMED"] },
   { key: "completed", title: "Completed", statuses: ["COMPLETED"] },
   { key: "closed", title: "Closed", statuses: ["DECLINED", "CANCELLED", "EXPIRED", "RELEASED", "FAILED"] },
 ];
@@ -143,6 +149,12 @@ export const websiteBookingSchema = z.object({
     .trim()
     .regex(/^\d{2}:\d{2}$/, "Choose a start time.")
     .optional(),
+  /** Hourly halls: the end of the slot. Without it the slot is the chosen duration from the start time. */
+  endTime: z
+    .string()
+    .trim()
+    .regex(/^\d{2}:\d{2}$/, "Choose an end time.")
+    .optional(),
   company: z.object({
     name: z.string().trim().min(2, "Enter the company or organiser name.").max(200),
     gstin: gstin.optional().or(z.literal("")),
@@ -180,14 +192,18 @@ export const websiteBookingSchema = z.object({
 });
 export type WebsiteBookingInput = z.infer<typeof websiteBookingSchema>;
 
-/** A phone or walk-in booking made by staff: held as a pencil until the date they pick. */
+/** A phone or walk-in booking made by staff: a request held for the request hold days until an Admin approves it. */
 export const staffBookingSchema = z.object({
   hallId: z.string().uuid(),
-  eventStart: z.string().refine(isDate, "Choose a start date."),
-  eventEnd: z.string().refine(isDate, "Choose an end date."),
-  tierHours: z.number().int().positive().nullable(),
+  eventStart: z.string().refine(isDate, "Choose the event's from date."),
+  eventEnd: z.string().refine(isDate, "Choose the event's to date."),
+  /** Hourly halls: the duration to charge, when the slot is given by a start time and a length rather than an end time. */
+  tierHours: z.number().int().positive().nullable().optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, "Choose a start time.").nullable(),
-  holdUntil: z.string().refine(isDate, "Choose until when the dates are held."),
+  /** Hourly halls: the slot's end time. */
+  endTime: z.string().regex(/^\d{2}:\d{2}$/, "Choose an end time.").nullable().optional(),
+  /** Is a meal part of the booking? Staff are then taken to Meal management to arrange it. */
+  mealIncluded: z.boolean().optional(),
   customerId: z.string().uuid().nullable(),
   companyName: z.string().trim().min(2, "Enter the company or organiser name.").max(200),
   gstin: gstin.or(z.literal("")),
@@ -202,16 +218,28 @@ export const staffBookingSchema = z.object({
 });
 export type StaffBookingInput = z.input<typeof staffBookingSchema>;
 
-/** Hourly halls: the end time from the start and the duration, inside the hall's opening hours. */
-export function hourlyTimes(tiers: VenueTier[], tierHours: number | null | undefined, startTime: string | null | undefined, openFrom: string, openTo: string) {
+/**
+ * Hourly halls: a booking is a time slot on each of its days. Either the start time and a chosen duration (the end is
+ * worked out), or a start and an end time (the slot is charged at the shortest duration price that covers it: a 1 hour
+ * slot at the 2 hour price when 2 hours is the shortest). The slot must be inside the hall's opening hours.
+ */
+export function hourlyTimes(tiers: VenueTier[], tierHours: number | null | undefined, startTime: string | null | undefined, openFrom: string, openTo: string, endTimeAsked?: string | null) {
+  if (!startTime) throw new QuoteError("Choose a start time.");
+  const startMin = toMin(startTime);
+  if (endTimeAsked) {
+    const endMin = toMin(endTimeAsked);
+    if (endMin <= startMin) throw new QuoteError("The end time must be after the start time.");
+    if (startTime < openFrom || endTimeAsked > openTo) throw new QuoteError(`Book between ${openFrom} and ${openTo}, the hall's opening hours.`);
+    const tier = tierFor(tiers, endMin - startMin);
+    if (!tier) throw new QuoteError(`The longest slot is ${Math.max(0, ...tiers.map((t) => t.hours))} hours. Book a shorter time, or two bookings.`);
+    return { startTime, endTime: endTimeAsked, tierHours: tier.hours };
+  }
   const tier = tiers.find((t) => t.hours === tierHours);
   if (!tier) throw new QuoteError("Choose how many hours you need.");
-  if (!startTime) throw new QuoteError("Choose a start time.");
-  const [h, m] = startTime.split(":").map(Number);
-  const endMin = h * 60 + m + tier.hours * 60;
-  const endTime = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
+  const endMin = startMin + tier.hours * 60;
+  const endTime = fromMin(endMin);
   if (startTime < openFrom || endMin > 24 * 60 || endTime > openTo) throw new QuoteError(`Start between ${openFrom} and ${openTo}, so the booking ends by ${openTo}.`);
-  return { startTime, endTime };
+  return { startTime, endTime, tierHours: tier.hours };
 }
 
 // ---- Online payments on or off (Settings > Website) -----------------------------------------------------

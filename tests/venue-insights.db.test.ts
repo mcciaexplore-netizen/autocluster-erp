@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
-import { createWebsiteBooking } from "@/db/venue-booking-writer";
+import { approveBooking, createWebsiteBooking } from "@/db/venue-booking-writer";
 import { recordOfflinePayment } from "@/db/venue-payment-writer";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -52,7 +52,8 @@ describe.skipIf(skip)("Venues home cards and insights (database)", () => {
     const { getVenueHomeStats, getVenueBookings } = await import("@/lib/venue-bookings-data");
     const before = await getVenueHomeStats();
     const a = await createWebsiteBooking(db, web(addDaysTo(TODAY, 160), "later", "Ends Today Ltd"), NOW);
-    await db.update(s.venueBookings).set({ pencilExpiresAt: new Date(Date.now() + 60_000) }).where(eq(s.venueBookings.id, a.booking.id));
+    // A pencil (as a deposit leaves one) whose hold ends today.
+    await db.update(s.venueBookings).set({ status: "PENCIL", pencilExpiresAt: new Date(Date.now() + 60_000) }).where(eq(s.venueBookings.id, a.booking.id));
     const b = await createWebsiteBooking(db, web(addDaysTo(TODAY, 170), "later", "Asks First Ltd"), NOW);
     await db.update(s.venueBookings).set({ status: "REQUESTED", pencilExpiresAt: null }).where(eq(s.venueBookings.id, b.booking.id));
     const after = await getVenueHomeStats();
@@ -73,6 +74,7 @@ describe.skipIf(skip)("Venues home cards and insights (database)", () => {
     const before = await getVenueInsights(f);
     const start = addDaysTo(TODAY, 180);
     const r = await createWebsiteBooking(db, web(start, "later", "Pays Up Ltd"), NOW);
+    await approveBooking(db, r.booking.id, ADMIN, NOW); // pay later is a request: approved first
     await recordOfflinePayment(db, r.booking.id, { amountPaise: r.booking.totalPaise, method: "BANK", reference: "UTR 99881", paidOn: TODAY, note: "" }, ADMIN, NOW);
     const after = await getVenueInsights(f);
     const w = (d: typeof before) => d.sources.find((x) => x.source === "WEBSITE") ?? { made: 0, booked: 0, valuePaise: 0 };

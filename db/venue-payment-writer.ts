@@ -14,13 +14,14 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
-import { settings, venueBookings, venueDays, venuePayments, venueRefunds } from "./schema";
+import { settings, venueBookings, venueDays, venueHalls, venuePayments, venueRefunds } from "./schema";
 import { UserFacingError } from "./quote-writer";
 import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { addEvent, freeDays, markDays, planRefunds, SYSTEM, type Actor, type Booking } from "./venue-booking-writer";
 import { formatDate } from "@/lib/format";
-import { balanceDueAt, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
+import { balanceDueAt, canBeTakenOver, datesBetween, depositLimits, isActive } from "@/lib/venues/booking-rules";
 import { notifyBooking } from "@/lib/venues/notify";
+import { isSlotHall } from "@/lib/venues/slots";
 import { gateway } from "@/lib/venues/razorpay";
 
 export const ONLINE: Actor = { name: "Online payment (Razorpay)", userId: null };
@@ -64,7 +65,7 @@ export async function openBalanceOrder(db: DB, code: string, askedPaise: number 
   const [s] = await db.select({ minPct: settings.venueDepositMinPct, online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
   // Online payments switched off (Settings > Website): no new online payment starts anywhere.
   if (!s.online) throw new UserFacingError(OFFLINE_ONLY);
-  if (!["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(b.status)) throw new UserFacingError(b.status === "REQUESTED" ? "Your request is waiting for approval. We'll email you the payment link." : "Nothing is due on this booking.");
+  if (!["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"].includes(b.status)) throw new UserFacingError(b.status === "REQUESTED" ? "Your request is waiting for approval. We'll email you the payment link." : "Nothing is due on this booking.");
   const due = b.totalPaise - b.amountPaidPaise;
   if (due <= 0) throw new UserFacingError("Nothing is due on this booking.");
   let amount = due;
@@ -138,11 +139,15 @@ class DatesGone extends Error {}
 
 /**
  * A full payment's dates: its own held dates, free dates, and dates another visitor only pencilled
- * (that pencil is released and refunded). Anything else (blocked, a staff hold, booked, a request or
- * someone paying right now) means the dates are gone. All or nothing (a savepoint).
+ * (that pencil, or a pay-later request still waiting for approval, is released and refunded). Anything else
+ * (blocked, a staff hold, booked, a staff or approval-mode request, or someone paying right now) means the dates
+ * are gone. All or nothing (a savepoint).
  */
 async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; id: string }[]): Promise<boolean> {
   await lockHallGroup(tx, b.hallId);
+  // An hourly hall's booking holds its time slot from the moment it is made (no pencil of another visitor to take over).
+  const [hall] = await tx.select({ pricingMode: venueHalls.pricingMode }).from(venueHalls).where(eq(venueHalls.id, b.hallId));
+  if (hall && isSlotHall(hall)) return true;
   const released: string[] = [];
   try {
     await tx.transaction(async (sp) => {
@@ -152,7 +157,7 @@ async function takeDates(tx: Tx, b: Booking, now: Date, emails: { kind: string; 
       const rows = await sp.select().from(venueDays).where(and(eq(venueDays.hallId, b.hallId), inArray(venueDays.date, dates))).for("update");
       const owners = [...new Set(rows.filter((r) => r.bookingId && r.bookingId !== b.id).map((r) => r.bookingId!))];
       const others = owners.length ? await sp.select().from(venueBookings).where(inArray(venueBookings.id, owners)).for("update") : [];
-      const pencil = new Set(others.filter((o) => o.status === "PENCIL").map((o) => o.id));
+      const pencil = new Set(others.filter(canBeTakenOver).map((o) => o.id));
       for (const r of rows) {
         if (r.bookingId === b.id || r.status === "OPEN") continue;
         if (r.status === "PENCILLED" && r.bookingId && pencil.has(r.bookingId)) continue;

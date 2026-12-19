@@ -15,8 +15,6 @@ import type { BillingDocument, BillingExporter, ExportResult } from "./types";
 
 export type { BillingDocument, BillingExporter, ExportResult } from "./types";
 
-/** Tally isn't connected yet (shown in Settings as "coming soon"). */
-export const TALLY_CONNECTION = { connected: false as const, label: "Not connected (coming soon)" };
 
 export function currentExporter(): BillingExporter {
   return excelExporter;

@@ -15,10 +15,11 @@ import { DEVICE_COOKIE, FLOOR_COOKIE } from "@/lib/auth/floor-cookies";
  * Pages and endpoints that work before signing in.
  * - /pd and /api/pd-token: the Payment Desk's emailed links (recommend a request, correct a sent-back one). The secret
  *   token in the link is the key, and every page and route there checks it on the server.
+ * - /website: the public Events page(s) the main website can show (/website/events); only events switched on for the website are shown.
  * - /api/hr/integrations/events: HR Studio's endpoint for attendance and signature devices. It has no ERP cookie; it is
  *   protected by HR Studio's own scoped, revocable keys.
  */
-const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events"];
+const OPEN = ["/sign-in", "/api/auth", "/floor", "/pd", "/api/pd-token", "/api/hr/integrations/events", "/website"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -66,6 +67,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except Next.js build files and the browser icon.
-  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|brand/).*)"],
+  // The install files (manifest, icons) and the logo (brand/) load before anyone signs in. So do Attendance's own install files: its
+  // manifest (browsers fetch manifests without cookies) and its service worker script (public/attendance-sw.js).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|attendance/manifest.json|attendance-sw.js|icons/|brand/).*)"],
 };

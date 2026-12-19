@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { loadAuthorityLinkAttachment } from "@/db/payadv/authority-writer";
 import { blobAuth, blobConfigured } from "@/lib/blob";
+import { moduleOn } from "@/lib/module-switches";
 
 const contentTypeFor = (fileName: string) => (/\.jpe?g$/i.test(fileName) ? "image/jpeg" : /\.png$/i.test(fileName) ? "image/png" : "application/pdf");
 
@@ -16,6 +17,7 @@ const contentDisposition = (kind: "inline" | "attachment", fileName: string) =>
   `${kind}; filename="${fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 
 export async function GET(req: Request, { params }: { params: Promise<{ token: string; attachmentId: string }> }) {
+  if (!(await moduleOn("payment-desk"))) return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "Cache-Control": "no-store" } }); // Settings > Modules: Payment Desk off
   const { token, attachmentId } = await params;
   const attachment = await loadAuthorityLinkAttachment(db, token, attachmentId);
   if (!attachment) return NextResponse.json({ error: "Not found" }, { status: 404 });

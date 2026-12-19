@@ -80,10 +80,10 @@ export function BookingsView({ data }: { data: VenueBookings }) {
           </Field>
         </div>
         <div className="w-[calc(50%-0.375rem)] sm:w-40">
-          <Field label="Event from">{(p) => <Input {...p} type="date" value={data.filters.from} onChange={(e) => set({ from: e.target.value || null })} />}</Field>
+          <Field label="Event from date">{(p) => <Input {...p} type="date" value={data.filters.from} onChange={(e) => set({ from: e.target.value || null })} />}</Field>
         </div>
         <div className="w-[calc(50%-0.375rem)] sm:w-40">
-          <Field label="Event to">{(p) => <Input {...p} type="date" value={data.filters.to} onChange={(e) => set({ to: e.target.value || null })} />}</Field>
+          <Field label="Event to date">{(p) => <Input {...p} type="date" value={data.filters.to} onChange={(e) => set({ to: e.target.value || null })} />}</Field>
         </div>
         {data.filters.show ? (
           <Button variant="secondary" onClick={() => set({ show: null })} title="Show all bookings again">

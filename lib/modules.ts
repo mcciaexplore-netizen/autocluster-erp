@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "audio" | "meals";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -26,11 +26,13 @@ export const MODULES: ModuleInfo[] = [
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
   { key: "ratecard", label: "Rate Card", description: "Lab service rates.", permissions: ["ratecard."] },
+  { key: "events", label: "Events", description: "Events shown on the main website, and the page written for each.", permissions: ["events."] },
   { key: "venues", label: "Venues", description: "Hall and event bookings, from the website and the desk.", permissions: ["venues."] },
   { key: "openings", label: "Job openings", description: "The website's Careers page and the job applications from it.", permissions: ["openings.", "careers."] },
   { key: "payment-desk", label: "Payment Desk", description: "Payment and advance requests, approvals and finance.", permissions: ["payadv."] },
   { key: "approvals", label: "Approvals", description: "HR, spending and budget approvals.", permissions: ["approvals."] },
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
+  { key: "attendance", label: "Attendance", description: "Check in and out from the phone (office location), leave, work from home, time sheets and HR's attendance screens.", permissions: ["attendance."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
 ];
@@ -62,10 +64,30 @@ export const PRESETS: { key: string; label: string; description: string; on: Mod
 ];
 export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
 
-/** The public website API: which module each endpoint belongs to (by its path after /api/public/v1). */
-export function moduleOfPublicPath(path: string): ModuleKey | null {
-  if (/^\/(halls|hall-bookings|booking-rules)(\/|$)/.test(path)) return "venues";
-  if (/^\/openings(\/|$)/.test(path)) return "openings";
-  if (/^\/enquiries(\/|$)/.test(path)) return "crm";
-  return null;
+/**
+ * The public website API: which modules each endpoint serves (by its path after /api/public/v1). The endpoint is refused
+ * when every module listed is off; an empty list (ping, GST lookup) is always on. File uploads serve enquiries and job
+ * applications, so they stay on while CRM or Job openings is on.
+ */
+export function modulesOfPublicPath(path: string): ModuleKey[] {
+  if (/^\/(halls|hall-bookings|booking-rules)(\/|$)/.test(path)) return ["venues"];
+  if (/^\/openings(\/|$)/.test(path)) return ["openings"];
+  if (/^\/enquiries(\/|$)/.test(path)) return ["crm"];
+  if (/^\/uploads(\/|$)/.test(path)) return ["crm", "openings"];
+  return [];
+}
+
+/** True when this copy is the real ERP (APP_ENV=live: AWS). The Vercel demo and Previews are not. */
+export const isLiveCopy = () => process.env.APP_ENV === "live";
+
+/**
+ * The modules that count as off, from Settings > Modules' stored lists. On the real ERP (live) a module the database has
+ * never been asked about (not in `known`) is off too: a new module arrives switched off there, and only an admin switches
+ * it on (Settings > Modules, which then records every module as known). Everywhere else only the "off" list counts, so
+ * the Vercel demo keeps every new module on for testing.
+ */
+export function effectiveOff(row: { off?: readonly string[] | null; known?: readonly string[] | null } | undefined, live: boolean): ModuleKey[] {
+  const off = new Set<string>(row?.off ?? []);
+  const known = new Set<string>(row?.known ?? []);
+  return MODULE_KEYS.filter((k) => off.has(k) || (live && !known.has(k)));
 }

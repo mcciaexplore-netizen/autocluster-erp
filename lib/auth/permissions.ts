@@ -61,6 +61,9 @@ export const PERMISSIONS = {
   "ratecard.view": { area: "Rate Card", label: "See the Rate Card" },
   "ratecard.rates": { area: "Rate Card", label: "Change rates and switch services on or off" },
   "ratecard.time_materials": { area: "Rate Card", label: "Change time needed and materials lists" },
+  // Events
+  "events.view": { area: "Events", label: "See the events" },
+  "events.edit": { area: "Events", label: "Register, change, cancel and delete events, write their website pages, and choose which show on the website" },
   // Insights
   "insights.crm": { area: "Insights", label: "CRM Insights" },
   "insights.orders": { area: "Insights", label: "Orders and money Insights" },
@@ -90,6 +93,11 @@ export const PERMISSIONS = {
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
   // Meals: a link to the organisation's meal management app (Settings > Meals)
   "meals.open": { area: "Meals", label: "Open Meals (the meal management app, in a new tab)" },
+  // Attendance (ported from the App Hub). "attendance.use" is the App Hub's Attendance application (staff: check in and out, leave, work from
+  // home, regularization, comp-off, time, requests; managers decide the requests sent to them); "attendance.admin" is its HR admin (Attendance Admin).
+  // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
+  "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
+  "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -116,8 +124,12 @@ const AUDIO_DOOR: Permission = "audio.use";
 /** Every role may fill in approval forms and open HR Studio (their own profile and requests). */
 const APPROVALS_DOOR: Permission = "approvals.use";
 const HR_DOOR: Permission = "hr.use";
-/** The doors to the four modules every role opens. */
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR];
+/** Every role may see the events; registering them and writing their pages is for Admin and Manager (a role can be given "events.edit" in Settings > Roles). */
+const EVENTS_SEE: Permission = "events.view";
+/** Attendance: everyone is an employee, so every default role can use it (check in, leave, time); Admin and HR also run it. */
+const ATTENDANCE_DOOR: Permission = "attendance.use";
+/** The doors to the modules every role opens. */
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -134,7 +146,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage"],
+    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -196,6 +208,6 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HR",
     description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve"],
+    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   },
 ];

@@ -337,7 +337,8 @@ async function payrollData(store: Store, actor: Actor, body: any) {
     createdAt: new Date().toISOString(),
     companySnapshot: {
       name: (await store.company(actor.orgId)).name,
-      location: "Pune, Maharashtra",
+      // HR Studio holds no company address; the payslip takes it from the ERP1 organisation profile (payslip.ts), so none is invented here.
+      location: "",
       currency: "INR",
     },
     ruleVersion: payrollRuleVersion,

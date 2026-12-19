@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { moduleOn } from "@/lib/module-switches";
 import { CorrectionScreen } from "@/components/payadv/request/correction-screen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadEditByToken } from "@/lib/payadv/form/correction";
@@ -24,6 +26,7 @@ export default function EditLinkPage({ params }: { params: Promise<{ token: stri
 
 async function Body({ params }: { params: Promise<{ token: string }> }) {
   await connection();
+  if (!(await moduleOn("payment-desk"))) notFound(); // Settings > Modules: Payment Desk switched off
   const { token } = await params;
   const correction = await loadEditByToken(token);
   if (!correction) {

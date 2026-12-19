@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { moduleOn } from "@/lib/module-switches";
 import { AuthorityApprovalView } from "@/components/payadv/authority/authority-approval-view";
 import { ResubmissionNotice } from "@/components/payadv/authority/resubmission-notice";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,6 +42,7 @@ function Notice({ title, children }: { title: string; children: React.ReactNode 
 
 async function Body({ params }: { params: Promise<{ token: string }> }) {
   await connection();
+  if (!(await moduleOn("payment-desk"))) notFound(); // Settings > Modules: Payment Desk switched off
   const { token } = await params;
   const now = new Date();
   const link = await loadAuthorityLink(db, token, now);

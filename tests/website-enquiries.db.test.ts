@@ -21,6 +21,7 @@ import { db, pool } from "./shared-db";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 vi.mock("@/db", async () => ({ db: (await import("./shared-db")).db }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), connection: async () => {} })); // the cron routes read the module switches
 
 const sent: OutgoingEmail[] = [];
 setEmailSender(async (e) => {

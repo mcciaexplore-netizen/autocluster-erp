@@ -40,7 +40,7 @@ export const RECORD_TABS = ["bookings", "registration"] as const;
 export type RecordTab = (typeof RECORD_TABS)[number];
 export const RECORD_TAB_LABEL: Record<RecordTab, string> = { bookings: "Hall bookings", registration: "Registration" };
 export const RECORD_TAB_HELP: Record<RecordTab, string> = {
-  bookings: "Every booking: requests, holds, payments and confirmations.",
+  bookings: "Every booking: requests waiting for approval, holds, payments and bookings.",
   registration: "Registered bookings: an advance or the full payment is in, or the event is over.",
 };
 export const REGISTERED_STATUSES: BookingStatus[] = ["ADVANCE_PAID", "CONFIRMED", "COMPLETED"];

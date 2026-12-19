@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { addVenueHoliday, setHolidayKind } from "@/db/venue-holiday-writer";
-import { createWebsiteBooking } from "@/db/venue-booking-writer";
+import { approveBooking, createWebsiteBooking } from "@/db/venue-booking-writer";
 import { recordOfflinePayment } from "@/db/venue-payment-writer";
 import { deleteHoliday } from "@/db/machine-writer";
 import { buildGrants } from "@/lib/auth/can";
@@ -63,6 +63,8 @@ describe.skipIf(skip)("Venues home: filters, timeline and holidays (database)", 
     part = (await createWebsiteBooking(db, web("Zeta Part Ltd", "exhibition-centre", D(210)), NOW)).booking;
     full = (await createWebsiteBooking(db, web("Zeta Full Ltd", "auditorium", D(220)), NOW)).booking;
     refund = (await createWebsiteBooking(db, web("Zeta Refund Ltd", "auditorium", D(230)), NOW)).booking;
+    // Pay later is a request: an Admin approves these three before their payments are recorded.
+    for (const b of [part, full, refund]) await approveBooking(db, b.id, ADMIN, NOW);
     await recordOfflinePayment(db, part.id, { amountPaise: Math.round(part.totalPaise / 4), method: "CASH", reference: "", paidOn: TODAY, note: "" }, ADMIN, NOW);
     await recordOfflinePayment(db, full.id, { amountPaise: full.totalPaise, method: "BANK", reference: "UTR 5551234", paidOn: TODAY, note: "" }, ADMIN, NOW);
     await recordOfflinePayment(db, refund.id, { amountPaise: Math.round(refund.totalPaise / 2), method: "CASH", reference: "", paidOn: TODAY, note: "" }, ADMIN, NOW);
