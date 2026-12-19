@@ -44,6 +44,9 @@ import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
 import { moduleIsOn } from "@/db/module-switch";
 import { afterMoveForQuotes, buildTrf, markTrf, sendOutboxItem, sendTrfReminders } from "@/db/trf-writer";
+import { buildGrants } from "@/lib/auth/can";
+import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { mayOpenFile } from "@/lib/file-access";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb } from "./helpers";
@@ -528,6 +531,67 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       const supp = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.kind, "SUPPLEMENTARY")));
       expect(supp).toHaveLength(1);
       expect(supp[0].snapshot.lines).toHaveLength(2);
+    });
+
+    it("S2 (issue #32): the customer's email and the revised PO are kept with the supplementary quotation, and only a CRM upload that is not a company document can be attached", async () => {
+      const upload = async (name: string, kind: "CRM" | "PO" = "CRM") => (await db.insert(s.files).values({ kind, blobPath: `local/${kind.toLowerCase()}/${name}`, fileName: name, size: 1200, mime: "application/pdf" }).returning())[0].id;
+      const more = [...line(40_000, 6), { testDetails: "Shock test, 1 hour", facility: "Vibration rig", ratePaise: 50_000, hours: 1 }];
+      const email = await upload("customer-request.eml");
+      const po = await upload("revised-po.pdf");
+      const r = await reviseAcdriQuotation(db, id, sheet({ lines: more, paymentTermId: termA }), neha, { kind: "SUPPLEMENTARY", reason: "More tests, as the customer's email says", emailFileId: email, poFileId: po });
+      expect(r).toMatchObject({ label: "S2", applied: true });
+      const [kept] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.label, "S2")));
+      expect(kept).toMatchObject({ kind: "SUPPLEMENTARY", emailFileId: email, poFileId: po });
+      // Both are optional, and a revision that has none keeps none.
+      const bare = await reviseAcdriQuotation(db, id, sheet({ lines: more, paymentTermId: termA }), neha, { kind: "SUPPLEMENTARY", reason: "A phone call this time" });
+      const [none] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.label, bare.label)));
+      expect(none).toMatchObject({ emailFileId: null, poFileId: null });
+      // A file that is not there, not a CRM upload, or a company's own NDA or certificate cannot be attached; nothing is saved then.
+      const count = async () => (await db.select().from(s.quoteRevisions).where(eq(s.quoteRevisions.quotationId, id))).length;
+      const before = await count();
+      const attempt = (extra: { emailFileId?: string; poFileId?: string }) => reviseAcdriQuotation(db, id, sheet({ lines: more, paymentTermId: termA }), neha, { kind: "SUPPLEMENTARY", reason: "Trying a bad file", ...extra });
+      await expect(attempt({ poFileId: "00000000-0000-4000-8000-0000000000aa" })).rejects.toThrow(/revised PO could not be found/);
+      await expect(attempt({ emailFileId: await upload("a-po.pdf", "PO") })).rejects.toThrow(/email file could not be found/);
+      const ndaFile = await upload("their-nda.pdf");
+      await db.insert(s.crmNdas).values({ companyId: company.id, kind: "CUSTOMER", status: "ATTACHED", fileId: ndaFile });
+      await expect(attempt({ poFileId: ndaFile })).rejects.toThrow(/cannot be a company's NDA or certificate/);
+      const certFile = await upload("msme-certificate.pdf");
+      await saveCertificate(db, company.id, null, { kind: "MCCIA", number: "MCCIA-TEST-0001", expiresOn: addDays(today, 400), fileId: certFile });
+      await expect(attempt({ emailFileId: certFile })).rejects.toThrow(/cannot be a company's NDA or certificate/);
+      expect(await count()).toBe(before);
+    });
+
+    it("the files a quotation keeps open for whoever may see quotations (a signature picture: whoever may change settings), and for nobody else (issue #32)", async () => {
+      const as = (roleName: string) => {
+        const r = DEFAULT_ROLES.find((x) => x.name === roleName)!;
+        return { id: "00000000-0000-4000-8000-0000000000ee", teamMemberId: "t", grants: buildGrants([{ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions as string[] }], { allDepartments: true, departments: [] }) };
+      };
+      const opens = (roleName: string, fileId: string) => mayOpenFile(db, as(roleName), { id: fileId, kind: "CRM" });
+      const upload = async (name: string) => (await db.insert(s.files).values({ kind: "CRM", blobPath: `local/crm/${name}`, fileName: name, size: 1200, mime: "application/pdf" }).returning())[0].id;
+      const [s2] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, id), eq(s.quoteRevisions.label, "S2")));
+      const contractFile = await upload("rate-contract.pdf");
+      await db.insert(s.quoteRateContracts).values({ companyId: company.id, title: "File access check", validFrom: today, fileId: contractFile });
+      const signature = await upload("signature.png");
+      await db.update(s.quoteSignoffs).set({ signatureFileId: signature }).where(eq(s.quoteSignoffs.position, 1));
+      const stranger = await upload("not-on-any-quotation.pdf");
+
+      const kept = [s2.emailFileId!, s2.poFileId!, contractFile];
+      for (const r of DEFAULT_ROLES) {
+        for (const f of kept) expect(await opens(r.name, f), `${r.name}: a file a quotation keeps`).toBe(r.permissions.includes("quotes.view"));
+        expect(await opens(r.name, signature), `${r.name}: a signature picture`).toBe(r.permissions.includes("settings.edit"));
+        // A CRM file that nothing keeps stays closed, whatever the role.
+        expect(await opens(r.name, stranger), `${r.name}: a file nothing keeps`).toBe(false);
+      }
+      expect(DEFAULT_ROLES.filter((r) => !r.permissions.includes("quotes.view")).length, "some role must not see quotations, or this checks nothing").toBeGreaterThan(0);
+      expect(await opens("Sales", s2.poFileId!)).toBe(true);
+      expect(await opens("Admin", s2.emailFileId!)).toBe(true);
+
+      // A company's NDA or certificate stays a company document even if it is also kept by a quotation (the writer refuses it, but be sure).
+      const [cert] = await db.select({ fileId: s.crmCertificates.fileId }).from(s.crmCertificates).where(sql`${s.crmCertificates.fileId} is not null and ${s.crmCertificates.companyId} = ${company.id}`).limit(1);
+      await db.update(s.quoteRevisions).set({ poFileId: cert.fileId }).where(eq(s.quoteRevisions.id, s2.id));
+      expect(await opens("Sales", cert.fileId!), "Sales may see quotations, but not a company's certificate").toBe(false);
+      await db.update(s.quoteRevisions).set({ poFileId: s2.poFileId }).where(eq(s.quoteRevisions.id, s2.id));
+      await db.update(s.quoteSignoffs).set({ signatureFileId: null }).where(eq(s.quoteSignoffs.position, 1));
     });
 
     it("a sent quotation can be marked accepted with a note, and it stays accepted", async () => {

@@ -15,7 +15,7 @@ import { formatDate } from "@/lib/format";
 import type { SheetModel } from "@/lib/quotes/sheet";
 
 /** The versions of a quotation: Original, R1, R2 ... and supplementary ones; each opens as the sheet that was issued. */
-export function RevisionList({ items }: { items: { id: string; kind: string; label: string; status: string; reason: string; createdAt: string; by: string; emailSubject: string | null; poFileId: string | null; sheet: SheetModel }[] }) {
+export function RevisionList({ items }: { items: { id: string; kind: string; label: string; status: string; reason: string; createdAt: string; by: string; emailSubject: string | null; emailFile: { id: string; name: string } | null; poFile: { id: string; name: string } | null; sheet: SheetModel }[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const shown = items.find((i) => i.id === openId);
   return (
@@ -33,10 +33,19 @@ export function RevisionList({ items }: { items: { id: string; kind: string; lab
               </p>
               <p className="text-sm">Reason: {r.reason}</p>
               {r.emailSubject ? <p className="text-sm text-muted-foreground">Customer email: {r.emailSubject}</p> : null}
-              {r.poFileId ? (
+              {r.emailFile ? (
                 <p className="text-sm">
-                  <a className="text-primary underline" href={`/api/files/${r.poFileId}`} target="_blank" rel="noreferrer">
-                    Revised PO
+                  Customer&apos;s email:{" "}
+                  <a className="text-primary underline" href={`/api/files/${r.emailFile.id}`} target="_blank" rel="noreferrer">
+                    {r.emailFile.name}
+                  </a>
+                </p>
+              ) : null}
+              {r.poFile ? (
+                <p className="text-sm">
+                  Revised PO:{" "}
+                  <a className="text-primary underline" href={`/api/files/${r.poFile.id}`} target="_blank" rel="noreferrer">
+                    {r.poFile.name}
                   </a>
                 </p>
               ) : null}

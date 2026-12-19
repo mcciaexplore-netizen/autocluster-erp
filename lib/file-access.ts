@@ -4,9 +4,9 @@
  * website upload: only when it is attached to a CRM enquiry the person may see (an HOD: their departments' enquiries).
  * A company's NDA and certificate files are narrower still (mayOpenCompanyDocuments below).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, leadFiles, leads, orgLeaders, roles, settings, userDepartments, userRoles, type files } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, settings, userDepartments, userRoles, type files } from "@/db/schema";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 
@@ -78,18 +78,22 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
 }
 
 /**
- * A CRM file (enquiry attachment, certificate, NDA, ACDRI's NDA template). A company's certificate or NDA file: only the people
- * mayOpenCompanyDocuments allows. An enquiry's files follow the enquiry (an HOD sees their departments' enquiries). ACDRI's own blank
- * NDA template has nothing of a customer in it: anyone who may see the CRM can open it.
+ * A CRM file (enquiry attachment, certificate, NDA, ACDRI's NDA template, and what a quotation keeps: a revision's customer email and
+ * revised PO, a rate contract, a signature picture). A company's certificate or NDA file: only the people mayOpenCompanyDocuments
+ * allows. An enquiry's files follow the enquiry (an HOD sees their departments' enquiries). ACDRI's own blank NDA template has nothing
+ * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  if (!can(me, "crm.view")) return false;
-  const [certs, ndas] = await Promise.all([
+  const [certs, ndas, onQuote] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
+    quotationFilePermissions(db, fileId),
   ]);
-  // A company document is judged as a company document, even if the same file was also attached to an enquiry.
+  // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
+  // Uploaded with the drag-and-drop box but kept by a quotation (Issue #32): without this rule nobody could open them.
+  if (onQuote.some((perm) => can(me, perm))) return true;
+  if (!can(me, "crm.view")) return false;
   const [onLead] = await db
     .select({ id: leadFiles.leadId })
     .from(leadFiles)
@@ -99,4 +103,18 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onLead) return true;
   const [tpl] = await db.select({ id: settings.id }).from(settings).where(eq(settings.ndaTemplateFileId, fileId)).limit(1);
   return !!tpl;
+}
+
+/**
+ * What the quotations keep, uploaded with the same drag-and-drop box as the CRM files, and the permission that opens each: a revision's
+ * customer email and revised PO and a rate contract's file follow the quotation pages ("quotes.view"); a signature picture is part of
+ * Settings > Quotations ("settings.edit"). Empty when no quotation uses the file.
+ */
+async function quotationFilePermissions(db: DB, fileId: string): Promise<("quotes.view" | "settings.edit")[]> {
+  const [revisions, contracts, signoffs] = await Promise.all([
+    db.select({ id: quoteRevisions.id }).from(quoteRevisions).where(or(eq(quoteRevisions.poFileId, fileId), eq(quoteRevisions.emailFileId, fileId))).limit(1),
+    db.select({ id: quoteRateContracts.id }).from(quoteRateContracts).where(eq(quoteRateContracts.fileId, fileId)).limit(1),
+    db.select({ position: quoteSignoffs.position }).from(quoteSignoffs).where(eq(quoteSignoffs.signatureFileId, fileId)).limit(1),
+  ]);
+  return [...(revisions.length || contracts.length ? (["quotes.view"] as const) : []), ...(signoffs.length ? (["settings.edit"] as const) : [])];
 }

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const FILES = ["2026-12-crm-contact-match.sql", "2026-12-crm-levels-edit.sql"];
+const FILES = ["2026-12-crm-contact-match.sql", "2026-12-crm-levels-edit.sql", "2026-12-quote-revision-email-file.sql"];
 const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 describe.each(FILES)("db/manual/%s", (file) => {
@@ -34,6 +34,14 @@ describe("db/manual/2026-12-crm-contact-match.sql", () => {
   it("adds the possible_match_of column to crm_contacts and nothing else", () => {
     const code = readFileSync("db/manual/2026-12-crm-contact-match.sql", "utf8");
     expect(code).toMatch(/ALTER TABLE "crm_contacts" ADD COLUMN IF NOT EXISTS "possible_match_of" uuid/);
+    expect(code.match(/ALTER TABLE/g)).toHaveLength(1);
+  });
+});
+
+describe("db/manual/2026-12-quote-revision-email-file.sql (Issue #32)", () => {
+  it("adds the email_file_id column to quote_revisions, pointing at files, and nothing else", () => {
+    const code = readFileSync("db/manual/2026-12-quote-revision-email-file.sql", "utf8");
+    expect(code).toMatch(/ALTER TABLE "quote_revisions" ADD COLUMN IF NOT EXISTS "email_file_id" uuid REFERENCES "files"\("id"\) ON DELETE SET NULL/);
     expect(code.match(/ALTER TABLE/g)).toHaveLength(1);
   });
 });

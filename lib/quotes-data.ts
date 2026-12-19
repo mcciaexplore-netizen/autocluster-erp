@@ -22,6 +22,7 @@ import {
   crmPaymentTerms,
   crmStages,
   departments,
+  files,
   flowRequests,
   leadDepartments,
   leads,
@@ -280,7 +281,7 @@ export interface AcdriDetail {
   q: typeof quotations.$inferSelect;
   content: QuoteContent;
   sheet: SheetModel;
-  revisions: { id: string; kind: string; label: string; status: string; reason: string; createdAt: string; by: string; requestId: string | null; emailSubject: string | null; poFileId: string | null; sheet: SheetModel }[];
+  revisions: { id: string; kind: string; label: string; status: string; reason: string; createdAt: string; by: string; requestId: string | null; emailSubject: string | null; emailFile: { id: string; name: string } | null; poFile: { id: string; name: string } | null; sheet: SheetModel }[];
   negotiations: { id: string; roundNo: number; heldOn: string; note: string; emailSubject: string | null; by: string }[];
   flows: { id: string; status: string; stage: string; summary: string; requestedAt: string }[];
   lead: { id: string; leadNo: string; title: string; stageKey: string | null; emails: { id: string; subject: string }[] } | null;
@@ -310,6 +311,12 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   const allEmailIds = [...new Set([...emailIds, ...negs.map((n) => n.emailId).filter(isUuid)])];
   const mails = allEmailIds.length ? await db.select({ id: crmLeadEmails.id, subject: crmLeadEmails.subject }).from(crmLeadEmails).where(inArray(crmLeadEmails.id, allEmailIds)) : [];
   const mailSubject = new Map(mails.map((m) => [m.id, m.subject]));
+  const fileIds = [...new Set(revRows.flatMap((r) => [r.emailFileId, r.poFileId]).filter(isUuid))];
+  const fileRows = fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : [];
+  const fileOf = (id: string | null) => {
+    const f = id ? fileRows.find((x) => x.id === id) : null;
+    return f ? { id: f.id, name: f.name } : null;
+  };
   const flows = await db
     .select()
     .from(flowRequests)
@@ -343,7 +350,8 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
       by: r.createdBy ? (users.get(r.createdBy) ?? "") : "",
       requestId: r.requestId,
       emailSubject: r.emailId ? (mailSubject.get(r.emailId) ?? null) : null,
-      poFileId: r.poFileId,
+      emailFile: fileOf(r.emailFileId),
+      poFile: fileOf(r.poFileId),
       sheet: make(r.snapshot, r.kind === "ORIGINAL" ? "" : r.label),
     })),
     negotiations: negs.map((n) => ({ id: n.id, roundNo: n.roundNo, heldOn: n.heldOn, note: n.note, emailSubject: n.emailId ? (mailSubject.get(n.emailId) ?? null) : null, by: n.createdBy ? (users.get(n.createdBy) ?? "") : "" })),

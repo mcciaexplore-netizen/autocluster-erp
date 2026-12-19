@@ -70,9 +70,9 @@ export async function updateQuotationAction(id: string, input: QuoteSheetInput, 
   return runAction("quotes.edit", async (me) => updateAcdriQuotation(db, uuid.parse(id), sheetSchema.parse(input), me.id, reason));
 }
 
-export async function reviseQuotationAction(id: string, input: QuoteSheetInput, extra: { kind: "REVISION" | "AMENDMENT" | "SUPPLEMENTARY"; reason: string; emailId?: string | null; poFileId?: string | null }) {
+export async function reviseQuotationAction(id: string, input: QuoteSheetInput, extra: { kind: "REVISION" | "AMENDMENT" | "SUPPLEMENTARY"; reason: string; emailId?: string | null; emailFileId?: string | null; poFileId?: string | null }) {
   return runAction("quotes.edit", async (me) => {
-    const e = z.object({ kind: z.enum(["REVISION", "AMENDMENT", "SUPPLEMENTARY"]), reason: z.string().max(600), emailId: uuid.nullish(), poFileId: uuid.nullish() }).parse(extra);
+    const e = z.object({ kind: z.enum(["REVISION", "AMENDMENT", "SUPPLEMENTARY"]), reason: z.string().max(600), emailId: uuid.nullish(), emailFileId: uuid.nullish(), poFileId: uuid.nullish() }).parse(extra);
     return reviseAcdriQuotation(db, uuid.parse(id), sheetSchema.parse(input), me.id, e);
   });
 }

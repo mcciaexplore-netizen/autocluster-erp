@@ -33,8 +33,10 @@ import {
   crmContacts,
   crmCustomerTypes,
   crmPaymentTerms,
+  crmNdas,
   crmStages,
   customers,
+  files,
   leads,
   quotationItems,
   quotations,
@@ -568,9 +570,25 @@ export type RevisionKind = "REVISION" | "AMENDMENT" | "SUPPLEMENTARY";
 export interface RevisionExtras {
   kind: RevisionKind;
   reason: string;
-  /** An email the customer sent about it (supplementary) and a revised PO. */
+  /** An email the customer sent about it that is already logged on the enquiry. */
   emailId?: string | null;
+  /** The customer's email as a file (drag and drop), and the customer's revised PO (Issue #32). */
+  emailFileId?: string | null;
   poFileId?: string | null;
+}
+
+/**
+ * A file attached to a revision must be an uploaded CRM file (what the drag-and-drop box makes) and must not be a company's NDA or
+ * certificate: those have their own, narrower rule for who may open them (lib/file-access.ts), and a revision must not be a way round it.
+ */
+async function checkRevisionFile(tx: Tx, fileId: string | null | undefined, what: string): Promise<string | null> {
+  if (!fileId) return null;
+  const [f] = await tx.select({ id: files.id, kind: files.kind }).from(files).where(eq(files.id, fileId));
+  if (!f || f.kind !== "CRM") throw new UserFacingError(`${what} could not be found. Please upload it again.`);
+  const [cert] = await tx.select({ id: crmCertificates.id }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)).limit(1);
+  const [nda] = await tx.select({ id: crmNdas.id }).from(crmNdas).where(eq(crmNdas.fileId, fileId)).limit(1);
+  if (cert || nda) throw new UserFacingError(`${what} cannot be a company's NDA or certificate file. Please upload it again.`);
+  return f.id;
 }
 
 /**
@@ -612,9 +630,11 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     const [last] = await tx.select({ no: sql<number>`coalesce(max(${quoteRevisions.no}), 0)::int` }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.kind, group)));
     const no = (last?.no ?? 0) + 1;
     const label = revisionLabel(extra.kind, no);
+    const emailFileId = await checkRevisionFile(tx, extra.emailFileId, "The customer's email file");
+    const poFileId = await checkRevisionFile(tx, extra.poFileId, "The revised PO");
     const [rev] = await tx
       .insert(quoteRevisions)
-      .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? (rateApproval && !askAllowed ? "TO_ASK" : "WAITING") : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, poFileId: extra.poFileId ?? null, createdBy: userId })
+      .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? (rateApproval && !askAllowed ? "TO_ASK" : "WAITING") : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, emailFileId, poFileId, createdBy: userId })
       .returning();
     const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
     await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });

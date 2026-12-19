@@ -2470,7 +2470,11 @@ export const quoteRevisions = pgTable(
     status: text("status").notNull().default("APPLIED"),
     reason: text("reason").notNull(),
     snapshot: jsonb("snapshot").$type<QuoteContent>().notNull(),
+    /** An email already logged on the enquiry that the customer sent about this revision. */
     emailId: uuid("email_id").references(() => crmLeadEmails.id, { onDelete: "set null" }),
+    /** The customer's email itself, uploaded with the drag-and-drop box (an EML or MSG file, a PDF or a picture): Issue #32. */
+    emailFileId: uuid("email_file_id").references(() => files.id, { onDelete: "set null" }),
+    /** The customer's revised PO. */
     poFileId: uuid("po_file_id").references(() => files.id, { onDelete: "set null" }),
     requestId: uuid("request_id"),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),

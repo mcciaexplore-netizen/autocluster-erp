@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, FileText, Flag, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, FileText, Flag, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -19,6 +19,20 @@ import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS,
 import { fillTerms, templateFor } from "@/lib/quotes/terms";
 import type { BuilderData } from "@/lib/quotes-data";
 import type { RevisionKind } from "@/db/quote-acdri-writer";
+
+/** A file that was uploaded and will be kept with the revision, with a way to take it off again. */
+function AttachedFile({ file, onRemove }: { file: { id: string; name: string }; onRemove: () => void }) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+      <Paperclip className="size-4 shrink-0 text-emerald-700" aria-hidden />
+      <span className="min-w-0 truncate font-medium">{file.name}</span>
+      <span className="text-emerald-700">attached</span>
+      <button type="button" className="ml-auto text-primary underline" onClick={onRemove}>
+        Remove
+      </button>
+    </p>
+  );
+}
 
 interface FormLine {
   key: number;
@@ -71,7 +85,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   // Supplementary and revision extras.
   const [kind, setKind] = useState<RevisionKind>("REVISION");
   const [emailId, setEmailId] = useState("");
-  const [poFileId, setPoFileId] = useState<string | null>(null);
+  // The customer's email and revised PO as files (the shared drag-and-drop upload), kept with the revision.
+  const [emailFile, setEmailFile] = useState<{ id: string; name: string } | null>(null);
+  const [poFile, setPoFile] = useState<{ id: string; name: string } | null>(null);
 
   const facilities = useMemo(() => data.facilities.filter((f) => f.deptCode === deptCode), [data.facilities, deptCode]);
   const authFor = (l: FormLine): Authorised | null => {
@@ -189,7 +205,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         const what = kind === "SUPPLEMENTARY" ? "supplementary quotation" : kind === "AMENDMENT" ? "amendment" : "revision";
         const reason = await askReason({ title: `Why this ${what}?`, description: "The earlier version is kept. The reason is kept in the history.", confirmLabel: `Save ${what}` });
         if (!reason) return;
-        const res = await reviseQuotationAction(data.existing.id, input(), { kind, reason, emailId: emailId || null, poFileId });
+        const res = await reviseQuotationAction(data.existing.id, input(), { kind, reason, emailId: emailId || null, emailFileId: emailFile?.id ?? null, poFileId: kind === "SUPPLEMENTARY" ? (poFile?.id ?? null) : null });
         if (!res.ok) return void toast.error(res.message);
         return done({ ...res.data, id: data.existing.id }, `${res.data.label} saved.`);
       }
@@ -478,12 +494,23 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
               </Labelled>
             ) : null}
           </div>
-          {kind === "SUPPLEMENTARY" ? (
-            <div className="mt-4">
-              <p className="mb-1 font-medium">Revised PO from the customer (optional)</p>
-              {poFileId ? <p className="text-sm text-emerald-700">PO attached.</p> : <FileDropzone env={data.uploadEnv} multiple={false} onUploaded={(f) => setPoFileId(f[0]?.id ?? null)} id="revised-po" />}
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="mb-1 font-medium">{kind === "SUPPLEMENTARY" ? "The customer's email asking for it" : "The customer's email about it"}</p>
+              {emailFile ? (
+                <AttachedFile file={emailFile} onRemove={() => setEmailFile(null)} />
+              ) : (
+                <FileDropzone env={data.uploadEnv} multiple={false} onUploaded={(f) => setEmailFile(f[0] ? { id: f[0].id, name: f[0].name } : null)} id="customer-email-file" hint="Save the email as a file (EML or MSG), or a PDF or picture of it, and drop it here." />
+              )}
             </div>
-          ) : null}
+            {kind === "SUPPLEMENTARY" ? (
+              <div>
+                <p className="mb-1 font-medium">The customer&apos;s revised PO</p>
+                {poFile ? <AttachedFile file={poFile} onRemove={() => setPoFile(null)} /> : <FileDropzone env={data.uploadEnv} multiple={false} onUploaded={(f) => setPoFile(f[0] ? { id: f[0].id, name: f[0].name } : null)} id="revised-po" hint="PDF, picture, Word or Excel, up to 50 MB" />}
+              </div>
+            ) : null}
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">Both are kept with this version and can be opened from the quotation afterwards.</p>
           <p className="mt-3 text-sm text-muted-foreground">
             Each one keeps its own number (R1, R2 ... or S1 ...) and the earlier version stays in the history. It needs approval only if a rate goes below the approved rate or the payment terms change.
             {below ? " A rate on this form is below the approved rate." : ""}
