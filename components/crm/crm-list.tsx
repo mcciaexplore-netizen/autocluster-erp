@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,6 +51,7 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
   const today = todayInIndia();
   const [pending, start] = useTransition();
   const [dialog, confirm] = useConfirm();
+  const [reasonDialog, askReason] = useAskReason();
   const [col, setCol] = useState<{ key: Col; dir: 1 | -1 } | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [lostFor, setLostFor] = useState<string | null>(null);
@@ -128,9 +130,10 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
     });
   const deleteAll = async () => {
     const chosen = ids;
-    if (!(await confirm({ title: `Delete ${plural(chosen.length)}?`, description: "They are removed from the board and the list. You can undo this straight after.", confirmLabel: "Delete", destructive: true }))) return;
+    const reason = await askReason({ title: `Delete ${plural(chosen.length)}?`, description: "Say why they are being deleted. They are removed from the board and the list, and you can undo this straight after.", confirmLabel: "Delete" });
+      if (!reason) return;
     start(async () => {
-      const r = await deleteLeadsAction(chosen);
+      const r = await deleteLeadsAction(chosen, reason);
       if (!r.ok) return void toast.error(r.message);
       setTicked(new Set());
       router.refresh();
@@ -167,6 +170,7 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
   return (
     <>
       {dialog}
+      {reasonDialog}
       <CrmToolbar
         view="list"
         pickers={pickers}

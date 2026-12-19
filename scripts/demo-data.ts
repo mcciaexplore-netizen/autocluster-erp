@@ -60,6 +60,8 @@ export async function wipe(db: DB | Tx) {
   await db.execute(
     sql`TRUNCATE branches, designations, apr_admin_audit, apr_approval_events, apr_approver_rules, apr_attachments, apr_branches, apr_budgets, apr_categories, apr_category_budgets, apr_counters, apr_departments, apr_expenditure_details, apr_file_chunks, apr_files, apr_form_fields, apr_historical_records, apr_hr_categories, apr_hr_details, apr_import_batches, apr_notifications, apr_publication_types, apr_publications, apr_rate_limits, apr_request_steps, apr_requests, apr_settings, apr_user_roles, apr_watchers RESTART IDENTITY CASCADE`,
   );
+  // CRM Module 3 lists (the other new CRM tables go with the enquiries, customers and users they refer to).
+  await db.execute(sql`TRUNCATE crm_customer_types, crm_customer_tags, crm_payment_terms, project_stages RESTART IDENTITY CASCADE`);
 }
 
 type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";

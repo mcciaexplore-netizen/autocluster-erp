@@ -108,3 +108,38 @@ describe("home card filters", () => {
     expect(matchesFilters(lead({ stageType: "WON", wonAt: "2026-10-05T06:00:00.000Z" }), f({ won: "thisMonth" }), TODAY)).toBe(false);
   });
 });
+
+describe("filters added in Module 3: by person name and by date", () => {
+  const f = (q: Record<string, string>) => filtersFromParams(new URLSearchParams(q));
+  it("the person filter matches part of the contact person's name, in any case", () => {
+    expect(matchesFilters(lead(), f({ person: "kulk" }), TODAY)).toBe(true);
+    expect(matchesFilters(lead(), f({ person: "ROHAN" }), TODAY)).toBe(true);
+    expect(matchesFilters(lead(), f({ person: "meera" }), TODAY)).toBe(false);
+  });
+  it("the department filter keeps working on the department code", () => {
+    expect(matchesFilters(lead(), f({ dept: "RPT" }), TODAY)).toBe(true);
+    expect(matchesFilters(lead(), f({ dept: "ENV" }), TODAY)).toBe(false);
+  });
+  it("the date range uses the enquiry date, and the day it was added for older enquiries", () => {
+    const newer = lead({ enquiryDate: "2026-11-18" });
+    expect(matchesFilters(newer, f({ range: "month", on: "2026-11-05" }), TODAY)).toBe(true);
+    expect(matchesFilters(newer, f({ range: "week", on: "2026-11-18" }), TODAY)).toBe(true);
+    expect(matchesFilters(newer, f({ range: "day", on: "2026-11-17" }), TODAY)).toBe(false);
+    // Added 10 Nov (India time) and no enquiry date.
+    expect(matchesFilters(lead(), f({ range: "month", on: "2026-11-30" }), TODAY)).toBe(true);
+    expect(matchesFilters(lead(), f({ range: "month", on: "2026-10-30" }), TODAY)).toBe(false);
+  });
+  it("quarter, half-year and year follow the financial year; custom takes any two days", () => {
+    const q = lead({ enquiryDate: "2026-12-30" });
+    expect(matchesFilters(q, f({ range: "quarter", on: "2026-10-15" }), TODAY)).toBe(true);
+    expect(matchesFilters(q, f({ range: "quarter", on: "2026-07-15" }), TODAY)).toBe(false);
+    expect(matchesFilters(q, f({ range: "half", on: "2027-02-01" }), TODAY)).toBe(true);
+    expect(matchesFilters(q, f({ range: "year", on: "2027-03-31" }), TODAY)).toBe(true);
+    expect(matchesFilters(q, f({ range: "year", on: "2026-03-31" }), TODAY)).toBe(false);
+    expect(matchesFilters(q, f({ range: "custom", from: "2026-12-28", to: "2027-01-02" }), TODAY)).toBe(true);
+    expect(matchesFilters(q, f({ range: "custom", from: "2026-12-01", to: "2026-12-29" }), TODAY)).toBe(false);
+  });
+  it("a made-up range lets everything in", () => {
+    expect(matchesFilters(lead(), f({ range: "fortnight" }), TODAY)).toBe(true);
+  });
+});

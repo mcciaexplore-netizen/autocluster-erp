@@ -48,7 +48,7 @@ export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMP
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
-export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE"]);
+export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE", "CRM"]);
 export const paymentModeEnum = pgEnum("payment_mode", ["BANK", "UPI", "CHEQUE", "CASH"]);
 export const followUpMethodEnum = pgEnum("follow_up_method", ["CALL", "WHATSAPP", "EMAIL", "VISIT", "OTHER"]);
 export const exportMethodEnum = pgEnum("export_method", ["EXCEL_MANUAL", "TALLY"]);
@@ -303,6 +303,12 @@ export const settings = pgTable("settings", {
   knownModules: text("known_modules").array().notNull().default(sql`'{}'::text[]`),
   /** Settings > Organisation: the largest emergency goods receipt (in rupees) that may be taken in against an approval instead of a purchase order. ACDRI: Rs 5,000. */
   emergencyReceiptLimit: integer("emergency_receipt_limit").notNull().default(5000),
+  /** Settings > CRM: how many days before a discount certificate (MSME, MCCIA) runs out staff are warned. */
+  certificateAlertDays: integer("certificate_alert_days").notNull().default(30),
+  /** Settings > CRM: ACDRI's own NDA, shared with customers. */
+  ndaTemplateFileId: uuid("nda_template_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  /** Set once the Module 3 lists and sources were added, so a source or list an admin later removes is not put back. */
+  crmM3DefaultsAt: timestamp("crm_m3_defaults_at", { withTimezone: true }),
   /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
   mealsAdminUrl: text("meals_admin_url"),
   mealsScannerUrl: text("meals_scanner_url"),
@@ -600,9 +606,16 @@ export const crmStages = pgTable(
     type: crmStageTypeEnum("type").notNull().default("OPEN"),
     probability: integer("probability").notNull().default(10),
     isFolded: boolean("is_folded").notNull().default(false),
+    /** Stable name of a stage ACDRI's set-up made (lib/crm/acdri-stages.ts), so applying the set twice never adds it twice. Null for stages staff made. */
+    key: text("key"),
+    /** Who is responsible for this step: an authority level (Settings > Organisation) and, if wanted, the named person. */
+    ownerLevel: smallint("owner_level"),
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    /** What staff are asked when an enquiry moves into this stage: "gst", "pending", "nda", "confirmation" (lib/crm/stage-asks.ts). */
+    asks: text("asks").array().notNull().default(sql`'{}'::text[]`),
     ...timestamps,
   },
-  (t) => [index("crm_stages_sort_idx").on(t.sortOrder)],
+  (t) => [index("crm_stages_sort_idx").on(t.sortOrder), uniqueIndex("crm_stages_key_uq").on(t.key).where(sql`${t.key} is not null`)],
 );
 
 /** Who changed the pipeline stages, what and when. */
@@ -699,9 +712,33 @@ export const leads = pgTable(
     cameFrom: text("came_from"),
     /** When the "no update" reminder was sent to the team (once per enquiry). */
     websiteNudgedAt: timestamp("website_nudged_at", { withTimezone: true }),
+    // ---- Module 3 (CRM): the company and contacts behind the enquiry, the project that follows a win ----
+    /** The company (crm_companies) this enquiry is for. The text fields above stay as what was typed or chosen for this enquiry. */
+    companyId: uuid("company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    /** The upper authority at the customer for this project. */
+    seniorContactId: uuid("senior_contact_id").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    /** The date the enquiry came in (not always the day it was typed in). */
+    enquiryDate: date("enquiry_date"),
+    /** What is still pending from the customer (drawings, samples, PO...), asked at the Contacted step. */
+    pendingDetails: text("pending_details"),
+    /** Why "Other" was chosen as the source. */
+    sourceOtherReason: text("source_other_reason"),
+    /** How the customer confirmed: "PO", "EMAIL" or "ADVANCE", with a short narration. */
+    confirmationKind: text("confirmation_kind"),
+    confirmationNote: text("confirmation_note"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /** An outsourced (OS) job adds the vendor steps on the Project board. */
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** Set once a won enquiry has become a project: its place on the Project board. */
+    projectStageId: uuid("project_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
+    projectStartedAt: timestamp("project_started_at", { withTimezone: true }),
+    projectClosedAt: timestamp("project_closed_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
+    index("leads_company_idx").on(t.companyId),
+    index("leads_project_stage_idx").on(t.projectStageId),
     uniqueIndex("leads_lead_no_idx").on(t.leadNo),
     uniqueIndex("leads_website_ref_idx").on(t.websiteRef),
     uniqueIndex("leads_fy_seq_idx").on(t.fy, t.seq),
@@ -2002,3 +2039,215 @@ export const eventPosters = pgTable("event_posters", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ---------------------------------------------------------------------------
+// Module 3: CRM. Companies and their contacts, certificates and NDAs, enquiry items and emails, the Project board.
+// Lists (customer types, customer tags, payment terms) are Settings lists like the CRM sources.
+// ---------------------------------------------------------------------------
+
+export const crmCustomerTypes = listTable("crm_customer_types");
+export const crmCustomerTags = listTable("crm_customer_tags");
+export const crmPaymentTerms = listTable("crm_payment_terms");
+
+/**
+ * A company that has enquired or is a customer. Lighter than `customers` (the billing record, which needs PAN and GST):
+ * a company is made at the first enquiry, with whatever is known, and `customerId` links it once it becomes a customer.
+ */
+export const crmCompanies = pgTable(
+  "crm_companies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    addressLine1: text("address_line1"),
+    addressLine2: text("address_line2"),
+    city: text("city"),
+    /** The two-digit GST state code (lib/india.ts), like customers. */
+    stateCode: text("state_code"),
+    country: text("country").notNull().default("India"),
+    pincode: text("pincode"),
+    /** Null until asked (the Contacted step). */
+    gstRegistered: boolean("gst_registered"),
+    gstin: text("gstin"),
+    pan: text("pan"),
+    udyamNo: text("udyam_no"),
+    website: text("website"),
+    notes: text("notes"),
+    customerId: uuid("customer_id").references((): AnyPgColumn => customers.id, { onDelete: "set null" }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("crm_companies_name_idx").on(t.name), index("crm_companies_customer_idx").on(t.customerId)],
+);
+
+export const crmCompanyTypes = pgTable(
+  "crm_company_types",
+  {
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    typeId: uuid("type_id").notNull().references(() => crmCustomerTypes.id),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.typeId] })],
+);
+
+export const crmCompanyTags = pgTable(
+  "crm_company_tags",
+  {
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id").notNull().references(() => crmCustomerTags.id),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.tagId] })],
+);
+
+/** A person at a company. Each has several phone numbers and emails (child tables); a mobile number and an email are compulsory. */
+export const crmContacts = pgTable(
+  "crm_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    designation: text("designation"),
+    /** "GENERAL", or "ACCOUNTS" for the account contact person. */
+    kind: text("kind").notNull().default("GENERAL"),
+    /** The upper authority at the company (the one a project's senior contact is chosen from). */
+    isSenior: boolean("is_senior").notNull().default(false),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    notes: text("notes"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("crm_contacts_company_idx").on(t.companyId)],
+);
+
+export const crmContactPhones = pgTable(
+  "crm_contact_phones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id").notNull().references(() => crmContacts.id, { onDelete: "cascade" }),
+    number: text("number").notNull(),
+    /** "MOBILE", "OFFICE" or "OTHER". */
+    kind: text("kind").notNull().default("MOBILE"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_contact_phones_contact_idx").on(t.contactId), index("crm_contact_phones_number_idx").on(t.number)],
+);
+
+export const crmContactEmails = pgTable(
+  "crm_contact_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id").notNull().references(() => crmContacts.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    label: text("label"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_contact_emails_contact_idx").on(t.contactId), index("crm_contact_emails_email_idx").on(t.email)],
+);
+
+/** An MSME or MCCIA certificate: a discount depends on it, so it has an expiry date and a copy of the certificate. */
+export const crmCertificates = pgTable(
+  "crm_certificates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    /** "MSME" or "MCCIA". */
+    kind: text("kind").notNull(),
+    number: text("number").notNull(),
+    issuedOn: date("issued_on"),
+    expiresOn: date("expires_on"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    note: text("note"),
+    ...timestamps,
+  },
+  (t) => [index("crm_certificates_company_idx").on(t.companyId)],
+);
+
+/** An NDA: ACDRI's, shared and then signed (the signed copy is uploaded), or the customer's own (only the document is attached). */
+export const crmNdas = pgTable(
+  "crm_ndas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    /** "ACDRI" (our NDA) or "CUSTOMER" (theirs). */
+    kind: text("kind").notNull(),
+    /** "SHARED", "SIGNED" or "ATTACHED". */
+    status: text("status").notNull(),
+    sharedOn: date("shared_on"),
+    signedOn: date("signed_on"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdBy: text("created_by").notNull().default("Demo User"),
+    ...timestamps,
+  },
+  (t) => [index("crm_ndas_company_idx").on(t.companyId), index("crm_ndas_lead_idx").on(t.leadId)],
+);
+
+/** One enquiry can have several items, each for a department (and one of its services). */
+export const crmLeadItems = pgTable(
+  "crm_lead_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    serviceId: integer("service_id").references(() => services.id),
+    description: text("description").notNull(),
+    /** As written ("20 parts", "2 sets"). */
+    quantity: text("quantity"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_lead_items_lead_idx").on(t.leadId)],
+);
+
+export const leadCustomerTypes = pgTable(
+  "lead_customer_types",
+  {
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    typeId: uuid("type_id").notNull().references(() => crmCustomerTypes.id),
+  },
+  (t) => [primaryKey({ columns: [t.leadId, t.typeId] })],
+);
+
+/** An email attached to an enquiry (chosen from the Outlook inbox by a member of staff). Nothing is attached automatically. */
+export const crmLeadEmails = pgTable(
+  "crm_lead_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    /** The mailbox's own id for the message: the same email is never attached twice. */
+    messageId: text("message_id").notNull(),
+    subject: text("subject").notNull(),
+    fromName: text("from_name"),
+    fromEmail: text("from_email"),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    body: text("body").notNull().default(""),
+    hasAttachments: boolean("has_attachments").notNull().default(false),
+    webLink: text("web_link"),
+    attachedBy: text("attached_by").notNull().default("Demo User"),
+    attachedAt: timestamp("attached_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("crm_lead_emails_message_idx").on(t.messageId), index("crm_lead_emails_lead_idx").on(t.leadId)],
+);
+
+/** The steps of the Project board (material in to payment, then customer feedback), editable like the CRM stages. */
+export const projectStages = pgTable(
+  "project_stages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Stable name of a stage ACDRI's set-up made, so applying the set twice never adds it twice. */
+    key: text("key"),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("grey"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** "ALL" (every project) or "OUTSOURCED" (only outsourced jobs have this step). */
+    path: text("path").notNull().default("ALL"),
+    ownerLevel: smallint("owner_level"),
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("project_stages_sort_idx").on(t.sortOrder), uniqueIndex("project_stages_key_uq").on(t.key).where(sql`${t.key} is not null`)],
+);
+
+export type CrmCompany = typeof crmCompanies.$inferSelect;
+export type CrmContact = typeof crmContacts.$inferSelect;
+export type CrmCertificate = typeof crmCertificates.$inferSelect;
+export type CrmNda = typeof crmNdas.$inferSelect;
+export type ProjectStage = typeof projectStages.$inferSelect;

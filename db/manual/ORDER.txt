@@ -38,3 +38,4 @@
 2026-12-hrstudio-optional-email.sql
 2026-12-attendance.sql
 2026-12-foundation.sql
+2026-12-crm-module.sql

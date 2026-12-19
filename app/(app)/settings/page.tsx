@@ -8,6 +8,9 @@ import { SettingsForm } from "@/components/settings/settings-form";
 import { getSettings } from "@/lib/data";
 import { getCrmLists, getCrmStages } from "@/lib/crm-data";
 import { CrmListsSection, InventoryListsSection } from "@/components/crm/crm-lists-section";
+import { CrmSetupSection } from "@/components/crm/crm-setup-section";
+import { getCrmSetup } from "@/lib/crm-m3-data";
+import { blobEnv } from "@/lib/blob";
 import { getInvLists } from "@/lib/inventory-data";
 import { HolidaysSection } from "@/components/planning/holidays-section";
 import { listHolidays } from "@/lib/planning-data";
@@ -56,6 +59,9 @@ function General() {
           <CrmLists />
         </Suspense>
         <Suspense fallback={<FormSkeleton />}>
+          <CrmSetup />
+        </Suspense>
+        <Suspense fallback={<FormSkeleton />}>
           <InvLists />
         </Suspense>
         <Suspense fallback={<FormSkeleton />}>
@@ -77,6 +83,11 @@ async function InvLists() {
   await settingsAccess();
   const l = await getInvLists();
   return <InventoryListsSection lists={{ invCategories: l.categories, invUnits: l.units, invPurposes: l.purposes, invReasons: l.reasons }} />;
+}
+
+async function CrmSetup() {
+  await settingsAccess();
+  return <CrmSetupSection setup={await getCrmSetup()} uploadEnv={blobEnv()} />;
 }
 
 async function CrmLists() {

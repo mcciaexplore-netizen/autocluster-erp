@@ -128,7 +128,7 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       const [lead] = await db.select().from(s.leads).where(isNotNull(s.leads.expectedValue)).limit(1);
       const values = formValuesFromDetail((await getLeadDetail(lead.id))!);
       expect(values.expectedValue).toBe(""); // they never saw it
-      const r = await updateLeadAction(lead.id, { ...values, title: `${values.title} (checked)` });
+      const r = await updateLeadAction(lead.id, { ...values, title: `${values.title} (checked)` }, "Checking the edit");
       expect(r.ok).toBe(true);
       const [after] = await db.select().from(s.leads).where(eq(s.leads.id, lead.id));
       expect(after.title.endsWith("(checked)")).toBe(true);

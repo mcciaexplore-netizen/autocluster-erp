@@ -2,6 +2,7 @@
  * Enquiry helpers shared by the board, the list view and the Excel export.
  * Pure functions only (no database), so they run on the server and in the browser.
  */
+import { inRange, rangeFromParams } from "@/lib/date-ranges";
 import { addDays, daysBetween, todayInIndia } from "@/lib/tickets";
 
 export const ACTIVITY_TYPES = {
@@ -58,6 +59,8 @@ export interface FilterableLead {
   createdAt: string;
   stageType: "OPEN" | "WON" | "LOST";
   wonAt: string | null;
+  /** The day the enquiry came in (falls back to the day it was added). */
+  enquiryDate?: string | null;
 }
 
 export const CLOSE_FILTERS = {
@@ -88,6 +91,13 @@ export interface LeadFilters {
   created?: "thisMonth" | "today";
   state?: "open" | "won" | "lost";
   won?: "thisMonth";
+  /** The customer's contact person, part of the name. */
+  person?: string;
+  /** Dates (lib/date-ranges.ts): range = day | week | month | quarter | half | year | custom, with on (any day in it) or from and to. */
+  range?: string;
+  on?: string;
+  from?: string;
+  to?: string;
 }
 
 /** Labels for the home-card filters, shown as removable chips on the board and list. */
@@ -116,6 +126,11 @@ export function filtersFromParams(p: { get(k: string): string | null }): LeadFil
     created: pick<"thisMonth" | "today">("created", ["thisMonth", "today"]),
     state: pick<"open" | "won" | "lost">("state", ["open", "won", "lost"]),
     won: pick<"thisMonth">("won", ["thisMonth"]),
+    person: pick("person"),
+    range: pick("range"),
+    on: pick("on"),
+    from: pick("from"),
+    to: pick("to"),
   };
 }
 
@@ -137,6 +152,11 @@ export function matchesFilters(l: FilterableLead, f: LeadFilters, today: string 
   if (f.won === "thisMonth" && !(l.stageType === "WON" && l.wonAt && indiaMonth(l.wonAt) === monthOf(today))) return false;
   if (f.assigned && (f.assigned === "none" ? l.assignedToId : l.assignedToId !== f.assigned)) return false;
   if (f.source && l.sourceId !== f.source) return false;
+  if (f.person && !l.contactName.toLowerCase().includes(f.person.toLowerCase())) return false;
+  if (f.range) {
+    const r = rangeFromParams(f, today);
+    if (r && !inRange(l.enquiryDate ?? todayInIndia(new Date(l.createdAt)), r)) return false;
+  }
   if (f.dept && !l.depts.includes(f.dept)) return false;
   if (f.priority && l.priority !== Number(f.priority)) return false;
   if (f.tag && !l.tagIds.includes(f.tag)) return false;

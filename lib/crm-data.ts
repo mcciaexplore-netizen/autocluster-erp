@@ -38,6 +38,10 @@ import { peopleWith } from "@/lib/people";
 import type { ActivityType, FilterableLead } from "@/lib/crm/leads";
 import { leadScopeOf, leadScopeRaw, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { websiteServiceLabel } from "@/lib/website-import";
+import { leadExtras } from "@/lib/crm-m3-data";
+import { cleanAsks } from "@/lib/crm/stage-asks";
+import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
+import { crmCustomerTags, crmCustomerTypes, crmPaymentTerms } from "@/db/schema";
 
 /** Stages in board order. Adds the default stages the first time, if there are none. */
 export async function getCrmStages() {
@@ -59,18 +63,23 @@ export async function getCrmLists() {
   await need(["crm.view", "settings.edit"]);
   const [first] = await db.select({ id: crmSources.id }).from(crmSources).limit(1);
   if (!first) await ensureCrmDefaults(db);
-  const list = (t: typeof crmSources | typeof crmLostReasons | typeof crmTags) =>
+  // Module 3: customer types and tags, payment terms, and the two new sources (once).
+  await ensureCrmModule3Defaults(db);
+  const list = (t: typeof crmSources | typeof crmLostReasons | typeof crmTags | typeof crmCustomerTypes | typeof crmCustomerTags | typeof crmPaymentTerms) =>
     db.select({ id: t.id, name: t.name, isActive: t.isActive }).from(t).orderBy(asc(t.sortOrder), asc(t.name));
-  const [sources, lostReasons, tags, team] = await Promise.all([
+  const [sources, lostReasons, tags, customerTypes, customerTags, paymentTerms, team] = await Promise.all([
     list(crmSources),
     list(crmLostReasons),
     list(crmTags),
+    list(crmCustomerTypes),
+    list(crmCustomerTags),
+    list(crmPaymentTerms),
     db
       .select({ id: teamMembers.id, name: teamMembers.name, isActive: teamMembers.isActive, phone: teamMembers.phone, email: teamMembers.email })
       .from(teamMembers)
       .orderBy(asc(teamMembers.sortOrder), asc(teamMembers.name)),
   ]);
-  return { sources, lostReasons, tags, team };
+  return { sources, lostReasons, tags, team, customerTypes, customerTags, paymentTerms };
 }
 export type CrmLists = Awaited<ReturnType<typeof getCrmLists>>;
 
@@ -169,6 +178,7 @@ export async function getBoardLeads(): Promise<BoardLead[]> {
       lostNote: l.lostNote,
       stageType,
       wonAt: l.wonAt?.toISOString() ?? null,
+      enquiryDate: l.enquiryDate,
     };
   });
 }
@@ -196,7 +206,18 @@ export async function getCrmPickers() {
   };
 }
 export type CrmPickers = Awaited<ReturnType<typeof getCrmPickers>>;
-export type BoardStage = { id: string; name: string; color: string; type: "OPEN" | "WON" | "LOST"; probability: number; isFolded: boolean };
+export type BoardStage = {
+  id: string;
+  name: string;
+  color: string;
+  type: "OPEN" | "WON" | "LOST";
+  probability: number;
+  isFolded: boolean;
+  /** What this stage asks before an enquiry moves in (lib/crm/stage-asks.ts). */
+  asks?: ("gst" | "pending" | "nda" | "confirmation")[];
+  /** The authority level that owns the step (Settings > CRM). */
+  owner?: string | null;
+};
 
 /** Everything the enquiry panel and full page show. */
 export async function getLeadDetail(id: string) {
@@ -255,7 +276,9 @@ export async function getLeadDetail(id: string) {
     s?.orgName ?? "",
   );
   const c = customer[0];
+  const m3 = await leadExtras(id, l);
   return {
+    m3,
     lead: {
       id: l.id,
       leadNo: l.leadNo,
@@ -333,7 +356,8 @@ export async function getLeadFormOptions() {
   const [pickers, stages, depts, svcs, custs] = await Promise.all([
     getCrmPickers(),
     getCrmStages(),
-    db.select().from(departmentsTable).orderBy(asc(departmentsTable.sortOrder)),
+    // Enquiries are for the labs and services (the other departments are in the organisation list, not here).
+    db.select().from(departmentsTable).where(eq(departmentsTable.isLab, true)).orderBy(asc(departmentsTable.sortOrder)),
     db.select({ id: services.id, name: services.name, deptCode: services.deptCode }).from(services).where(eq(services.isActive, true)).orderBy(asc(services.sortOrder)),
     db
       .select({
@@ -355,7 +379,8 @@ export async function getLeadFormOptions() {
   ]);
   return {
     ...pickers,
-    stages: stages.map((s) => ({ id: s.id, name: s.name, color: s.color, type: s.type })),
+    stages: stages.map((s) => ({ id: s.id, name: s.name, color: s.color, type: s.type, asks: cleanAsks(s.asks) })),
+    customerTypes: (await db.select({ id: crmCustomerTypes.id, name: crmCustomerTypes.name }).from(crmCustomerTypes).where(eq(crmCustomerTypes.isActive, true)).orderBy(asc(crmCustomerTypes.sortOrder), asc(crmCustomerTypes.name))),
     departments: depts.map((d) => ({ code: d.code, name: d.name })),
     services: svcs,
     customers: custs,

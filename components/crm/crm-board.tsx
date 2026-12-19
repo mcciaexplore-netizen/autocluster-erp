@@ -7,6 +7,7 @@ import { useMemo, useState, useTransition } from "react";
 import { usePatches } from "./use-patches";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { Can, useCan } from "@/components/auth/permissions-provider";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
   const today = todayInIndia();
   const [pending, startTransition] = useTransition();
   const [dialog, confirm] = useConfirm();
+  const [reasonDialog, askReason] = useAskReason();
 
   // Optimistic changes, cleared whenever fresh data arrives from the server.
   const [local, patchLead] = usePatches<Partial<BoardLead>>(leads);
@@ -80,8 +82,9 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
         }
       }),
     onDelete: async (l) => {
-      if (!(await confirm({ title: `Delete “${l.title}”?`, description: "It is removed from the board and the list. You can undo this straight after.", confirmLabel: "Delete", destructive: true }))) return;
-      const r = await deleteLeadsAction([l.id]);
+      const reason = await askReason({ title: `Delete “${l.title}”?`, description: "Say why it is being deleted. It is removed from the board and the list, and you can undo this straight after.", confirmLabel: "Delete" });
+      if (!reason) return;
+      const r = await deleteLeadsAction([l.id], reason);
       if (!r.ok) return void toast.error(r.message);
       router.refresh();
       toast.success("Enquiry deleted", {
@@ -199,6 +202,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
   return (
     <>
       {dialog}
+      {reasonDialog}
       {mover.elements}
       {flow.elements}
       {stageTools.elements}

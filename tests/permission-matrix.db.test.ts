@@ -98,6 +98,15 @@ const NEEDS: Record<string, Need[]> = {
   setTodayViewAction: p("crm.stages"), setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
   addStageAction: p("crm.stages"), reorderStagesAction: p("crm.stages"), moveStageAction: p("crm.stages"), deleteStageAction: p("crm.stages"),
   previewImportAction: p("crm.import"), importLeadsAction: p("crm.import"), problemRowsAction: p("crm.import"),
+  // CRM (Module 3): files and emails on an enquiry, companies with contacts, certificates and NDAs
+  attachFilesToLeadAction: p("crm.edit"), removeLeadFileAction: p("crm.edit"), attachEmailAction: p("crm.edit"), removeEmailAction: p("crm.edit"), earlierEnquiriesAction: p("crm.view"),
+  createCompanyAction: p("crm.edit"), updateCompanyAction: p("crm.edit"), deleteCompanyAction: p("crm.edit"), setCompanyGstAction: p("crm.edit"), saveContactAction: p("crm.edit"),
+  deleteContactAction: p("crm.edit"), saveCertificateAction: p("crm.edit"), deleteCertificateAction: p("crm.edit"), recordNdaAction: p("crm.edit"), markNdaSignedAction: p("crm.edit"),
+  deleteNdaAction: p("crm.edit"), searchCompaniesAction: p("crm.view"),
+  // CRM set-up (Settings > CRM): the stages and who owns them need crm.stages; certificate alerts and the NDA template need settings.edit
+  applyAcdriStagesAction: p("crm.stages"), setStageOwnerAction: p("crm.stages"), setStageAsksAction: p("crm.stages"), addProjectStageAction: p("crm.stages"),
+  updateProjectStageAction: p("crm.stages"), moveProjectStageAction: p("crm.stages"), deleteProjectStageAction: p("crm.stages"),
+  saveCertificateAlertDaysAction: p("settings.edit"), setNdaTemplateAction: p("settings.edit"),
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
   saveSettings: p("settings.edit"),

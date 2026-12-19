@@ -7,7 +7,7 @@ import { handleUpload, type HandleUploadBody } from "@/lib/storage";
 import { can, canAny } from "@/lib/auth/can";
 import { signedInUser } from "@/lib/auth/guard";
 import { BLOB_NOT_SET_MESSAGE, blobEnv, blobToken } from "@/lib/blob";
-import { ALLOWED_FILE_TYPES, isValidUploadPath, MAX_FILE_BYTES } from "@/lib/files";
+import { ALLOWED_FILE_TYPES, CRM_ALLOWED_CONTENT_TYPES, CRM_MAX_FILE_BYTES, isValidUploadPath, MAX_FILE_BYTES } from "@/lib/files";
 
 export async function POST(request: Request) {
   const me = await signedInUser();
@@ -33,11 +33,13 @@ export async function POST(request: Request) {
         if (!isValidUploadPath(pathname, blobEnv())) throw new Error("Invalid upload path");
         // Each folder needs the permission for that kind of file.
         const folder = pathname.split("/")[1];
-        const ok = folder === "po" ? can(me, "orders.po") : folder === "invoice" ? can(me, "orders.billing") : folder === "bill" ? can(me, "inventory.receive") : canAny(me, ["planning.book", "planning.operate"]);
+        const ok = folder === "po" ? can(me, "orders.po") : folder === "invoice" ? can(me, "orders.billing") : folder === "bill" ? can(me, "inventory.receive") : folder === "crm" ? can(me, "crm.edit") : canAny(me, ["planning.book", "planning.operate"]);
         if (!ok) throw new Error("Not allowed to upload this kind of file");
+        // CRM files (enquiry attachments, certificates, NDAs) may also be Word, Excel, ZIP and CAD files, up to 50 MB.
+        const crm = folder === "crm";
         return {
-          allowedContentTypes: [...ALLOWED_FILE_TYPES],
-          maximumSizeInBytes: MAX_FILE_BYTES,
+          allowedContentTypes: crm ? [...CRM_ALLOWED_CONTENT_TYPES] : [...ALLOWED_FILE_TYPES],
+          maximumSizeInBytes: crm ? CRM_MAX_FILE_BYTES : MAX_FILE_BYTES,
           addRandomSuffix: true,
           validUntil: Date.now() + 10 * 60 * 1000,
         };

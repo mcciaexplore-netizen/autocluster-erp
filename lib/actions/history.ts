@@ -6,7 +6,9 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { allow } from "@/lib/auth/guard";
+import { allow, signedInUser } from "@/lib/auth/guard";
+import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
+import { UserFacingError } from "@/db/quote-writer";
 import { HISTORY_KINDS, isHistoryKind, type HistoryEntry } from "@/lib/history";
 
 const MAX_ENTRIES = 100;
@@ -18,6 +20,17 @@ export async function historyAction(entityType: string, entityId: string): Promi
   const kind = HISTORY_KINDS[entityType];
   const g = await allow(kind.perms);
   if (!g.ok) return g;
+  // Enquiries: only the ones in the person's own departments (or assigned to them), as on the board.
+  if (entityType === "lead") {
+    const me = await signedInUser();
+    if (!me || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityId)) return { ok: false, message: "There is no history to show for this." };
+    try {
+      await assertLeadsInScope(leadScopeOf(me), [entityId]);
+    } catch (e) {
+      if (e instanceof UserFacingError) return { ok: false, message: e.message };
+      return { ok: false, message: "There is no history to show for this." };
+    }
+  }
   const r = await db.execute<{ id: number; at: string; who: string | null; action: string; summary: string }>(sql`
     select a.id, a.created_at::text as at, u.full_name as who, a.action, a.summary
     from activity_log a

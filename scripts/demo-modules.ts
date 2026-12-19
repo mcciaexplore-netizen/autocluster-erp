@@ -6,6 +6,7 @@
 import type { DB } from "../db/client";
 import { ensureFoundation } from "../db/org-writer";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
+import { loadCrm3Demo } from "./demo-crm3";
 import { loadHrDemo } from "./demo-hr";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 
@@ -16,4 +17,6 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadApprovalsLists(db, log);
   await loadApprovalsDemo(db, log);
   await loadHrDemo(db, url, log);
+  // CRM (Module 3): companies, certificates, NDAs, ACDRI's stages and two running projects. After the demo enquiries exist.
+  await loadCrm3Demo(db, log);
 }

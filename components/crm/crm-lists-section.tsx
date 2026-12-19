@@ -15,13 +15,16 @@ import { addCrmListItem, deleteCrmListItem, moveCrmListItem, setCrmListItemActiv
 import type { CrmListItem, CrmLists } from "@/lib/crm-data";
 import { cn } from "@/lib/utils";
 
-type Key = "sources" | "lostReasons" | "tags" | "team" | "invCategories" | "invUnits" | "invPurposes" | "invReasons";
+type Key = "sources" | "lostReasons" | "tags" | "customerTypes" | "customerTags" | "paymentTerms" | "team" | "invCategories" | "invUnits" | "invPurposes" | "invReasons";
 type ListConfig = { key: Key; tab: string; one: string; help: string; example: string };
 
 const LISTS: ListConfig[] = [
   { key: "sources", tab: "Sources", one: "source", help: "Where enquiries come from. Every enquiry needs one.", example: "e.g. LinkedIn" },
   { key: "lostReasons", tab: "Lost reasons", one: "lost reason", help: "Asked for when an enquiry is marked as lost.", example: "e.g. Delivery time too long" },
   { key: "tags", tab: "Tags", one: "tag", help: "Optional labels to group enquiries.", example: "e.g. Export" },
+  { key: "customerTypes", tab: "Customer types", one: "customer type", help: "Chosen on the enquiry and on the company, e.g. MSME, MCCIA member, OEM. MSME and MCCIA member ask for a certificate.", example: "e.g. Startup" },
+  { key: "customerTags", tab: "Customer tags", one: "customer tag", help: "Labels on a company, e.g. Tier 1, MNC, PSU. New Customer and Repeat Customer are added by the system.", example: "e.g. Tier 4" },
+  { key: "paymentTerms", tab: "Payment terms", one: "payment term", help: "Offered on quotations (the Quotations module uses this list).", example: "e.g. 50% advance, balance on delivery" },
 ];
 
 const INV_LISTS: ListConfig[] = [
@@ -45,7 +48,7 @@ export function CrmListsSection({ lists }: { lists: CrmLists }) {
           <Link href="/settings/users" className="font-medium text-primary underline-offset-4 hover:underline">
             Users
           </Link>
-          . &quot;Assigned to&quot; lists everyone whose role lets them add and change enquiries.
+          . Stage owners, project steps and the Outlook inbox are set up in the CRM set-up section below.
         </p>
       }
     />

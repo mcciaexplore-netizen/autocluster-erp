@@ -4,11 +4,14 @@ import { Kanban, List, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Can } from "@/components/auth/permissions-provider";
+import { DateRangeFilter } from "@/components/common/date-range-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CrmPickers } from "@/lib/crm-data";
 import { ACTIVITY_FILTERS, CARD_FILTERS, CLOSE_FILTERS, PRIORITY_LABELS, SORTS } from "@/lib/crm/leads";
+import { rangeFromParams, rangeToParams } from "@/lib/date-ranges";
+import { todayInIndia } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { useCrmFilters } from "./use-crm-filters";
 
@@ -28,7 +31,9 @@ export function CrmToolbar({
 }) {
   const { params, set, sort, activeCount, clear, query } = useCrmFilters();
   const [q, setQ] = useState(params.get("q") ?? "");
+  const [person, setPerson] = useState(params.get("person") ?? "");
   const [open, setOpen] = useState(false);
+  const range = rangeFromParams({ range: params.get("range"), on: params.get("on"), from: params.get("from"), to: params.get("to") }, todayInIndia());
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -37,6 +42,14 @@ export function CrmToolbar({
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if ((params.get("person") ?? "") !== person.trim()) set({ person: person.trim() || null });
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person]);
 
   const pick = (key: string, label: string, options: { value: string; label: string }[], allLabel: string) => (
     <FilterSelect key={key} id={`f-${key}`} label={label} value={params.get(key)} allLabel={allLabel} options={options} onChange={(v) => set({ [key]: v })} />
@@ -83,9 +96,14 @@ export function CrmToolbar({
       </div>
 
       <div className={cn("grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center", !open && "hidden lg:flex")}>
-        {pick("assigned", "Assigned to", [{ value: "none", label: "Not assigned" }, ...pickers.team.map((m) => ({ value: m.id, label: m.name }))], "Anyone")}
+        <div className="min-w-0">
+          <label htmlFor="f-person" className="sr-only">
+            Contact person
+          </label>
+          <Input id="f-person" type="search" value={person} onChange={(e) => setPerson(e.target.value)} placeholder="Person name" className="h-10 text-sm lg:w-40" />
+        </div>
         {pick("source", "Source", pickers.sources.map((s) => ({ value: s.id, label: s.name })), "Any source")}
-        {pick("dept", "Department", pickers.departments.map((d) => ({ value: d.code, label: d.code })), "Any department")}
+        {pick("dept", "Department", pickers.departments.map((d) => ({ value: d.code, label: `${d.code} · ${d.name}` })), "Any department")}
         {pick("priority", "Priority", [3, 2, 1, 0].map((n) => ({ value: String(n), label: n ? `${"★".repeat(n)} ${PRIORITY_LABELS[n]}` : PRIORITY_LABELS[0] })), "Any priority")}
         {pick("tag", "Tag", pickers.tags.map((t) => ({ value: t.id, label: t.name })), "Any tag")}
         {pick("activity", "Activity", Object.entries(ACTIVITY_FILTERS).map(([value, label]) => ({ value, label })), "Any activity")}
@@ -127,6 +145,7 @@ export function CrmToolbar({
             type="button"
             onClick={() => {
               setQ("");
+              setPerson("");
               clear();
             }}
             className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-primary hover:underline"
@@ -134,6 +153,9 @@ export function CrmToolbar({
             <X className="size-4" aria-hidden /> Clear filters
           </button>
         ) : null}
+      </div>
+      <div className={cn(!open && "hidden lg:block")}>
+        <DateRangeFilter label="Enquiry date" value={range} onChange={(r) => set(rangeToParams(r))} />
       </div>
     </div>
   );
