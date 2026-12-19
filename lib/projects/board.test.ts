@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACDRI_PROJECT_STAGES } from "@/lib/crm/acdri-stages";
 import {
-  byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, DEFAULT_COLUMN_OF_KEY, DEFAULT_COLUMNS, mayActOnStep, stepsFor, stepsToReopen, type Actor, type StageLike,
+  byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, DEFAULT_COLUMN_OF_KEY, DEFAULT_COLUMNS, mayActOnStep, peopleOfStep, stepsFor, stepsToReopen, type Actor, type StageLike,
 } from "./board";
 
 const cols = DEFAULT_COLUMNS;
@@ -82,6 +82,22 @@ describe("the Project board", () => {
     });
     it("a step with no owner at all is for anyone who may work on steps", () => {
       expect(mayActOnStep({ ownerLevel: null, ownerUserId: null }, me, [])).toBe(true);
+    });
+  });
+
+  describe("the people a step is waiting for (the board's person filter)", () => {
+    const holders = new Map<number, readonly string[]>([[6, ["rohan", "other-dept-exec"]], [8, ["sanjay"]], [4, ["head-env", "head-mec"]]]);
+    const envPeople = new Set(["head-env", "rohan"]);
+    it("holders of a level that is not limited to departments are all in", () => {
+      expect(peopleOfStep({ ownerLevel: 8, ownerUserId: null }, holders, envPeople)).toEqual(["sanjay"]);
+    });
+    it("levels 4 to 6: only the holders who belong to the project's departments", () => {
+      expect(peopleOfStep({ ownerLevel: 6, ownerUserId: null }, holders, envPeople)).toEqual(["rohan"]);
+      expect(peopleOfStep({ ownerLevel: 4, ownerUserId: null }, holders, envPeople)).toEqual(["head-env"]);
+    });
+    it("a named person is in, with the holders of the level; a step with no owner waits for nobody in particular", () => {
+      expect(peopleOfStep({ ownerLevel: 8, ownerUserId: "vikram" }, holders, envPeople).sort()).toEqual(["sanjay", "vikram"]);
+      expect(peopleOfStep({ ownerLevel: null, ownerUserId: null }, holders, envPeople)).toEqual([]);
     });
   });
 });

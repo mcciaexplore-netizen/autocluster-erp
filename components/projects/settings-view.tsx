@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, CheckCircle2, Columns3, Hash, Info, Plus, Trash2, Truck, Wrench } from "lucide-react";
 import { useState } from "react";
+import { useConfirm } from "@/components/common/confirm";
 import { Labelled, Panel, selectCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,8 +38,18 @@ export function ProjectSettingsView({ data }: { data: ProjectSettingsData }) {
 
 function Columns({ data }: { data: ProjectSettingsData }) {
   const { pending, run } = useAct();
+  const [dialog, confirm] = useConfirm();
   const [name, setName] = useState("");
   const [names, setNames] = useState<Record<string, string>>({});
+  const remove = async (key: string, columnName: string) => {
+    const ok = await confirm({
+      title: `Delete the column “${columnName}”?`,
+      description: "A column that still holds steps cannot be deleted: you will be told which steps to move first. Nothing else is lost.",
+      confirmLabel: "Delete column",
+      destructive: true,
+    });
+    if (ok) run(() => deleteProjectColumnAction(key), "Deleted.");
+  };
   return (
     <Panel title="Board columns and steps" icon={Columns3}>
       <p className="mb-3 text-sm text-muted-foreground">
@@ -62,16 +73,16 @@ function Columns({ data }: { data: ProjectSettingsData }) {
             <Button type="button" variant="outline" size="sm" disabled={pending || (names[c.key] ?? c.name) === c.name} onClick={() => run(() => renameProjectColumnAction(c.key, names[c.key] ?? c.name), "Renamed.")}>
               Rename
             </Button>
-            <Button type="button" variant="ghost" size="icon" className="size-10" aria-label={`Move ${c.name} left`} disabled={pending || i === 0} onClick={() => run(() => moveProjectColumnAction(c.key, "left"))}>
+            <Button type="button" variant="ghost" size="icon" className="size-10" aria-label={`Move ${c.name} left`} disabled={pending || i === 0} onClick={() => run(() => moveProjectColumnAction(c.key, "left"), "Moved.")}>
               <ArrowLeft className="size-4" aria-hidden />
             </Button>
-            <Button type="button" variant="ghost" size="icon" className="size-10" aria-label={`Move ${c.name} right`} disabled={pending || i === data.columns.length - 1} onClick={() => run(() => moveProjectColumnAction(c.key, "right"))}>
+            <Button type="button" variant="ghost" size="icon" className="size-10" aria-label={`Move ${c.name} right`} disabled={pending || i === data.columns.length - 1} onClick={() => run(() => moveProjectColumnAction(c.key, "right"), "Moved.")}>
               <ArrowRight className="size-4" aria-hidden />
             </Button>
             <span className="text-sm text-muted-foreground">
               {c.steps} {c.steps === 1 ? "step" : "steps"}
             </span>
-            <Button type="button" variant="ghost" size="sm" className="ml-auto" disabled={pending} onClick={() => run(() => deleteProjectColumnAction(c.key), "Deleted.")}>
+            <Button type="button" variant="ghost" size="sm" className="ml-auto" disabled={pending} onClick={() => remove(c.key, c.name)}>
               <Trash2 className="size-4" aria-hidden /> Delete
             </Button>
           </li>
@@ -124,6 +135,7 @@ function Columns({ data }: { data: ProjectSettingsData }) {
           </tbody>
         </table>
       </div>
+      {dialog}
     </Panel>
   );
 }

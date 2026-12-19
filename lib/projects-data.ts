@@ -38,11 +38,11 @@ import {
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
-import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, stepsFor, type StageLike } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, peopleOfStep, stepsFor, type StageLike } from "@/lib/projects/board";
 import { daysLate, outStatusFrom, returnedByItem } from "@/lib/projects/challan";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
-import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, type TimelineItem } from "@/lib/projects/timeline";
+import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, skippedAheadFrom, type TimelineItem } from "@/lib/projects/timeline";
 import type { SheetOrg } from "@/lib/quotes/sheet";
 import { sheetOrg } from "@/lib/quotes-data";
 import { todayInIndia } from "@/lib/tickets";
@@ -134,6 +134,9 @@ export async function getBoard(): Promise<BoardData> {
     const cur = currentStepOf(steps);
     const deptCodes = [...new Set([...(p.deptCode ? [p.deptCode] : []), ...(deptsOfLead.get(p.leadId) ?? [])])];
     const heads = deptCodes.flatMap((c) => [...(dir.heads.get(c) ?? [])]);
+    // Who may work on the current step: its named person and the holders of its owner level (levels 4 to 6: this project's departments only).
+    const deptPeople = new Set(deptCodes.flatMap((c) => [...(dir.heads.get(c) ?? []), ...(dir.assistants.get(c) ?? []), ...(dir.members.get(c) ?? [])]));
+    const stepPeople = cur ? peopleOfStep(cur, dir.levelHolders, deptPeople) : [];
     return {
       id: p.id,
       ref: p.ref,
@@ -149,7 +152,7 @@ export async function getBoard(): Promise<BoardData> {
       columnKey: columnOfProject(steps, cols),
       stepName: cur?.name ?? (steps.length ? "All steps done" : null),
       ownerName: p.ownerUserId ? names.get(p.ownerUserId) ?? null : null,
-      people: [...new Set([...(p.ownerUserId ? [p.ownerUserId] : []), ...(cur?.ownerUserId ? [cur.ownerUserId] : []), ...heads])],
+      people: [...new Set([...(p.ownerUserId ? [p.ownerUserId] : []), ...stepPeople, ...heads])],
       cancelAsked: !!p.cancelRequestId && p.status !== "CANCELLED",
       special: specialProjects.has(p.id),
     };
@@ -329,8 +332,8 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     outsourcedOnly: s.path === "OUTSOURCED",
   }));
   // The timeline: what happened on the enquiry (stage moves, confirmation, quotations) and on the project, in the order it happened.
-  const crmItems: TimelineItem[] = crmEvents.map((e) => ({ source: "CRM", kind: e.type, at: e.createdAt.toISOString(), who: e.createdBy, summary: e.message, reason: null, promiseDate: null, special: false }));
-  const projItems: TimelineItem[] = events.map((e) => ({ source: "PROJECT", kind: e.kind, at: e.at.toISOString(), who: e.byName, summary: e.summary, reason: e.reason, promiseDate: e.promiseDate, special: /special issue/i.test(e.summary) }));
+  const crmItems: TimelineItem[] = crmEvents.map((e) => ({ source: "CRM", kind: e.type, at: e.createdAt.toISOString(), who: e.createdBy, summary: e.message, reason: null, promiseDate: null, special: false, skippedAhead: [] }));
+  const projItems: TimelineItem[] = events.map((e) => ({ source: "PROJECT", kind: e.kind, at: e.at.toISOString(), who: e.byName, summary: e.summary, reason: e.reason, promiseDate: e.promiseDate, special: /special issue/i.test(e.summary), skippedAhead: e.kind === "STEP_DONE" ? skippedAheadFrom(e.data) : [] }));
   // Plans, one section per department of the project that the viewer may see.
   const waitingPlan = flows.filter((f) => f.subjectKind === "plan_change");
   const plans: PlanSection[] = [];

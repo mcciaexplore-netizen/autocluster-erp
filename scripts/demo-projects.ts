@@ -119,6 +119,8 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void) {
   await received(p2, 3, [{ description: "Lamp assembly, sample set", quantity: 12, unit: "nos", returnable: true }, { description: "Mounting fixture", quantity: 2, unit: "nos", returnable: true }]);
   await plan(p2, "Suresh Nair", shock?.id, [{ activity: "Thermal shock, 200 cycles", inDays: 4 }, { activity: "Visual check after the cycles", inDays: 7, from: "10:00", to: "12:00" }]);
   await addPlanNote(db, p2.id, { heldOn: addDays(today, -1), note: "The customer asked for the test in the first week of next month. We offered the date above; they will confirm by email.", emailId: null }, P["Suresh Nair"]);
+  // The sales order was raised on the customer's PO before planning finished: a step done ahead of an earlier one (shows "Skipped ahead" on the timeline).
+  await markStepDone(db, p2.id, await stageId("sales_order"), P["Neha Kulkarni"], "Sales order raised on the customer's PO");
 
   // 3. Execution, test started: the plan is locked and a special issue waits for approval.
   const p3 = await make("Rapid prototype of 8 sensor brackets, two iterations", "RPT", { promiseInDays: 9 });

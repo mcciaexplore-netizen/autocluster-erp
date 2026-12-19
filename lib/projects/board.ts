@@ -87,6 +87,16 @@ export function columnOfProject(orderedSteps: readonly (StepLike & { column: str
   return last?.column ?? columns[columns.length - 1]?.key ?? null;
 }
 
+/**
+ * The names of the earlier steps still waiting when this step is done. Steps may be done in any order; a step done while an earlier one
+ * is still pending is "skipped ahead" and the timeline says so. `alsoDone` holds steps being marked in the same go.
+ */
+export function skippedAheadOf<T extends StepLike & { name: string }>(orderedSteps: readonly T[], stageId: string, alsoDone: ReadonlySet<string> = new Set()): string[] {
+  const i = orderedSteps.findIndex((s) => s.stageId === stageId);
+  if (i < 0) return [];
+  return orderedSteps.slice(0, i).filter((s) => s.status !== "DONE" && !alsoDone.has(s.stageId)).map((s) => s.name);
+}
+
 /** The step to reset when a project is moved back to a done step: it and every step after it. */
 export function stepsToReopen<T extends StepLike>(orderedSteps: readonly T[], toStageId: string): T[] {
   const i = orderedSteps.findIndex((s) => s.stageId === toStageId);
@@ -114,6 +124,20 @@ export function mayActOnStep(step: Pick<StageLike, "ownerLevel" | "ownerUserId">
   if (!who.levels.includes(step.ownerLevel)) return false;
   if (!DEPT_LEVELS.includes(step.ownerLevel)) return true;
   return projectDepts.some((d) => who.deptCodes.includes(d));
+}
+
+/**
+ * The people who may work on a step now (for the board's person filter): the named person and everyone holding the owner level
+ * (levels 4 to 6 only those of the project's own departments, `deptPeople`). Mirrors mayActOnStep.
+ */
+export function peopleOfStep(step: Pick<StageLike, "ownerLevel" | "ownerUserId">, levelHolders: ReadonlyMap<number, readonly string[]>, deptPeople: ReadonlySet<string>): string[] {
+  const ids = new Set<string>();
+  if (step.ownerUserId) ids.add(step.ownerUserId);
+  if (step.ownerLevel != null) {
+    const limited = DEPT_LEVELS.includes(step.ownerLevel);
+    for (const id of levelHolders.get(step.ownerLevel) ?? []) if (!limited || deptPeople.has(id)) ids.add(id);
+  }
+  return [...ids];
 }
 
 /** The words for who owns a step, for the screen: "HOD", "Level 7: Material Planning" is shown by the caller; this gives the number. */

@@ -33,6 +33,7 @@ import {
   moveStepBack,
   openProject,
   orderedStepsOf,
+  projectColumnsInOrder,
   resumeProject,
   setProjectOutsourced,
   setPromiseDate,
@@ -40,6 +41,7 @@ import {
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { columnOfProject, columnOfStage } from "@/lib/projects/board";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb } from "./helpers";
@@ -218,6 +220,14 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       await expect(markStepDone(db, main.projectId, step.id, otherHod)).rejects.toThrow(/belongs to someone else/);
       await markStepDone(db, main.projectId, step.id, hod);
       expect(await stepStatus(main.projectId, "planning")).toBe("DONE");
+    });
+
+    it("steps may be done in any order, and a step done while an earlier one waits says so on the timeline (skipped ahead)", async () => {
+      const done = (await events(main.projectId)).filter((e) => e.kind === "STEP_DONE");
+      const of = (name: string) => done.find((e) => (e.data as { step?: string } | null)?.step === name)!;
+      // Material in was the first step; Planning was done while the Inward register was still waiting.
+      expect((of((await projectStage("material_in")).name).data as { skippedAhead: string[] }).skippedAhead).toEqual([]);
+      expect((of((await projectStage("planning")).name).data as { skippedAhead: string[] }).skippedAhead).toEqual([(await projectStage("inward_register")).name]);
     });
 
     it("moving back needs a reason, and that step and every later one open again", async () => {
@@ -510,6 +520,27 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       await expect(deleteColumn(db, "planning")).rejects.toThrow(/step.* sit/);
       await deleteColumn(db, mine.key);
       expect((await db.select().from(s.projectColumns)).some((c) => c.key === mine.key)).toBe(false);
+    });
+
+    it("a column whose steps hold project cards cannot be deleted; once its steps move, the cards move with them and it can go", async () => {
+      await addColumn(db, "Cards check");
+      const col = (await db.select().from(s.projectColumns)).find((c) => c.name === "Cards check")!;
+      const made = await confirmedProject("Cards in a column");
+      const st = await projectStage("inward_register");
+      const home = columnOfStage(st)!;
+      // Material in is the first step; the project stays in its column while "Inward register" is moved to the new one.
+      await setStageColumn(db, st.id, col.key, hod);
+      await expect(deleteColumn(db, col.key)).rejects.toThrow(/can't be deleted yet.*step sits/);
+      const cols = await projectColumnsInOrder(db);
+      const steps = await orderedStepsOf(db, await project(made.project.id));
+      expect(steps.find((x) => x.key === "inward_register")!.column).toBe(col.key);
+      expect(columnOfProject(steps, cols)).toBeTruthy();
+      // The step goes back to its own column: the column is empty and can be deleted, and the project did not lose its step.
+      await setStageColumn(db, st.id, home, hod);
+      await deleteColumn(db, col.key);
+      const after = await orderedStepsOf(db, await project(made.project.id));
+      expect(after.find((x) => x.key === "inward_register")!.column).toBe(home);
+      expect((await db.select().from(s.projectColumns)).some((c) => c.key === col.key)).toBe(false);
     });
 
     it("a step moved to 'No column' is no longer a step of any project; one with a column is", async () => {

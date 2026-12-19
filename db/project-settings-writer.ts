@@ -2,7 +2,7 @@
  * Settings > Projects: the board columns and which column each project step sits in, the number patterns and choices (empty until ACDRI
  * chooses), the customer feedback link, the machine fields of the facility list, and the vendor list. Kept free of Next.js imports.
  */
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { columnOfStage } from "@/lib/projects/board";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
@@ -134,7 +134,16 @@ export async function deleteColumn(db: DB, key: string) {
   if (cols.length <= 1) throw new UserFacingError("The board needs at least one column.");
   const stages = await db.select().from(projectStages);
   const used = stages.filter((s) => columnOfStage(s) === key);
-  if (used.length) throw new UserFacingError(`${used.length} ${used.length === 1 ? "step sits" : "steps sit"} in “${c.name}” (${used.slice(0, 3).map((s) => s.name).join(", ")}${used.length > 3 ? "…" : ""}). Move ${used.length === 1 ? "it" : "them"} to another column, or to “No column”, first.`);
+  if (used.length) {
+    // A project's card sits in the column of its current step, so a column with steps in it may well have cards in it.
+    const [{ n: cards }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(projects)
+      .where(and(inArray(projects.currentStageId, used.map((s) => s.id)), inArray(projects.status, ["ACTIVE", "ON_HOLD"])));
+    throw new UserFacingError(
+      `“${c.name}” can't be deleted yet: ${cards ? `${cards} ${cards === 1 ? "project has its card" : "projects have their cards"} there, and ` : ""}${used.length} ${used.length === 1 ? "step sits" : "steps sit"} in it (${used.slice(0, 3).map((s) => s.name).join(", ")}${used.length > 3 ? "…" : ""}). Move ${used.length === 1 ? "it" : "them"} to another column, or to “No column”, first; the cards move with ${used.length === 1 ? "it" : "them"}.`,
+    );
+  }
   await db.delete(projectColumns).where(eq(projectColumns.key, key));
   await note(db, `Board column “${c.name}” was deleted.`);
 }

@@ -2635,7 +2635,13 @@ export const projectCounters = pgTable("project_counters", {
   lastSeq: integer("last_seq").notNull().default(0),
 });
 
-/** The vendor list. Minimal for now (Projects' challans); the Purchase module extends this table. */
+/**
+ * The vendor list. Minimal for now (Projects' challans); the Purchase module extends this table.
+ *
+ * NOTE FOR MODULE 8 (Purchase): there must be ONE vendor list. Keep this table, add the columns Purchase needs (GST, bank, rate and
+ * so on) as new nullable columns, and link the existing Inventory supplier rows (inv_suppliers) to it with a new nullable
+ * vendor_id column on inv_suppliers, filled by matching names. Do not rename or remove inv_suppliers, vendors or any column of either.
+ */
 export const vendors = pgTable("vendors", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),

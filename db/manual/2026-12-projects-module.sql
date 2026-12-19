@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS "project_counters" (
 );
 
 -- ---- The vendor list (minimal; the Purchase module extends this table) -------------------------------------------------
+-- Note for Module 8 (Purchase): one vendor list. Extend this table with new nullable columns and link the existing Inventory
+-- supplier rows (inv_suppliers) to it with a new vendor_id column. Do not rename or remove anything.
 CREATE TABLE IF NOT EXISTS "vendors" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,

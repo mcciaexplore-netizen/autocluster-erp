@@ -13,7 +13,7 @@
  */
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
-import { byColumnThenOrder, columnOfStage, DEFAULT_COLUMNS, mayActOnStep, stepsFor, stepsToReopen, type Actor, type StageLike } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfStage, DEFAULT_COLUMNS, mayActOnStep, skippedAheadOf, stepsFor, stepsToReopen, type Actor, type StageLike } from "@/lib/projects/board";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
@@ -286,15 +286,16 @@ async function stepAction(tx: Tx, projectId: string, stageId: string, userId: st
 /** Marks a step done: who and when are kept. The project moves on to its next step. */
 export async function markStepDone(db: DB | Tx, projectId: string, stageId: string, userId: string, note?: string | null) {
   return db.transaction(async (tx) => {
-    const { s } = await stepAction(tx, projectId, stageId, userId);
+    const { s, steps } = await stepAction(tx, projectId, stageId, userId);
     if (s.status === "DONE") throw new UserFacingError("This step is already done.");
+    const skipped = skippedAheadOf(steps, stageId);
     const by = await doerOf(tx, userId);
     const text = (note ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || null;
     await tx
       .insert(projectSteps)
       .values({ projectId, stageId, status: "DONE", doneBy: userId, doneByName: by.name, doneAt: new Date(), note: text })
       .onConflictDoUpdate({ target: [projectSteps.projectId, projectSteps.stageId], set: { status: "DONE", doneBy: userId, doneByName: by.name, doneAt: new Date(), note: text } });
-    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was marked done.${text ? ` ${text}` : ""}`, by, data: { stageId, step: s.name } });
+    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was marked done.${text ? ` ${text}` : ""}`, by, data: { stageId, step: s.name, skippedAhead: skipped } });
     await refreshProject(tx, projectId, by);
   });
 }
@@ -323,12 +324,15 @@ export async function completeStepsByKey(tx: Tx, projectId: string, keys: readon
   if (p.status !== "ACTIVE" && p.status !== "CLOSED") return;
   const steps = await orderedStepsOf(tx, p);
   const todo = steps.filter((s) => s.key && keys.includes(s.key) && s.status !== "DONE");
+  const doneNow = new Set<string>();
   for (const s of todo) {
+    const skipped = skippedAheadOf(steps, s.stageId, doneNow);
+    doneNow.add(s.stageId);
     await tx
       .insert(projectSteps)
       .values({ projectId, stageId: s.stageId, status: "DONE", doneBy: by.id, doneByName: by.name, doneAt: new Date(), note })
       .onConflictDoUpdate({ target: [projectSteps.projectId, projectSteps.stageId], set: { status: "DONE", doneBy: by.id, doneByName: by.name, doneAt: new Date(), note } });
-    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was marked done. ${note}`, by, data: { stageId: s.stageId, step: s.name } });
+    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was marked done. ${note}`, by, data: { stageId: s.stageId, step: s.name, skippedAhead: skipped } });
   }
   if (todo.length) await refreshProject(tx, projectId, by);
 }

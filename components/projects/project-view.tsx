@@ -301,11 +301,13 @@ function Timeline({ data }: { data: ProjectPage }) {
                     <ShieldAlert className="mr-1 size-3" aria-hidden /> Special issue
                   </Tag>
                 ) : null}
+                {t.skippedAhead.length ? <Tag tone="soon">Skipped ahead</Tag> : null}
                 <span className="text-muted-foreground">
                   {t.who || "Someone"} · {stamp(t.at)}
                 </span>
               </p>
               <p className="mt-1 text-sm">{t.summary}</p>
+              {t.skippedAhead.length ? <p className="text-sm text-muted-foreground">Done while these earlier steps were still waiting: {t.skippedAhead.join(", ")}.</p> : null}
               {t.reason ? <p className="text-sm text-muted-foreground">Reason: {t.reason}</p> : null}
               {t.promiseDate ? (
                 <p className="text-sm text-muted-foreground">

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, PROJECT_KIND_LABEL, type TimelineItem } from "./timeline";
+import { skippedAheadOf } from "./board";
+import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, PROJECT_KIND_LABEL, skippedAheadFrom, type TimelineItem } from "./timeline";
 
-const item = (source: "CRM" | "PROJECT", at: string, summary: string): TimelineItem => ({ source, kind: "X", at, who: "Someone", summary, reason: null, promiseDate: null, special: false });
+const item = (source: "CRM" | "PROJECT", at: string, summary: string): TimelineItem => ({ source, kind: "X", at, who: "Someone", summary, reason: null, promiseDate: null, special: false, skippedAhead: [] });
 
 describe("the project timeline", () => {
   it("puts the enquiry's story and the project's story in the order things happened", () => {
@@ -17,6 +18,30 @@ describe("the project timeline", () => {
 
   it("has plain words for the project's own events", () => {
     for (const k of ["OPENED", "STEP_DONE", "STEP_BACK", "PROMISE", "HOLD", "RESUME", "CANCELLED", "INWARD", "CHALLAN", "DELIVERY", "TEST"]) expect(PROJECT_KIND_LABEL[k], k).toBeTruthy();
+  });
+
+  it("says which earlier steps were still waiting when a later step was done (skipped ahead)", () => {
+    const steps = [
+      { stageId: "a", name: "Material in", status: "DONE" },
+      { stageId: "b", name: "Inward register", status: "PENDING" },
+      { stageId: "c", name: "Planning", status: "PENDING" },
+      { stageId: "d", name: "Execution", status: "PENDING" },
+    ];
+    expect(skippedAheadOf(steps, "b")).toEqual([]);
+    expect(skippedAheadOf(steps, "d")).toEqual(["Inward register", "Planning"]);
+    expect(skippedAheadOf(steps, "a")).toEqual([]);
+    expect(skippedAheadOf(steps, "nope")).toEqual([]);
+    // Steps marked in the same go do not count as skipped.
+    expect(skippedAheadOf(steps, "d", new Set(["b", "c"]))).toEqual([]);
+    expect(skippedAheadOf(steps, "d", new Set(["b"]))).toEqual(["Planning"]);
+  });
+
+  it("reads the skipped-ahead names from a step event and ignores anything else", () => {
+    expect(skippedAheadFrom({ skippedAhead: ["Planning", "Material in"] })).toEqual(["Planning", "Material in"]);
+    expect(skippedAheadFrom({ skippedAhead: "Planning" })).toEqual([]);
+    expect(skippedAheadFrom({ skippedAhead: [1, null, "", "Planning"] })).toEqual(["Planning"]);
+    expect(skippedAheadFrom(null)).toEqual([]);
+    expect(skippedAheadFrom({})).toEqual([]);
   });
 
   it("says how the promise date stands", () => {

@@ -15,6 +15,8 @@ export interface TimelineItem {
   promiseDate: string | null;
   /** A special issue (a change after a test started, or a backdated one). */
   special: boolean;
+  /** For a step marked done: the earlier steps that were still waiting at the time (it was "skipped ahead"). Empty otherwise. */
+  skippedAhead: string[];
 }
 
 /** The enquiry events that belong on the project's timeline (stage moves and confirmation), not notes or contact logs. */
@@ -41,6 +43,12 @@ export const PROJECT_KIND_LABEL: Record<string, string> = {
   CLOSED: "Closed",
   REOPENED: "Reopened",
 };
+
+/** The earlier steps named on a step-done event ("skippedAhead" in its data), as plain text; nothing else is trusted. */
+export function skippedAheadFrom(data: Record<string, unknown> | null | undefined): string[] {
+  const v = data?.skippedAhead;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+}
 
 export function mergeTimeline(crm: readonly TimelineItem[], project: readonly TimelineItem[]): TimelineItem[] {
   return [...crm, ...project].sort((a, b) => a.at.localeCompare(b.at));
