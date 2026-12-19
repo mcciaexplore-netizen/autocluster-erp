@@ -128,7 +128,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {it.madeBy ? `Made by ${it.madeBy} on ` : "Made on "}
-                      {formatDate(it.madeAt.slice(0, 10))}
+                      {formatDate(it.madeAt)}
                       {it.deptCode ? ` · ${it.deptCode}` : ""} · {money(it.total)}
                     </p>
                   </div>
@@ -162,7 +162,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
                   <p className="text-sm text-muted-foreground">{c.ruleName}</p>
                   <h2 className="text-lg font-semibold">{c.summary}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Asked by {c.requestedByMe ? "you" : c.requestedBy} on {formatDate(c.requestedAt.slice(0, 10))}
+                    Asked by {c.requestedByMe ? "you" : c.requestedBy} on {formatDate(c.requestedAt)}
                     {c.deptCode ? ` · ${c.deptCode}` : ""}
                   </p>
                 </div>
@@ -182,7 +182,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
                         {s.action === "APPROVE" ? (s.stage === "FIRST" ? " (first)" : s.stage === "FINAL" ? " (final)" : "") : ""}
                       </span>
                       <span>{s.who}</span>
-                      <span className="text-muted-foreground">{formatDate(s.at.slice(0, 10))}</span>
+                      <span className="text-muted-foreground">{formatDate(s.at)}</span>
                       <span className="basis-full text-muted-foreground">{s.reason}</span>
                     </li>
                   ))}

@@ -148,7 +148,7 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                     {data.issues.map((i) => (
                       <li key={i.id} className="rounded-lg border p-3 text-sm">
                         <p className="text-xs text-muted-foreground">
-                          {formatDate(i.at.slice(0, 10))}
+                          {formatDate(i.at)}
                           {i.by ? ` · ${i.by}` : ""}
                         </p>
                         <p className="whitespace-pre-line">{i.note}</p>

@@ -15,13 +15,14 @@ import { markNdaSignedAction, recordNdaAction, saveCertificateAction, saveContac
 import type { CompanyDetail } from "@/lib/crm-m3-data";
 import { CERTIFICATE_KINDS, contactProblems, MAX_EMAILS, MAX_PHONES, PHONE_KINDS, type PhoneKind } from "@/lib/crm/companies";
 import type { BlobEnv, UploadedFile } from "@/lib/files";
+import { todayInIndia } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 
 export type Contact = CompanyDetail["contacts"][number];
 export type Cert = CompanyDetail["certificates"][number];
 export type Nda = CompanyDetail["ndas"][number];
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => todayInIndia(); // today in India, not in UTC (which is the day before until 5:30 am)
 
 // ---- Contact dialog ----------------------------------------------------------------------------------------------------
 

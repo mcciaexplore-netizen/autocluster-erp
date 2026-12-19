@@ -50,7 +50,7 @@ export function OutboxView({ rows, connected }: { rows: OutboxRow[]; connected: 
                   <Link href={`/crm/enquiries/${r.leadId}`} className="text-primary hover:underline">
                     {r.leadNo}
                   </Link>{" "}
-                  · {r.company} · made {formatDate(r.createdAt.slice(0, 10))}
+                  · {r.company} · made {formatDate(r.createdAt)}
                 </p>
                 {r.error ? <p className="text-sm text-destructive">{r.error}</p> : null}
               </div>

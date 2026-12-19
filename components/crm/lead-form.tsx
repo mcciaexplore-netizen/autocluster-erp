@@ -653,7 +653,7 @@ export function LeadForm({
                     <Link href={`/crm/enquiries/${d.id}`} target="_blank" className="font-medium underline underline-offset-2">
                       {d.leadNo}
                     </Link>{" "}
-                    {d.title} <span className="text-sky-800">({d.stageName}, {d.enquiryDate ? formatDate(d.enquiryDate) : formatDate(d.createdAt.slice(0, 10))})</span>
+                    {d.title} <span className="text-sky-800">({d.stageName}, {d.enquiryDate ? formatDate(d.enquiryDate) : formatDate(d.createdAt)})</span>
                   </li>
                 ))}
               </ul>

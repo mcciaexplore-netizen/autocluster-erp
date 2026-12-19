@@ -27,6 +27,7 @@ import {
 import { companyKey } from "@/lib/crm/company-key";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { withReason } from "@/lib/reason";
+import { todayInIndia } from "@/lib/tickets";
 import { GSTIN_REGEX, PAN_REGEX, PINCODE_REGEX, stateByCode } from "@/lib/india";
 import { gstinProblem } from "@/lib/validation/customer";
 import type { DB, Tx } from "./client";
@@ -360,7 +361,7 @@ export async function recordNda(db: DB | Tx, input: NdaInput) {
     }
     const [n] = await tx
       .insert(crmNdas)
-      .values({ companyId: input.companyId, leadId: input.leadId || null, kind: input.kind, status: input.status, sharedOn, signedOn: input.status === "SIGNED" ? (signedOn ?? new Date().toISOString().slice(0, 10)) : signedOn, fileId, note: clean(input.note), createdBy: await actorName() })
+      .values({ companyId: input.companyId, leadId: input.leadId || null, kind: input.kind, status: input.status, sharedOn, signedOn: input.status === "SIGNED" ? (signedOn ?? todayInIndia()) : signedOn, fileId, note: clean(input.note), createdBy: await actorName() })
       .returning();
     await note(tx, "nda", `${NDA_KINDS[n.kind as keyof typeof NDA_KINDS]}: ${NDA_STATUSES[n.status as keyof typeof NDA_STATUSES]} (${company.name})`, "crm_company", company.id);
     return n;
@@ -375,7 +376,7 @@ export async function markNdaSigned(db: DB | Tx, ndaId: string, signed: { fileId
     if (n.kind !== "ACDRI") throw new UserFacingError("Only ACDRI's NDA needs a signed copy.");
     const fileId = await checkFile(tx, signed.fileId);
     if (!fileId) throw new UserFacingError("Please upload the signed copy.");
-    const on = signed.signedOn || new Date().toISOString().slice(0, 10);
+    const on = signed.signedOn || todayInIndia();
     if (!DATE.test(on)) throw new UserFacingError("The date doesn't look right.");
     await tx.update(crmNdas).set({ status: "SIGNED", fileId, signedOn: on, updatedAt: new Date() }).where(eq(crmNdas.id, ndaId));
     await note(tx, "nda", "NDA signed copy uploaded", "crm_company", n.companyId);

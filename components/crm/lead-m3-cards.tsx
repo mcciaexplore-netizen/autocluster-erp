@@ -17,6 +17,7 @@ import type { LeadDetail } from "@/lib/crm-data";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { NDA_KINDS, NDA_STATUSES } from "@/lib/crm/companies";
 import { formatDate } from "@/lib/format";
+import { todayInIndia } from "@/lib/tickets";
 import { formatFileSize, type UploadedFile } from "@/lib/files";
 import { NdaDialog, type Nda } from "./companies/company-dialogs";
 
@@ -324,7 +325,7 @@ export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
       refresh();
     });
   const openDate = (what: "SENT" | "RECEIVED") => {
-    setOn(new Date().toISOString().slice(0, 10));
+    setOn(todayInIndia());
     setDlg(what);
   };
   const saveDate = () =>

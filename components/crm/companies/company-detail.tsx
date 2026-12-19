@@ -367,7 +367,7 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
               </Link>
               <span className="min-w-0 flex-1 truncate">{e.title}</span>
               <span className="rounded-full border bg-secondary px-2.5 py-0.5 text-xs font-medium">{e.stageName}</span>
-              <span className="text-sm text-muted-foreground">{e.enquiryDate ? formatDate(e.enquiryDate) : formatDate(e.createdAt.slice(0, 10))}</span>
+              <span className="text-sm text-muted-foreground">{e.enquiryDate ? formatDate(e.enquiryDate) : formatDate(e.createdAt)}</span>
             </li>
           ))}
         </ul>

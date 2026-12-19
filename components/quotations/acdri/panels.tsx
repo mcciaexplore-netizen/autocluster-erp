@@ -28,7 +28,7 @@ export function RevisionList({ items }: { items: { id: string; kind: string; lab
                 {r.label} <Chip status={r.status} label={r.status === "TO_ASK" ? "Approval not asked yet" : undefined} />
               </p>
               <p className="text-sm text-muted-foreground">
-                {formatDate(r.createdAt.slice(0, 10))}
+                {formatDate(r.createdAt)}
                 {r.by ? ` · ${r.by}` : ""}
               </p>
               <p className="text-sm">Reason: {r.reason}</p>
@@ -177,7 +177,7 @@ export function ApprovalPanel({ flows }: { flows: { id: string; status: string; 
           <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
             <span className="min-w-0 flex-1">
               {f.summary}
-              <span className="block text-sm text-muted-foreground">Asked {formatDate(f.requestedAt.slice(0, 10))}</span>
+              <span className="block text-sm text-muted-foreground">Asked {formatDate(f.requestedAt)}</span>
             </span>
             <Chip status={f.status} label={f.status === "WAITING" ? `Waiting for ${f.stage === "FINAL" ? "the final" : "the first"} approval` : undefined} />
             <Button asChild variant="ghost" size="sm">
