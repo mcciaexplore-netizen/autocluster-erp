@@ -39,7 +39,7 @@ import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, peopleOfStep, stepsFor, type StageLike } from "@/lib/projects/board";
-import { daysLate, outStatusFrom, returnedByItem } from "@/lib/projects/challan";
+import { daysLate, returnedByItem } from "@/lib/projects/challan";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
 import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, skippedAheadFrom, type TimelineItem } from "@/lib/projects/timeline";

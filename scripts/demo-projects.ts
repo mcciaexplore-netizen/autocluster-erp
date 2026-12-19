@@ -112,7 +112,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void) {
   };
 
   // 1. Material in: confirmed, the material has not come yet.
-  const p1 = await make("Salt spray test of 24 fuel-pump housings", "ENV", { promiseInDays: 21 });
+  await make("Salt spray test of 24 fuel-pump housings", "ENV", { promiseInDays: 21 });
 
   // 2. Planning: material is in, the head is planning the tests.
   const p2 = await make("Thermal shock test of lamp assemblies", "ENV", { promiseInDays: 16 });

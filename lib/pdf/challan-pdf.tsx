@@ -23,15 +23,19 @@ const s = StyleSheet.create({
 
 const COL = { sr: "8%", item: "62%", qty: "15%", unit: "15%" };
 
-/** A returnable challan (out or in) as a PDF: the letterhead from Settings, the vendor, the items and the signature lines. */
-export function ChallanPdf({ c }: { c: ChallanSheet }) {
-  registerFonts();
-  const F = ({ l, v }: { l: string; v: string }) => (
+/** One label and value line. Kept outside ChallanPdf: a component made inside another resets itself on every render (issue #36). */
+function F({ l, v }: { l: string; v: string }) {
+  return (
     <View style={s.fld}>
       <Text style={s.fl}>{l}</Text>
       <Text style={s.fv}>{v}</Text>
     </View>
   );
+}
+
+/** A returnable challan (out or in) as a PDF: the letterhead from Settings, the vendor, the items and the signature lines. */
+export function ChallanPdf({ c }: { c: ChallanSheet }) {
+  registerFonts();
   const out = c.direction === "OUT";
   return (
     <Document title={`Challan ${c.number}`}>

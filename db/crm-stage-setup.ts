@@ -15,7 +15,7 @@ import { isLevelNo } from "@/lib/org/authority-levels";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, crmStageChanges, crmStages, leads, projectStages, projectSteps, settings, type CrmStage } from "./schema";
+import { appUsers, crmStageChanges, crmStages, leads, projectStages, projectSteps, settings } from "./schema";
 
 
 async function logChange(tx: DB | Tx, action: string, details: Record<string, unknown>) {
