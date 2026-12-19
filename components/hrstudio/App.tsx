@@ -23,6 +23,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorMessage, SettingsView } from "./components/AccountViews";
 import { Lock } from "lucide-react";
+// ERP1 link (HR-LINK-INTEGRATION.md): the Attendance admin screens and the ERP modules overview, shown in a frame as more tabs.
+import { useErpLinks } from "../hr-link/useErpLinks";
+import { withErpTabs, ATTENDANCE_TAB, HUB_TAB, ATTENDANCE_SRC, HUB_SRC } from "../hr-link/tabs";
+const ErpEmbed = lazy(() => import("../hr-link/ErpEmbed"));
 const DashboardView = lazy(() => import("./components/modules/DashboardView"));
 const EmployeesView = lazy(() => import("./components/modules/EmployeesView"));
 const LeavesView = lazy(() => import("./components/modules/LeavesView"));
@@ -91,6 +95,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
   });
   // One sign-in: set when ERP1's sign-in is fine but this person has no HR Studio access (message from the server).
   const [noAccess, setNoAccess] = useState("");
+  const erpLinks = useErpLinks();
   const [language] = useState(
     () => localStorage.getItem("hrstudio-language") || "",
   );
@@ -184,6 +189,12 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
         </span>
         <h1 className="font-title text-2xl text-primary">No access</h1>
         <p className="text-muted-foreground">{noAccess}</p>
+        {/* ERP1 link: someone with no HR Studio account may still run attendance in ERP1; that opens on its own. */}
+        {erpLinks?.attendanceAdmin && (
+          <p className="text-sm">
+            <a className="font-semibold text-primary underline" href={ATTENDANCE_SRC}>Open Attendance admin</a>
+          </p>
+        )}
       </div>
     );
   if (!user || !workspace)
@@ -200,7 +211,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       </div>
     );
   const staff = user.accessRole !== "employee",
-    allowed = (mode === "setup" ? setupNavigation : navigation).filter(
+    allowed = withErpTabs((mode === "setup" ? setupNavigation : navigation).filter(
       (item) =>
         (staff || !item.staff) &&
         (mode === "setup" || item.id !== "settings") &&
@@ -217,7 +228,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
             "emailhub",
           ].includes(item.id) ||
           workspace.company.suite.enabledModules.includes(item.id)),
-    );
+    ), erpLinks);
   const ownEmployee = !staff
     ? (workspace.employees as any[]).find((e) => e.id === user.employeeId)
     : undefined;
@@ -436,6 +447,8 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
               }
             />
           )}
+          {currentTab === ATTENDANCE_TAB && <ErpEmbed src={ATTENDANCE_SRC} title="Attendance admin" />}
+          {currentTab === HUB_TAB && <ErpEmbed src={HUB_SRC} title="ERP modules" />}
           {currentTab === "performance" && (
             <PerformanceView
               appraisals={appraisals}
