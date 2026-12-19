@@ -93,7 +93,7 @@ const p = (...any: Permission[]): Need[] => [{ any }];
 const NEEDS: Record<string, Need[]> = {
   // CRM
   quickAddLeadAction: p("crm.edit"), moveLeadAction: p("crm.edit"), setLeadPriorityAction: p("crm.edit"), bulkMoveAction: p("crm.edit"),
-  bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.edit"), restoreLeadsAction: p("crm.edit"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
+  bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.delete"), restoreLeadsAction: p("crm.delete"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
   updateLeadAction: p("crm.edit"), addLeadNoteAction: p("crm.edit"), logLeadContactAction: p("crm.edit"), findDuplicatesAction: p("crm.view"), createTagAction: p("crm.edit"),
   planActivityAction: p("crm.edit"), markActivityDoneAction: p("crm.edit"), cancelActivityAction: p("crm.edit"), linkLeadToCustomerAction: p("crm.edit"),
   setTodayViewAction: p("crm.stages"), setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),

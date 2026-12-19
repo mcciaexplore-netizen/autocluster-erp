@@ -46,3 +46,4 @@
 2026-12-crm-levels-edit.sql
 2026-12-org-hr-admin-head.sql
 2026-12-quote-revision-email-file.sql
+2026-12-crm-delete-permission.sql

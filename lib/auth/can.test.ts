@@ -72,6 +72,10 @@ describe("default roles (section 3.1)", () => {
     // Planner, Operator and level 6 have no CRM, so the enquiry limit only reaches HODs (and levels 4 and 5).
     expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments && r.permissions.some((p) => p.startsWith("crm."))).map((r) => r.name)).toEqual(["HOD", levelRole(4), levelRole(5)]);
   });
+  it("only Admin may delete enquiries by default (crm.delete, issue #24); every role that edits enquiries keeps what it had", () => {
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "crm.delete")).map((r) => r.name)).toEqual(["Admin"]);
+    expect(has("Manager", "crm.edit") && has("Sales", "crm.edit") && has("HOD", "crm.edit")).toBe(true);
+  });
   it("website roles: routing is changed only by Admin and Manager; HOD works enquiries", () => {
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "crm.routing.edit")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
     expect(has("Marketing", "crm.routing.view") && has("Marketing", "crm.edit")).toBe(true);

@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   // CRM
   "crm.view": { area: "CRM", label: "See enquiries and activities", scoped: true },
   "crm.edit": { area: "CRM", label: "Add and change enquiries, activities and follow-ups", scoped: true },
+  "crm.delete": { area: "CRM", label: "Delete enquiries (and undo a delete)" },
   "crm.stages": { area: "CRM", label: "Change the pipeline stages" },
   "crm.import": { area: "CRM", label: "Import enquiries from Excel" },
   "crm.customer_list": { area: "CRM", label: "See the customer list only: companies and their contact people (no enquiries, stages or prices)" },
@@ -161,7 +162,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",

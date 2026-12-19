@@ -41,6 +41,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useCan } from "@/components/auth/permissions-provider";
 import { StatusChip } from "@/components/common/badges";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { HistoryButton } from "@/components/common/history-button";
@@ -113,6 +114,7 @@ export function LeadDetailView({
   onDeleted: () => void;
 }) {
   const router = useRouter();
+  const can = useCan();
   const { lead: l } = detail;
   const stage = stages.find((s) => s.id === l.stageId);
   const mover = useLeadMove({ stages, lostReasons, onMoved: onChanged });
@@ -298,10 +300,14 @@ export function LeadDetailView({
                 <UserPlus /> Convert to customer
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="h-10 text-destructive focus:text-destructive" onSelect={remove}>
-              <Trash2 /> Delete
-            </DropdownMenuItem>
+            {can("crm.delete") ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="h-10 text-destructive focus:text-destructive" onSelect={remove}>
+                  <Trash2 /> Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

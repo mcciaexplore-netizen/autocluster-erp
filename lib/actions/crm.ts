@@ -159,7 +159,7 @@ export async function bulkAddTagAction(leadIds: string[], tagId: string) {
 
 /** Deleting an enquiry needs a reason (ACDRI's rule everywhere). It goes into the Activity log, which the History pop-up shows. */
 export async function deleteLeadsAction(leadIds: string[], reason: string) {
-  return run("crm.edit", async () => {
+  return run("crm.delete", async () => {
     const why = cleanReason(reason);
     if (!why.ok) throw new UserFacingError(why.message);
     const ids = idList.parse(leadIds);
@@ -171,7 +171,7 @@ export async function deleteLeadsAction(leadIds: string[], reason: string) {
 }
 
 export async function restoreLeadsAction(leadIds: string[]) {
-  return run("crm.edit", async () => {
+  return run("crm.delete", async () => {
     await inScope(idList.parse(leadIds));
     return restoreLeads(db, idList.parse(leadIds));
   });

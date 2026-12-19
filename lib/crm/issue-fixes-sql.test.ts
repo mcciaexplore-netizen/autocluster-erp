@@ -80,3 +80,23 @@ describe("db/manual/2026-12-crm-levels-edit.sql", () => {
     expect(code).toMatch(/ON CONFLICT DO NOTHING/);
   });
 });
+
+describe("db/manual/2026-12-crm-delete-permission.sql (Issue #24)", () => {
+  const sql = readFileSync("db/manual/2026-12-crm-delete-permission.sql", "utf8");
+  // The permission's own name has "delete" in it, so look at the statements with the quoted names taken out.
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").replace(/'[^']*'/g, "''");
+
+  it("is listed in ORDER.txt once, and is one transaction that starts with a comment", () => {
+    expect(order.filter((f) => f === "2026-12-crm-delete-permission.sql")).toHaveLength(1);
+    expect(sql.startsWith("--")).toBe(true);
+    expect(code).toMatch(/BEGIN;[\s\S]*COMMIT;/);
+  });
+
+  it("gives crm.delete to the Admin role only, takes nothing from anyone, and is safe to run twice", () => {
+    expect(sql).toMatch(/'crm\.delete'/);
+    expect(sql).toMatch(/r\.name = 'Admin'/);
+    expect(code.match(/INSERT INTO/g)).toHaveLength(1);
+    expect(code).toMatch(/ON CONFLICT DO NOTHING/);
+    for (const bad of [/\bDROP\b/i, /\bDELETE\b/i, /\bTRUNCATE\b/i, /\bUPDATE\b/i]) expect(code).not.toMatch(bad);
+  });
+});

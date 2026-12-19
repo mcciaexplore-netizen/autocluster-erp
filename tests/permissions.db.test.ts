@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ExcelJS from "exceljs";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
@@ -156,6 +156,29 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       expect(imp.ok).toBe(true);
       const [im] = await db.select().from(s.leads).where(eq(s.leads.title, "Clerk import"));
       expect(im.expectedValue).toBeNull();
+    });
+  });
+
+  describe("deleting enquiries needs crm.delete (issue #24)", () => {
+    it("Sales and a CRM clerk can edit enquiries but cannot delete one or undo a delete; Admin can do both", async () => {
+      const { deleteLeadsAction, restoreLeadsAction } = await import("@/lib/actions/crm");
+      const deleted = async (leadId: string) => (await db.select({ at: s.leads.deletedAt }).from(s.leads).where(eq(s.leads.id, leadId)))[0].at;
+      const [lead] = await db.select().from(s.leads).where(isNull(s.leads.deletedAt)).limit(1);
+      for (const who of [sales, crmClerk]) {
+        current = who;
+        expect((await deleteLeadsAction([lead.id], "Checking who may delete")).ok).toBe(false);
+        expect((await restoreLeadsAction([lead.id])).ok).toBe(false);
+      }
+      expect(await deleted(lead.id)).toBeNull();
+      current = person("Admin", { roles: ["Admin"] });
+      expect((await deleteLeadsAction([lead.id], "Checking who may delete")).ok).toBe(true);
+      expect(await deleted(lead.id)).not.toBeNull();
+      // Sales cannot undo it either; Admin can.
+      current = sales;
+      expect((await restoreLeadsAction([lead.id])).ok).toBe(false);
+      current = person("Admin", { roles: ["Admin"] });
+      expect((await restoreLeadsAction([lead.id])).ok).toBe(true);
+      expect(await deleted(lead.id)).toBeNull();
     });
   });
 

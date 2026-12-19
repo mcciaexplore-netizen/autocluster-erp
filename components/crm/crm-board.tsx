@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
-import { Can } from "@/components/auth/permissions-provider";
+import { Can, useCan } from "@/components/auth/permissions-provider";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -58,6 +58,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
   const isFolded = (s: BoardStage) => foldPatch[s.id]?.folded ?? s.isFolded;
 
   // ---- moving cards (same rules as the stage bar: Lost asks for a reason, Won offers to convert) ----
+  const can = useCan();
   const mover = useLeadMove({ stages, lostReasons: pickers.lostReasons });
   const flow = useActivityFlow({ team: pickers.team, onChanged: () => router.refresh() });
   const moveTo = (l: BoardLead, stageId: string) =>
@@ -79,7 +80,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
           toast.error(r.message);
         }
       }),
-    onDelete: async (l) => {
+    onDelete: !can("crm.delete") ? undefined : async (l) => {
       const reason = await askReason({ title: `Delete “${l.title}”?`, description: "Say why it is being deleted. It is removed from the board and the list, and you can undo this straight after.", confirmLabel: "Delete" });
       if (!reason) return;
       const r = await deleteLeadsAction([l.id], reason);

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Handshake, Tag, Trash2, ArrowLeftRight
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Can } from "@/components/auth/permissions-provider";
 import { useConfirm } from "@/components/common/confirm";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
@@ -173,9 +174,11 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
           <span className="px-2 font-medium">{ids.length} ticked</span>
           <BulkMenu icon={ArrowLeftRight} label="Change stage" items={stages.map((s) => ({ key: s.id, label: s.name, dot: stageColor(s.color).dot, onSelect: () => moveAll(s.id) }))} disabled={pending} />
           <BulkMenu icon={Tag} label="Add tag" items={pickers.tags.map((t) => ({ key: t.id, label: t.name, onSelect: () => tagAll(t.id, t.name) }))} disabled={pending} />
-          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={pending} onClick={deleteAll}>
-            <Trash2 aria-hidden /> Delete
-          </Button>
+          <Can perm="crm.delete">
+            <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={pending} onClick={deleteAll}>
+              <Trash2 aria-hidden /> Delete
+            </Button>
+          </Can>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setTicked(new Set())}>
             <X aria-hidden /> Clear ticks
           </Button>
