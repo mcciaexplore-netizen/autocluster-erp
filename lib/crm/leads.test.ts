@@ -143,3 +143,18 @@ describe("filters added in Module 3: by person name and by date", () => {
     expect(matchesFilters(lead(), f({ range: "fortnight" }), TODAY)).toBe(true);
   });
 });
+
+import { mobileAndEmail } from "./contact";
+describe("quick add needs a mobile number AND an email address", () => {
+  it("accepts both, tidied", () => {
+    expect(mobileAndEmail("+91 98220 12345", " Neha@Kalyani.Example ")).toEqual({ phone: "9822012345", email: "neha@kalyani.example", problem: null });
+  });
+  it("refuses a missing or wrong mobile number or email, saying which", () => {
+    expect(mobileAndEmail("", "neha@kalyani.example").problem).toMatch(/mobile number/);
+    expect(mobileAndEmail(null, null).problem).toMatch(/mobile number/);
+    expect(mobileAndEmail("98220", "neha@kalyani.example").problem).toMatch(/10 digits/);
+    expect(mobileAndEmail("9822012345", "").problem).toMatch(/email address/);
+    expect(mobileAndEmail("9822012345", null).problem).toMatch(/email address/);
+    expect(mobileAndEmail("9822012345", "neha@kalyani").problem).toMatch(/email address/);
+  });
+});

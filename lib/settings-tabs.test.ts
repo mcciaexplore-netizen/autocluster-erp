@@ -35,6 +35,15 @@ describe("Settings landing (/settings)", () => {
     expect(SETTINGS_PERMS).toContain("org.setup");
   });
 
+  it("Settings > CRM is the module's own tab, for whoever may change settings, and CRM's settings are no longer on General", () => {
+    const tab = SETTINGS_TABS.find((t) => t.href === "/settings/crm")!;
+    expect(tab.label).toBe("CRM");
+    expect(tab.perm).toBe("settings.edit");
+    const who = DEFAULT_ROLES.filter((r) => asRole(r.name)(tab.perm)).map((r) => r.name);
+    expect(who).toContain("Admin");
+    expect(SETTINGS_TABS.filter((t) => t.href === "/settings/crm")).toHaveLength(1);
+  });
+
   it("every default role whose menu shows Settings can open the page it lands on", () => {
     for (const r of DEFAULT_ROLES) {
       const may = asRole(r.name);

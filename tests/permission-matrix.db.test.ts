@@ -109,7 +109,7 @@ const NEEDS: Record<string, Need[]> = {
   saveCertificateAlertDaysAction: p("settings.edit"), setNdaTemplateAction: p("settings.edit"),
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
-  saveSettings: p("settings.edit"),
+  saveSettings: p("settings.edit"), saveCrmSettings: p("settings.edit"),
   saveListItemAction: p("settings.edit"), moveListItemAction: p("settings.edit"), saveMealsLinksAction: p("settings.edit"), saveModulesAction: p("settings.edit"),
   // Settings > Website
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
@@ -400,6 +400,35 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     expect(unlisted, "add these to ROUTE_NEEDS (or ROUTE_EXEMPT)").toEqual([]);
     expect(wrong).toEqual([]);
   }, 300_000);
+
+  it("the limited customer list (crm.customer_list, for Skill Development): Admin only by default; the page's loader refuses everyone else; no enquiry, stage or price data comes back", async () => {
+    // Written out by hand (not read from DEFAULT_ROLES): no default role except Admin holds it, so Skill Development staff get a role with just this ticked.
+    const holders = ROLES.filter((r) => ROLE_TABLE[r].includes("crm.customer_list"));
+    expect(holders).toEqual(["Admin"]);
+    const { getCustomerList } = await import("@/lib/crm-m3-data");
+    const wrong: string[] = [];
+    for (const role of ROLES) {
+      current = roleUser(role);
+      let thrown: unknown;
+      let result: Awaited<ReturnType<typeof getCustomerList>> | undefined;
+      try {
+        result = await getCustomerList("");
+      } catch (e) {
+        thrown = e;
+      }
+      const refused = (thrown as { digest?: string } | undefined)?.digest === "NEXT_HTTP_ERROR_FALLBACK;403";
+      if (refused === holders.includes(role)) wrong.push(`${role}: ${refused ? "refused" : "allowed"}`);
+      if (result) {
+        // Only companies and contact people: nothing about enquiries, stages, prices, types, tags or certificates.
+        for (const row of result.rows) {
+          expect(Object.keys(row).sort()).toEqual(["city", "contacts", "id", "name"]);
+          for (const c of row.contacts) expect(Object.keys(c).sort()).toEqual(["designation", "emails", "id", "name", "phones"]);
+        }
+      }
+    }
+    current = null;
+    expect(wrong).toEqual([]);
+  }, 60_000);
 
   it("the HR Studio link's access answer (hr-link/access) follows Attendance Admin's door for every role; signed out gets all false", async () => {
     const route = (await import(/* @vite-ignore */ path.join(routesDir, "hr-link/access/route.ts"))) as { GET: () => Promise<Response> };

@@ -37,7 +37,7 @@ import { UserFacingError } from "@/db/quote-writer";
 import { allow, moneyView, signedInUser } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
 import { parseRupees } from "@/lib/money-input";
-import { parseMobileOrEmail } from "@/lib/crm/contact";
+import { mobileAndEmail } from "@/lib/crm/contact";
 import { getLeadDetail, type LeadDetail } from "@/lib/crm-data";
 import { assertLeadsInScope, assertNewLeadInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { afterStageChange } from "@/lib/crm/website-notify";
@@ -71,7 +71,8 @@ const quickAdd = z.object({
   title: z.string().max(300),
   companyName: z.string().max(200),
   contactName: z.string().max(200),
-  mobileOrEmail: z.string().max(200),
+  mobile: z.string().max(40),
+  email: z.string().max(200),
   expectedValue: z.string().max(30),
 });
 export type QuickAddInput = z.input<typeof quickAdd>;
@@ -100,7 +101,8 @@ export async function quickAddLeadAction(input: QuickAddInput) {
     if (!v.sourceId) throw new UserFacingError("Please choose where the enquiry came from (the source).");
     // Quick add has no department: an HOD's new enquiry is assigned to them, so they keep seeing it.
     const scope = await editScope();
-    const contact = parseMobileOrEmail(v.mobileOrEmail);
+    // Staff quick add needs both a mobile number and an email (the website and imports stay flexible).
+    const contact = mobileAndEmail(v.mobile, v.email);
     if (contact.problem) throw new UserFacingError(contact.problem);
     let value: number | null = null;
     if (v.expectedValue.trim()) {
@@ -115,6 +117,7 @@ export async function quickAddLeadAction(input: QuickAddInput) {
       contactName: v.contactName,
       phone: contact.phone,
       email: contact.email,
+      requireContact: true,
       // Expected values are sale prices: only people who may see them can set them.
       expectedValuePaise: (await mayPrices()) ? value : null,
       assignedTo: scope ? scope.memberId : null,

@@ -21,6 +21,7 @@ import { stageColor } from "@/lib/crm/stages";
 import { formatINRShort } from "@/lib/pricing";
 import { daysInStep } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
+import { DetailsMissing } from "./details-missing";
 import { ActivityIcon, Initials, PriorityStars } from "./lead-bits";
 
 export interface LeadCardHandlers {
@@ -124,6 +125,7 @@ export function LeadCard({
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1">
+        <DetailsMissing lead={l} />
         <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">{l.sourceName}</span>
         {l.depts.map((d) => (
           <span key={d} className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-primary">

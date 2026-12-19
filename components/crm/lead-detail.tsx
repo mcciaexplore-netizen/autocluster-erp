@@ -44,6 +44,7 @@ import { toast } from "sonner";
 import { StatusChip } from "@/components/common/badges";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { HistoryButton } from "@/components/common/history-button";
+import { DetailsMissing } from "./details-missing";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
@@ -197,6 +198,7 @@ export function LeadDetailView({
           {stage ? <StagePill name={stage.name} color={stage.color} /> : null}
           <span>· {l.sourceName}</span>
         </div>
+        <DetailsMissing lead={{ phone: l.phone, email: l.email, depts: detail.deptCodes }} long className="w-fit" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           {l.expectedValuePaise != null ? (
             <div>

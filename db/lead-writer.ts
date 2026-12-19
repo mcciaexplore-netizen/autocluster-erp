@@ -89,6 +89,8 @@ export interface LeadInput {
   customerTypeIds?: string[];
   /** The full enquiry form: a mobile AND an email, a department, and a reason when the source is Other. */
   strict?: boolean;
+  /** Quick add by staff: a mobile AND an email (nothing else is asked). The website and imports leave this off and stay flexible. */
+  requireContact?: boolean;
 }
 
 export interface LeadItemInput {
@@ -142,7 +144,7 @@ async function cleanInput(tx: Tx, input: LeadInput, before?: { phone: string | n
   if (!phone && !email) throw new UserFacingError("Please enter a mobile number or an email address, so we can reach them.");
   // The full form needs a mobile AND an email. An older enquiry saved before this rule can still be edited as it is;
   // changing its contact details brings the rule in.
-  if (input.strict && !(before && before.phone === phone && before.email === email)) {
+  if ((input.strict || input.requireContact) && !(before && before.phone === phone && before.email === email)) {
     if (!phone) throw new UserFacingError(NEED_MOBILE);
     if (!email) throw new UserFacingError(NEED_EMAIL);
   }

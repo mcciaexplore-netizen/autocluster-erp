@@ -23,7 +23,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { deleteLeadsAction, restoreLeadsAction, setLeadPriorityAction, setStageFoldedAction } from "@/lib/actions/crm";
 import type { BoardLead, BoardStage, LeadFormOptions } from "@/lib/crm-data";
-import { parseMobileOrEmail } from "@/lib/crm/contact";
 import type { LeadFormValues } from "@/lib/validation/lead";
 import { LeadPanel } from "./lead-panel";
 import { useLeadMove } from "./use-lead-move";
@@ -170,7 +169,6 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
         sources={pickers.sources}
         onCancel={() => setQuickAdd(null)}
         onFullForm={(dr) => {
-          const c = parseMobileOrEmail(dr.mobileOrEmail);
           setQuickAdd(null);
           openNew({
             stageId: s.id,
@@ -179,8 +177,8 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
             contactName: dr.contactName,
             sourceId: dr.sourceId,
             expectedValue: dr.expectedValue,
-            phone: c.phone ?? (dr.mobileOrEmail.includes("@") ? "" : dr.mobileOrEmail),
-            email: c.email ?? (dr.mobileOrEmail.includes("@") ? dr.mobileOrEmail : ""),
+            phone: dr.mobile,
+            email: dr.email,
           });
         }}
         onDone={() => {

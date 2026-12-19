@@ -24,9 +24,13 @@ export function useAskReason(): [React.ReactNode, (o: AskReasonOptions) => Promi
   const resolver = useRef<((v: string | null) => void) | null>(null);
 
   const ask = useCallback((o: AskReasonOptions) => {
-    setText("");
-    setTouched(false);
-    setOpts(o);
+    // Opened on the next tick, outside whatever the caller is in. An async `startTransition` holds back every update made inside it until
+    // it finishes, and it can't finish while it waits for this dialog: opened straight away, the dialog would never appear.
+    setTimeout(() => {
+      setText("");
+      setTouched(false);
+      setOpts(o);
+    }, 0);
     return new Promise<string | null>((resolve) => {
       resolver.current = resolve;
     });

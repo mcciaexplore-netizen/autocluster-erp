@@ -239,6 +239,81 @@ export async function earlierEnquiriesOf(me: Parameters<typeof leadScopeOf>[0], 
   return rows.map(({ l, stageName, stageType }) => ({ id: l.id, leadNo: l.leadNo, title: l.title, companyName: l.companyName, stageName, stageType, enquiryDate: l.enquiryDate, createdAt: l.createdAt.toISOString() }));
 }
 
+// ---- The limited customer list (Skill Development and others: companies and contact people only) -----------------------------------
+
+export interface CustomerListRow {
+  id: string;
+  name: string;
+  city: string | null;
+  contacts: { id: string; name: string; designation: string | null; phones: string[]; emails: string[] }[];
+}
+
+const CUSTOMER_LIST_MAX = 300;
+
+/**
+ * Companies and their contact people, nothing else: no enquiries, stages, prices, tags, types or certificates. Internal (the caller checks
+ * crm.customer_list). `q` matches the company name, its city, or a contact person's name.
+ */
+export async function customerListRows(q?: string): Promise<{ rows: CustomerListRow[]; capped: boolean }> {
+  const t = (q ?? "").trim().slice(0, 100).replace(/[%_]/g, "");
+  const like = `%${t}%`;
+  const companies = await db
+    .select({ id: crmCompanies.id, name: crmCompanies.name, city: crmCompanies.city })
+    .from(crmCompanies)
+    .where(
+      and(
+        isNull(crmCompanies.deletedAt),
+        t
+          ? or(
+              ilike(crmCompanies.name, like),
+              ilike(crmCompanies.city, like),
+              sql`exists (select 1 from crm_contacts k where k.company_id = ${crmCompanies.id} and k.deleted_at is null and k.name ilike ${like})`,
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(crmCompanies.name))
+    .limit(CUSTOMER_LIST_MAX + 1);
+  const capped = companies.length > CUSTOMER_LIST_MAX;
+  const list = companies.slice(0, CUSTOMER_LIST_MAX);
+  const ids = list.map((c) => c.id);
+  if (!ids.length) return { rows: [], capped };
+  const contacts = await db
+    .select({ id: crmContacts.id, companyId: crmContacts.companyId, name: crmContacts.name, designation: crmContacts.designation })
+    .from(crmContacts)
+    .where(and(inArray(crmContacts.companyId, ids), isNull(crmContacts.deletedAt)))
+    .orderBy(desc(crmContacts.isPrimary), asc(crmContacts.sortOrder));
+  const cids = contacts.map((c) => c.id);
+  const [phones, emails] = cids.length
+    ? await Promise.all([
+        db.select({ contactId: crmContactPhones.contactId, number: crmContactPhones.number }).from(crmContactPhones).where(inArray(crmContactPhones.contactId, cids)).orderBy(asc(crmContactPhones.sortOrder)),
+        db.select({ contactId: crmContactEmails.contactId, email: crmContactEmails.email }).from(crmContactEmails).where(inArray(crmContactEmails.contactId, cids)).orderBy(asc(crmContactEmails.sortOrder)),
+      ])
+    : [[], []];
+  const rows = list.map((c): CustomerListRow => ({
+    id: c.id,
+    name: c.name,
+    city: c.city,
+    contacts: contacts
+      .filter((k) => k.companyId === c.id)
+      .map((k) => ({
+        id: k.id,
+        name: k.name,
+        designation: k.designation,
+        phones: phones.filter((p) => p.contactId === k.id).map((p) => p.number),
+        emails: emails.filter((e) => e.contactId === k.id).map((e) => e.email),
+      })),
+  }));
+  return { rows, capped };
+}
+
+/** The page's loader: stops with forbidden() unless the person holds crm.customer_list. */
+export async function getCustomerList(q?: string) {
+  await connection();
+  await need(["crm.customer_list"]);
+  return customerListRows(q);
+}
+
 // ---- What a company's enquiry needs on the form -------------------------------------------------------------------------------
 
 /** Companies matching what was typed, with their contacts, for the enquiry form's picker. Internal (the action checks permission). */

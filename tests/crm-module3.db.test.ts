@@ -10,7 +10,7 @@
  * - a company or enquiry change lands in the Activity log with its reason, which the History pop-up reads.
  */
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { ensureFoundation, saveDeptPeople } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
@@ -31,12 +31,24 @@ import { closeProject, moveProject, reopenProject, setOutsourced, startProject, 
 import { applyAcdriStages, projectStagesInOrder, setStageAsks, setStageOwner } from "@/db/crm-stage-setup";
 import { createLead, moveLead, NeedsAnswers } from "@/db/lead-writer";
 import * as s from "@/db/schema";
+import { buildGrants } from "@/lib/auth/can";
+import type { CurrentUser } from "@/lib/auth/current-user";
+import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { missingDetails } from "@/lib/crm/details-missing";
 import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES } from "@/lib/crm/acdri-stages";
 import type { InboxEmail } from "@/lib/crm/outlook";
 import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
+
+// The page loaders (customer list) read the signed-in person and the database like the app does.
+let current: CurrentUser | null = null;
+vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
+vi.mock("@/db", () => ({ db }));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 
 const one = { name: "Meera Kulkarni", designation: "Purchase head", phones: [{ number: "98220 12345", kind: "MOBILE" as const }], emails: [{ email: "Meera@Lumen.example" }] };
 
@@ -358,6 +370,69 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       await planActivity(db, { leadId: plain.id, type: "FOLLOW_UP", dueDate: "2999-01-01" });
       await planActivity(db, { leadId: plain.id, type: "CALL", dueDate: "2999-01-01", remindOthers: true });
       expect(await db.select().from(s.crmActivities).where(eq(s.crmActivities.leadId, plain.id))).toHaveLength(2);
+    });
+  });
+
+  describe("quick add, the website and imports", () => {
+    it("quick add by staff needs a mobile AND an email, and nothing else (no department)", async () => {
+      await expect(createLead(db, { ...base, title: "Quick one", email: null, requireContact: true })).rejects.toThrow(/email/);
+      await expect(createLead(db, { ...base, title: "Quick two", phone: null, requireContact: true })).rejects.toThrow(/mobile/);
+      const ok = await createLead(db, { ...base, title: "Quick three", requireContact: true });
+      expect(ok.phone).toBe("9822012345");
+      expect(ok.email).toBe("meera@lumen.example");
+    });
+
+    it("website and imported records stay flexible, and are marked 'details missing' until completed", async () => {
+      const web = await createLead(db, { title: "From the website", companyName: "Web Only Co", contactName: "Anil Web", phone: null, email: "anil@webonly.example" });
+      const imported = await createLead(db, { title: "From Excel", companyName: "Excel Only Co", contactName: "Bina Excel", phone: "9811100011", email: null });
+      const depts = async (id: string) => (await db.select().from(s.leadDepartments).where(eq(s.leadDepartments.leadId, id))).map((d) => d.deptCode);
+      expect(missingDetails({ phone: web.phone, email: web.email, depts: await depts(web.id) })).toEqual(["mobile number", "department"]);
+      expect(missingDetails({ phone: imported.phone, email: imported.email, depts: await depts(imported.id) })).toEqual(["email address", "department"]);
+      const [dept] = await db.select().from(s.departments).limit(1);
+      const full = await createLead(db, { ...base, title: "Complete one", deptCodes: [dept.code] });
+      expect(missingDetails({ phone: full.phone, email: full.email, depts: await depts(full.id) })).toEqual([]);
+    });
+  });
+
+  describe("the limited customer list (Skill Development)", () => {
+    it("shows companies and their contact people only, and finds them by company, city or contact person", async () => {
+      const { customerListRows } = await import("@/lib/crm-m3-data");
+      const all = await customerListRows();
+      expect(all.capped).toBe(false);
+      const names = all.rows.map((r) => r.name);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+      expect(names).not.toContain("Short Lived Tools"); // a removed company is not listed
+      for (const row of all.rows) {
+        expect(Object.keys(row).sort()).toEqual(["city", "contacts", "id", "name"]);
+        for (const c of row.contacts) expect(Object.keys(c).sort()).toEqual(["designation", "emails", "id", "name", "phones"]);
+      }
+      const lumen = all.rows.find((r) => r.name === "Lumen Auto Lights Pvt Ltd")!;
+      expect(lumen.contacts).toEqual([expect.objectContaining({ name: "Meera Kulkarni", designation: "Purchase head", phones: ["9822012345", "9922011111"], emails: ["meera@lumen.example", "purchase@lumen.example"] })]);
+      for (const q of ["lumen", "CHAKAN", "meera", "kulk"]) expect((await customerListRows(q)).rows.map((r) => r.name), q).toContain("Lumen Auto Lights Pvt Ltd");
+      expect((await customerListRows("zzzz-no-such")).rows).toEqual([]);
+      // Typing % or _ does not turn into a wildcard.
+      expect((await customerListRows("%")).rows.length).toBe(all.rows.length);
+      expect((await customerListRows("no_such%")).rows).toEqual([]);
+    });
+
+    it("is only for people holding crm.customer_list: the page's loader refuses everyone else", async () => {
+      const { getCustomerList } = await import("@/lib/crm-m3-data");
+      const as = (role: string): CurrentUser => {
+        const r = DEFAULT_ROLES.find((x) => x.name === role)!;
+        const grants = buildGrants([{ scopeOwnDepartments: r.scopeOwnDepartments, permissions: r.permissions as string[] }], { allDepartments: true, departments: [] });
+        return { id: "00000000-0000-4000-8000-0000000000aa", authUserId: "t", sessionId: "t", name: "Test", email: "t@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000bb", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [{ id: 1, name: role }], grants } as unknown as CurrentUser;
+      };
+      const asSkill = (): CurrentUser => {
+        const grants = buildGrants([{ scopeOwnDepartments: false, permissions: ["crm.customer_list"] }], { allDepartments: true, departments: [] });
+        return { ...as("Operator"), grants } as CurrentUser;
+      };
+      current = asSkill();
+      expect((await getCustomerList("")).rows.length).toBeGreaterThan(0);
+      for (const role of ["Operator", "Sales", "HOD", "Viewer"]) {
+        current = as(role);
+        await expect(getCustomerList(""), role).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;403" });
+      }
+      current = null;
     });
   });
 });

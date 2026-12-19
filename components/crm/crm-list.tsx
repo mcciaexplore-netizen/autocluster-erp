@@ -21,6 +21,7 @@ import { formatDate } from "@/lib/format";
 import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { CrmToolbar } from "./crm-toolbar";
+import { DetailsMissing } from "./details-missing";
 import { StagePill } from "./lead-bits";
 import { LostDialog } from "./lost-dialog";
 import { useCrmFilters } from "./use-crm-filters";
@@ -231,6 +232,7 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
                       <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => set({ lead: l.id, edit: null, new: null })}>
                         {l.title}
                       </button>
+                      <DetailsMissing lead={l} className="mt-1 flex w-fit" />
                     </td>
                     <td className="max-w-56 min-w-40 px-3 py-2.5">{l.companyName}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{l.contactName}</td>
