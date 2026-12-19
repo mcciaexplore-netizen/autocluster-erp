@@ -54,7 +54,7 @@ import { testDb } from "./helpers";
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 
-vi.mock("@/db", () => ({ db }));
+vi.mock("@/db", () => ({ get db() { return db; } })); // read when used, not when the first file imports it (some imports reach @/db before this file has made its database)
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
@@ -139,6 +139,9 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     await ensureCrmModule3Defaults(db);
     await applyAcdriStages(db);
     await ensureQuoteDefaults(db);
+    // ACDRI's stages are in place, so making a quotation must not push the enquiry to one of the older, plain stages (the starting choice
+    // for "move the enquiry after a quotation is made"): it would leave the quoting steps and the next quotation would be refused.
+    await db.update(s.settings).set({ quoteCreatedMoveToStageId: null }).where(eq(s.settings.id, 1));
     await db.update(s.settings).set({ quoteNumberPrefix: "TST", quoteTaxRate: null, quoteMaxDiscountPct: null, trfReminderDays: null, quoteCounterScope: "INSTITUTE", quoteCounterReset: "YEAR" }).where(eq(s.settings.id, 1));
 
     neha = await person("Neha Quote-Test");

@@ -190,6 +190,7 @@ const EXEMPT: Record<string, string> = {
   signInWithPassword: "signing in", signOutAction: "signing out", chooseNewPassword: "their own first password", changePassword: "their own password",
   updateProfile: "their own name and mobile", signOutSession: "their own devices", signOutEverywhere: "their own devices", setOwnPin: "their own PIN",
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
+  runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
 };
 

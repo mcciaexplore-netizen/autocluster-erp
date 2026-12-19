@@ -6,7 +6,8 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { allow, signedInUser } from "@/lib/auth/guard";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { allow, CHANGE_PASSWORD_FIRST, signedInUser } from "@/lib/auth/guard";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { UserFacingError } from "@/db/quote-writer";
 import { HISTORY_KINDS, isHistoryKind, type HistoryEntry } from "@/lib/history";
@@ -14,6 +15,8 @@ import { HISTORY_KINDS, isHistoryKind, type HistoryEntry } from "@/lib/history";
 const MAX_ENTRIES = 100;
 
 export async function historyAction(entityType: string, entityId: string): Promise<{ ok: true; label: string; entries: HistoryEntry[]; more: boolean } | { ok: false; message: string }> {
+  // Someone still on a temporary password gets the same answer as from every other action, whatever they send (issue #37).
+  if ((await getCurrentUser())?.mustChangePassword) return { ok: false, message: CHANGE_PASSWORD_FIRST };
   if (typeof entityType !== "string" || typeof entityId !== "string" || !isHistoryKind(entityType) || !entityId || entityId.length > 120) {
     return { ok: false, message: "There is no history to show for this." };
   }

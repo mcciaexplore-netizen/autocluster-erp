@@ -44,7 +44,8 @@ describe("ACDRI's 13 authority levels", () => {
   it("the AGM (12) and MD (13) see everything and change nothing", () => {
     const same = levelRoles.find((r) => r.authorityLevel === 12)!.permissions.slice().sort();
     expect(levelRoles.find((r) => r.authorityLevel === 13)!.permissions.slice().sort()).toEqual(same);
-    const changes = same.filter((p) => !/(\.view|\.view_all|^insights\.|^money\.|\.use$|\.access$)/.test(p));
+    // org.requests is the door to My approvals, where the AGM and the MD decide what the approval table gives them: it changes no record by itself.
+    const changes = same.filter((p) => !/(\.view|\.view_all|^insights\.|^money\.|\.use$|\.access$|^org\.requests$)/.test(p));
     expect(changes).toEqual([]);
     expect(same).toEqual(expect.arrayContaining(["crm.view", "orders.view", "inventory.view", "insights.orders"]));
   });

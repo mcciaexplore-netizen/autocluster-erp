@@ -395,8 +395,9 @@ function attendanceUnit(): void {
   const OTHER = /from "@\/(?:lib|components|app)\/(?:approvals|payadv|events|crm|inventory|planning|hrstudio|pdf|tally)\/|from "@\/db\/schema-(?:payadv|events)"/;
   eq("att isolation: no Attendance file imports another module", all.filter(isAtt).filter((f) => OTHER.test(read(f))), []);
   // ERP addition: the link to HR Studio (lib/hr-link) and its demo data (db/demo-hr.ts) are the one place outside Attendance that reads its tables and guards; Attendance itself only calls lib/hr-link/schedule (after a save, best effort).
-  const LINK = (f: string) => f.startsWith("lib/hr-link/") || f === "db/demo-hr.ts";
-  eq("att isolation: no file outside Attendance imports it (except the HR Studio link and the demo data)", all.filter((f) => !isAtt(f) && !LINK(f) && !f.endsWith(".test.ts")).filter((f) => /from "@\/(?:lib|components)\/attendance\/|from "@\/db\/schema-attendance"/.test(read(f))), []);
+  // The Settings > Attendance tab (Module 1) is Attendance's own settings page, shown among the ERP's Settings tabs.
+  const LINK = (f: string) => f.startsWith("lib/hr-link/") || f === "db/demo-hr.ts" || f === "app/(app)/settings/attendance/page.tsx";
+  eq("att isolation: no file outside Attendance imports it (except the HR Studio link, the demo data and the Settings > Attendance tab)", all.filter((f) => !isAtt(f) && !LINK(f) && !f.endsWith(".test.ts")).filter((f) => /from "@\/(?:lib|components)\/attendance\/|from "@\/db\/schema-attendance"/.test(read(f))), []);
   // ERP: the files that may reach the ERP's own code (the session and permissions, the database, the activity log, file storage, the cron check).
   const HOST = /from "@\/(?:db(?:\/schema)?|lib\/(?:auth\/[a-z-]+|auth-messages|activity|blob|cron-auth))"/;
   const MAY = new Set(["lib/attendance/host-adapter.ts", "lib/attendance/db.ts", "lib/attendance/dal.ts", "lib/attendance/storage.ts", "app/api/attendance/files/upload/route.ts", "app/api/cron/attendance-reminders/route.ts"]);

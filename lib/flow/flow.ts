@@ -75,10 +75,18 @@ export function deciders(s: FlowState, steps: readonly FlowStepRow[], dir: Direc
   return resolveApprovers(tokensOf(s), { deptCode: s.deptCode }, dir).userIds.filter((id) => mayDecide(s, steps, id, dir).ok);
 }
 
-/** Tokens of a step that point at nobody (so raising is refused with a clear message, not left waiting for ever). */
+/**
+ * Tokens of a step that point at nobody (so raising is refused with a clear message, not left waiting for ever). Any ONE choice in a
+ * cell is enough ("the AGM alone, or Admin and Accounts both"), so a request is refused only when no choice can be met by anyone;
+ * one choice with nobody behind it is not a reason to refuse when another choice has people (issue #37).
+ */
 export const nobodyAtStart = (firstTokens: readonly string[], finalTokens: readonly string[], deptCode: string | null, dir: Directory): string[] => {
   const t = startStage(firstTokens) === "FIRST" ? firstTokens : finalTokens;
-  return resolveApprovers(t, { deptCode }, dir).nobody;
+  const someChoiceCanBeMet = t.some((token) => {
+    const one = resolveApprovers([token], { deptCode }, dir);
+    return one.userIds.length > 0 && one.nobody.length === 0;
+  });
+  return someChoiceCanBeMet ? [] : resolveApprovers(t, { deptCode }, dir).nobody;
 };
 
 /**

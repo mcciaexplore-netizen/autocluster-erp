@@ -36,14 +36,43 @@ describe("db/manual/2026-12-foundation.sql", () => {
     expect(code).toMatch(/BEGIN;[\s\S]*COMMIT;/);
   });
 
-  it("has the 13 levels, each with exactly the permissions the app gives it", () => {
+  // This file was applied before these permissions existed (or were given to these levels). A later file gives each one to existing databases,
+  // and on a new database the files run in ORDER.txt's order, so foundation + these files = what the app gives each level (issue #37).
+  const LATER: { permission: string; file: string; levels: number[] | "all"; statement: RegExp }[] = [
+    { permission: "org.requests", file: "2026-12-quotations-permissions.sql", levels: "all", statement: /SELECT r\.id, 'org\.requests' FROM "roles" r\s+ON CONFLICT/ },
+    { permission: "quotes.rates", file: "2026-12-quotations-permissions.sql", levels: [2, 4], statement: /'quotes\.rates' FROM "roles" r WHERE .*authority_level IN \(2, 4\)/ },
+    { permission: "quotes.trf", file: "2026-12-quotations-permissions.sql", levels: [1, 2], statement: /'quotes\.trf' FROM "roles" r WHERE .*authority_level IN \(1, 2\)/ },
+    { permission: "crm.edit", file: "2026-12-crm-levels-edit.sql", levels: [2, 3, 11], statement: /'crm\.edit' FROM "roles" r WHERE r\.authority_level IN \(2, 3, 11\)/ },
+  ];
+  const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
+
+  it("has the 13 levels, each with the permissions the app gives it: in this file, or given by a later file in ORDER.txt", () => {
     expect(levels).toHaveLength(13);
     for (const r of levels) {
       expect(sql, r.name).toContain(`(${q(r.name)}, ${q(r.description)}, ${r.scopeOwnDepartments}, ${r.authorityLevel})`);
-      for (const p of r.permissions) expect(sql, `${r.name}: ${p}`).toContain(`(${q(r.name)}, ${q(p)})`);
+      for (const p of r.permissions) {
+        const here = sql.includes(`(${q(r.name)}, ${q(p)})`);
+        expect(here || givenLater(p, r.authorityLevel!), `${r.name}: ${p} is neither in this file nor given by a later file`).toBe(true);
+      }
     }
+    // What is in this file is still given by the app (an admin may have changed roles since, but the app's list is the starting point).
     const tuples = sql.match(/^ {2}\('Level \d+: [^']*(?:''[^']*)*', '[a-z_.]+'\)/gm) ?? [];
-    expect(tuples).toHaveLength(levels.reduce((n, r) => n + r.permissions.length, 0));
+    const inFile = levels.reduce((n, r) => n + r.permissions.filter((p) => sql.includes(`(${q(r.name)}, ${q(p)})`)).length, 0);
+    expect(tuples).toHaveLength(inFile);
+  });
+
+  it("the later files that give levels their other permissions are real, listed after this file in ORDER.txt, and say what the table above says", () => {
+    const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    for (const l of LATER) {
+      expect(order.indexOf(l.file), l.file).toBeGreaterThan(order.indexOf("2026-12-foundation.sql"));
+      expect(readFileSync(`db/manual/${l.file}`, "utf8").replace(/\r/g, ""), `${l.file}: ${l.permission}`).toMatch(l.statement);
+      // The app really gives it to those levels, and to no level that neither this table nor this file lists.
+      for (const r of levels) {
+        const listed = l.levels === "all" || l.levels.includes(r.authorityLevel!);
+        const inFoundation = sql.includes(`(${q(r.name)}, ${q(l.permission)})`);
+        expect(r.permissions.includes(l.permission as never), `${r.name}: ${l.permission}`).toBe(listed || inFoundation);
+      }
+    }
   });
 
   it("puts a level's permissions only where the role is new (an admin's edits are never put back)", () => {

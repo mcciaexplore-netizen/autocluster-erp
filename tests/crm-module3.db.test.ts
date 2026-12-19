@@ -44,6 +44,8 @@ import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { missingDetails } from "@/lib/crm/details-missing";
 import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES } from "@/lib/crm/acdri-stages";
 import type { InboxEmail } from "@/lib/crm/outlook";
+import "@/lib/activity"; // makes the record histories also go to the Activity log (for a signed-in person)
+import { setActorResolver } from "@/lib/auth/actor";
 import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -52,7 +54,7 @@ const { db, pool } = testDb();
 // The page loaders (customer list) read the signed-in person and the database like the app does.
 let current: CurrentUser | null = null;
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
-vi.mock("@/db", () => ({ db }));
+vi.mock("@/db", () => ({ get db() { return db; } })); // read when used, not when the first file imports it (some imports reach @/db before this file has made its database)
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
@@ -85,6 +87,16 @@ async function forgetPeople() {
   await db.delete(s.deptPeople).where(inArray(s.deptPeople.userId, madePeople));
   await db.delete(s.orgLeaders).where(inArray(s.orgLeaders.userId, madePeople));
   madePeople.length = 0;
+}
+/**
+ * A record's history is copied to the Activity log only for a signed-in person (lib/activity.ts), and tests are nobody by default,
+ * so a test that reads the Activity log signs someone in first. Call the returned function to sign them out.
+ */
+async function signedInForLog(name: string) {
+  const [m] = await db.insert(s.teamMembers).values({ name }).returning({ id: s.teamMembers.id });
+  const [u] = await db.insert(s.appUsers).values({ teamMemberId: m.id, fullName: name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@example.com`, canSignIn: true }).returning({ id: s.appUsers.id });
+  setActorResolver(async () => ({ userId: u.id, name, teamMemberId: m.id }));
+  return () => setActorResolver(async () => null);
 }
 async function events(leadId: string) {
   return db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, leadId)).orderBy(s.leadEvents.id);
@@ -169,7 +181,12 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
 
     it("an edit or removal is written to the Activity log with its reason", async () => {
       const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Demo Auto Lights Pvt Ltd"));
-      await updateCompany(db, co.id, { name: "Demo Auto Lights Pvt Ltd", city: "Chakan" }, "City was wrong");
+      const signOut = await signedInForLog("Log Tester One");
+      try {
+        await updateCompany(db, co.id, { name: "Demo Auto Lights Pvt Ltd", city: "Chakan" }, "City was wrong");
+      } finally {
+        signOut();
+      }
       expect((await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, co.id)))[0].city).toBe("Chakan");
       const log = await db.execute<{ summary: string }>(sql`select summary from activity_log where entity_type = 'crm_company' and entity_id = ${co.id}`);
       expect(log.rows.some((r) => /City was wrong/.test(r.summary))).toBe(true);
@@ -321,12 +338,15 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
         current = { ...(who as unknown as CurrentUser), mustChangePassword: false, departments: [], allDepartments: true, roles: [] } as CurrentUser;
         return getCompanyDetail(f.companyId);
       };
+      // The tests above made documents for this same company too (a company is found by its name), so look at all of them, not at the first one.
       const refusedView = await view(asSales);
-      expect(refusedView?.certificates[0]).toMatchObject({ fileId: null, fileLocked: true, fileName: null });
-      expect(refusedView?.ndas[0]).toMatchObject({ fileId: null, fileLocked: true });
+      expect(refusedView?.certificates.length).toBeGreaterThan(0);
+      for (const c of refusedView!.certificates) expect(c).toMatchObject({ fileId: null, fileLocked: true, fileName: null });
+      expect(refusedView?.ndas.length).toBeGreaterThan(0);
+      for (const n of refusedView!.ndas) expect(n).toMatchObject({ fileId: null, fileLocked: true });
       const allowedView = await view(asSupport);
-      expect(allowedView?.certificates[0]).toMatchObject({ fileId: f.cert.id, fileLocked: false });
-      expect(allowedView?.ndas[0]).toMatchObject({ fileId: f.nda.id, fileLocked: false });
+      expect(allowedView?.certificates).toEqual(expect.arrayContaining([expect.objectContaining({ fileId: f.cert.id, fileLocked: false })]));
+      expect(allowedView?.ndas).toEqual(expect.arrayContaining([expect.objectContaining({ fileId: f.nda.id, fileLocked: false })]));
       current = null;
     });
   });
@@ -866,7 +886,12 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const marked = (await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.possibleMatchOf, real.id), isNull(s.crmContacts.deletedAt)))).find((c) => c.name.toLowerCase() === "ravi patil")!;
       const leadsBefore = await db.select().from(s.leads).where(eq(s.leads.contactId, marked.id));
       expect(leadsBefore.length).toBeGreaterThanOrEqual(2);
-      await mergeContact(db, marked.id, "Same Ravi, checked on the phone");
+      const signOut = await signedInForLog("Log Tester Two");
+      try {
+        await mergeContact(db, marked.id, "Same Ravi, checked on the phone");
+      } finally {
+        signOut();
+      }
       expect(await phoneOf(real.id)).toEqual(expect.arrayContaining(["9000000111", "9000000888"]));
       expect(await emailOf(real.id)).toEqual(expect.arrayContaining(["ravi@match.example", "someone-else@elsewhere.example"]));
       expect((await rowOf(marked.id)).deletedAt).not.toBeNull();

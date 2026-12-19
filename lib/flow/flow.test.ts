@@ -84,6 +84,16 @@ describe("the approval flow: first approval, then final approval", () => {
     expect(nobodyAtStart(["agm"], ["md"], "ENV", D)).toEqual([]);
   });
 
+  it("a request is refused only when NO choice in the cell can be met: the AGM alone is enough for 'the AGM, or Admin and Accounts both' (issue #37)", () => {
+    const onlyAgm = dir({ agm: [people.agm] });
+    const first = ["agm", "level:10+level:11"];
+    expect(nobodyAtStart(first, ["md"], null, onlyAgm)).toEqual([]); // Level 10 and 11 hold nobody, the AGM is there
+    expect(nobodyAtStart(first, ["md"], null, dir())).toEqual(["agm", "level:10", "level:11"]); // nobody at all: all three are named
+    // 'Admin and Accounts both' alone, with only Admin there: the part nobody holds is named.
+    expect(nobodyAtStart(["level:10+level:11"], [], null, dir({ levelHolders: new Map([[10, [people.admin]]]) }))).toEqual(["level:11"]);
+    expect(nobodyAtStart(["level:10+level:11"], [], null, dir({ levelHolders: new Map([[10, [people.admin]], [11, [people.fin]]]) }))).toEqual([]);
+  });
+
   it("the department head of the request's own department, not another one", () => {
     const s: FlowState = { ...row1, firstTokens: ["dept_head"], finalTokens: [] };
     expect(mayDecide(s, [], people.hod, D).ok).toBe(true);
