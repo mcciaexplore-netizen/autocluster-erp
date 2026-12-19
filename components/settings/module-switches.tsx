@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { saveModulesAction } from "@/lib/actions/modules";
-import { MODULES, PRESETS, type ModuleKey } from "@/lib/modules";
+import { MODULE_NEEDS, MODULES, moduleDependencyProblem, PRESETS, type ModuleKey } from "@/lib/modules";
 
 /** Settings > Modules: one switch per module, the ready-made sets, and Save. */
 export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
@@ -13,7 +13,18 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
   const [pending, start] = useTransition();
   const saved = new Set(MODULES.map((m) => m.key).filter((k) => !off.includes(k)));
   const changed = MODULES.some((m) => on.has(m.key) !== saved.has(m.key));
-  const toggle = (k: ModuleKey, v: boolean) => setOn((s) => { const n = new Set(s); if (v) n.add(k); else n.delete(k); return n; });
+  // Quotations and Organisation go live together: a switch that would break it is refused here, and again when saving.
+  const change = (next: Set<ModuleKey>) => {
+    const problem = moduleDependencyProblem([...next], [...saved]);
+    if (problem) return void toast.error(problem);
+    setOn(next);
+  };
+  const toggle = (k: ModuleKey, v: boolean) => {
+    const n = new Set(on);
+    if (v) n.add(k);
+    else n.delete(k);
+    change(n);
+  };
   const save = () =>
     start(async () => {
       const r = await saveModulesAction([...on]);
@@ -31,7 +42,7 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
                 <p className="font-medium">{p.label}</p>
                 <p className="text-sm text-muted-foreground">{p.description}</p>
               </div>
-              <Button type="button" variant="outline" onClick={() => setOn(new Set(p.on))}>Use this set</Button>
+              <Button type="button" variant="outline" onClick={() => change(new Set(p.on))}>Use this set</Button>
             </li>
           ))}
         </ul>
@@ -44,6 +55,7 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
               <label htmlFor={`module-${m.key}`} className="min-w-0 cursor-pointer">
                 <span className="block font-medium">{m.label}</span>
                 <span className="block text-sm text-muted-foreground">{m.description}</span>
+                {MODULE_NEEDS[m.key] ? <span className="block text-xs text-muted-foreground">Goes live together with {MODULES.find((x) => x.key === MODULE_NEEDS[m.key])?.label}: it can't be on while that is off.</span> : null}
               </label>
               <Switch id={`module-${m.key}`} checked={on.has(m.key)} onCheckedChange={(v) => toggle(m.key, v)} />
             </li>

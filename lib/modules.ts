@@ -66,6 +66,29 @@ export const PRESETS: { key: string; label: string; description: string; on: Mod
 export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
 
 /**
+ * Modules that go live together (decision 5, 19 Dec 2026): the first can't be on without the second. Quotations asks for approvals (a special
+ * rate, a discount, a revised quotation) and they are decided in Organisation's My approvals, so with Organisation off nobody could decide them.
+ */
+export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation" };
+
+const labelOf = (k: string) => MODULES.find((m) => m.key === k)?.label ?? k;
+
+/**
+ * A plain-words refusal when this set of switched-on modules breaks a MODULE_NEEDS rule, otherwise null. `wasOn` is what is saved now: it tells
+ * whether the person switched the needed module off (while the other is on) or the other one on (while the needed one is off).
+ */
+export function moduleDependencyProblem(on: readonly ModuleKey[], wasOn: readonly ModuleKey[] = []): string | null {
+  for (const [mod, needs] of Object.entries(MODULE_NEEDS) as [ModuleKey, ModuleKey][]) {
+    if (!on.includes(mod) || on.includes(needs)) continue;
+    const m = labelOf(mod);
+    const n = labelOf(needs);
+    if (wasOn.includes(mod) && wasOn.includes(needs)) return `${n} can't be switched off while ${m} is on: ${m} asks for approvals, and they are decided in ${n}. Switch ${m} off first.`;
+    return `${m} can't be switched on while ${n} is off: approval requests would be raised and nobody could decide them. Switch ${n} on first, or leave ${m} off.`;
+  }
+  return null;
+}
+
+/**
  * The public website API: which modules each endpoint serves (by its path after /api/public/v1). The endpoint is refused
  * when every module listed is off; an empty list (ping, GST lookup) is always on. File uploads serve enquiries and job
  * applications, so they stay on while CRM or Job openings is on.

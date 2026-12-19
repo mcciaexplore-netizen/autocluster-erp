@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS } from "@/lib/auth/permissions";
-import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, moduleOfPermission, modulesOfPublicPath, offFor, withoutOffModules } from "./modules";
+import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, MODULE_NEEDS, moduleDependencyProblem, moduleOfPermission, modulesOfPublicPath, offFor, PRESETS, withoutOffModules, type ModuleKey } from "./modules";
 
 describe("module switches", () => {
   it("every permission belongs to a module, except Settings, Users, Money and General ones", () => {
@@ -17,6 +17,37 @@ describe("module switches", () => {
   });
   it("public website calls map to their module", () => {
     expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/uploads/sign", "/gst/27ABC", "/ping"].map(modulesOfPublicPath)).toEqual([["venues"], ["venues"], ["venues"], ["openings"], ["crm"], ["crm", "openings"], [], []]);
+  });
+});
+
+describe("Quotations and Organisation go live together (issue #30)", () => {
+  const without = (...off: ModuleKey[]) => MODULE_KEYS.filter((k) => !off.includes(k));
+  it("Quotations needs Organisation, and nothing else needs anything", () => {
+    expect(MODULE_NEEDS).toEqual({ quotations: "organisation" });
+  });
+  it("refuses Quotations on while Organisation is off, in plain words", () => {
+    const p = moduleDependencyProblem(without("organisation"), without("quotations", "organisation"));
+    expect(p).toMatch(/^Quotations can't be switched on while Organisation is off/);
+    expect(p).toMatch(/Switch Organisation on first/);
+  });
+  it("refuses Organisation off while Quotations is on, in plain words", () => {
+    const p = moduleDependencyProblem(without("organisation"), MODULE_KEYS);
+    expect(p).toMatch(/^Organisation can't be switched off while Quotations is on/);
+    expect(p).toMatch(/Switch Quotations off first/);
+  });
+  it("allows both on, both off, and Organisation on with Quotations off", () => {
+    expect(moduleDependencyProblem(MODULE_KEYS, MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations", "organisation"), MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations"), MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations"), without("quotations", "organisation"))).toBeNull();
+  });
+  it("every ready-made set respects it", () => {
+    for (const p of PRESETS) expect(moduleDependencyProblem(p.on, MODULE_KEYS), p.key).toBeNull();
+    expect(moduleDependencyProblem(AUTOCLUSTER_GO_LIVE_ON)).toBeNull();
+  });
+  it("a database that is already in the broken state is only told to fix it, whatever else is changed", () => {
+    expect(moduleDependencyProblem(without("organisation", "audio"), without("organisation"))).toMatch(/Quotations can't be switched on while Organisation is off/);
+    expect(moduleDependencyProblem(without("organisation", "quotations"), without("organisation"))).toBeNull();
   });
 });
 
