@@ -23,7 +23,7 @@ export function LevelsCard({ levels }: { levels: OrgLevel[] }) {
               )}
             </div>
             <p className="text-sm text-muted-foreground">{l.summary}</p>
-            <p className="text-sm">
+            <p className="text-sm wrap-anywhere">
               {l.holders.length ? <>Held by: {l.holders.map((h) => h.name).join(", ")}</> : <span className="text-muted-foreground">Nobody holds this level yet.</span>}
             </p>
           </li>

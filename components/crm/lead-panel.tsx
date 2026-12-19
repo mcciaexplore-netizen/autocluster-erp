@@ -117,8 +117,8 @@ export function LeadPanel({ options, refreshKey, createDraft }: { options: LeadF
     <Sheet open={open} onOpenChange={(o) => !o && close()}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
         <SheetHeader className="border-b p-5 pr-12">
-          <SheetTitle className="text-xl leading-snug">{title}</SheetTitle>
-          <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <SheetTitle className="text-xl leading-snug wrap-anywhere">{title}</SheetTitle>
+          <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 wrap-anywhere">
             {isNew ? "Add the enquiry details. Only the fields marked * are needed." : d ? `${d.lead.companyName} · ${d.lead.contactName}` : " "}
             {!isNew && leadId && !editing ? (
               <Link href={`/crm/enquiries/${leadId}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">

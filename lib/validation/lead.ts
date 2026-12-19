@@ -1,4 +1,5 @@
 import { z } from "zod";
+import "@/lib/plain-limits"; // a text that is too long is said in plain words
 import { emailProblem, mobileProblem, normalizeMobile } from "@/lib/crm/contact";
 import { parseRupees } from "@/lib/money-input";
 

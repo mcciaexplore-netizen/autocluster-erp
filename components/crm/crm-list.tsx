@@ -210,21 +210,23 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{l.leadNo}</td>
                     <td className="max-w-64 min-w-48 px-3 py-2.5 font-medium">
-                      <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => set({ lead: l.id, edit: null, new: null })}>
+                      <button type="button" title={l.title} className="line-clamp-3 text-left wrap-anywhere hover:text-primary hover:underline" onClick={() => set({ lead: l.id, edit: null, new: null })}>
                         {l.title}
                       </button>
                       <DetailsMissing lead={l} className="mt-1 flex w-fit" />
                     </td>
-                    <td className="max-w-56 min-w-40 px-3 py-2.5">{l.companyName}</td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.contactName}</td>
+                    <td className="max-w-56 min-w-40 px-3 py-2.5">
+                      <span className="line-clamp-2 wrap-anywhere" title={l.companyName}>{l.companyName}</span>
+                    </td>
+                    <td className="max-w-48 truncate px-3 py-2.5 whitespace-nowrap" title={l.contactName}>{l.contactName}</td>
                     <td className="px-3 py-2.5">
                       <StagePill name={st.name} color={st.color} className="text-xs" />
-                      {st.type === "LOST" && l.lostReason ? <span className="block pt-0.5 text-xs text-muted-foreground">{l.lostReason}</span> : null}
+                      {st.type === "LOST" && l.lostReason ? <span className="block max-w-56 pt-0.5 text-xs text-muted-foreground wrap-anywhere">{l.lostReason}</span> : null}
                     </td>
                     <td className={cn("px-3 py-2.5 whitespace-nowrap", ACT_TEXT[as])}>
                       {l.nextActivity ? `${ACTIVITY_TYPES[l.nextActivity.type]}, ${activityDueLabel(l.nextActivity.dueDate, today).replace(/^Due /, "").toLowerCase()}` : "None planned"}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.sourceName}</td>
+                    <td className="max-w-48 truncate px-3 py-2.5 whitespace-nowrap" title={l.sourceName}>{l.sourceName}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(new Date(l.createdAt))}</td>
                   </tr>
                 );

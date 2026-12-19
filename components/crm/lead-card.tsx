@@ -72,13 +72,13 @@ export function LeadCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           {handlers.onOpen ? (
-            <button type="button" {...stop} onClick={() => handlers.onOpen!(l)} className="rounded text-left font-semibold leading-snug text-foreground hover:text-primary hover:underline">
+            <button type="button" {...stop} onClick={() => handlers.onOpen!(l)} className="block max-w-full rounded text-left font-semibold leading-snug wrap-anywhere line-clamp-3 text-foreground hover:text-primary hover:underline" title={l.title}>
               {l.title}
             </button>
           ) : (
-            <p className="font-semibold leading-snug">{l.title}</p>
+            <p className="font-semibold leading-snug wrap-anywhere line-clamp-3" title={l.title}>{l.title}</p>
           )}
-          <p className="truncate text-sm text-muted-foreground">{l.companyName}</p>
+          <p className="truncate text-sm text-muted-foreground" title={l.companyName}>{l.companyName}</p>
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -124,14 +124,14 @@ export function LeadCard({
 
       <div className="mt-2 flex flex-wrap gap-1">
         <DetailsMissing lead={l} />
-        <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">{l.sourceName}</span>
+        <span className="max-w-full wrap-anywhere rounded-full border bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">{l.sourceName}</span>
         {l.depts.map((d) => (
           <span key={d} className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-primary">
             {d}
           </span>
         ))}
         {l.tags.map((t) => (
-          <span key={t.id} className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800">
+          <span key={t.id} className="max-w-full wrap-anywhere rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800">
             {t.name}
           </span>
         ))}
@@ -140,7 +140,7 @@ export function LeadCard({
       {stage.type === "LOST" ? (
         <p className="mt-2 text-sm">
           <span className="mr-1.5 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Lost</span>
-          <span className="text-muted-foreground">{l.lostReason ?? "No reason given"}</span>
+          <span className="wrap-anywhere text-muted-foreground">{l.lostReason ?? "No reason given"}</span>
         </p>
       ) : stage.type === "WON" ? (
         <p className="mt-2">

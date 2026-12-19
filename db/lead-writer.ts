@@ -17,6 +17,7 @@ import { BLOCKING_ASKS, cleanAsks, type StageAsk } from "@/lib/crm/stage-asks";
 import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM } from "@/lib/crm/companies";
 import { MOBILE_REGEX } from "@/lib/india";
 import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
+import { tooLongMessage } from "@/lib/plain-limits";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
@@ -109,6 +110,15 @@ const clean = (v: string | null | undefined) => {
   return t || null;
 };
 
+/**
+ * How much may be typed in each free-text field of an enquiry (the same numbers the form allows). The form cuts the text at these, but
+ * the website, imports and quick add reach this writer too, so it checks them again, in plain words (issue #38).
+ */
+export const TEXT_LIMITS = { companyName: 200, contactName: 120, designation: 120, city: 80, mcciaMembershipId: 60, notes: 5000, lostNote: 1000 } as const;
+const fits = (value: string | null | undefined, field: keyof typeof TEXT_LIMITS) => {
+  if ((value ?? "").trim().length > TEXT_LIMITS[field]) throw new UserFacingError(tooLongMessage([field], TEXT_LIMITS[field]));
+};
+
 export async function logLeadEvent(db: DB | Tx, leadId: string, type: string, message: string, data?: Record<string, unknown>) {
   await db.insert(leadEvents).values({ leadId, type, message, data: data ?? null, createdBy: await actorName() });
   await reportActivity(db, { area: "CRM", action: type.toLowerCase().replace(/_/g, " "), summary: message, entityType: "lead", entityId: leadId });
@@ -133,6 +143,12 @@ async function cleanInput(tx: Tx, input: LeadInput, before?: { phone: string | n
   const title = clean(input.title);
   if (!title) throw new UserFacingError("Please enter the enquiry title, e.g. “3D printing of 20 prototype parts”.");
   if (title.length > 200) throw new UserFacingError("Please keep the enquiry title under 200 characters.");
+  fits(input.companyName, "companyName");
+  fits(input.contactName, "contactName");
+  fits(input.designation, "designation");
+  fits(input.city, "city");
+  fits(input.mcciaMembershipId, "mcciaMembershipId");
+  fits(input.notes, "notes");
   const companyName = clean(input.companyName);
   if (!companyName) throw new UserFacingError("Please enter the company name.");
   const contactName = clean(input.contactName);
@@ -513,6 +529,7 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
       if (!opts.lostReasonId) throw new UserFacingError("Please choose why the enquiry was lost.");
       const [reason] = await tx.select().from(crmLostReasons).where(eq(crmLostReasons.id, opts.lostReasonId));
       if (!reason) throw new UserFacingError("That lost reason could not be found. Please choose another.");
+      fits(opts.lostNote, "lostNote");
       const note = clean(opts.lostNote);
       if (opts.requireOtherNote && isOtherName(reason.name) && (note?.length ?? 0) < OTHER_REASON_MIN) throw new UserFacingError("You chose “Other”. Please write why the enquiry was lost, in a few words.");
       Object.assign(patch, { lostReasonId: reason.id, lostNote: note, lostAt: now, wonAt: null });

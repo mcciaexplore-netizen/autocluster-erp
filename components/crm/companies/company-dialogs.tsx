@@ -67,7 +67,7 @@ function ContactBody({ edit, companyId, onClose, onSaved }: { edit: Contact | nu
       }}
     >
       <DialogHeader>
-        <DialogTitle>{edit ? `Edit ${edit.name}` : "Add contact person"}</DialogTitle>
+        <DialogTitle className="wrap-anywhere">{edit ? `Edit ${edit.name}` : "Add contact person"}</DialogTitle>
         <DialogDescription>A mobile number and an email address are needed. You can add more of each.</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

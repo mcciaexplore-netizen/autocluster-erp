@@ -28,7 +28,7 @@ export function SuppliersList({ rows }: { rows: Row[] }) {
         {shown.map((r) => (
           <li key={r.id}>
             <Link href={`/inventory/suppliers/${r.id}`} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-4 hover:bg-secondary/60", !r.isActive && "opacity-70")}>
-              <span className="min-w-0 flex-1">
+              <span className="min-w-48 flex-1 wrap-anywhere">
                 <span className="block font-semibold text-primary">
                   {r.name}
                   {!r.isActive ? <span className="ml-2 text-xs font-normal text-muted-foreground">(inactive)</span> : null}

@@ -156,7 +156,7 @@ export function ApprovalsView({ data }: { data: MyApprovals }) {
       ) : (
         <ul className="flex flex-col gap-4">
           {lists[tab].map((c) => (
-            <li key={c.id} className={cn("rounded-2xl border bg-card p-5", data.focus === c.id && "ring-2 ring-primary")}>
+            <li key={c.id} className={cn("rounded-2xl border bg-card p-5 wrap-anywhere", data.focus === c.id && "ring-2 ring-primary")}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm text-muted-foreground">{c.ruleName}</p>

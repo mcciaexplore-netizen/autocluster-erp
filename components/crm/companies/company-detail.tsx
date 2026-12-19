@@ -63,7 +63,7 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6 wrap-anywhere">
       {reasonDialog}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -376,7 +376,7 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
       <Sheet open={editing} onOpenChange={setEditing}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
           <SheetHeader className="border-b p-5 pr-12">
-            <SheetTitle className="text-xl">Edit {c.name}</SheetTitle>
+            <SheetTitle className="text-xl wrap-anywhere">Edit {c.name}</SheetTitle>
             <SheetDescription>Address, GST details, customer types and tags.</SheetDescription>
           </SheetHeader>
           <div className="p-5">

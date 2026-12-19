@@ -5,6 +5,7 @@
 import "server-only";
 import { forbidden, redirect } from "next/navigation";
 import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
+import "@/lib/plain-limits"; // every server action goes through here, so a text that is too long is said in plain words (issue #38)
 import { can, canAny } from "./can";
 import { getCurrentUser, type CurrentUser } from "./current-user";
 import { moduleOn } from "@/lib/module-switches";

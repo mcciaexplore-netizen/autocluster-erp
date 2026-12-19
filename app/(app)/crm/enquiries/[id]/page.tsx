@@ -37,9 +37,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   if (!detail) notFound();
   return (
     <>
-      <header className="mb-5">
-        <h1 className="font-title text-3xl text-primary md:text-4xl">{detail.lead.title}</h1>
-        <p className="mt-1 text-muted-foreground">
+      <header className="mb-5 min-w-0">
+        <h1 className="font-title text-3xl text-primary wrap-anywhere md:text-4xl">{detail.lead.title}</h1>
+        <p className="mt-1 text-muted-foreground wrap-anywhere">
           {detail.lead.companyName} · {detail.lead.contactName}
         </p>
       </header>

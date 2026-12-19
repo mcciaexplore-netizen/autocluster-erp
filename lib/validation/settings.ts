@@ -1,4 +1,5 @@
 import { z } from "zod";
+import "@/lib/plain-limits"; // a text that is too long is said in plain words
 import { GSTIN_REGEX, stateByCode } from "@/lib/india";
 
 const prefix = (eg: string) =>
@@ -14,8 +15,8 @@ const time = (eg: string) => z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { mes
 const pct = (eg: string) => z.number({ message: `Enter a percentage, ${eg}.` }).int({ message: "Use a whole number." }).min(1, { message: "Use 1 or more." }).max(100, { message: "Use 100 or less." });
 
 export const settingsSchema = z.object({
-  orgName: z.string().trim().min(1, { message: "Please enter the organisation name." }),
-  orgAddress: z.string().trim().min(1, { message: "Please enter the address." }),
+  orgName: z.string().trim().min(1, { message: "Please enter the organisation name." }).max(200),
+  orgAddress: z.string().trim().min(1, { message: "Please enter the address." }).max(500),
   orgGstin: z.string().trim().toUpperCase().regex(GSTIN_REGEX, { message: "This GST number doesn't look right. It should have 15 characters, e.g. 27AABCU9603R1ZM." }),
   orgPhone: z.string().trim().min(6, { message: "Please enter a phone number." }),
   orgEmail: z.string().trim().email({ message: "This email address doesn't look right, e.g. info@company.com." }),

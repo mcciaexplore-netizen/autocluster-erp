@@ -67,7 +67,7 @@ export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string })
   if (!hasAny) return null;
   return (
     <Card title="Enquiry" icon={ScrollText}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm wrap-anywhere">
         {m3.enquiryDate ? (
           <>
             <dt className="text-muted-foreground">Enquiry date</dt>
@@ -118,7 +118,7 @@ export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string })
           <p className="mt-3 mb-1 text-sm font-medium">Asked for</p>
           <ul className="flex flex-col divide-y rounded-lg border text-sm">
             {m3.items.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2">
+              <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 wrap-anywhere">
                 <span className="rounded-full border bg-secondary px-2 py-0.5 text-xs font-medium text-primary">{i.deptCode}</span>
                 <span className="font-medium">{i.serviceName ?? i.deptName}</span>
                 {i.quantity ? <span className="text-muted-foreground">× {i.quantity}</span> : null}

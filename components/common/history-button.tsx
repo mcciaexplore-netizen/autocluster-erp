@@ -37,7 +37,7 @@ export function HistoryButton({ kind, id, name, label = "History" }: { kind: str
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{name ? `History: ${name}` : "History"}</DialogTitle>
+            <DialogTitle className="wrap-anywhere">{name ? `History: ${name}` : "History"}</DialogTitle>
             <DialogDescription>Everything changed here, newest first, with who did it and why.</DialogDescription>
           </DialogHeader>
           {pending || !shown ? (
@@ -49,7 +49,7 @@ export function HistoryButton({ kind, id, name, label = "History" }: { kind: str
           ) : (
             <ol className="flex flex-col divide-y">
               {shown.entries.map((e) => (
-                <li key={e.id} className="flex flex-col gap-0.5 py-3">
+                <li key={e.id} className="flex flex-col gap-0.5 py-3 wrap-anywhere">
                   <p className="text-xs text-muted-foreground">{when(e.at)} · {e.who}</p>
                   <p className="text-sm">{e.summary}</p>
                 </li>

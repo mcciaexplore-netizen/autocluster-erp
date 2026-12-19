@@ -178,7 +178,7 @@ export function LeadDetailView({
   const isOpen = stage?.type === "OPEN";
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5 wrap-anywhere">
       {mover.elements}
       {reasonDialog}
       {flow.elements}
@@ -324,7 +324,7 @@ export function LeadDetailView({
             l.companyName
           )}
         </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Contact</dt>
           <dd>
             {l.contactName}
@@ -573,7 +573,7 @@ function WebsiteBlock({ w }: { w: NonNullable<LeadDetail["website"]> }) {
   return (
     <section className="rounded-xl border p-4 text-sm">
       <h3 className="mb-2 font-semibold text-primary">From the website</h3>
-      <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Topic</dt>
         <dd>{w.topic}</dd>
         {w.ref ? (

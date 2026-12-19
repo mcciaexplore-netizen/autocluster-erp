@@ -76,23 +76,23 @@ export function CompanyList({ rows, lists, filters }: { rows: CompanyRow[]; list
             <tbody className="divide-y">
               {rows.map((c) => (
                 <tr key={c.id} className="align-top hover:bg-secondary/30">
-                  <td className="px-4 py-3">
-                    <Link href={`/crm/companies/${c.id}`} className="text-base font-semibold text-primary underline-offset-4 hover:underline">
+                  <td className="max-w-72 min-w-44 px-4 py-3 wrap-anywhere">
+                    <Link href={`/crm/companies/${c.id}`} title={c.name} className="line-clamp-2 text-base font-semibold text-primary underline-offset-4 hover:underline">
                       {c.name}
                     </Link>
-                    <div className="text-muted-foreground">{[c.city, stateByCode(c.stateCode)?.name].filter(Boolean).join(", ")}</div>
+                    <div className="line-clamp-2 text-muted-foreground">{[c.city, stateByCode(c.stateCode)?.name].filter(Boolean).join(", ")}</div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="max-w-64 min-w-40 px-4 py-3 wrap-anywhere">
                     {c.primaryContact ? (
                       <>
-                        <div className="font-medium">{c.primaryContact}</div>
-                        <div className="text-muted-foreground">{[c.primaryPhone, c.primaryEmail].filter(Boolean).join(" · ")}</div>
+                        <div className="line-clamp-2 font-medium" title={c.primaryContact}>{c.primaryContact}</div>
+                        <div className="line-clamp-2 text-muted-foreground">{[c.primaryPhone, c.primaryEmail].filter(Boolean).join(" · ")}</div>
                       </>
                     ) : (
                       <span className="text-muted-foreground">No contact yet</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="max-w-64 px-4 py-3 wrap-anywhere">
                     <div className="flex flex-wrap gap-1.5">
                       {c.types.map((t) => (
                         <span key={t.id} className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">

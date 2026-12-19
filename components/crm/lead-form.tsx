@@ -342,7 +342,7 @@ export function LeadForm({
       {/* Card 1: Enquiry */}
       <Card title="Enquiry" icon={<ClipboardList className="size-5" />}>
         <div className={grid}>
-          <Field label="Enquiry title" required error={e.title?.message} helper="e.g. 3D printing of 20 prototype parts" className={span}>
+          <Field label="Enquiry title" required error={e.title?.message} helper="e.g. 3D printing of 20 prototype parts (up to 200 letters)" className={span}>
             {(p) => <Input {...p} {...register("title")} maxLength={200} />}
           </Field>
           <Field label="Enquiry date" required error={e.enquiryDate?.message} helper="The day the enquiry came in">
@@ -661,7 +661,7 @@ export function LeadForm({
             </div>
           ) : null}
 
-          <Field label="Company name" required error={e.companyName?.message} className={span}>
+          <Field label="Company name" required error={e.companyName?.message} helper="Up to 200 letters" className={span}>
             {(p) => <Input {...p} {...register("companyName", { onChange: () => { if (picked) detachCompany(); } })} maxLength={200} />}
           </Field>
           {picked && picked.contacts.length ? (
@@ -777,7 +777,7 @@ export function LeadForm({
 
       {/* Card 3: Notes */}
       <Card title="Notes" icon={<NotebookPen className="size-5" />}>
-        <Field label="Details of the enquiry" optional helper="e.g. Needs parts in ABS-like resin, drawings to follow by email">
+        <Field label="Details of the enquiry" optional helper="e.g. Needs parts in ABS-like resin, drawings to follow by email (up to 5,000 letters)">
           {(p) => <Textarea {...p} rows={5} {...register("notes")} maxLength={5000} />}
         </Field>
       </Card>

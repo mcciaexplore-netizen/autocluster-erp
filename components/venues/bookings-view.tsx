@@ -246,7 +246,7 @@ function BookingList({ rows, onOpen }: { rows: BookingRow[]; onOpen: (id: string
           <li key={r.id}>
             <button type="button" onClick={() => onOpen(r.id)} className="flex w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left">
               <span className="flex items-start justify-between gap-2">
-                <span className="font-medium text-primary">{r.companyName}</span>
+                <span className="min-w-0 font-medium text-primary wrap-anywhere">{r.companyName}</span>
                 <StatusBadge status={r.status} className="text-xs" />
               </span>
               <span className="text-sm">
