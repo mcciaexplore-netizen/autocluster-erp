@@ -11,6 +11,12 @@ import { loadBuilderData } from "@/components/quotations/builder/load";
 import { QuotationBuilder } from "@/components/quotations/builder/quotation-builder";
 import { getQuotationWithPrices } from "@/lib/data";
 import { itemToDraft } from "@/lib/quote-items";
+import { QuotationBuilder as AcdriBuilder } from "@/components/quotations/acdri/builder";
+import { blobEnv } from "@/lib/blob";
+import { getBuilderData } from "@/lib/quotes-data";
+import { db } from "@/db";
+import { quotations } from "@/db/schema";
+import { eq } from "drizzle-orm";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -20,7 +26,7 @@ export const metadata: Metadata = { title: "Edit quotation" };
 export default function EditQuotationPage({ params }: PageProps<"/quotations/[id]/edit">) {
   return (
     <>
-      <PageHeader title="Edit quotation" description="Rates saved on this quotation stay the same unless you change them." />
+      <PageHeader title="Edit quotation" description="Rates saved on this quotation stay the same unless you change them. You are asked for a reason when you save." />
       <Suspense fallback={<FormSkeleton />}>
         <Builder params={params} />
       </Suspense>
@@ -30,6 +36,15 @@ export default function EditQuotationPage({ params }: PageProps<"/quotations/[id
 
 async function Builder({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // ACDRI's own layout (Module 4) has its own form.
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    const [row] = await db.select({ layout: quotations.layout }).from(quotations).where(eq(quotations.id, id));
+    if (row?.layout === "ACDRI") {
+      const ad = await getBuilderData({ quotationId: id, mode: "edit", uploadEnv: blobEnv() });
+      if ("error" in ad) return <EmptyState icon={Lock} title="This quotation cannot be changed" description={ad.error} />;
+      return <AcdriBuilder data={ad} />;
+    }
+  }
   const [q, data] = await Promise.all([getQuotationWithPrices(id), loadBuilderData()]);
   if (!q) notFound();
   if (q.locked) {

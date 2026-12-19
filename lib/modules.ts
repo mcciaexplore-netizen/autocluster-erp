@@ -21,7 +21,7 @@ export interface ModuleInfo {
 export const MODULES: ModuleInfo[] = [
   { key: "crm", label: "CRM", description: "Enquiries (website enquiries included), activities and follow-ups.", permissions: ["crm.", "insights.crm"] },
   { key: "customers", label: "Customers", description: "The customer list.", permissions: ["customers."] },
-  { key: "quotations", label: "Quotations", description: "Quotations for lab work.", permissions: ["quotes."] },
+  { key: "quotations", label: "Quotations", description: "ACDRI's quotation sheet made from an enquiry, revisions, rate cards and discounts, the customer history, and the automatic Test Request Form.", permissions: ["quotes."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
@@ -34,7 +34,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
   { key: "attendance", label: "Attendance", description: "Check in and out from the phone (office location), leave, work from home, time sheets and HR's attendance screens.", permissions: ["attendance."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
-  { key: "organisation", label: "Organisation", description: "Department heads, the AGM and MD, ACDRI's 13 authority levels and who approves what (the approval table).", permissions: ["org."] },
+  { key: "organisation", label: "Organisation", description: "Department heads, the AGM and MD, ACDRI's 13 authority levels, who approves what (the approval table) and My approvals, where requests are decided.", permissions: ["org."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
 ];
 

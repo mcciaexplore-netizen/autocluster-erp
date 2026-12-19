@@ -62,6 +62,8 @@ export async function wipe(db: DB | Tx) {
   );
   // CRM Module 3 lists (the other new CRM tables go with the enquiries, customers and users they refer to).
   await db.execute(sql`TRUNCATE crm_customer_types, crm_customer_tags, crm_payment_terms, project_stages RESTART IDENTITY CASCADE`);
+  // Quotations (Module 4).
+  await db.execute(sql`TRUNCATE flow_requests, flow_steps, quote_facilities, quote_dept_settings, quote_discount_kinds, quote_signoffs, quote_revisions, quote_negotiations, quote_rates, quote_rate_contracts, company_issues, trf_forms, trf_outbox RESTART IDENTITY CASCADE`);
 }
 
 type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";

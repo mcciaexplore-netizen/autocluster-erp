@@ -16,6 +16,7 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
   { href: "/settings/website", label: "Website", perm: "crm.routing.view" },
   // One tab per module, holding its set-up screens (CRM: numbers and messages, lists, stages and owners, certificates and NDA).
   { href: "/settings/crm", label: "CRM", perm: "settings.edit" },
+  { href: "/settings/quotations", label: "Quotations", perm: "settings.edit" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
   { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
   // One tab per module, holding its set-up screens.

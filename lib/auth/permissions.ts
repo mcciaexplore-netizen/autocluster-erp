@@ -28,6 +28,8 @@ export const PERMISSIONS = {
   "quotes.view": { area: "Quotations", label: "See quotations" },
   "quotes.edit": { area: "Quotations", label: "Create, change and send quotations" },
   "quotes.status": { area: "Quotations", label: "Mark quotations Accepted or Rejected" },
+  "quotes.rates": { area: "Quotations", label: "Set customer rate cards, special rates and rate contracts" },
+  "quotes.trf": { area: "Quotations", label: "Make, send and record Test Request Forms (and see the outbox)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -102,6 +104,7 @@ export const PERMISSIONS = {
   "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
   "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
   // Organisation (Foundation): who heads each department, the AGM and MD, and who approves what (Settings > Organisation)
+  "org.requests": { area: "Organisation", label: "My approvals: see and decide the approval requests asked of them, and ask for one" },
   "org.setup": { area: "Organisation", label: "Set up the organisation: department heads, the AGM and MD, who approves what, and the emergency goods receipt limit (Settings > Organisation)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
@@ -134,7 +137,9 @@ const EVENTS_SEE: Permission = "events.view";
 /** Attendance: everyone is an employee, so every default role can use it (check in, leave, time); Admin and HR also run it. */
 const ATTENDANCE_DOOR: Permission = "attendance.use";
 /** The doors to the modules every role opens. */
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR];
+/** Every role opens My approvals (the approval table decides what a person may approve). */
+const FLOW_DOOR: Permission = "org.requests";
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR, FLOW_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -162,7 +167,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS],
   },
   {
     name: "Accounts",

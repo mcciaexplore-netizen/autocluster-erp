@@ -56,7 +56,7 @@ import { CATEGORY_LABELS, formatINRShort } from "@/lib/pricing";
 import { STAGE_INFO } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { Initials, PriorityStars, StagePill } from "./lead-bits";
-import { CertificateNotice, EmailsCard, EnquiryFacts, FilesCard, NdaCard, TestRequestHook } from "./lead-m3-cards";
+import { CertificateNotice, EmailsCard, EnquiryFacts, FilesCard, NdaCard, TrfCard } from "./lead-m3-cards";
 import { useLeadMove } from "./use-lead-move";
 
 type StageLite = { id: string; name: string; color: string; type: "OPEN" | "WON" | "LOST" };
@@ -158,17 +158,8 @@ export function LeadDetailView({
 
   const movable = { id: l.id, title: l.title, stageId: l.stageId };
 
-  // A quotation needs a customer (GST, address), so an enquiry without one is converted first.
-  const createQuotation = async () => {
-    if (detail.customer) return router.push(`/quotations/new?customer=${detail.customer.id}&lead=${l.id}`);
-    const yes = await mover.confirm({
-      title: "Add the customer first",
-      description: "A quotation needs the customer's GST and address. Let's add them first. The enquiry's details are filled in for you, and the quotation opens right after.",
-      confirmLabel: "Add customer details",
-      cancelLabel: "Not now",
-    });
-    if (yes) router.push(`/customers/new?lead=${l.id}&next=quote`);
-  };
+  // ACDRI's quotation sheet (Module 4) is made from the enquiry: the company, address, GST and contact are copied from the company.
+  const createQuotation = () => router.push(`/quotations/new?lead=${l.id}`);
   // The latest quotation was rejected and the enquiry is still open: suggest marking it lost.
   const latestQuote = detail.quotations[0];
   const suggestLost = stage?.type === "OPEN" && latestQuote?.status === "REJECTED";
@@ -468,7 +459,7 @@ export function LeadDetailView({
       <NdaCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <FilesCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <EmailsCard m3={detail.m3} onChanged={onChanged} />
-      <TestRequestHook />
+      <TrfCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
 
       {/* From the website form */}
       {detail.website ? <WebsiteBlock w={detail.website} /> : null}

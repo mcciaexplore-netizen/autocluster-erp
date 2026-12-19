@@ -33,6 +33,8 @@ import {
   leads,
   services,
   settings,
+  trfForms,
+  trfOutbox,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { blobEnv } from "@/lib/blob";
@@ -166,6 +168,9 @@ export async function getCompanyDetail(id: string) {
     company: {
       id: c.id,
       name: c.name,
+      // Quotations (Module 4): set when an escalation (approval table row 23) is approved.
+      redFlag: c.redFlag,
+      redFlagReason: c.redFlagReason,
       addressLine1: c.addressLine1,
       addressLine2: c.addressLine2,
       city: c.city,
@@ -375,6 +380,9 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect) {
     db.select({ days: settings.certificateAlertDays, tpl: settings.ndaTemplateFileId }).from(settings).where(eq(settings.id, 1)),
   ]);
   const alertDays = set[0]?.days ?? 30;
+  // Quotations (Module 4): the Test Request Form of this enquiry and the email that carries it.
+  const [trfRow] = await db.select().from(trfForms).where(eq(trfForms.leadId, leadId)).orderBy(desc(trfForms.createdAt)).limit(1);
+  const [outRow] = trfRow ? await db.select().from(trfOutbox).where(eq(trfOutbox.trfId, trfRow.id)).orderBy(desc(trfOutbox.createdAt)).limit(1) : [];
   const projectStage = project.find((p) => p.id === l.projectStageId);
   const c = company[0];
   return {
@@ -398,6 +406,12 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect) {
     certificateAlerts: certificateChecks(types.map((t) => t.name), certs, todayInIndia(), alertDays).filter((x) => x.state !== "valid"),
     ndaTemplateId: set[0]?.tpl ?? null,
     uploadEnv: blobEnv(),
+    trf: {
+      form: trfRow ? { id: trfRow.id, status: trfRow.status, madeAt: trfRow.createdAt.toISOString(), deptCode: trfRow.deptCode, customer: trfRow.data.customerName, items: trfRow.data.items.length } : null,
+      email: outRow ? { id: outRow.id, status: outRow.status, toEmail: outRow.toEmail, error: outRow.error } : null,
+      sentOn: l.trfSentOn,
+      receivedOn: l.trfReceivedOn,
+    },
   };
 }
 

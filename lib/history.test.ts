@@ -11,9 +11,14 @@ describe("the History pop-up's kinds of record", () => {
     }
   });
 
-  it("know the Organisation and CRM kinds, and refuse any other (a module adds its own kind when it uses the pop-up)", () => {
-    for (const k of ["approval_rule", "department", "org_leaders", "org_setting", "crm_company", "lead"]) expect(isHistoryKind(k), k).toBe(true);
-    for (const k of ["quotation", "", "toString", "__proto__", "constructor"]) expect(isHistoryKind(k), k).toBe(false);
+  it("know the Organisation, CRM and Quotations kinds, and refuse any other (a module adds its own kind when it uses the pop-up)", () => {
+    for (const k of ["approval_rule", "department", "org_leaders", "org_setting", "crm_company", "lead", "quotation", "flow_request"]) expect(isHistoryKind(k), k).toBe(true);
+    for (const k of ["", "toString", "__proto__", "constructor", "invoice"]) expect(isHistoryKind(k), k).toBe(false);
+  });
+
+  it("a quotation needs the permission that shows quotations; an approval request needs the approval door", () => {
+    expect(HISTORY_KINDS.quotation.perms).toEqual(["quotes.view"]);
+    expect(HISTORY_KINDS.flow_request.perms).toEqual(["org.requests"]);
   });
 
   it("the CRM kinds need the permission that shows the record (an enquiry is also limited to the person's departments in the action)", () => {

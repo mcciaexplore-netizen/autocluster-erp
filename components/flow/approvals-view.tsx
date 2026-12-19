@@ -1,0 +1,227 @@
+"use client";
+
+import { CheckCircle2, ExternalLink, Plus, Undo2, XCircle } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { HistoryButton } from "@/components/common/history-button";
+import { useAskReason } from "@/components/common/reason-dialog";
+import { Chip, Labelled, selectCls, textareaCls } from "@/components/quotations/ui";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { askApprovalAction, decideApprovalAction, withdrawApprovalAction } from "@/lib/actions/flow";
+import { formatDate } from "@/lib/format";
+import type { ApprovalCard, MyApprovals } from "@/lib/flow-data";
+import { cn } from "@/lib/utils";
+
+const TABS = [
+  { key: "waiting", label: "Waiting for me" },
+  { key: "asked", label: "Asked by me" },
+  { key: "done", label: "Decided" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
+const ACTION_WORD: Record<string, string> = { RAISE: "Asked", APPROVE: "Approved", REJECT: "Rejected", CANCEL: "Withdrawn" };
+
+export function ApprovalsView({ data }: { data: MyApprovals }) {
+  const router = useRouter();
+  const focus = data.cards.find((c) => c.id === data.focus) ?? null;
+  const waiting = data.cards.filter((c) => c.mine);
+  const asked = data.cards.filter((c) => c.requestedByMe && c.status === "WAITING");
+  const done = data.cards.filter((c) => c.status !== "WAITING");
+  const lists: Record<Tab, ApprovalCard[]> = { waiting, asked, done };
+  const [tab, setTab] = useState<Tab>(focus ? (focus.mine ? "waiting" : focus.status === "WAITING" ? "asked" : "done") : waiting.length ? "waiting" : "asked");
+  const [askOpen, setAskOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const [reasonDialog, askReason] = useAskReason();
+
+  const decide = (c: ApprovalCard, decision: "APPROVE" | "REJECT") =>
+    start(async () => {
+      const reason = await askReason({
+        title: decision === "APPROVE" ? `Approve: ${c.summary}` : `Reject: ${c.summary}`,
+        description: decision === "APPROVE" ? "Say why you approve. It is kept in the history." : "Say why you reject. The person who asked sees it.",
+        confirmLabel: decision === "APPROVE" ? "Approve" : "Reject",
+      });
+      if (!reason) return;
+      const r = await decideApprovalAction(c.id, decision, reason);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success(decision === "REJECT" ? "Rejected." : r.data.status === "APPROVED" ? "Approved. It was the last approval." : "Approved. It now waits for the final approval.");
+      router.refresh();
+    });
+  const withdraw = (c: ApprovalCard) =>
+    start(async () => {
+      const reason = await askReason({ title: `Withdraw: ${c.summary}`, description: "The request is cancelled. Say why.", confirmLabel: "Withdraw the request" });
+      if (!reason) return;
+      const r = await withdrawApprovalAction(c.id, reason);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Request withdrawn.");
+      router.refresh();
+    });
+
+  return (
+    <div className="flex flex-col gap-5">
+      {reasonDialog}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="My approvals" className="flex flex-wrap gap-1">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              type="button"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={cn("inline-flex h-11 items-center gap-2 rounded-xl px-4 text-base font-medium", tab === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-primary")}
+            >
+              {t.label}
+              <span className={cn("rounded-full px-2 text-sm", tab === t.key ? "bg-primary-foreground/20" : "bg-secondary")}>{lists[t.key].length}</span>
+            </button>
+          ))}
+        </div>
+        {data.requestable.length ? (
+          <Button type="button" onClick={() => setAskOpen(true)}>
+            <Plus aria-hidden /> Ask for an approval
+          </Button>
+        ) : null}
+      </div>
+
+      {lists[tab].length === 0 ? (
+        <p className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">
+          {tab === "waiting" ? "Nothing is waiting for you." : tab === "asked" ? "You have no request waiting." : "Nothing has been decided yet."}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {lists[tab].map((c) => (
+            <li key={c.id} className={cn("rounded-2xl border bg-card p-5", data.focus === c.id && "ring-2 ring-primary")}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm text-muted-foreground">{c.ruleName}</p>
+                  <h2 className="text-lg font-semibold">{c.summary}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Asked by {c.requestedByMe ? "you" : c.requestedBy} on {formatDate(c.requestedAt.slice(0, 10))}
+                    {c.deptCode ? ` · ${c.deptCode}` : ""}
+                  </p>
+                </div>
+                <Chip status={c.status} label={c.status === "WAITING" ? c.stageLabel : undefined} />
+              </div>
+              <p className="mt-3 whitespace-pre-line">
+                <span className="text-muted-foreground">Reason: </span>
+                {c.reason}
+              </p>
+              {c.status === "WAITING" ? <p className="mt-1 text-sm text-muted-foreground">Waiting for {c.waitingFor}</p> : null}
+              {c.steps.length ? (
+                <ol className="mt-3 divide-y rounded-lg border text-sm">
+                  {c.steps.map((s) => (
+                    <li key={s.id} className="flex flex-wrap gap-x-3 px-3 py-2">
+                      <span className="font-medium">
+                        {ACTION_WORD[s.action] ?? s.action}
+                        {s.action === "APPROVE" ? (s.stage === "FIRST" ? " (first)" : s.stage === "FINAL" ? " (final)" : "") : ""}
+                      </span>
+                      <span>{s.who}</span>
+                      <span className="text-muted-foreground">{formatDate(s.at.slice(0, 10))}</span>
+                      <span className="basis-full text-muted-foreground">{s.reason}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {c.mine ? (
+                  <>
+                    <Button type="button" onClick={() => decide(c, "APPROVE")} disabled={pending}>
+                      <CheckCircle2 aria-hidden /> Approve
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => decide(c, "REJECT")} disabled={pending}>
+                      <XCircle aria-hidden /> Reject
+                    </Button>
+                  </>
+                ) : null}
+                {c.requestedByMe && c.status === "WAITING" ? (
+                  <Button type="button" variant="outline" onClick={() => withdraw(c)} disabled={pending}>
+                    <Undo2 aria-hidden /> Withdraw
+                  </Button>
+                ) : null}
+                {c.link && c.link !== "/my-approvals" ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={c.link}>
+                      <ExternalLink aria-hidden /> Open
+                    </Link>
+                  </Button>
+                ) : null}
+                <HistoryButton kind="flow_request" id={c.id} name={c.summary} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <AskDialog open={askOpen} onOpenChange={setAskOpen} data={data} onDone={() => router.refresh()} />
+    </div>
+  );
+}
+
+function AskDialog({ open, onOpenChange, data, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; data: MyApprovals; onDone: () => void }) {
+  const [ruleKey, setRuleKey] = useState("");
+  const [deptCode, setDeptCode] = useState("");
+  const [summary, setSummary] = useState("");
+  const [reason, setReason] = useState("");
+  const [pending, start] = useTransition();
+  const rule = data.requestable.find((r) => r.key === ruleKey);
+  const send = () =>
+    start(async () => {
+      const r = await askApprovalAction({ ruleKey, deptCode: deptCode || null, summary, reason });
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Sent for approval.");
+      onOpenChange(false);
+      setSummary("");
+      setReason("");
+      onDone();
+    });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Ask for an approval</DialogTitle>
+          <DialogDescription>Choose what you want approved. The approval table decides who is asked, first and then the final one.</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <Labelled label="What do you want approved?">
+            <select className={selectCls} value={ruleKey} onChange={(e) => setRuleKey(e.target.value)} aria-label="What do you want approved">
+              <option value="">Choose one</option>
+              {data.requestable.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.no}. {r.action}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          {rule?.note ? <p className="text-sm text-muted-foreground">{rule.note}</p> : null}
+          <Labelled label="Department (if it is about one)">
+            <select className={selectCls} value={deptCode} onChange={(e) => setDeptCode(e.target.value)} aria-label="Department">
+              <option value="">None</option>
+              {data.departments.map((d) => (
+                <option key={d.code} value={d.code}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <Labelled label="What exactly? (a few words)">
+            <Input value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={300} />
+          </Labelled>
+          <Labelled label="Why?">
+            <textarea className={textareaCls} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={600} />
+          </Labelled>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={send} disabled={pending || !ruleKey || summary.trim().length < 5 || reason.trim().length < 5}>
+            Send for approval
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

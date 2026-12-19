@@ -1,0 +1,672 @@
+/**
+ * ACDRI's quotation sheet (Module 4). A quotation is made from a CRM enquiry; the company, address, GST, contact and reference
+ * email are COPIED onto it, so a later edit of the company never changes an issued quotation. Lines are test details, facility,
+ * rate per hour and number of hours; value = rate x hours; a total at the bottom.
+ *
+ * Rates: a rate that departs from what is authorised (the customer's rate card, an approved special rate, or the facility list) is
+ * a deviation and needs the approval table's row 1 (a special rate: HOD, AGM, MD). A special discount always needs the MD.
+ * Revisions and amendments (and supplementary quotations) keep their own number (R1, R2... S1...), a reason and the history; they
+ * need approval (rows 2 and 3) only when a rate goes below the approved rate or the payment terms change.
+ *
+ * Kept free of Next.js imports so scripts and tests can use it.
+ */
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { reportActivity } from "../lib/auth/actor";
+import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
+import { cleanReason, withReason } from "@/lib/reason";
+import { formatQuoteNumber, revisionLabel } from "@/lib/quotes/number";
+import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
+import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
+import { todayInIndia } from "@/lib/tickets";
+import type { DB, Tx } from "./client";
+import { raiseFlow } from "./flow-writer";
+import { syncLeadValueFromQuotation } from "./lead-links";
+import { logLeadEvent, moveLead } from "./lead-writer";
+import { nextQuoteSeq, snapshotOf, UserFacingError } from "./quote-writer";
+import {
+  companyIssues,
+  crmCertificates,
+  crmCompanies,
+  crmCompanyTypes,
+  crmContactEmails,
+  crmContactPhones,
+  crmContacts,
+  crmCustomerTypes,
+  crmPaymentTerms,
+  crmStages,
+  customers,
+  leads,
+  quotationItems,
+  quotations,
+  quoteDiscountKinds,
+  quoteFacilities,
+  quoteNegotiations,
+  quoteRates,
+  quoteRevisions,
+  quoteSignoffs,
+  settings as settingsTable,
+  tickets,
+  type CompanySnapshot,
+  type QuoteContent,
+  type Settings,
+} from "./schema";
+
+/** The CRM stages an enquiry can be quoted from: Quotation, Approvals, Quotation to Customer, Negotiation and ERP Quotation (steps 5 to 7, 10 and 11). */
+export const QUOTE_STAGE_KEYS = ["quotation", "approvals", "quotation_to_customer", "negotiation", "erp_quotation"] as const;
+export const STAGE_NOT_QUOTABLE = "A quotation is made from an enquiry at the Quotation, Approvals, Quotation to Customer, Negotiation or ERP Quotation step. Move the enquiry there first.";
+
+const AREA = "Quotations";
+export const QUOTE_ENTITY = "quotation";
+
+// ---- Defaults the app adds the first time they are needed ---------------------------------------------------------------------
+
+export const SIGNOFF_DEFAULTS = [
+  { position: 1, label: "Created by", token: "level:11" },
+  { position: 2, label: "Checked by", token: "agm" },
+  { position: 3, label: "Approved by", token: "md" },
+];
+
+/** The three sign-off lines and the four discount tick boxes (with no percentages). Never overwrites what an admin changed. */
+export async function ensureQuoteDefaults(db: DB | Tx) {
+  await db.insert(quoteSignoffs).values(SIGNOFF_DEFAULTS).onConflictDoNothing();
+  await db.insert(quoteDiscountKinds).values(DISCOUNT_KINDS.map((k, i) => ({ key: k.key, label: k.label, pct: null, sortOrder: i }))).onConflictDoNothing();
+}
+
+// ---- Input ---------------------------------------------------------------------------------------------------------------------------
+
+export interface QuoteSheetInput {
+  leadId: string | null;
+  companyId: string;
+  contactId: string | null;
+  deptCode: string;
+  subject: string;
+  quoteDate: string;
+  validUntil: string;
+  sacCode: string;
+  leadTimeDays: number | null;
+  kindAttention: string;
+  contactDetails: string;
+  contactEmail: string;
+  refEmailSubject: string;
+  refEmailDate: string | null;
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number }[];
+  discountKinds: string[];
+  specialDiscountPct: number | null;
+  paymentTermId: string | null;
+  /** The final wording (the department's, or the person's override). */
+  terms: string;
+  termsOverridden: boolean;
+}
+
+interface Built {
+  content: QuoteContent;
+  totals: Totals;
+  /** Lines whose rate differs from the authorised one (row 1). */
+  deviations: { facility: string; ratePaise: number; authorisedPaise: number }[];
+  specialPct: number | null;
+  company: typeof crmCompanies.$inferSelect;
+  settings: Settings;
+}
+
+const dateOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built> {
+  const [company] = await tx.select().from(crmCompanies).where(and(eq(crmCompanies.id, input.companyId), isNull(crmCompanies.deletedAt)));
+  if (!company) throw new UserFacingError("This company could not be found.");
+  const [s] = await tx.select().from(settingsTable).where(eq(settingsTable.id, 1));
+  if (!s) throw new Error("Settings are missing. Run the seed script.");
+  if (!input.subject.trim()) throw new UserFacingError("Please write the subject of the quotation.");
+  if (!dateOk(input.quoteDate) || !dateOk(input.validUntil)) throw new UserFacingError("Please choose the dates.");
+  if (input.validUntil < input.quoteDate) throw new UserFacingError("“Valid until” must be on or after the quotation date.");
+  if (!input.deptCode) throw new UserFacingError("Please choose the department.");
+  if (!input.lines.length) throw new UserFacingError("Please add at least one line.");
+  if (input.lines.length > 100) throw new UserFacingError("Please keep the quotation to 100 lines.");
+  const today = todayInIndia();
+
+  const rates = await tx.select().from(quoteRates).where(and(eq(quoteRates.companyId, company.id), eq(quoteRates.status, "ACTIVE")));
+  const rateRows: RateRow[] = rates.map((r) => ({ kind: r.kind as RateRow["kind"], facility: r.facility, deptCode: r.deptCode, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, status: r.status }));
+  const facilities = await tx.select().from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, input.deptCode), eq(quoteFacilities.isActive, true)));
+
+  const deviations: Built["deviations"] = [];
+  const lines: QuoteContent["lines"] = [];
+  for (const [i, l] of input.lines.entries()) {
+    const p = lineProblem({ testDetails: l.testDetails, facility: l.facility, ratePaise: l.ratePaise, hours: l.hours });
+    if (p) throw new UserFacingError(`Line ${i + 1}: ${p}`);
+    const listRate = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase())?.ratePerHour;
+    const auth: Authorised | null = authorisedRate(l.facility, input.deptCode, input.quoteDate, rateRows, listRate != null ? toPaise(listRate) : null);
+    const dev = isDeviation(l.ratePaise, auth);
+    if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise });
+    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: l.hours, authorisedRatePaise: auth?.ratePaise ?? null, rateSource: dev || !auth ? "TYPED" : auth.source });
+  }
+
+  // Discounts: tick boxes that combine; MCCIA and MSME need a certificate that has not run out.
+  const kinds = await tx.select().from(quoteDiscountKinds);
+  const certs = await tx.select({ kind: crmCertificates.kind, expiresOn: crmCertificates.expiresOn }).from(crmCertificates).where(eq(crmCertificates.companyId, company.id));
+  const values: Record<string, number | null> = Object.fromEntries(kinds.map((k) => [k.key, k.pct != null ? Number(k.pct) : null]));
+  const ticked = [...new Set(input.discountKinds)];
+  for (const key of ticked) {
+    const def = DISCOUNT_KINDS.find((d) => d.key === key);
+    if (!def) throw new UserFacingError("That discount is not one of the tick boxes.");
+    const problem = certificateProblem(def, certs, today);
+    if (problem) throw new UserFacingError(`${def.label}: ${problem}`);
+  }
+  const max = s.quoteMaxDiscountPct != null ? Number(s.quoteMaxDiscountPct) : null;
+  const tickedPct = combinedTickedPct(ticked, values, max);
+  const special = input.specialDiscountPct != null && input.specialDiscountPct > 0 ? input.specialDiscountPct : null;
+  if (special != null && special > 100) throw new UserFacingError("A discount cannot be more than 100%.");
+
+  const taxRate = s.quoteTaxRate != null ? Number(s.quoteTaxRate) : null;
+  const totals = sheetTotals(lines, tickedPct, special, taxRate);
+
+  let paymentTermsText = "";
+  if (input.paymentTermId) {
+    const [pt] = await tx.select({ name: crmPaymentTerms.name }).from(crmPaymentTerms).where(eq(crmPaymentTerms.id, input.paymentTermId));
+    if (!pt) throw new UserFacingError("That payment term is not on the list any more. Please choose another.");
+    paymentTermsText = pt.name;
+  }
+  if (input.terms.length > 6000) throw new UserFacingError("Please keep the terms under 6,000 characters.");
+  const snapshot: CompanySnapshot = {
+    name: company.name,
+    addressLines: [company.addressLine1, company.addressLine2].filter((x): x is string => !!x && !!x.trim()),
+    gstin: company.gstin,
+    city: company.city,
+    pincode: company.pincode,
+  };
+  const content: QuoteContent = {
+    deptCode: input.deptCode,
+    subject: input.subject.trim(),
+    quoteDate: input.quoteDate,
+    validUntil: input.validUntil,
+    sacCode: input.sacCode.trim(),
+    leadTimeDays: input.leadTimeDays,
+    taxRate: taxRate != null ? String(taxRate) : null,
+    company: snapshot,
+    contactId: input.contactId,
+    kindAttention: input.kindAttention.trim(),
+    contactDetails: input.contactDetails.trim(),
+    contactEmail: input.contactEmail.trim(),
+    refEmailSubject: input.refEmailSubject.trim(),
+    refEmailDate: input.refEmailDate,
+    lines,
+    discountKinds: ticked,
+    discountPct: tickedPct,
+    specialDiscountPct: special,
+    paymentTermId: input.paymentTermId,
+    paymentTermsText,
+    terms: input.terms.trim(),
+    termsOverridden: input.termsOverridden,
+  };
+  return { content, totals, deviations, specialPct: special, company, settings: s };
+}
+
+// ---- The draft customer a quotation hangs on --------------------------------------------------------------------------------------
+
+/** The company's billing customer; a draft one (never listed, finished later) when it has none yet. */
+export async function ensureCustomerForCompany(tx: Tx, companyId: string): Promise<string> {
+  const [c] = await tx.select().from(crmCompanies).where(eq(crmCompanies.id, companyId));
+  if (!c) throw new UserFacingError("This company could not be found.");
+  if (c.customerId) return c.customerId;
+  const [existing] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.crmCompanyId, companyId)).limit(1);
+  if (existing) return existing.id;
+  const types = await tx
+    .select({ name: crmCustomerTypes.name })
+    .from(crmCompanyTypes)
+    .innerJoin(crmCustomerTypes, eq(crmCustomerTypes.id, crmCompanyTypes.typeId))
+    .where(eq(crmCompanyTypes.companyId, companyId));
+  const has = (n: string) => types.some((t) => t.name.toLowerCase().includes(n));
+  const [main] = await tx.select().from(crmContacts).where(and(eq(crmContacts.companyId, companyId), isNull(crmContacts.deletedAt))).orderBy(desc(crmContacts.isPrimary), asc(crmContacts.sortOrder)).limit(1);
+  const phone = main ? (await tx.select({ n: crmContactPhones.number }).from(crmContactPhones).where(eq(crmContactPhones.contactId, main.id)).orderBy(asc(crmContactPhones.sortOrder)).limit(1))[0]?.n : "";
+  const email = main ? (await tx.select({ e: crmContactEmails.email }).from(crmContactEmails).where(eq(crmContactEmails.contactId, main.id)).orderBy(asc(crmContactEmails.sortOrder)).limit(1))[0]?.e : "";
+  const [created] = await tx
+    .insert(customers)
+    .values({
+      companyName: c.name,
+      category: has("msme") ? "MSME" : has("oem") ? "OEM" : "TIER2",
+      addressLine1: c.addressLine1 ?? "",
+      addressLine2: c.addressLine2,
+      city: c.city ?? "",
+      state: "",
+      stateCode: c.stateCode ?? "",
+      pincode: c.pincode ?? "",
+      gstRegistered: c.gstRegistered ?? !!c.gstin,
+      gstin: c.gstin,
+      pan: c.pan ?? "",
+      pocName: main?.name ?? c.name,
+      pocDesignation: main?.designation ?? null,
+      pocPhone: phone ?? "",
+      pocEmail: email ?? "",
+      status: "DRAFT",
+      crmCompanyId: companyId,
+    })
+    .returning({ id: customers.id });
+  return created.id;
+}
+
+// ---- Writing a quotation's content -----------------------------------------------------------------------------------------------
+
+const money = paiseToRupeeString;
+
+function headerOf(b: Built, input: { leadId?: string | null }) {
+  const c = b.content;
+  return {
+    priceType: "ACDRI",
+    memberDiscountPct: String(c.discountPct),
+    gstPct: String(c.taxRate ?? 0),
+    subject: c.subject,
+    quoteDate: c.quoteDate,
+    validUntil: c.validUntil,
+    subtotal: money(b.totals.subtotalPaise),
+    discountTotal: money(b.totals.discountPaise),
+    taxableValue: money(b.totals.taxablePaise),
+    cgst: "0",
+    sgst: "0",
+    igst: "0",
+    roundOff: "0",
+    taxTotal: money(b.totals.taxPaise),
+    grandTotal: money(b.totals.totalPaise),
+    terms: c.terms,
+    layout: "ACDRI",
+    companyId: b.company.id,
+    contactId: c.contactId,
+    deptCode: c.deptCode,
+    companySnapshot: c.company,
+    sacCode: c.sacCode,
+    leadTimeDays: c.leadTimeDays,
+    taxRate: c.taxRate,
+    refEmailSubject: c.refEmailSubject || null,
+    refEmailDate: c.refEmailDate,
+    kindAttention: c.kindAttention || null,
+    contactDetails: c.contactDetails || null,
+    contactEmail: c.contactEmail || null,
+    paymentTermId: c.paymentTermId,
+    paymentTermsText: c.paymentTermsText || null,
+    termsOverridden: c.termsOverridden,
+    discountKinds: c.discountKinds,
+    specialDiscountPct: c.specialDiscountPct != null ? String(c.specialDiscountPct) : null,
+    ...(input.leadId !== undefined && input.leadId !== null ? { leadId: input.leadId } : {}),
+  };
+}
+
+function itemRows(content: QuoteContent, quotationId: string) {
+  return content.lines.map((l, i) => ({
+    quotationId,
+    sortOrder: i,
+    serviceId: null,
+    deptCode: content.deptCode,
+    description: l.testDetails,
+    unitType: null,
+    unitLabel: "per hour",
+    hours: String(l.hours),
+    billableQty: String(l.hours),
+    listRate: money(l.ratePaise),
+    discountPct: "0",
+    finalRate: money(l.ratePaise),
+    isCustomRate: l.rateSource === "TYPED",
+    isCustomItem: true,
+    amount: money(lineValuePaise(l)),
+    facility: l.facility,
+    rateSource: l.rateSource,
+    authorisedRate: l.authorisedRatePaise != null ? money(l.authorisedRatePaise) : null,
+  }));
+}
+
+async function replaceItems(tx: Tx, quotationId: string, content: QuoteContent) {
+  await tx.delete(quotationItems).where(eq(quotationItems.quotationId, quotationId));
+  await tx.insert(quotationItems).values(itemRows(content, quotationId));
+}
+
+/** Rebuilds the QuoteContent of what is stored now (for the form's first values and for the first snapshot). */
+export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<QuoteContent> {
+  const [q] = await tx.select().from(quotations).where(eq(quotations.id, id));
+  if (!q || !q.companySnapshot) throw new UserFacingError("This quotation could not be found.");
+  const items = await tx.select().from(quotationItems).where(eq(quotationItems.quotationId, id)).orderBy(asc(quotationItems.sortOrder));
+  return {
+    deptCode: q.deptCode ?? "",
+    subject: q.subject,
+    quoteDate: q.quoteDate,
+    validUntil: q.validUntil,
+    sacCode: q.sacCode ?? "",
+    leadTimeDays: q.leadTimeDays,
+    taxRate: q.taxRate,
+    company: q.companySnapshot,
+    contactId: q.contactId,
+    kindAttention: q.kindAttention ?? "",
+    contactDetails: q.contactDetails ?? "",
+    contactEmail: q.contactEmail ?? "",
+    refEmailSubject: q.refEmailSubject ?? "",
+    refEmailDate: q.refEmailDate,
+    lines: items.map((it) => ({
+      testDetails: it.description,
+      facility: it.facility ?? "",
+      ratePaise: toPaise(it.finalRate),
+      hours: Number(it.hours ?? it.billableQty),
+      authorisedRatePaise: it.authorisedRate != null ? toPaise(it.authorisedRate) : null,
+      rateSource: it.rateSource ?? "TYPED",
+    })),
+    discountKinds: q.discountKinds,
+    discountPct: Number(q.memberDiscountPct),
+    specialDiscountPct: q.specialDiscountPct != null ? Number(q.specialDiscountPct) : null,
+    paymentTermId: q.paymentTermId,
+    paymentTermsText: q.paymentTermsText ?? "",
+    terms: q.terms,
+    termsOverridden: q.termsOverridden,
+  };
+}
+
+const personName = async (tx: Tx | DB, userId: string) => (await tx.execute<{ n: string }>(sql`select full_name as n from app_users where id = ${userId}`)).rows[0]?.n ?? "Someone";
+
+const moneyText = (p: number) => `Rs ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** What the HOD, AGM and MD are asked to approve, in plain words. */
+function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "specialPct">): string {
+  const parts: string[] = [];
+  if (b.deviations.length) parts.push(`${b.deviations.length} rate${b.deviations.length === 1 ? "" : "s"} differ${b.deviations.length === 1 ? "s" : ""} from the authorised rate (${b.deviations.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise)} per hour`).join("; ")})`);
+  if (b.specialPct != null) parts.push(`a special discount of ${b.specialPct}%`);
+  return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
+}
+
+// ---- Create ----------------------------------------------------------------------------------------------------------------------------
+
+/** "backdatedReason" is needed when the quotation is dated before today (a backdated change always has a reason). */
+export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userId: string, backdatedReason?: string, today: string = todayInIndia()) {
+  let backdated = "";
+  if (input.quoteDate < today) {
+    const why = cleanReason(backdatedReason);
+    if (!why.ok) throw new UserFacingError("This quotation is dated in the past. " + why.message);
+    backdated = ' Dated in the past. Reason: ' + why.reason;
+  }
+  await ensureQuoteDefaults(db);
+  return db.transaction(async (tx) => {
+    let lead: typeof leads.$inferSelect | undefined;
+    if (input.leadId) {
+      [lead] = await tx.select().from(leads).where(and(eq(leads.id, input.leadId), isNull(leads.deletedAt))).for("update");
+      if (!lead) throw new UserFacingError("This enquiry could not be found. It may have been deleted.");
+      const [stage] = await tx.select({ key: crmStages.key }).from(crmStages).where(eq(crmStages.id, lead.stageId));
+      if (!stage?.key || !(QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key)) throw new UserFacingError(STAGE_NOT_QUOTABLE);
+      if (lead.companyId && lead.companyId !== input.companyId) throw new UserFacingError("This enquiry belongs to a different company.");
+    }
+    const b = await buildContent(tx, input);
+    const customerId = await ensureCustomerForCompany(tx, b.company.id);
+    const [cust] = await tx.select().from(customers).where(eq(customers.id, customerId));
+    const fy = financialYear(new Date(`${input.quoteDate}T00:00:00`));
+    const seq = await nextQuoteSeq(tx, fy);
+    const quoteNo = formatQuoteNumber(b.settings.quoteNumberPattern, { prefix: b.settings.quoteNumberPrefix, dept: input.deptCode, date: input.quoteDate, fy, seq });
+    const [q] = await tx
+      .insert(quotations)
+      .values({ ...headerOf(b, input), quoteNo, fy, seq, customerId, customerSnapshot: snapshotOf(cust), status: "DRAFT" })
+      .returning({ id: quotations.id, quoteNo: quotations.quoteNo });
+    await tx.insert(quotationItems).values(itemRows(b.content, q.id));
+    await tx.insert(quoteRevisions).values({ quotationId: q.id, kind: "ORIGINAL", no: 0, label: "Original", status: "APPLIED", reason: "First issue of the quotation.", snapshot: b.content, createdBy: userId });
+    await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
+
+    let approvalRequestId: string | null = null;
+    if (b.deviations.length || b.specialPct != null) approvalRequestId = (await askRateApproval(tx, q.id, q.quoteNo, b, input.deptCode, userId, "A rate or discount on this quotation needs approval before it is sent.")).id;
+    if (approvalRequestId) await tx.update(quotations).set({ approvalState: "WAITING", approvalRequestId }).where(eq(quotations.id, q.id));
+
+    let movedTo: string | null = null;
+    if (lead) {
+      await logLeadEvent(tx, lead.id, "QUOTATION", `Quotation ${q.quoteNo} created`, { quotationId: q.id });
+      await syncLeadValueFromQuotation(tx, q.id);
+      const [set] = await tx.select({ to: settingsTable.quoteCreatedMoveToStageId }).from(settingsTable).where(eq(settingsTable.id, 1));
+      const stages = await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder));
+      const current = stages.find((s) => s.id === lead!.stageId);
+      const target = set?.to ? stages.find((s) => s.id === set.to && s.type === "OPEN") : undefined;
+      if (target && current?.type === "OPEN" && current.id !== target.id) {
+        await moveLead(tx, lead.id, target.id, { message: `Moved from ${current.name} to ${target.name}: quotation ${q.quoteNo} created` });
+        movedTo = target.name;
+      }
+    }
+    return { id: q.id, quoteNo: q.quoteNo, movedTo, approvalRequestId };
+  });
+}
+
+async function askRateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pick<Built, "deviations" | "specialPct">, deptCode: string, userId: string, reason: string) {
+  return raiseFlow(tx, {
+    ruleKey: "quote_special_rate",
+    subjectKind: "quote_rate",
+    subjectId: quotationId,
+    subjectLabel: `Quotation ${quoteNo}`,
+    link: `/quotations/${quotationId}`,
+    deptCode,
+    summary: approvalSummary(quoteNo, b),
+    reason,
+    payload: { deviations: b.deviations, specialPct: b.specialPct },
+    requestedBy: userId,
+    checkRequester: false,
+  });
+}
+
+// ---- Edit a draft (with a reason) -------------------------------------------------------------------------------------------------------
+
+async function lockQuote(tx: Tx, id: string) {
+  const [q] = await tx.select().from(quotations).where(and(eq(quotations.id, id), isNull(quotations.deletedAt))).for("update");
+  if (!q || q.layout !== "ACDRI") throw new UserFacingError("This quotation could not be found.");
+  if (q.cancelledAt) throw new UserFacingError("This quotation was cancelled. Its number is kept and never used again.");
+  return q;
+}
+
+/** Changes a quotation that has not been sent yet. Once it is sent, changes are revisions (reviseAcdriQuotation). */
+export async function updateAcdriQuotation(db: DB, id: string, input: QuoteSheetInput, userId: string, reason: string) {
+  const why = cleanReason(reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return db.transaction(async (tx) => {
+    const q = await lockQuote(tx, id);
+    if (q.status !== "DRAFT") throw new UserFacingError("This quotation has been sent. Make a revision instead, so the earlier version is kept.");
+    if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. Withdraw the request first, or wait for the answer.");
+    const b = await buildContent(tx, { ...input, leadId: q.leadId });
+    const [cust] = await tx.select().from(customers).where(eq(customers.id, q.customerId));
+    await tx.update(quotations).set({ ...headerOf(b, { leadId: undefined }), customerSnapshot: snapshotOf(cust), approvalState: "NONE", approvalRequestId: null }).where(eq(quotations.id, id));
+    await replaceItems(tx, id, b.content);
+    // The first snapshot stays what was first issued; edits of a draft are in the history with their reasons.
+    await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    let approvalRequestId: string | null = null;
+    if (b.deviations.length || b.specialPct != null) {
+      approvalRequestId = (await askRateApproval(tx, id, q.quoteNo, b, input.deptCode, userId, why.reason)).id;
+      await tx.update(quotations).set({ approvalState: "WAITING", approvalRequestId }).where(eq(quotations.id, id));
+    }
+    if (q.leadId) await syncLeadValueFromQuotation(tx, id);
+    return { id, quoteNo: q.quoteNo, approvalRequestId };
+  });
+}
+
+// ---- Revisions, amendments and supplementary quotations -------------------------------------------------------------------------
+
+export type RevisionKind = "REVISION" | "AMENDMENT" | "SUPPLEMENTARY";
+
+export interface RevisionExtras {
+  kind: RevisionKind;
+  reason: string;
+  /** An email the customer sent about it (supplementary) and a revised PO. */
+  emailId?: string | null;
+  poFileId?: string | null;
+}
+
+/**
+ * A revision or amendment of a sent quotation, or a supplementary quotation. It needs approval (table rows 2 and 3) only when a rate
+ * is below the approved rate or the payment terms change; a special discount always goes to the MD (row 1).
+ */
+export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheetInput, userId: string, extra: RevisionExtras) {
+  const why = cleanReason(extra.reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  await ensureQuoteDefaults(db);
+  return db.transaction(async (tx) => {
+    const q = await lockQuote(tx, id);
+    const supplementary = extra.kind === "SUPPLEMENTARY";
+    if (q.status === "DRAFT") throw new UserFacingError("This quotation has not been sent yet. Change it directly instead of making a revision.");
+    if (supplementary ? q.status !== "ACCEPTED" && q.status !== "SENT" : false) throw new UserFacingError("A supplementary quotation is made for a quotation that was sent.");
+    if (!supplementary) {
+      const t = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.quotationId, id)).limit(1);
+      if (t.length) throw new UserFacingError("Work has already started on this quotation. Make a supplementary quotation instead.");
+      const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), eq(quoteRevisions.status, "WAITING"), inArray(quoteRevisions.kind, ["REVISION", "AMENDMENT"])));
+      if (waiting) throw new UserFacingError("A revision of this quotation is already waiting for approval.");
+    }
+    const b = await buildContent(tx, { ...input, leadId: q.leadId });
+    const current = await contentOfQuotation(tx, id);
+    const termsChanged = (current.paymentTermId ?? null) !== (b.content.paymentTermId ?? null);
+    const rateApproval = b.specialPct != null && b.specialPct !== (current.specialDiscountPct ?? null);
+    // "Below the approved rate": the live quotation only ever holds rates that were approved (or authorised), so a facility already on it
+    // is compared with the rate it has now; a facility that is new to it is compared with the authorised rate. A revision that keeps an
+    // already approved rate does not ask for approval again.
+    const belowApproved = b.content.lines.some((l) => {
+      const live = current.lines.filter((x) => sameFacility(x.facility, l.facility)).map((x) => x.ratePaise);
+      const base = live.length ? Math.min(...live) : l.authorisedRatePaise;
+      return base != null && l.ratePaise < base;
+    });
+    const needsApproval = rateApproval || belowApproved || termsChanged;
+
+    const group = supplementary ? ["SUPPLEMENTARY"] : ["REVISION", "AMENDMENT"];
+    const [last] = await tx.select({ no: sql<number>`coalesce(max(${quoteRevisions.no}), 0)::int` }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.kind, group)));
+    const no = (last?.no ?? 0) + 1;
+    const label = revisionLabel(extra.kind, no);
+    const [rev] = await tx
+      .insert(quoteRevisions)
+      .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? "WAITING" : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, poFileId: extra.poFileId ?? null, createdBy: userId })
+      .returning();
+    const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
+    await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+
+    if (needsApproval) {
+      const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
+      const flow = await raiseFlow(tx, {
+        ruleKey: rateApproval ? "quote_special_rate" : supplementary ? "quote_supplementary" : "quote_revision",
+        subjectKind: "quote_revision",
+        subjectId: rev.id,
+        subjectLabel: `Quotation ${q.quoteNo} ${label}`,
+        link: `/quotations/${id}`,
+        deptCode: b.content.deptCode,
+        summary: `${kindName[0].toUpperCase()}${kindName.slice(1)} ${label} of quotation ${q.quoteNo}: ${what}`,
+        reason: why.reason,
+        payload: { quotationId: id, revisionId: rev.id },
+        requestedBy: userId,
+        checkRequester: false,
+      });
+      await tx.update(quoteRevisions).set({ requestId: flow.id }).where(eq(quoteRevisions.id, rev.id));
+      return { id, quoteNo: q.quoteNo, label, applied: false, requestId: flow.id };
+    }
+    if (!supplementary) await applyRevision(tx, rev.id);
+    return { id, quoteNo: q.quoteNo, label, applied: true, requestId: null as string | null };
+  });
+}
+
+/** Makes an approved (or approval-free) revision the live content of the quotation. */
+export async function applyRevision(tx: Tx, revisionId: string) {
+  const [rev] = await tx.select().from(quoteRevisions).where(eq(quoteRevisions.id, revisionId)).for("update");
+  if (!rev) return;
+  if (rev.kind === "SUPPLEMENTARY") {
+    await tx.update(quoteRevisions).set({ status: "APPLIED" }).where(eq(quoteRevisions.id, revisionId));
+    return;
+  }
+  const [q] = await tx.select().from(quotations).where(eq(quotations.id, rev.quotationId));
+  if (!q) return;
+  const c = rev.snapshot;
+  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null);
+  await tx
+    .update(quotations)
+    .set({
+      subject: c.subject,
+      quoteDate: c.quoteDate,
+      validUntil: c.validUntil,
+      subtotal: money(totals.subtotalPaise),
+      discountTotal: money(totals.discountPaise),
+      taxableValue: money(totals.taxablePaise),
+      taxTotal: money(totals.taxPaise),
+      grandTotal: money(totals.totalPaise),
+      memberDiscountPct: String(c.discountPct),
+      gstPct: String(c.taxRate ?? 0),
+      terms: c.terms,
+      termsOverridden: c.termsOverridden,
+      deptCode: c.deptCode,
+      sacCode: c.sacCode,
+      leadTimeDays: c.leadTimeDays,
+      taxRate: c.taxRate,
+      companySnapshot: c.company,
+      contactId: c.contactId,
+      kindAttention: c.kindAttention || null,
+      contactDetails: c.contactDetails || null,
+      contactEmail: c.contactEmail || null,
+      refEmailSubject: c.refEmailSubject || null,
+      refEmailDate: c.refEmailDate,
+      paymentTermId: c.paymentTermId,
+      paymentTermsText: c.paymentTermsText || null,
+      discountKinds: c.discountKinds,
+      specialDiscountPct: c.specialDiscountPct != null ? String(c.specialDiscountPct) : null,
+      revLabel: rev.label,
+      revisionNo: rev.no,
+    })
+    .where(eq(quotations.id, q.id));
+  await replaceItems(tx, q.id, c);
+  await tx.update(quoteRevisions).set({ status: "APPLIED" }).where(eq(quoteRevisions.id, revisionId));
+  if (q.leadId) await syncLeadValueFromQuotation(tx, q.id);
+}
+
+// ---- Status, cancel, negotiation ----------------------------------------------------------------------------------------------------
+
+export type AcdriStatus = "DRAFT" | "SENT" | "ACCEPTED" | "REJECTED";
+
+export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId: string, reason?: string) {
+  return db.transaction(async (tx) => {
+    const q = await lockQuote(tx, id);
+    if (q.status === to) return { quoteNo: q.quoteNo };
+    if (to === "SENT") {
+      if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. It can be sent once it is approved.");
+      if (q.approvalState === "REJECTED") throw new UserFacingError("The approval for this quotation was not given. Change the rates and ask again.");
+      if (!q.paymentTermId) throw new UserFacingError("Please choose the payment terms before sending the quotation.");
+      if (q.status !== "DRAFT") throw new UserFacingError("Only a draft can be sent.");
+    }
+    if ((to === "ACCEPTED" || to === "REJECTED") && q.status !== "SENT") throw new UserFacingError("Only a quotation that was sent can be marked accepted or rejected.");
+    if (to === "DRAFT") throw new UserFacingError("A sent quotation cannot go back to a draft. Make a revision instead.");
+    let note = "";
+    if (to === "REJECTED" || to === "ACCEPTED") {
+      const why = cleanReason(reason);
+      if (!why.ok) throw new UserFacingError(why.message);
+      note = why.reason;
+    }
+    await tx.update(quotations).set({ status: to }).where(eq(quotations.id, id));
+    const verb = to === "SENT" ? "sent to the customer" : to.toLowerCase();
+    await reportActivity(tx, { area: AREA, action: "status", summary: note ? withReason(`Quotation ${q.quoteNo} marked ${verb}.`, note) : `Quotation ${q.quoteNo} marked ${verb}.`, entityType: QUOTE_ENTITY, entityId: id });
+    if (q.leadId) await logLeadEvent(tx, q.leadId, "QUOTATION", `Quotation ${q.quoteNo} ${verb}${note ? `: ${note}` : ""}`, { quotationId: id });
+    return { quoteNo: q.quoteNo, by: await personName(tx, userId) };
+  });
+}
+
+export async function cancelAcdriQuotation(db: DB, id: string, userId: string, reason: string) {
+  const why = cleanReason(reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return db.transaction(async (tx) => {
+    const q = await lockQuote(tx, id);
+    const t = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.quotationId, id)).limit(1);
+    if (t.length) throw new UserFacingError("Work has started on this quotation, so it cannot be cancelled here.");
+    await tx.update(quotations).set({ cancelledAt: new Date(), cancelReason: why.reason }).where(eq(quotations.id, id));
+    await reportActivity(tx, { area: AREA, action: "cancelled", summary: withReason(`Cancelled quotation ${q.quoteNo}. Its number is kept and will not be used again.`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    if (q.leadId) await logLeadEvent(tx, q.leadId, "QUOTATION", `Quotation ${q.quoteNo} cancelled: ${why.reason}`, { quotationId: id });
+    void userId;
+    return { quoteNo: q.quoteNo };
+  });
+}
+
+export async function addNegotiation(db: DB, quotationId: string, input: { heldOn: string; note: string; emailId?: string | null }, userId: string) {
+  if (!dateOk(input.heldOn)) throw new UserFacingError("Please choose the date.");
+  const note = input.note.replace(/\s+/g, " ").trim();
+  if (note.length < 3) throw new UserFacingError("Please write what was discussed.");
+  if (note.length > 2000) throw new UserFacingError("Please keep the note under 2,000 characters.");
+  return db.transaction(async (tx) => {
+    const [q] = await tx.select().from(quotations).where(and(eq(quotations.id, quotationId), isNull(quotations.deletedAt)));
+    if (!q) throw new UserFacingError("This quotation could not be found.");
+    const [last] = await tx.select({ n: sql<number>`coalesce(max(${quoteNegotiations.roundNo}), 0)::int` }).from(quoteNegotiations).where(eq(quoteNegotiations.quotationId, quotationId));
+    const roundNo = (last?.n ?? 0) + 1;
+    const [row] = await tx.insert(quoteNegotiations).values({ quotationId, leadId: q.leadId, roundNo, heldOn: input.heldOn, note, emailId: input.emailId ?? null, createdBy: userId }).returning();
+    await reportActivity(tx, { area: AREA, action: "negotiation", summary: `Negotiation round ${roundNo} recorded on quotation ${q.quoteNo}: ${note}`, entityType: QUOTE_ENTITY, entityId: quotationId });
+    if (q.leadId) await logLeadEvent(tx, q.leadId, "NEGOTIATION", `Negotiation round ${roundNo} on quotation ${q.quoteNo}: ${note}`, { quotationId });
+    return row;
+  });
+}
+
+export async function addCompanyIssue(db: DB, companyId: string, note: string, userId: string) {
+  const text = note.replace(/\s+/g, " ").trim();
+  if (text.length < 5) throw new UserFacingError("Please write the issue in a few words.");
+  if (text.length > 1000) throw new UserFacingError("Please keep the note under 1,000 characters.");
+  const [c] = await db.select({ name: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, companyId));
+  if (!c) throw new UserFacingError("This company could not be found.");
+  await db.insert(companyIssues).values({ companyId, note: text, createdBy: userId });
+  await reportActivity(db, { area: AREA, action: "issue", summary: `Issue noted for ${c.name}: ${text}`, entityType: "crm_company", entityId: companyId });
+}

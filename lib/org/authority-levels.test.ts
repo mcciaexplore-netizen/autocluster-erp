@@ -51,7 +51,10 @@ describe("ACDRI's 13 authority levels", () => {
 
   it("the work each level does is given where the app can do it today", () => {
     const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
-    expect(has(2)).toEqual(expect.arrayContaining(["quotes.edit", "quotes.status"]));
+    expect(has(2)).toEqual(expect.arrayContaining(["quotes.edit", "quotes.status", "quotes.rates", "quotes.trf"]));
+    expect(has(1)).toEqual(expect.arrayContaining(["quotes.trf"])); // Customer Support sends and receives the Test Request Form
+    expect(has(4)).toEqual(expect.arrayContaining(["quotes.rates"])); // the head of a department keeps its customers' rates
+    expect(has(12)).not.toContain("quotes.rates"); // the AGM and MD approve special rates, they do not keep them
     expect(has(3)).toEqual(expect.arrayContaining(["orders.po"]));
     expect(has(8)).toEqual(expect.arrayContaining(["inventory.receive", "inventory.adjust", "inventory.count"]));
     expect(has(9)).toEqual(expect.arrayContaining(["inventory.reorder", "inventory.suppliers"]));

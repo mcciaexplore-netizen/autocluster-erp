@@ -210,10 +210,17 @@ export async function listQuotations(f: QuotationFilters = {}) {
       validUntil: quotations.validUntil,
       grandTotal: quotations.grandTotal,
       status: quotations.status,
+      // Module 4: ACDRI's own sheet shows its version, approval state, cancellation and the customer's red flag.
+      layout: quotations.layout,
+      revLabel: quotations.revLabel,
+      approvalState: quotations.approvalState,
+      cancelled: sql<boolean>`${quotations.cancelledAt} is not null`,
+      companyId: quotations.companyId,
+      redFlag: sql<boolean>`coalesce((select c.red_flag from crm_companies c where c.id = ${quotations.companyId}), false)`,
     })
     .from(quotations)
     .where(and(...where))
-    .orderBy(desc(quotations.quoteDate), desc(quotations.seq))
+    .orderBy(desc(quotations.quoteDate), desc(quotations.seq), desc(quotations.createdAt))
     .then((rows) => rows.map((r) => ({ ...r, grandTotal: sale ? r.grandTotal : null })));
 }
 export type QuotationListRow = Awaited<ReturnType<typeof listQuotations>>[number];

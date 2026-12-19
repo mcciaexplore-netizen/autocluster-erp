@@ -15,7 +15,7 @@ async function Tabs() {
   // Settings > Modules: a switched-off module's tab is hidden (the ones gated by its own permissions go by themselves).
   const off = await switchedOffModules();
   const paSetup = !off.includes("payment-desk") && !!(await mayPa(["org.settings", "org.users", "org.workflows", "org.audit"]));
-  const hidden = [...(off.includes("meals") ? ["/settings/meals"] : []), ...(off.includes("crm") ? ["/settings/crm"] : [])];
+  const hidden = [...(off.includes("meals") ? ["/settings/meals"] : []), ...(off.includes("crm") ? ["/settings/crm"] : []), ...(off.includes("quotations") ? ["/settings/quotations"] : [])];
   return <SettingsTabs paSetup={paSetup} hidden={hidden} />;
 }
 

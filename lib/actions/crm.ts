@@ -34,6 +34,7 @@ import {
   type MoveResult,
 } from "@/db/lead-writer";
 import { UserFacingError } from "@/db/quote-writer";
+import { afterMoveForQuotes } from "@/db/trf-writer";
 import { allow, signedInUser } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
 import { mobileAndEmail } from "@/lib/crm/contact";
@@ -128,6 +129,8 @@ export async function moveLeadAction(leadId: string, stageId: string, lost?: { r
     const a = answersSchema.parse(answers);
     const r = await moveLead(db, id.parse(leadId), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null, requireOtherNote: true, gst: a?.gst, pending: a?.pending, confirmation: a?.confirmation });
     if (r.changed) await afterStageChange(db, [r.leadId]);
+    // Quotations (Module 4): the Test Request Form step builds the form; the quotation steps offer a quotation.
+    if (r.changed) return { ...r, ...(await afterMoveForQuotes(db, r.leadId, id.parse(stageId), (await signedInUser())?.id ?? null)) };
     return r;
   });
 }

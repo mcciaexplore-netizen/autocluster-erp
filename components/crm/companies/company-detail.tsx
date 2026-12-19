@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, FileText, Pencil, Plus, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileText, Flag, Pencil, Plus, Trash2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -102,6 +102,15 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
         </Can>
         </div>
       </header>
+
+      {c.redFlag ? (
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
+          <Flag className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>
+            <strong>Red flag.</strong> This customer was marked as suspicious{c.redFlagReason ? `: ${c.redFlagReason}` : "."} Check the customer history on a quotation before you quote.
+          </p>
+        </div>
+      ) : null}
 
       {detail.certificateChecks.some((x) => x.state !== "valid") ? (
         <div role="status" className="flex flex-col gap-1.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
