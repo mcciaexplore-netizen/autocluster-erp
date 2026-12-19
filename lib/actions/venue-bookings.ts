@@ -8,6 +8,7 @@ import { approveBooking, cancelBooking, cancelPreview, checkRange, completeBooki
 import { markRefundPaid, OFFLINE_METHODS, recordOfflinePayment, refundSecurityDeposit, sendPendingOnlineRefunds, type OfflineMethod } from "@/db/venue-payment-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
+import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
@@ -16,6 +17,7 @@ import { settings, venueHalls } from "@/db/schema";
 import { bookingDetail, type BookingDetail, type BookingFormHall } from "@/lib/venue-bookings-data";
 import type { StaffBookingInput } from "@/lib/venues/booking-rules";
 import { isDate } from "@/lib/venues/rules";
+import { slotLabel } from "@/lib/venues/slots";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -47,30 +49,30 @@ export async function loadBookingDetail(id: string): Promise<Result<{ data: Book
 }
 
 /** The staff booking form's halls (venues.bookings). */
-export async function loadBookingFormHalls(): Promise<Result<{ halls: BookingFormHall[] }>> {
+export async function loadBookingFormHalls(): Promise<Result<{ halls: BookingFormHall[]; canOpenMeals: boolean }>> {
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   const rows = (await db.select().from(venueHalls).where(eq(venueHalls.isActive, true))).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-  return { ok: true, halls: rows.map((h) => ({ id: h.id, slug: h.slug, name: h.name, hallType: h.hallType, pricingMode: h.pricingMode, hourlyTiers: h.hourlyTiers, openFrom: h.openFrom, openTo: h.openTo, layouts: h.layouts, capacity: h.capacity })) };
+  return { ok: true, canOpenMeals: can(g.me, "meals.open"), halls: rows.map((h) => ({ id: h.id, slug: h.slug, name: h.name, hallType: h.hallType, pricingMode: h.pricingMode, hourlyTiers: h.hourlyTiers, openFrom: h.openFrom, openTo: h.openTo, layouts: h.layouts, capacity: h.capacity })) };
 }
 
-/** The staff form's live check: clashing dates and the price (venues.bookings). */
-export async function checkRangeAction(hallId: string, eventStart: string, eventEnd: string, tierHours: number | null): Promise<Result<{ check: Awaited<ReturnType<typeof checkRange>> }>> {
+/** The staff form's live check: clashing dates or times, and the price (venues.bookings). */
+export async function checkRangeAction(hallId: string, eventStart: string, eventEnd: string, tierHours: number | null, startTime: string | null = null, endTime: string | null = null): Promise<Result<{ check: Awaited<ReturnType<typeof checkRange>> }>> {
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   if (!isDate(eventStart) || !isDate(eventEnd)) return { ok: false, message: "Choose the dates." };
   const [hall] = await db.select().from(venueHalls).where(eq(venueHalls.id, uuid.parse(hallId)));
   if (!hall) return { ok: false, message: "That hall could not be found." };
-  return { ok: true, check: await checkRange(db, hall, { eventStart, eventEnd, tierHours }, new Date()) };
+  return { ok: true, check: await checkRange(db, hall, { eventStart, eventEnd, tierHours, startTime, endTime }, new Date()) };
 }
 
-/** A phone or walk-in booking, held as a pencil (venues.bookings). */
+/** A phone or walk-in booking: a request held until an Admin approves it (venues.bookings). */
 export async function createStaffBookingAction(input: StaffBookingInput): Promise<Result<{ id: string; bookingNo: string }>> {
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   try {
     const b = await createStaffBooking(db, input, actor(g.me), new Date());
-    await log("created", b.id, `Booked ${b.bookingNo} for ${b.companyName}: ${b.eventName}, ${formatDate(b.eventStart)}${b.eventEnd !== b.eventStart ? ` to ${formatDate(b.eventEnd)}` : ""} (pencil until ${formatDate(b.pencilExpiresAt!)})`);
+    await log("created", b.id, `Requested ${b.bookingNo} (waiting for approval) for ${b.companyName}: ${b.eventName}, ${formatDate(b.eventStart)}${b.eventEnd !== b.eventStart ? ` to ${formatDate(b.eventEnd)}` : ""}${b.startTime && b.endTime ? `, ${slotLabel(b.startTime, b.endTime)}` : ""}${b.mealIncluded ? "; meal included" : ""}; held until ${formatDate(b.pencilExpiresAt!)}`);
     refresh();
     return { ok: true, id: b.id, bookingNo: b.bookingNo };
   } catch (e) {
@@ -168,7 +170,7 @@ export async function sendPaymentLinkAction(id: string): Promise<Result<{ messag
   if (!g.ok) return g;
   const b = await getBooking(db, uuid.parse(id));
   if (!b) return { ok: false, message: "This booking could not be found." };
-  if (!["PENCIL", "APPROVED", "ADVANCE_PAID"].includes(b.status) || b.totalPaise <= b.amountPaidPaise) return { ok: false, message: "Nothing is due on this booking." };
+  if (!["PENCIL", "APPROVED", "ADVANCE_PAID", "CONFIRMED"].includes(b.status) || b.totalPaise <= b.amountPaidPaise) return { ok: false, message: "Nothing is due on this booking." };
   // Online payments off (Settings > Website): the approval email carries the bank details instead of a link.
   const [s] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
   const kind = b.status === "APPROVED" ? (s.online ? "approved" : "approved_offline") : b.status === "PENCIL" ? "expiring" : "balance_due";

@@ -1654,9 +1654,10 @@ export const venueCounters = pgTable("venue_counters", {
 export type VenuePriceLine = { date: string; label: string; paise: number };
 
 /**
- * A hall booking. Statuses (lib/venues/booking-status.ts): PAYING (in online checkout, dates held a
- * few minutes), PENCIL, REQUESTED, APPROVED (awaiting payment), ADVANCE_PAID, CONFIRMED, COMPLETED,
- * DECLINED, CANCELLED, EXPIRED, RELEASED (taken over by a full payment), FAILED.
+ * A hall booking. Statuses (lib/venues/booking-rules.ts): PAYING (in online checkout, dates held a
+ * few minutes), PENCIL, REQUESTED (waiting for an Admin's approval: pay-later, staff and approval-mode bookings),
+ * APPROVED (awaiting payment), ADVANCE_PAID, CONFIRMED (shown as "Booked"), COMPLETED, DECLINED, CANCELLED, EXPIRED, RELEASED
+ * (taken over by a full payment), FAILED. An hourly hall's booking holds its time slot, not the whole date (no venue_days row).
  */
 export const venueBookings = pgTable(
   "venue_bookings",
@@ -1672,7 +1673,7 @@ export const venueBookings = pgTable(
       .references(() => venueHalls.id),
     /** WEBSITE or STAFF (phone, walk-in). */
     source: text("source").notNull(),
-    /** LATER (pay later), PART (deposit now), FULL, REQUEST (approval mode), STAFF. */
+    /** LATER (pay later: a request), PART (deposit now), FULL, REQUEST (approval mode or online payments off), STAFF. */
     paymentChoice: text("payment_choice").notNull(),
     status: text("status").notNull(),
     eventStart: date("event_start").notNull(),
@@ -1683,6 +1684,8 @@ export const venueBookings = pgTable(
     tierHours: integer("tier_hours"),
     startTime: text("start_time"),
     endTime: text("end_time"),
+    /** Is a meal part of the booking? Staff are taken to Meal management to arrange it. */
+    mealIncluded: boolean("meal_included").notNull().default(false),
     eventName: text("event_name").notNull(),
     eventDescription: text("event_description"),
     expoType: text("expo_type"),
