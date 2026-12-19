@@ -1,5 +1,6 @@
 /**
- * The Test Request Form (TRF), made by the system when an enquiry reaches the Test Request Form step (or on request): it is filled
+ * The Test Request Form (TRF), a step inside the Contacted stage (decision 1, 19 Dec 2026): made on request (the button on the enquiry), or by the
+ * system when an enquiry reaches a stage keyed "test_request_form" (ACDRI's list no longer has one, but a database that has it still works): it is filled
  * in from the enquiry, the company and its contact people, kept as a Word file, put in the outbox to go to the customer, and the HOD
  * and Assistant Manager of the enquiry's department are told. Email is not connected yet, so the form waits in the outbox with a
  * preview and a download (lib/quotes/mail.ts). "TRF sent" and "TRF received" dates are recorded on the enquiry, and when the form has

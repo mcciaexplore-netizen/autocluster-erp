@@ -440,6 +440,53 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       expect(all.at(-1)?.type).not.toBe("OPEN");
     });
 
+    it("Contacted is its own stage right after Enquiry Generation, and moving into it asks for GST and what is pending, then offers the NDA (issue #23)", async () => {
+      await applyAcdriStages(db);
+      const keyed = (await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).filter((x) => x.key && ACDRI_CRM_STAGES.some((d) => d.key === x.key));
+      expect(keyed.map((x) => x.key)).toEqual(ACDRI_CRM_STAGES.map((d) => d.key));
+      expect(keyed.slice(0, 3).map((x) => x.key)).toEqual(["enquiry_generation", "contacted", "feasibility"]);
+      // The NDA and the Test Request Form are steps inside Contacted, not stages of their own.
+      const all = await db.select({ key: s.crmStages.key, name: s.crmStages.name }).from(s.crmStages);
+      expect(all.map((x) => x.key)).not.toContain("nda");
+      expect(all.map((x) => x.name)).not.toContain("NDA, if required");
+      const contacted = await stageByKey("contacted");
+      expect(contacted).toMatchObject({ name: expect.stringMatching(/^Contacted/), asks: ["gst", "pending", "nda"], ownerLevel: 1 });
+      const lead = await createLead(db, { ...base, companyName: "Contacted Check Works", contactName: "Test Person", phone: "9000000003", email: "test.person@contacted.example", title: "Contacted check" });
+      let caught: unknown;
+      try {
+        await moveLead(db, lead.id, contacted.id);
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(NeedsAnswers);
+      expect((caught as NeedsAnswers).needs.sort()).toEqual(["gst", "pending"]);
+      const moved = await moveLead(db, lead.id, contacted.id, { gst: { registered: false }, pending: "Drawings" });
+      expect(moved.changed).toBe(true);
+      expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].stageId).toBe(contacted.id);
+    });
+
+    it("on a database that already has the other ACDRI stages, Add ACDRI's stages puts Contacted right after Enquiry Generation, and the mapping gives it the plain name (issue #23)", async () => {
+      await applyAcdriStages(db);
+      // Take Contacted away again, and put an old stage called Contacted (with an enquiry) on the board, as a database from before this fix has it.
+      const mine = await stageByKey("contacted");
+      await db.update(s.leads).set({ stageId: (await stageByKey("enquiry_generation")).id }).where(eq(s.leads.stageId, mine.id));
+      await db.delete(s.crmStages).where(eq(s.crmStages.id, mine.id));
+      const [old] = await db.insert(s.crmStages).values({ name: "Contacted", color: "grey", type: "OPEN", probability: 5, sortOrder: 1 }).returning();
+      const lead = await createLead(db, { ...base, companyName: "Contacted Old Works", contactName: "Test Person", phone: "9000000004", email: "test.person@oldcontacted.example", title: "Old Contacted", stageId: old.id });
+      const added = await applyAcdriStages(db);
+      expect(added).toEqual({ crmAdded: 1, projectAdded: 0 });
+      const order = (await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).filter((x) => x.key).map((x) => x.key);
+      expect(order.slice(0, 3)).toEqual(["enquiry_generation", "contacted", expect.anything()]);
+      const fresh = await stageByKey("contacted");
+      expect(fresh.name).toBe("Contacted (ACDRI)"); // the old stage still holds the plain name
+      // The mapping screen moves the old stage's enquiry; the new stage then takes the plain name.
+      const r = await mapStages(db, [{ fromId: old.id, toId: fresh.id, expected: 1 }]);
+      expect(r).toEqual({ moved: 1, removed: ["Contacted"] });
+      expect((await stageByKey("contacted")).name).toBe("Contacted");
+      expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].stageId).toBe(fresh.id);
+      expect((await events(lead.id)).filter((e) => e.type === "STAGE").map((e) => e.message)).toContain("Moved from Contacted to Contacted (ACDRI's stages were put in place)");
+    });
+
     describe("the mapping screen (issue #27)", () => {
       const countIn = async (stageId: string) => (await db.select({ n: sql<number>`count(*)::int` }).from(s.leads).where(eq(s.leads.stageId, stageId)))[0].n;
       const mk = async (name: string) => (await db.insert(s.crmStages).values({ name, color: "grey", type: "OPEN", probability: 5, sortOrder: 5 }).returning())[0];

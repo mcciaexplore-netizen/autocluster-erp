@@ -79,6 +79,16 @@ const giveLevel = async (userId: string, level: number) => {
   await db.insert(s.userRoles).values({ userId, roleId: r.id });
 };
 const stageByKey = async (key: string) => (await db.select().from(s.crmStages).where(eq(s.crmStages.key, key)))[0];
+/**
+ * ACDRI's stage list no longer has a Test Request Form stage of its own (the form is a step inside Contacted, issue #23), so this makes one the
+ * way a database that already had it, or an admin who kept it, would have it: a stage keyed "test_request_form" still makes the form on arrival.
+ */
+async function trfStage() {
+  const found = await stageByKey("test_request_form");
+  if (found) return found;
+  const [row] = await db.insert(s.crmStages).values({ key: "test_request_form", name: "Test Request Form (kept)", color: "grey", type: "OPEN", probability: 15, sortOrder: 99 }).returning();
+  return row;
+}
 const quote = async (id: string) => (await db.select().from(s.quotations).where(eq(s.quotations.id, id)))[0];
 const request = async (id: string | null) => (await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, id ?? "00000000-0000-4000-8000-000000000000")))[0];
 const seqOf = (no: string) => Number(no.split("/").at(-1));
@@ -550,8 +560,8 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
 
     it("is built once when the enquiry reaches the Test Request Form step, queued for the customer, and the HOD is told", async () => {
       trfLead = await createLead(db, { title: "Thermal shock test", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
-      const step = await stageByKey("test_request_form");
-      expect(step, "ACDRI's Test Request Form step").toBeTruthy();
+      const step = await trfStage();
+      expect(step, "a stage that makes the Test Request Form on arrival").toBeTruthy();
       const first = await afterMoveForQuotes(db, trfLead.id, step.id, neha);
       expect(first).toMatchObject({ trfBuilt: true, quoteStage: false });
       expect(first.trfMessage).toMatch(/outbox/);
@@ -578,7 +588,7 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     });
     it("with Quotations switched off, a move builds no form and sends no notice, and offers no quotation; switched on again, it builds the form (issue #29)", async () => {
       const off = await createLead(db, { title: "Switched-off check", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
-      const step = await stageByKey("test_request_form");
+      const step = await trfStage();
       const quoting = await stageByKey("quotation");
       const noticesBefore = (await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "trf"))).length;
       await db.update(s.settings).set({ disabledModules: ["quotations"] }).where(eq(s.settings.id, 1));

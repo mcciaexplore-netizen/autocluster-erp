@@ -6,12 +6,13 @@ import { STAGE_COLOR_KEYS } from "./stages";
 
 describe("ACDRI's 27 steps", () => {
   it("has every step number 1 to 27 exactly once across the two boards", () => {
-    const nos = [...ACDRI_CRM_STAGES.map((s) => s.no), ...ACDRI_PROJECT_STAGES.map((s) => s.no).filter((n): n is number => n != null)].sort((a, b) => a - b);
+    // Steps 2 and 3 (NDA, Test Request Form) are done inside the one stage "Contacted", so that stage covers both numbers.
+    const nos = [...ACDRI_CRM_STAGES.flatMap((s) => [s.no, ...(s.alsoSteps ?? [])]), ...ACDRI_PROJECT_STAGES.map((s) => s.no).filter((n): n is number => n != null)].sort((a, b) => a - b);
     expect(nos).toEqual(Array.from({ length: ACDRI_STEP_COUNT }, (_, i) => i + 1));
   });
 
   it("puts steps 1 to 14 on the CRM board and 15 to 27 on the Project board", () => {
-    expect(ACDRI_CRM_STAGES.map((s) => s.no)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(ACDRI_CRM_STAGES.flatMap((s) => [s.no, ...(s.alsoSteps ?? [])]).sort((a, b) => a - b)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
     const projectNos = ACDRI_PROJECT_STAGES.map((s) => s.no).filter((n): n is number => n != null);
     expect(projectNos[0]).toBe(15);
     expect(Math.max(...projectNos)).toBe(27);
@@ -20,13 +21,24 @@ describe("ACDRI's 27 steps", () => {
   it("names the steps as ACDRI's sheet does", () => {
     const crm = ACDRI_CRM_STAGES.map((s) => s.name);
     expect(crm[0]).toBe("Enquiry Generation");
-    expect(crm[1]).toBe("NDA, if required");
+    expect(crm[1]).toBe("Contacted");
     expect(crm).toContain("Feasibility Check");
     expect(crm).toContain("ERP Quotation");
     expect(crm.at(-1)).toBe("Advance");
     const project = ACDRI_PROJECT_STAGES.map((s) => s.name);
     expect(project).toContain("Material In");
     expect(project).toContain("Payment Follow-up / Recovery");
+  });
+
+  it("makes Contacted its own stage right after Enquiry Generation, with the NDA, GST and Test Request Form inside it, not stages of their own (issue #23)", () => {
+    const keys = ACDRI_CRM_STAGES.map((s) => s.key);
+    expect(keys.slice(0, 3)).toEqual(["enquiry_generation", "contacted", "feasibility"]);
+    expect(keys).not.toContain("nda");
+    expect(keys).not.toContain("test_request_form");
+    const names = ACDRI_CRM_STAGES.map((s) => s.name);
+    expect(names).not.toContain("NDA, if required");
+    expect(names).not.toContain("Test Request Form");
+    expect(ACDRI_CRM_STAGES[1]).toMatchObject({ no: 2, alsoSteps: [3] });
   });
 
   it("adds the 'Customer feedback' step after step 27, and says it was added", () => {
@@ -68,9 +80,9 @@ describe("ACDRI's 27 steps", () => {
     expect(owner("sales_order")).toBe(3);
   });
 
-  it("asks for GST, pending details and the NDA at step 2, and for the confirmation at Receipt of PO, Advance and Won", () => {
+  it("asks for GST, pending details and the NDA at Contacted, and for the confirmation at Receipt of PO, Advance and Won", () => {
     const asks = (key: string) => ACDRI_CRM_STAGES.find((s) => s.key === key)!.asks;
-    expect(asks("nda")).toEqual(expect.arrayContaining(["gst", "pending", "nda"]));
+    expect(asks("contacted")).toEqual(["gst", "pending", "nda"]);
     expect(asks("receipt_of_po")).toContain("confirmation");
     expect(asks("advance")).toContain("confirmation");
     expect(WON_STAGE_ASKS).toEqual(["confirmation"]);
@@ -81,6 +93,8 @@ describe("ACDRI's 27 steps", () => {
     const keys = ACDRI_CRM_STAGES.map((s) => s.key);
     for (const [starter, key] of Object.entries(GENERIC_STAGE_MAPPING)) expect(keys, starter).toContain(key);
     expect(Object.keys(GENERIC_STAGE_MAPPING)).toEqual(expect.arrayContaining(["New", "Contacted", "Negotiation"]));
+    // The old Contacted stage goes to the new Contacted stage, never into a different step (issue #23).
+    expect(GENERIC_STAGE_MAPPING.Contacted).toBe("contacted");
   });
 
   it("holds no person's name (owners are levels, people are chosen in Settings)", () => {

@@ -15,7 +15,7 @@ import { isLevelNo } from "@/lib/org/authority-levels";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, crmStageChanges, crmStages, leads, projectStages, settings, type CrmStage } from "./schema";
+import { appUsers, crmStageChanges, crmStages, leads, projectStages, settings } from "./schema";
 
 
 async function logChange(tx: DB | Tx, action: string, details: Record<string, unknown>) {
@@ -50,22 +50,24 @@ export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
     const have = new Map(stages.filter((s) => s.key).map((s) => [s.key!, s]));
     const result: ApplyResult = { crmAdded: 0, projectAdded: 0 };
 
-    // 1. The missing CRM stages, in ACDRI's order, just before Won and Lost.
-    const missing = ACDRI_CRM_STAGES.filter((d) => !have.has(d.key));
+    // 1. The missing CRM stages, in ACDRI's order: each goes right after the ACDRI stage that comes before it on the sheet (so Contacted
+    //    lands right after Enquiry Generation, even when the rest was added earlier), or just before Won and Lost when none is there yet.
     const ordered = [...stages];
-    const firstClosed = ordered.findIndex((s) => s.type !== "OPEN");
-    const insertAt = firstClosed < 0 ? ordered.length : firstClosed;
-    const created: CrmStage[] = [];
-    for (const d of missing) {
+    let created = 0;
+    for (const [i, d] of ACDRI_CRM_STAGES.entries()) {
+      if (have.has(d.key)) continue;
       const [row] = await tx
         .insert(crmStages)
         .values({ key: d.key, name: await freeName(tx, d.name), color: d.color, type: "OPEN", probability: d.probability, ownerLevel: d.ownerLevel, asks: d.asks, sortOrder: 0 })
         .returning();
-      created.push(row);
+      const before = ACDRI_CRM_STAGES.slice(0, i).reverse().map((x) => have.get(x.key)).find((s) => s && ordered.some((o) => o.id === s.id));
+      const firstClosed = ordered.findIndex((s) => s.type !== "OPEN");
+      const at = before ? ordered.findIndex((o) => o.id === before.id) + 1 : firstClosed < 0 ? ordered.length : firstClosed;
+      ordered.splice(at, 0, row);
       have.set(d.key, row);
+      created++;
     }
-    ordered.splice(insertAt, 0, ...created);
-    result.crmAdded = created.length;
+    result.crmAdded = created;
 
     // 2. The Won stage asks how the customer confirmed (only when nobody set its asks yet).
     const won = ordered.find((s) => s.type === "WON");
@@ -128,12 +130,14 @@ export async function mapStages(db: DB | Tx, moves: StageMove[]): Promise<MapRes
     for (const m of moves) {
       const from = byId.get(m.fromId)!;
       const to = byId.get(m.toId)!;
+      // ACDRI's stage was added as "Contacted (ACDRI)" because the old "Contacted" had the name; once the old one is gone it takes the plain name.
+      const plainName = to.key && to.name === `${from.name} (ACDRI)` ? from.name : null;
       const inStage = await tx.select({ id: leads.id, deletedAt: leads.deletedAt }).from(leads).where(eq(leads.stageId, from.id)).for("update");
       const live = inStage.filter((l) => !l.deletedAt);
       if (live.length !== m.expected) throw new UserFacingError(`“${from.name}” had ${m.expected} ${m.expected === 1 ? "enquiry" : "enquiries"} when you looked and has ${live.length} now. Nothing was changed. Please open this screen again and check.`);
       if (inStage.length) {
         await tx.update(leads).set({ stageId: to.id, stageChangedAt: now }).where(eq(leads.stageId, from.id));
-        for (const l of live) await logLeadEvent(tx, l.id, "STAGE", `Moved from ${from.name} to ${to.name} (ACDRI's stages were put in place)`, { from: from.name, to: to.name });
+        for (const l of live) await logLeadEvent(tx, l.id, "STAGE", `Moved from ${from.name} to ${plainName ?? to.name} (ACDRI's stages were put in place)`, { from: from.name, to: plainName ?? to.name });
         result.moved += live.length;
       }
       const [set] = await tx.select({ move: settings.quoteCreatedMoveToStageId }).from(settings).where(eq(settings.id, 1));
@@ -143,6 +147,10 @@ export async function mapStages(db: DB | Tx, moves: StageMove[]): Promise<MapRes
       if (left === 0) {
         await tx.delete(crmStages).where(eq(crmStages.id, from.id));
         result.removed.push(from.name);
+        if (plainName) {
+          await tx.update(crmStages).set({ name: plainName, updatedAt: now }).where(eq(crmStages.id, to.id));
+          byId.set(to.id, { ...to, name: plainName });
+        }
       }
     }
     const rest = (await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder), asc(crmStages.createdAt)));

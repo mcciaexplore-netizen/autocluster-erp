@@ -249,7 +249,7 @@ export function EmailsCard({ m3, onChanged }: { m3: M3; onChanged: () => void })
   );
 }
 
-/** NDAs of the company (an NDA is offered at the "NDA, if required" step; it never blocks the enquiry). */
+/** NDAs of the company (an NDA is offered inside the Contacted stage, "NDA, if required"; it never blocks the enquiry). */
 export function NdaCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onChanged: () => void }) {
   const [dlg, setDlg] = useState<{ signing: Nda | null } | null>(null);
   if (!m3.companyId) return null;
@@ -301,7 +301,7 @@ export function NdaCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
 }
 
 /**
- * The Test Request Form of this enquiry (Quotations, Module 4): made on its own when the enquiry moves to the "Test Request Form" step,
+ * The Test Request Form of this enquiry (Quotations, Module 4): a step inside the Contacted stage, made with the button below,
  * sent by email once email is connected (until then it waits in the outbox), and the dates it went out and came back.
  */
 export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onChanged: () => void }) {
@@ -364,7 +364,7 @@ export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
     >
       {reasonDialog}
       {!form ? (
-        <p className="text-sm text-muted-foreground">No form yet. It is made on its own, as a Word file, when this enquiry moves to the “Test Request Form” step.</p>
+        <p className="text-sm text-muted-foreground">No form yet. Make it as a Word file with the button above, while the enquiry is at Contacted.</p>
       ) : (
         <div className="flex flex-col gap-2 text-sm">
           <p>
