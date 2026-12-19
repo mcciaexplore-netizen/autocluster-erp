@@ -55,6 +55,12 @@ export const ACDRI_CRM_STAGES: AcdriCrmStage[] = [
   { key: "advance", no: 14, name: "Advance", color: "green", probability: 90, ownerLevel: 11, asks: ["confirmation"] },
 ];
 
+/**
+ * The starter stages (by name) and the ACDRI stage (by key) the mapping screen suggests for each. Only a suggestion: the admin chooses,
+ * and a starter stage with no suggestion is left alone unless the admin picks a stage for it.
+ */
+export const GENERIC_STAGE_MAPPING: Record<string, string> = { New: "enquiry_generation", Contacted: "nda", Negotiation: "negotiation" };
+
 /** What Won (the board's existing Won stage) asks: how the customer confirmed. */
 export const WON_STAGE_ASKS: StageAsk[] = ["confirmation"];
 

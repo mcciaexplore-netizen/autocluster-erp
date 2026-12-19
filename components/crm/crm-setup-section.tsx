@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   addProjectStageAction,
   applyAcdriStagesAction,
+  mapStagesAction,
   deleteProjectStageAction,
   moveProjectStageAction,
   saveCertificateAlertDaysAction,
@@ -23,6 +24,7 @@ import {
   updateProjectStageAction,
 } from "@/lib/actions/crm-setup";
 import type { getCrmSetup } from "@/lib/crm-m3-data";
+import { GENERIC_STAGE_MAPPING } from "@/lib/crm/acdri-stages";
 import { STAGE_ASKS, STAGE_ASK_KEYS } from "@/lib/crm/stage-asks";
 import { STAGE_COLORS, STAGE_COLOR_KEYS, stageColor } from "@/lib/crm/stages";
 import type { BlobEnv } from "@/lib/files";
@@ -50,21 +52,18 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
       refresh();
     });
 
-  const addAcdri = async (moveEnquiries: boolean) => {
+  const addAcdri = async () => {
     const ok = await confirm({
-      title: moveEnquiries ? "Add ACDRI's stages and move the enquiries?" : "Add ACDRI's stages?",
-      description: moveEnquiries
-        ? "ACDRI's 27 steps are added. The enquiries now in New move to Enquiry Generation, those in Contacted to NDA, if required, and those in Negotiation stay in Negotiation. Nothing is lost, and every move is noted in the enquiry's history."
-        : "ACDRI's 27 steps are added: 14 on the enquiry board and the rest on the Projects board. New, Contacted and Negotiation are replaced only if they hold no enquiries; any that do are kept until you move the enquiries. Pressing this again adds nothing twice.",
+      title: "Add ACDRI's stages?",
+      description: "ACDRI's 27 steps are added: 14 on the enquiry board and the rest on the Projects board. Nothing is deleted and no enquiry is moved. Pressing this again adds nothing twice. To replace New, Contacted and Negotiation, use the mapping below.",
       confirmLabel: "Add the stages",
     });
     if (!ok) return;
     start(async () => {
-      const r = await applyAcdriStagesAction(moveEnquiries);
+      const r = await applyAcdriStagesAction();
       if (!r.ok) return void toast.error(r.message);
       const d = r.data;
-      toast.success(`Added ${d.crmAdded} enquiry stage${d.crmAdded === 1 ? "" : "s"} and ${d.projectAdded} project step${d.projectAdded === 1 ? "" : "s"}${d.moved ? `, moved ${d.moved} enquir${d.moved === 1 ? "y" : "ies"}` : ""}`);
-      if (d.kept.length) toast.info(`${d.kept.join(", ")} kept because they hold enquiries. Move those enquiries, then press the button again.`);
+      toast.success(`Added ${d.crmAdded} enquiry stage${d.crmAdded === 1 ? "" : "s"} and ${d.projectAdded} project step${d.projectAdded === 1 ? "" : "s"}`);
       refresh();
     });
   };
@@ -79,11 +78,8 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
             <h3 className="text-lg font-semibold">CRM board: enquiry stages (steps 1 to 14)</h3>
             {setup.canStages ? (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={pending} onClick={() => addAcdri(false)}>
+                <Button size="sm" disabled={pending} onClick={() => addAcdri()}>
                   <Wand2 aria-hidden /> Add ACDRI&apos;s stages
-                </Button>
-                <Button size="sm" variant="outline" disabled={pending} onClick={() => addAcdri(true)}>
-                  Add them and move enquiries
                 </Button>
               </div>
             ) : null}
@@ -94,6 +90,7 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
               <StageRow key={s.id} stage={s} setup={setup} disabled={pending || !setup.canStages} act={act} />
             ))}
           </ul>
+          {setup.canStages ? <StageMapping setup={setup} disabled={pending} confirm={confirm} start={start} refresh={refresh} /> : null}
         </div>
 
         {/* Project steps */}
@@ -148,6 +145,93 @@ function OwnerSelect({ label, value, setup, disabled, onChange }: { label: strin
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * Replacing the old starter stages: each one, how many enquiries it holds, and the stage they will go to. Nothing happens until the whole
+ * mapping is confirmed, and an old stage is removed only once it is empty. Every moved enquiry gets a line in its history.
+ */
+function StageMapping({ setup, disabled, confirm, start, refresh }: { setup: Setup; disabled: boolean; confirm: ReturnType<typeof useConfirm>[1]; start: (fn: () => Promise<void>) => void; refresh: () => void }) {
+  const old = setup.stages.filter((s) => s.type === "OPEN" && !s.key);
+  const targets = setup.stages.filter((s) => s.type === "OPEN" && !!s.key);
+  const suggested = (s: CrmStage) => {
+    const key = GENERIC_STAGE_MAPPING[s.name];
+    return targets.find((t) => t.key === key)?.id ?? "";
+  };
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const pick = (s: CrmStage) => choice[s.id] ?? suggested(s);
+  if (!old.length) return null;
+  if (!targets.length) {
+    return (
+      <p className="mt-4 rounded-xl border border-dashed p-3 text-sm text-muted-foreground">
+        Old stages: {old.map((s) => s.name).join(", ")}. Press &ldquo;Add ACDRI&apos;s stages&rdquo; first, then you can choose where their enquiries go.
+      </p>
+    );
+  }
+  const moves = old.filter((s) => pick(s)).map((s) => ({ s, to: targets.find((t) => t.id === pick(s))! }));
+  const total = moves.reduce((n, m) => n + m.s.count, 0);
+  const apply = async () => {
+    const ok = await confirm({
+      title: "Move the enquiries and remove the old stages?",
+      description: (
+        <span className="block">
+          <span className="block">{total} {total === 1 ? "enquiry moves" : "enquiries move"}. Each one gets a line in its history. An old stage is removed only when it is empty.</span>
+          <ul className="mt-2 list-disc pl-5 text-left">
+            {moves.map((m) => (
+              <li key={m.s.id}>
+                {m.s.name} ({m.s.count}) &rarr; {m.to.name}
+              </li>
+            ))}
+          </ul>
+        </span>
+      ),
+      confirmLabel: "Confirm the mapping",
+    });
+    if (!ok) return;
+    start(async () => {
+      const r = await mapStagesAction(moves.map((m) => ({ fromId: m.s.id, toId: m.to.id, expected: m.s.count })));
+      if (!r.ok) return void toast.error(r.message);
+      toast.success(`Moved ${r.data.moved} enquir${r.data.moved === 1 ? "y" : "ies"}${r.data.removed.length ? `; removed ${r.data.removed.join(", ")}` : ""}`);
+      setChoice({});
+      refresh();
+    });
+  };
+  return (
+    <div className="mt-4 rounded-xl border p-3" aria-label="Replace the old stages">
+      <h4 className="font-semibold">Replace the old stages</h4>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Choose where the enquiries in each old stage go. Nothing is changed until you confirm, and a stage with enquiries is never deleted: its enquiries move first, with a line in their history.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {old.map((s) => (
+          <li key={s.id} className="flex flex-col gap-2 rounded-lg border p-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              <span className="font-medium">{s.name}</span>
+              <span className="ml-2 text-sm text-muted-foreground">
+                {s.count} enquir{s.count === 1 ? "y" : "ies"} now
+              </span>
+            </span>
+            <Select value={pick(s) || "keep"} disabled={disabled} onValueChange={(v) => setChoice({ ...choice, [s.id]: v === "keep" ? "" : v })}>
+              <SelectTrigger aria-label={`Where ${s.name} goes`} className="h-10 w-full sm:w-72">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="keep">Leave {s.name} as it is</SelectItem>
+                {targets.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    Move to {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </li>
+        ))}
+      </ul>
+      <Button className="mt-3" size="sm" disabled={disabled || !moves.length} onClick={apply}>
+        Review and confirm{moves.length ? ` (${total} ${total === 1 ? "enquiry" : "enquiries"})` : ""}
+      </Button>
+    </div>
   );
 }
 

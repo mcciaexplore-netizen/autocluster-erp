@@ -105,7 +105,7 @@ const NEEDS: Record<string, Need[]> = {
   deleteContactAction: p("crm.edit"), mergeContactAction: p("crm.edit"), clearContactMatchAction: p("crm.edit"), saveCertificateAction: p("crm.edit"), deleteCertificateAction: p("crm.edit"), recordNdaAction: p("crm.edit"), markNdaSignedAction: p("crm.edit"),
   deleteNdaAction: p("crm.edit"), searchCompaniesAction: p("crm.view"),
   // CRM set-up (Settings > CRM): the stages and who owns them need crm.stages; certificate alerts and the NDA template need settings.edit
-  applyAcdriStagesAction: p("crm.stages"), setStageOwnerAction: p("crm.stages"), setStageAsksAction: p("crm.stages"), addProjectStageAction: p("crm.stages"),
+  applyAcdriStagesAction: p("crm.stages"), mapStagesAction: p("crm.stages"), setStageOwnerAction: p("crm.stages"), setStageAsksAction: p("crm.stages"), addProjectStageAction: p("crm.stages"),
   updateProjectStageAction: p("crm.stages"), moveProjectStageAction: p("crm.stages"), deleteProjectStageAction: p("crm.stages"),
   saveCertificateAlertDaysAction: p("settings.edit"), setNdaTemplateAction: p("settings.edit"),
   // Settings lists (sources, lost reasons, tags, inventory lists)

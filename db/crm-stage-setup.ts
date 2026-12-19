@@ -2,8 +2,9 @@
  * Setting up ACDRI's stages (Settings > CRM > Stages) and who owns each step. Kept free of Next.js imports.
  *
  * "Add ACDRI's stages" (applyAcdriStages) is safe to press any number of times: a stage ACDRI's set made is found again by its key,
- * so nothing is added twice and nothing staff renamed or reordered is touched. The three generic starter stages (New, Contacted,
- * Negotiation) are replaced by the ACDRI ones only when the person says so ("move enquiries") or when they hold no enquiries.
+ * so nothing is added twice and nothing staff renamed or reordered is touched. It only ADDS: it never deletes a stage or moves an enquiry.
+ * The three generic starter stages (New, Contacted, Negotiation) are replaced on the mapping screen (mapStages): the person sees each
+ * old stage, how many enquiries it holds and where they will go, and confirms the whole mapping. A stage is removed only once empty.
  */
 import { actorName, reportActivity } from "../lib/auth/actor";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -16,8 +17,6 @@ import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, crmStageChanges, crmStages, leads, projectStages, settings, type CrmStage } from "./schema";
 
-/** The generic starter stages and the ACDRI stage each one becomes. */
-const GENERIC_TO_ACDRI: Record<string, string> = { New: "enquiry_generation", Contacted: "nda", Negotiation: "negotiation" };
 
 async function logChange(tx: DB | Tx, action: string, details: Record<string, unknown>) {
   await tx.insert(crmStageChanges).values({ action, details, createdBy: await actorName() });
@@ -37,22 +36,19 @@ async function checkOwner(tx: DB | Tx, level: number | null | undefined, userId:
 export interface ApplyResult {
   crmAdded: number;
   projectAdded: number;
-  /** Enquiries moved out of the generic starter stages. */
-  moved: number;
-  /** Generic stages removed (empty, or emptied by moving their enquiries). */
-  removed: string[];
-  /** Generic stages left in place because they hold enquiries and the person did not ask to move them. */
-  kept: string[];
 }
 
-/** Adds ACDRI's CRM stages (steps 1 to 14) and Project stages (15 to 27 + the outsourced extras + customer feedback). */
-export async function applyAcdriStages(db: DB | Tx, opts: { moveEnquiries?: boolean } = {}): Promise<ApplyResult> {
+/**
+ * Adds ACDRI's CRM stages (steps 1 to 14) and Project stages (15 to 27 + the outsourced extras + customer feedback).
+ * It ONLY ADDS: no stage is deleted, no enquiry is moved. The old starter stages are dealt with on the mapping screen (mapStages).
+ */
+export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
   return db.transaction(async (tx) => {
     // The same lock the other stage changes take, so two people can't break the rules together.
     await tx.execute(sql`select pg_advisory_xact_lock(4242003)`);
     const stages = await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder), asc(crmStages.createdAt));
     const have = new Map(stages.filter((s) => s.key).map((s) => [s.key!, s]));
-    const result: ApplyResult = { crmAdded: 0, projectAdded: 0, moved: 0, removed: [], kept: [] };
+    const result: ApplyResult = { crmAdded: 0, projectAdded: 0 };
 
     // 1. The missing CRM stages, in ACDRI's order, just before Won and Lost.
     const missing = ACDRI_CRM_STAGES.filter((d) => !have.has(d.key));
@@ -75,28 +71,7 @@ export async function applyAcdriStages(db: DB | Tx, opts: { moveEnquiries?: bool
     const won = ordered.find((s) => s.type === "WON");
     if (won && !won.asks.length) await tx.update(crmStages).set({ asks: WON_STAGE_ASKS }).where(eq(crmStages.id, won.id));
 
-    // 3. The generic starter stages are replaced by the matching ACDRI stage.
-    const quoteStage = have.get("quotation");
-    for (const g of ordered.filter((s) => s.type === "OPEN" && !s.key && s.name in GENERIC_TO_ACDRI)) {
-      const target = have.get(GENERIC_TO_ACDRI[g.name]);
-      if (!target) continue;
-      const inStage = await tx.select({ id: leads.id, deletedAt: leads.deletedAt }).from(leads).where(eq(leads.stageId, g.id)).for("update");
-      if (inStage.length && !opts.moveEnquiries) {
-        result.kept.push(g.name);
-        continue;
-      }
-      if (inStage.length) {
-        const now = new Date();
-        await tx.update(leads).set({ stageId: target.id, stageChangedAt: now }).where(eq(leads.stageId, g.id));
-        for (const l of inStage) if (!l.deletedAt) await logLeadEvent(tx, l.id, "STAGE", `Moved from ${g.name} to ${target.name} (ACDRI's stages were added)`, { from: g.name, to: target.name });
-        result.moved += inStage.filter((l) => !l.deletedAt).length;
-      }
-      const [set] = await tx.select({ move: settings.quoteCreatedMoveToStageId }).from(settings).where(eq(settings.id, 1));
-      if (set?.move === g.id) await tx.update(settings).set({ quoteCreatedMoveToStageId: quoteStage?.id ?? target.id }).where(eq(settings.id, 1));
-      await tx.delete(crmStages).where(eq(crmStages.id, g.id));
-      ordered.splice(ordered.findIndex((s) => s.id === g.id), 1);
-      result.removed.push(g.name);
-    }
+    // 3. Make room: the new stages sit before Won and Lost. Every stage keeps its place relative to the others.
     for (const [i, s] of ordered.entries()) if (s.sortOrder !== i + 1) await tx.update(crmStages).set({ sortOrder: i + 1 }).where(eq(crmStages.id, s.id));
 
     // 4. The Project stages.
@@ -107,7 +82,72 @@ export async function applyAcdriStages(db: DB | Tx, opts: { moveEnquiries?: bool
       await tx.insert(projectStages).values({ key: d.key, name: d.name, color: d.color, path: d.path, ownerLevel: d.ownerLevel, sortOrder: ++order });
       result.projectAdded++;
     }
-    await logChange(tx, "ACDRI_SET", { stage: "ACDRI's stages", crmAdded: result.crmAdded, projectAdded: result.projectAdded, moved: result.moved, removed: result.removed, kept: result.kept });
+    await logChange(tx, "ACDRI_SET", { stage: "ACDRI's stages", crmAdded: result.crmAdded, projectAdded: result.projectAdded });
+    return result;
+  });
+}
+
+/** One line of the mapping screen: all the enquiries now in `fromId` go to `toId`. `expected` is the count the person saw. */
+export interface StageMove {
+  fromId: string;
+  toId: string;
+  expected: number;
+}
+
+export interface MapResult {
+  /** Enquiries moved (each has a History line). */
+  moved: number;
+  /** Old stages removed because the move left them empty. */
+  removed: string[];
+}
+
+/**
+ * The mapping screen's confirm: each old stage's enquiries go to the new stage chosen for it, then the old stage, now empty, is removed.
+ * Safe on a live system: nothing happens unless the number of enquiries in each old stage is still the number the person saw, and a stage
+ * is only deleted when nothing (not even a deleted enquiry that could be restored) is in it any more. Only plain starter stages (no ACDRI
+ * key, still open) can be mapped. Every moved enquiry gets a History line.
+ */
+export async function mapStages(db: DB | Tx, moves: StageMove[]): Promise<MapResult> {
+  if (!moves.length) throw new UserFacingError("Please choose where at least one old stage goes.");
+  if (new Set(moves.map((m) => m.fromId)).size !== moves.length) throw new UserFacingError("An old stage can only be listed once.");
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(4242003)`);
+    const stages = await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder), asc(crmStages.createdAt));
+    const byId = new Map(stages.map((s) => [s.id, s]));
+    const fromIds = new Set(moves.map((m) => m.fromId));
+    const result: MapResult = { moved: 0, removed: [] };
+    for (const m of moves) {
+      const from = byId.get(m.fromId);
+      const to = byId.get(m.toId);
+      if (!from || !to) throw new UserFacingError("A stage on this screen no longer exists. Please refresh the page and check the choices again.");
+      if (from.type !== "OPEN" || from.key) throw new UserFacingError(`“${from.name}” is one of ACDRI's stages, or Won or Lost, so it can't be replaced here.`);
+      if (to.type !== "OPEN") throw new UserFacingError("Enquiries can only be moved to an open stage. Won and Lost have their own steps (a customer, or a lost reason).");
+      if (to.id === from.id || fromIds.has(to.id)) throw new UserFacingError(`“${from.name}” can't go to a stage that is itself being replaced. Please choose another.`);
+    }
+    const now = new Date();
+    for (const m of moves) {
+      const from = byId.get(m.fromId)!;
+      const to = byId.get(m.toId)!;
+      const inStage = await tx.select({ id: leads.id, deletedAt: leads.deletedAt }).from(leads).where(eq(leads.stageId, from.id)).for("update");
+      const live = inStage.filter((l) => !l.deletedAt);
+      if (live.length !== m.expected) throw new UserFacingError(`“${from.name}” had ${m.expected} ${m.expected === 1 ? "enquiry" : "enquiries"} when you looked and has ${live.length} now. Nothing was changed. Please open this screen again and check.`);
+      if (inStage.length) {
+        await tx.update(leads).set({ stageId: to.id, stageChangedAt: now }).where(eq(leads.stageId, from.id));
+        for (const l of live) await logLeadEvent(tx, l.id, "STAGE", `Moved from ${from.name} to ${to.name} (ACDRI's stages were put in place)`, { from: from.name, to: to.name });
+        result.moved += live.length;
+      }
+      const [set] = await tx.select({ move: settings.quoteCreatedMoveToStageId }).from(settings).where(eq(settings.id, 1));
+      if (set?.move === from.id) await tx.update(settings).set({ quoteCreatedMoveToStageId: to.id }).where(eq(settings.id, 1));
+      // Only an empty stage is removed (checked again, with deleted enquiries counted).
+      const [{ left }] = await tx.select({ left: sql<number>`count(*)::int` }).from(leads).where(eq(leads.stageId, from.id));
+      if (left === 0) {
+        await tx.delete(crmStages).where(eq(crmStages.id, from.id));
+        result.removed.push(from.name);
+      }
+    }
+    const rest = (await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder), asc(crmStages.createdAt)));
+    for (const [i, s] of rest.entries()) if (s.sortOrder !== i + 1) await tx.update(crmStages).set({ sortOrder: i + 1 }).where(eq(crmStages.id, s.id));
+    await logChange(tx, "STAGE_MAPPING", { stage: "Stage mapping", moved: result.moved, removed: result.removed, moves: moves.map((m) => ({ from: byId.get(m.fromId)!.name, to: byId.get(m.toId)!.name })) });
     return result;
   });
 }

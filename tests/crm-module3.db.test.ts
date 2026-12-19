@@ -30,7 +30,7 @@ import {
 } from "@/db/crm-company-writer";
 import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { closeProject, moveProject, reopenProject, setOutsourced, startProject, wonWithoutProject } from "@/db/crm-project-writer";
-import { applyAcdriStages, projectStagesInOrder, setStageAsks, setStageOwner } from "@/db/crm-stage-setup";
+import { applyAcdriStages, mapStages, projectStagesInOrder, setStageAsks, setStageOwner } from "@/db/crm-stage-setup";
 import { createLead, importLeads, moveLead, NeedsAnswers } from "@/db/lead-writer";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
@@ -244,12 +244,19 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
   });
 
   describe("ACDRI's stages", () => {
-    it("are added once; running it again adds nothing; the 14 enquiry stages and 27 project steps (and extras) are there", async () => {
-      const first = await applyAcdriStages(db, { moveEnquiries: true });
+    it("are added once, and adding them deletes nothing and moves nothing; running it again adds nothing; the 14 enquiry stages and 27 project steps (and extras) are there", async () => {
+      const before = await db.select({ id: s.crmStages.id, name: s.crmStages.name }).from(s.crmStages);
+      const enquiriesBefore = await db.select({ id: s.leads.id, stageId: s.leads.stageId }).from(s.leads);
+      const first = await applyAcdriStages(db);
       expect(first.crmAdded).toBeGreaterThan(0);
       expect(first.projectAdded).toBeGreaterThan(0);
-      const again = await applyAcdriStages(db, { moveEnquiries: true });
-      expect(again).toMatchObject({ crmAdded: 0, projectAdded: 0, moved: 0 });
+      // Every stage that was there is still there, and every enquiry is still in the stage it was in.
+      const after = await db.select({ id: s.crmStages.id }).from(s.crmStages);
+      for (const b of before) expect(after.map((a) => a.id), b.name).toContain(b.id);
+      const enquiriesAfter = await db.select({ id: s.leads.id, stageId: s.leads.stageId }).from(s.leads);
+      expect(enquiriesAfter.sort((a, b) => a.id.localeCompare(b.id))).toEqual(enquiriesBefore.sort((a, b) => a.id.localeCompare(b.id)));
+      const again = await applyAcdriStages(db);
+      expect(again).toEqual({ crmAdded: 0, projectAdded: 0 });
       const keys = (await db.select({ key: s.crmStages.key }).from(s.crmStages)).map((x) => x.key).filter(Boolean);
       for (const st of ACDRI_CRM_STAGES) expect(keys, st.key).toContain(st.key);
       const project = await projectStagesInOrder(db);
@@ -257,6 +264,67 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       // The two closing stages are still last, whatever was added before them.
       const all = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder);
       expect(all.at(-1)?.type).not.toBe("OPEN");
+    });
+
+    describe("the mapping screen (issue #27)", () => {
+      const countIn = async (stageId: string) => (await db.select({ n: sql<number>`count(*)::int` }).from(s.leads).where(eq(s.leads.stageId, stageId)))[0].n;
+      const mk = async (name: string) => (await db.insert(s.crmStages).values({ name, color: "grey", type: "OPEN", probability: 5, sortOrder: 5 }).returning())[0];
+
+      it("moves the enquiries of an old stage to the chosen stage, with a History line each, and removes the old stage only once it is empty", async () => {
+        const old = await mk("Old Starter Stage");
+        const target = await stageByKey("enquiry_generation");
+        const a = await createLead(db, { ...base, title: "Map one", stageId: old.id });
+        const b = await createLead(db, { ...base, title: "Map two", stageId: old.id });
+        const res = await mapStages(db, [{ fromId: old.id, toId: target.id, expected: 2 }]);
+        expect(res).toEqual({ moved: 2, removed: ["Old Starter Stage"] });
+        expect((await db.select().from(s.crmStages).where(eq(s.crmStages.id, old.id))).length).toBe(0);
+        for (const l of [a, b]) {
+          const now = (await db.select().from(s.leads).where(eq(s.leads.id, l.id)))[0];
+          expect(now.stageId).toBe(target.id);
+          const ev = await db.select().from(s.leadEvents).where(and(eq(s.leadEvents.leadId, l.id), eq(s.leadEvents.type, "STAGE")));
+          expect(ev.some((e) => /Moved from Old Starter Stage to/.test(e.message))).toBe(true);
+        }
+      });
+
+      it("refuses, and changes nothing, when the number of enquiries is not the number that was shown", async () => {
+        const old = await mk("Busy Starter Stage");
+        const target = await stageByKey("enquiry_generation");
+        await createLead(db, { ...base, title: "Late arrival", stageId: old.id });
+        await expect(mapStages(db, [{ fromId: old.id, toId: target.id, expected: 0 }])).rejects.toThrow(/had 0 enquiries when you looked and has 1 now. Nothing was changed/);
+        expect(await countIn(old.id)).toBe(1);
+        expect((await db.select().from(s.crmStages).where(eq(s.crmStages.id, old.id))).length).toBe(1);
+      });
+
+      it("never maps an ACDRI stage, Won or Lost, nor onto a stage that is itself being replaced, nor onto Won or Lost", async () => {
+        const old = await mk("Another Starter");
+        const other = await mk("Second Starter");
+        const won = (await db.select().from(s.crmStages).where(eq(s.crmStages.type, "WON")))[0];
+        const target = await stageByKey("enquiry_generation");
+        await expect(mapStages(db, [{ fromId: target.id, toId: old.id, expected: await countIn(target.id) }])).rejects.toThrow(/ACDRI's stages, or Won or Lost/);
+        await expect(mapStages(db, [{ fromId: won.id, toId: target.id, expected: 0 }])).rejects.toThrow(/ACDRI's stages, or Won or Lost/);
+        await expect(mapStages(db, [{ fromId: old.id, toId: won.id, expected: 0 }])).rejects.toThrow(/open stage/);
+        await expect(mapStages(db, [{ fromId: old.id, toId: other.id, expected: 0 }, { fromId: other.id, toId: target.id, expected: 0 }])).rejects.toThrow(/itself being replaced/);
+        await expect(mapStages(db, [])).rejects.toThrow(/at least one/);
+        expect((await db.select().from(s.crmStages).where(eq(s.crmStages.id, old.id))).length).toBe(1);
+      });
+
+      it("a stage that still holds an enquiry that was deleted (and could be restored) keeps its place until that is moved too", async () => {
+        const old = await mk("Has A Deleted One");
+        const target = await stageByKey("enquiry_generation");
+        const gone = await createLead(db, { ...base, title: "Deleted but restorable", stageId: old.id });
+        await db.update(s.leads).set({ deletedAt: new Date() }).where(eq(s.leads.id, gone.id));
+        const res = await mapStages(db, [{ fromId: old.id, toId: target.id, expected: 0 }]);
+        expect(res.removed).toEqual(["Has A Deleted One"]); // moved with the rest, so the stage is empty and can go
+        expect((await db.select().from(s.leads).where(eq(s.leads.id, gone.id)))[0].stageId).toBe(target.id);
+      });
+
+      it("the stage the quotation move points at follows the enquiries", async () => {
+        const old = await mk("Quote Target Starter");
+        const target = await stageByKey("quotation");
+        await db.update(s.settings).set({ quoteCreatedMoveToStageId: old.id }).where(eq(s.settings.id, 1));
+        await mapStages(db, [{ fromId: old.id, toId: target.id, expected: 0 }]);
+        expect((await db.select().from(s.settings).where(eq(s.settings.id, 1)))[0].quoteCreatedMoveToStageId).toBe(target.id);
+      });
     });
 
     it("an owner can be a level or a person, only a real level (1 to 13)", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
-import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, ACDRI_STEP_COUNT, WON_STAGE_ASKS } from "./acdri-stages";
+import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, ACDRI_STEP_COUNT, GENERIC_STAGE_MAPPING, WON_STAGE_ASKS } from "./acdri-stages";
 import { isStageAsk } from "./stage-asks";
 import { STAGE_COLOR_KEYS } from "./stages";
 
@@ -75,6 +75,12 @@ describe("ACDRI's 27 steps", () => {
     expect(asks("advance")).toContain("confirmation");
     expect(WON_STAGE_ASKS).toEqual(["confirmation"]);
     for (const s of ACDRI_CRM_STAGES) for (const a of s.asks) expect(isStageAsk(a), `${s.key}: ${a}`).toBe(true);
+  });
+
+  it("suggests an ACDRI stage that exists for each old starter stage on the mapping screen", () => {
+    const keys = ACDRI_CRM_STAGES.map((s) => s.key);
+    for (const [starter, key] of Object.entries(GENERIC_STAGE_MAPPING)) expect(keys, starter).toContain(key);
+    expect(Object.keys(GENERIC_STAGE_MAPPING)).toEqual(expect.arrayContaining(["New", "Contacted", "Negotiation"]));
   });
 
   it("holds no person's name (owners are levels, people are chosen in Settings)", () => {

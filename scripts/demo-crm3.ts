@@ -5,11 +5,12 @@
  * Every company and person here is made up. Run from loadModuleDemos (scripts/demo-modules.ts), after the demo enquiries exist.
  * Safe to run again: it finds what is there and adds only what is missing.
  */
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { createCompany, recordNda, saveCertificate, saveContact } from "../db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "../db/crm-m3-defaults";
-import { applyAcdriStages } from "../db/crm-stage-setup";
+import { applyAcdriStages, mapStages, type StageMove } from "../db/crm-stage-setup";
+import { GENERIC_STAGE_MAPPING } from "../lib/crm/acdri-stages";
 import { createLead } from "../db/lead-writer";
 import * as s from "../db/schema";
 import { addDays, todayInIndia } from "../lib/tickets";
@@ -117,7 +118,18 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void) {
   }
 
   // ACDRI's 27 steps; the demo enquiries in New and Contacted move onto them.
-  const applied = await applyAcdriStages(db, { moveEnquiries: true });
+  const applied = await applyAcdriStages(db);
+  // The old starter stages are replaced the way the mapping screen suggests (the same call the screen makes).
+  const starters = await db.select().from(s.crmStages).where(and(eq(s.crmStages.type, "OPEN"), isNull(s.crmStages.key)));
+  const acdriStages = await db.select().from(s.crmStages).where(isNotNull(s.crmStages.key));
+  const moves: StageMove[] = [];
+  for (const st of starters) {
+    const to = acdriStages.find((a) => a.key === GENERIC_STAGE_MAPPING[st.name]);
+    if (!to) continue;
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(s.leads).where(and(eq(s.leads.stageId, st.id), isNull(s.leads.deletedAt)));
+    moves.push({ fromId: st.id, toId: to.id, expected: n });
+  }
+  const mapped = moves.length ? await mapStages(db, moves) : { moved: 0, removed: [] as string[] };
 
   const stage = async (key: string) => {
     const [st] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, key));
@@ -185,5 +197,5 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void) {
   const wonStages = (await db.select({ id: s.crmStages.id }).from(s.crmStages).where(eq(s.crmStages.type, "WON"))).map((x) => x.id);
   if (wonStages.length) await db.update(s.leads).set({ confirmationKind: "PO", confirmationNote: "PO 4500123 received by email", confirmedAt: new Date() }).where(and(isNull(s.leads.confirmedAt), inArray(s.leads.stageId, wonStages)));
 
-  log(`CRM: ${made} demo companies added, ${COMPANIES.length} with contacts, types and tags; ACDRI's stages added (${applied.crmAdded} enquiry stages, ${applied.projectAdded} project steps, ${applied.moved} enquiries moved).`);
+  log(`CRM: ${made} demo companies added, ${COMPANIES.length} with contacts, types and tags; ACDRI's stages added (${applied.crmAdded} enquiry stages, ${applied.projectAdded} project steps, ${mapped.moved} enquiries moved).`);
 }

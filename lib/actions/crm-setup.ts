@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { setCertificateAlertDays, setNdaTemplate } from "@/db/crm-setup-writer";
-import { addProjectStage, applyAcdriStages, deleteProjectStage, moveProjectStage, setStageAsks, setStageOwner, updateProjectStage, type ApplyResult } from "@/db/crm-stage-setup";
+import { addProjectStage, applyAcdriStages, deleteProjectStage, mapStages, moveProjectStage, setStageAsks, setStageOwner, updateProjectStage, type ApplyResult, type MapResult } from "@/db/crm-stage-setup";
 import { UserFacingError } from "@/db/quote-writer";
 import { allow } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
@@ -30,9 +30,14 @@ async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Pr
 
 const owner = z.object({ level: z.number().int().min(1).max(13).nullable(), userId: id.nullable() });
 
-/** "Add ACDRI's stages": safe to press again, nothing is added twice. `moveEnquiries` moves enquiries out of New, Contacted and Negotiation. */
-export async function applyAcdriStagesAction(moveEnquiries: boolean): Promise<Result<ApplyResult>> {
-  return run("crm.stages", () => applyAcdriStages(db, { moveEnquiries: z.boolean().parse(moveEnquiries) }));
+/** "Add ACDRI's stages": safe to press again, nothing is added twice. It only adds: no stage is deleted and no enquiry is moved. */
+export async function applyAcdriStagesAction(): Promise<Result<ApplyResult>> {
+  return run("crm.stages", () => applyAcdriStages(db));
+}
+
+/** The mapping screen's confirm: each old stage's enquiries go to the stage chosen for it (counts must still match what was shown). */
+export async function mapStagesAction(moves: { fromId: string; toId: string; expected: number }[]): Promise<Result<MapResult>> {
+  return run("crm.stages", () => mapStages(db, z.array(z.object({ fromId: id, toId: id, expected: z.number().int().min(0).max(100000) })).min(1).max(20).parse(moves)));
 }
 
 export async function setStageOwnerAction(stageId: string, value: { level: number | null; userId: string | null }) {
