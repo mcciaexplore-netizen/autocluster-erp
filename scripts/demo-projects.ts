@@ -62,7 +62,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void) {
   const vendorRows = await db
     .insert(s.vendors)
     .values([
-      { name: "Sahyadri Anodising Works", phone: "020 0000 1101", email: "works@sahyadri-anodising.example", address: "Plot 12, Demo Industrial Estate, Pune" },
+      { name: "Demo Anodising Works", phone: "020 0000 1101", email: "works@demo-anodising.example", address: "Plot 12, Demo Industrial Estate, Pune" },
       { name: "Kothrud Precision Coaters", phone: "020 0000 1102", email: "office@kothrud-coaters.example", address: "Shed 7, Demo Industrial Estate, Pune" },
     ])
     .returning({ id: s.vendors.id, name: s.vendors.name });
@@ -166,7 +166,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void) {
   const p9 = await make("Anodising of 60 machined plates", "PPF", { outsourced: true, promiseInDays: 8 });
   await received(p9, 9, [{ description: "Machined plates", quantity: 60, unit: "nos", returnable: true }]);
   await doneBefore(p9, "os_material_dispatch");
-  await createChallanOut(db, { projectId: p9.id, vendorId: vendor("Sahyadri"), challanDate: addDays(today, -8), purpose: "Hard anodising, 25 micron", expectedReturnOn: addDays(today, -3), note: "Packed in two crates", items: [{ description: "Machined plates", quantity: 60, unit: "nos" }] }, P["Sanjay More"], today);
+  await createChallanOut(db, { projectId: p9.id, vendorId: vendor("Demo Anodising"), challanDate: addDays(today, -8), purpose: "Hard anodising, 25 micron", expectedReturnOn: addDays(today, -3), note: "Packed in two crates", items: [{ description: "Machined plates", quantity: 60, unit: "nos" }] }, P["Sanjay More"], today);
 
   // 10. Outsourced, partly returned: waiting for the rest and the GRN.
   const p10 = await make("Coating of 25 gauges", "MET", { outsourced: true, promiseInDays: 6 });
