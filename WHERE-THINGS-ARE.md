@@ -124,6 +124,18 @@ Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, Recruitm
 
 Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`) for now.
 
+### ACDRI's rules: decisions on Modules 2 to 4 (Pratik, 19 December 2026)
+
+1. **"Contacted" is its own stage**, right after New enquiry. NDA (if required), GST details and the test request form are steps inside Contacted.
+2. **Levels 2 (Quotation), 3 (ERP / Sales Order) and 11 (Finance) may edit CRM**, so they can move the stages they own. Deleting enquiries and the CRM settings stay with Admin.
+3. **Certificate expiry (MSME, MCCIA):** an in-app notification 30 days before expiry, to Customer Support and the Quotation person, plus the on-screen warning when a discount is applied. Email comes later, once the ERP sends email.
+4. **Website enquiries never change existing contacts.** They create a new contact. If it looks like an existing one, it is flagged "possible match" for staff to merge.
+5. **Quotations and Organisation go live together.** Quotations can't be switched on while Organisation is off.
+6. **Emergency goods receipt limit:** Rs 5,000, as in ACDRI's approval table, kept as a setting (Settings > Organisation).
+7. **"HR & Admin head" is an approval role** given to a person in Settings, not a name in the code.
+
+Later, not now: money owed in the customer history (comes with Invoicing); vendor rate cards.
+
 ## Rolling back
 
 - **ERP on AWS:** `sudo /opt/erpone/install-version.sh <the commit printed as "Was:">`. Database changes stay; they only added things, so the older version still works.
