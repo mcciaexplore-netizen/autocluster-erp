@@ -176,7 +176,6 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
             companyName: dr.companyName,
             contactName: dr.contactName,
             sourceId: dr.sourceId,
-            expectedValue: dr.expectedValue,
             phone: dr.mobile,
             email: dr.email,
           });

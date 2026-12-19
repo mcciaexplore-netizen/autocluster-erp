@@ -136,7 +136,7 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
 
       const [stage] = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder).limit(1);
       const [source] = await db.select().from(s.crmSources).limit(1);
-      const q = await quickAddLeadAction({ stageId: stage.id, sourceId: source.id, title: "Clerk quick add", companyName: "Clerk Co", contactName: "A Person", mobile: "9822012399", email: "clerk@clerk.example", expectedValue: "75000" });
+      const q = await quickAddLeadAction({ stageId: stage.id, sourceId: source.id, title: "Clerk quick add", companyName: "Clerk Co", contactName: "A Person", mobile: "9822012399", email: "clerk@clerk.example" });
       expect(q.ok).toBe(true);
       const [qa] = await db.select().from(s.leads).where(eq(s.leads.title, "Clerk quick add"));
       expect(qa.expectedValue).toBeNull();

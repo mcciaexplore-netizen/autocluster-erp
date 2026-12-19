@@ -5,6 +5,7 @@
 import { actorName } from "../lib/auth/actor";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { InboxEmail } from "@/lib/crm/outlook";
+import { withReason } from "@/lib/reason";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
@@ -41,12 +42,12 @@ export async function attachEmailToLead(db: DB | Tx, leadId: string, e: InboxEma
   });
 }
 
-export async function removeEmailFromLead(db: DB | Tx, emailRowId: string) {
+export async function removeEmailFromLead(db: DB | Tx, emailRowId: string, reason?: string) {
   return db.transaction(async (tx) => {
     const [r] = await tx.select().from(crmLeadEmails).where(eq(crmLeadEmails.id, emailRowId)).for("update");
     if (!r) throw new UserFacingError("This email could not be found.");
     await tx.delete(crmLeadEmails).where(eq(crmLeadEmails.id, emailRowId));
-    await logLeadEvent(tx, r.leadId, "EMAIL_REMOVED", `Email removed from the enquiry: ${r.subject}`, { messageId: r.messageId });
+    await logLeadEvent(tx, r.leadId, "EMAIL_REMOVED", reason ? withReason(`Email removed from the enquiry: ${r.subject}.`, reason) : `Email removed from the enquiry: ${r.subject}`, { messageId: r.messageId });
   });
 }
 

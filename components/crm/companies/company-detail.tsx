@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { deleteCertificateAction, deleteCompanyAction, deleteContactAction, deleteNdaAction } from "@/lib/actions/crm-companies";
 import type { CompanyDetail } from "@/lib/crm-m3-data";
+import { ContactDetailsMissing } from "@/components/crm/details-missing";
 import { CERTIFICATE_KINDS, CONTACT_KINDS, NDA_KINDS, NDA_STATUSES, PHONE_KINDS, type PhoneKind } from "@/lib/crm/companies";
 import { formatDate } from "@/lib/format";
 import type { BlobEnv } from "@/lib/files";
@@ -150,6 +151,7 @@ export function CompanyDetailView({ detail, uploadEnv, ndaTemplateId }: { detail
                   {p.isSenior ? <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-800">Senior</span> : null}
                 </div>
               </div>
+              <ContactDetailsMissing contact={p} className="w-fit" />
               <ul className="text-sm">
                 {p.phones.map((x) => (
                   <li key={x.number}>

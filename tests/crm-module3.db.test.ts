@@ -340,7 +340,8 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const row = await attachEmailToLead(db, a.id, email("AAMkAD-demo-1"));
       await expect(attachEmailToLead(db, b.id, email("AAMkAD-demo-1"))).rejects.toThrow(/already attached to enquiry/);
       expect((await events(a.id)).map((e) => e.type)).toContain("EMAIL_ATTACHED");
-      await removeEmailFromLead(db, row.id);
+      await removeEmailFromLead(db, row.id, "Attached to the wrong enquiry");
+      expect((await events(a.id)).find((e) => e.type === "EMAIL_REMOVED")?.message).toContain("Attached to the wrong enquiry");
       await expect(attachEmailToLead(db, b.id, email("AAMkAD-demo-1"))).resolves.toBeTruthy();
     });
 

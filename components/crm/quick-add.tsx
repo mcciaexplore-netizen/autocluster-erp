@@ -10,7 +10,7 @@ import { quickAddLeadAction } from "@/lib/actions/crm";
 import { mobileAndEmail } from "@/lib/crm/contact";
 
 /** Odoo-style quick add: a small form at the top of a column. */
-export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobile: string; email: string; expectedValue: string; sourceId: string };
+export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobile: string; email: string; sourceId: string };
 
 export function QuickAdd({
   stageId,
@@ -25,7 +25,7 @@ export function QuickAdd({
   onCancel: () => void;
   onFullForm?: (draft: QuickAddDraft) => void;
 }) {
-  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobile: "", email: "", expectedValue: "", sourceId: "" });
+  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobile: "", email: "", sourceId: "" });
   const [pending, start] = useTransition();
   const set = (k: Exclude<keyof QuickAddDraft, "sourceId">) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
   const submit = (e: React.FormEvent) => {
@@ -62,10 +62,6 @@ export function QuickAdd({
           ))}
         </SelectContent>
       </Select>
-      <div className="flex min-w-0 items-center rounded-xl border bg-card focus-within:ring-2 focus-within:ring-ring">
-        <span className="pl-3 text-sm text-muted-foreground">₹</span>
-        <Input aria-label="Expected value (₹)" placeholder="Expected value (optional)" inputMode="decimal" value={v.expectedValue} onChange={set("expectedValue")} className="border-0 shadow-none focus-visible:ring-0" maxLength={20} />
-      </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null} Add

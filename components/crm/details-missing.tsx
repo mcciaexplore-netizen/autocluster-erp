@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { detailsMissingText, missingDetails, type DetailsToCheck } from "@/lib/crm/details-missing";
+import { detailsMissingText, missingContactDetails, missingDetails, type DetailsToCheck } from "@/lib/crm/details-missing";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,6 +18,19 @@ export function DetailsMissing({ lead, long = false, className }: { lead: Detail
       <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
       {long ? text : "Details missing"}
       {long ? null : <span className="sr-only"> ({text})</span>}
+    </span>
+  );
+}
+
+/** The same marker on a contact person who has no mobile number or no email address. */
+export function ContactDetailsMissing({ contact, className }: { contact: Parameters<typeof missingContactDetails>[0]; className?: string }) {
+  const missing = missingContactDetails(contact);
+  if (!missing.length) return null;
+  const text = detailsMissingText(missing);
+  return (
+    <span title={text} className={cn("inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800", className)}>
+      <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+      {text}
     </span>
   );
 }

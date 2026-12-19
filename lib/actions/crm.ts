@@ -34,9 +34,8 @@ import {
   type MoveResult,
 } from "@/db/lead-writer";
 import { UserFacingError } from "@/db/quote-writer";
-import { allow, moneyView, signedInUser } from "@/lib/auth/guard";
+import { allow, signedInUser } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
-import { parseRupees } from "@/lib/money-input";
 import { mobileAndEmail } from "@/lib/crm/contact";
 import { getLeadDetail, type LeadDetail } from "@/lib/crm-data";
 import { assertLeadsInScope, assertNewLeadInScope, leadScopeOf } from "@/lib/crm/lead-scope";
@@ -73,7 +72,6 @@ const quickAdd = z.object({
   contactName: z.string().max(200),
   mobile: z.string().max(40),
   email: z.string().max(200),
-  expectedValue: z.string().max(30),
 });
 export type QuickAddInput = z.input<typeof quickAdd>;
 
@@ -90,11 +88,6 @@ async function activityLead(activityId: string) {
   if (a?.leadId) await inScope([a.leadId]);
 }
 
-/** May the signed-in person see (and so set) sale prices such as expected values? */
-async function mayPrices() {
-  return moneyView(await signedInUser()).sale;
-}
-
 export async function quickAddLeadAction(input: QuickAddInput) {
   return run("crm.edit", async () => {
     const v = quickAdd.parse(input);
@@ -104,11 +97,6 @@ export async function quickAddLeadAction(input: QuickAddInput) {
     // Staff quick add needs both a mobile number and an email (the website and imports stay flexible).
     const contact = mobileAndEmail(v.mobile, v.email);
     if (contact.problem) throw new UserFacingError(contact.problem);
-    let value: number | null = null;
-    if (v.expectedValue.trim()) {
-      value = parseRupees(v.expectedValue);
-      if (value == null) throw new UserFacingError("The expected value should be an amount in rupees, e.g. 50000.");
-    }
     const lead = await createLead(db, {
       stageId: v.stageId,
       sourceId: id.parse(v.sourceId),
@@ -118,8 +106,6 @@ export async function quickAddLeadAction(input: QuickAddInput) {
       phone: contact.phone,
       email: contact.email,
       requireContact: true,
-      // Expected values are sale prices: only people who may see them can set them.
-      expectedValuePaise: (await mayPrices()) ? value : null,
       assignedTo: scope ? scope.memberId : null,
     });
     return { id: lead.id, leadNo: lead.leadNo };
@@ -428,8 +414,8 @@ export async function removeEmailAction(emailRowId: string, reason: string) {
     if (!why.ok) throw new UserFacingError(why.message);
     const [e] = await db.select({ leadId: crmLeadEmails.leadId }).from(crmLeadEmails).where(eq(crmLeadEmails.id, id.parse(emailRowId)));
     if (e) await inScope([e.leadId]);
-    await removeEmailFromLead(db, id.parse(emailRowId));
-    if (e) await logActivity({ area: "CRM", action: "email removed", summary: withReason("An email was removed from the enquiry.", why.reason), entityType: "lead", entityId: e.leadId, data: { reason: why.reason } });
+    // The reason goes into the enquiry's history with the removal itself (like a removed file).
+    await removeEmailFromLead(db, id.parse(emailRowId), why.reason);
   });
 }
 
