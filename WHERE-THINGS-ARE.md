@@ -1,6 +1,6 @@
 # Where things are: ERPOne (autocluster-erp)
 
-Last checked: 18 December 2026. Update this file whenever any of it changes.
+Last checked: 19 December 2026. Update this file whenever any of it changes.
 
 ## The four places
 
@@ -15,17 +15,83 @@ Last checked: 18 December 2026. Update this file whenever any of it changes.
 
 ## How work flows
 
-1. **Vedshri** works on one branch per module (for example `feature/hr-attendance`), made from `main`. She commits and pushes there as often as she likes.
-2. Vercel gives every branch its own **Preview link** (Vercel → project `erpone` → Deployments, or on the branch's pull request). Previews use their own test database, shared by all branches.
-3. **Pratham** tests the branch on its Preview link and reports bugs as GitHub Issues (labels `bug`, `erp`; `blocker` if it stops release; `retest` once a fix is pushed).
-4. When Pratham says it's OK, **Pratik** reviews it and tells Claude to merge it into `main`.
-5. `main` = the test ERP (https://autocluster-erp.vercel.app) = only tested work.
+1. **Vedshri** works on one branch per module (for example `feature/hr-attendance`), made from `main`, and pushes it to GitHub as often as she likes. Every branch gets its own Preview link too.
+2. When a piece is ready for testing, **Vedshri pushes it to `preview`** (she merges her branch into `preview` and pushes `preview`).
+3. **Pratham** tests `preview` at its fixed link, https://erpone-git-preview-mccias-projects.vercel.app:
+   - he runs the full checks on his own computer (see "Running the full checks on a new computer" below);
+   - he tests by hand on the link, and reports bugs as GitHub Issues (labels `bug`, `erp`; `blocker` if it stops release; `retest` once a fix is pushed).
+4. When everything on `preview` passes, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app.
+5. **Pratik** checks the test ERP and says what goes live on AWS ("put X live").
 
-Nothing touches AWS until Pratik says "put X live".
+Nothing touches AWS until Pratik says "put X live". Claude watches, plans and reviews; it doesn't run the long checks.
 
-Database changes: never `drizzle-kit push` against a shared database. A branch that changes the database adds a `db/manual/<date>-<name>.sql` file (only adding things, safe to run twice) and lists it in `db/manual/ORDER.txt`.
+### Database changes
 
-Checks to run on a branch before asking for a merge: `npm run lint`, `npx vitest run`, `npm run test:hrstudio`, `npm run build`, `npm run test:pages`.
+- Never `drizzle-kit push` against a shared database.
+- A branch that changes the database adds a `db/manual/<date>-<name>.sql` file and lists it at the end of `db/manual/ORDER.txt`. The file only adds things and is safe to run twice. Once a file has been applied somewhere, it is never edited: a change goes in a new file.
+- **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). All Previews share one test database; the test ERP has its own.
+- **On AWS** the files are applied by hand, only when Pratik says "put X live" (below).
+
+## Running the full checks on a new computer
+
+For Pratham, on a Mac. It takes about an hour the first time; after that each full run takes about 35-40 minutes.
+
+### Once: install and set up
+
+1. **Install the tools** (in Terminal):
+   ```zsh
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # Homebrew, if you don't have it
+   brew install node@22 postgresql@16 git
+   brew link --force node@22
+   echo 'export PATH="$(brew --prefix postgresql@16)/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc   # puts psql and createdb on the path
+   brew services start postgresql@16
+   node -v        # must say v22.something
+   ```
+2. **Get the code:**
+   ```zsh
+   git clone https://github.com/mcciaexplore-netizen/autocluster-erp.git
+   cd autocluster-erp
+   npm install          # about 3 minutes
+   ```
+3. **Make the local test database** (on your own computer only; it holds demo data, nothing real):
+   ```zsh
+   createdb autocluster_erp
+   cp .env.example .env.local
+   open -e .env.local
+   ```
+   In `.env.local`, set these and leave the rest empty:
+   - `DATABASE_URL=postgres://localhost:5432/autocluster_erp`
+   - `DATABASE_URL_UNPOOLED=postgres://localhost:5432/autocluster_erp`
+   - `DEMO_MODE=true`
+   - `AUTH_SECRET=`: paste the output of `openssl rand -base64 32`
+   - `DEMO_PASSWORD=`: any password you like (it is only for your computer)
+
+   **Never put the Vercel or AWS database addresses in `.env.local`.** If a check needs another key, ask Pratik: he sends it to you privately. Keys never go in chat groups, files or GitHub.
+4. **Fill the local database** (about 2 minutes):
+   ```zsh
+   npm run db:push
+   psql autocluster_erp -f db/manual/2026-12-hrstudio.sql
+   echo RESET | npm run db:reset
+   ```
+
+### Every time: the checks, in order
+
+Get the branch first: `git checkout preview && git pull`. If `npm install` reports changes, run it again. If the branch adds a `db/manual` file, refresh the local database with step 4's last two lines.
+
+| # | Check | Command | About |
+|---|---|---|---|
+| 1 | Lint | `npm run lint` | 1 minute |
+| 2 | Typecheck | `npx next typegen && npm run typecheck` | 1-2 minutes |
+| 3 | Tests | `npx vitest run` | 3-4 minutes |
+| 4 | HR Studio tests | `npm run test:hrstudio` | 1 minute |
+| 5 | Build | `npm run build` | 3-5 minutes |
+| 6 | Page check | `npm run test:pages` | 25-30 minutes |
+| 7 | Database files (only when the branch adds a `db/manual` file) | `npm run db:manual-proof` | 2-3 minutes |
+
+- Each check must end with no errors (lint warnings are fine). Copy the last lines of any failure into the GitHub Issue.
+- The tests build their own database (`acdri_test`). If Postgres isn't running, they print "database tests will be skipped" and only half the tests run. That doesn't count as a pass: start Postgres (`brew services start postgresql@16`) and run them again.
+- Don't run two checks at the same time. Two page checks at once time out.
+- `tests/floor.db.test.ts` fails about once in 64 runs for no real reason. If it's the only failure, run the tests again.
 
 ## "Put X live" (AWS)
 
@@ -65,9 +131,10 @@ Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`)
 
 | Person | Does |
 |---|---|
-| Vedshri | Builds the ERP, one branch per module. |
+| Vedshri | Builds the ERP, one branch per module, and pushes ready work to `preview`. |
 | Aarushi | Builds the website (repo `Auto-Cluster`), one branch per change. |
-| Pratham | Tests each branch on its Preview link and says when it's OK. |
-| Pratik | Reviews, says what to merge into `main`, and says what to put live. |
+| Pratham | Runs the full checks on his computer, tests `preview` by hand, and merges `preview` into `main` when it passes. |
+| Pratik | Checks the test ERP and says what goes live on AWS ("put X live"). |
+| Claude | Watches, plans and reviews; does the AWS steps only when Pratik says "put X live". |
 
 Settings and keys live in Vercel and in AWS Secrets Manager (`erpone/app-env`), never in the repo.
