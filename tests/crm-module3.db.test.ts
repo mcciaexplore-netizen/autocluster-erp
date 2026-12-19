@@ -377,98 +377,98 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
     });
   });
 
-  describe("a certificate about to run out (issue #25)", () => {
-    const someoneAt = async (name: string, roleName: string) => {
-      await ensureDefaultRoles(db);
-      await ensureFoundation(db);
-      const [m] = await db.insert(s.teamMembers).values({ name }).returning({ id: s.teamMembers.id });
-      const [u] = await db.insert(s.appUsers).values({ teamMemberId: m.id, fullName: name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@example.com`, canSignIn: true }).returning({ id: s.appUsers.id });
-      await db.insert(s.userRoles).values({ userId: u.id, roleId: (await db.select().from(s.roles).where(eq(s.roles.name, roleName)))[0].id });
-      madePeople.push(u.id);
-      return u.id;
-    };
-    const noticesOf = (userId: string) => db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, userId), eq(hrNotifications.kind, "certificate")));
-    afterAll(forgetPeople);
-
-    it("makes no notice, and no error, when nobody holds Level 1 or Level 2 yet", async () => {
-      await ensureDefaultRoles(db);
-      await ensureFoundation(db);
-      const now = new Date("2026-12-19T05:00:00Z");
-      const co = (await createCompany(db, { name: "Cert Nobody Works" })).id;
-      await saveCertificate(db, co, null, { kind: "MSME", number: "TEST-N", expiresOn: addDays(todayInIndia(now), 10) });
-      expect(await sendCertificateExpiryNotices(db, now)).toEqual({ certificates: 1, notices: 0 });
-    });
-
-    it("tells Customer Support and the Quotation person once, 30 days before an MSME or MCCIA certificate runs out, and nobody else", async () => {
-      const support = await someoneAt("Cert Support", "Level 1: Customer Support");
-      const quote = await someoneAt("Cert Quote", "Level 2: Quotation");
-      const sales = await someoneAt("Cert Sales", "Sales");
-      const hod = await someoneAt("Cert Hod", "Level 4: HOD");
-      const now = new Date("2026-12-20T05:00:00Z");
-      const today = todayInIndia(now);
-      const company = async (name: string) => (await createCompany(db, { name })).id;
-      const a = await company("Cert Alpha Works");
-      const b = await company("Cert Beta Works");
-      const c = await company("Cert Gamma Works");
-      const d = await company("Cert Delta Works");
-      const e = await company("Cert Epsilon Works");
-      const gone = await company("Cert Gone Works");
-      // The company from the first test ("Cert Nobody Works", 9 days left) is also inside the period, so it is told now as well.
-      const certA = await saveCertificate(db, a, null, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 30) }); // exactly 30 days: told
-      await saveCertificate(db, b, null, { kind: "MCCIA", number: "TEST-B", expiresOn: addDays(today, 31) }); // 31 days: not yet
-      await saveCertificate(db, c, null, { kind: "MCCIA", number: "TEST-C", expiresOn: addDays(today, 5) }); // inside the period: told
-      await saveCertificate(db, d, null, { kind: "MSME", number: "TEST-D", issuedOn: "2020-01-01", expiresOn: addDays(today, -1) }); // already run out: no "before" notice
-      await saveCertificate(db, e, null, { kind: "MSME", number: "TEST-E" }); // no date
-      await saveCertificate(db, gone, null, { kind: "MSME", number: "TEST-G", expiresOn: addDays(today, 3) });
-      await deleteCompany(db, gone, "Removed for the test");
-
-      const nobody = (await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Cert Nobody Works")))[0].id;
-      const first = await sendCertificateExpiryNotices(db, now);
-      expect(first).toEqual({ certificates: 3, notices: 6 }); // Nobody (9 days), Alpha (30) and Gamma (5), to two people each
-      for (const who of [support, quote]) {
-        const got = await noticesOf(who);
-        expect(got.map((n) => n.link).sort()).toEqual([`/crm/companies/${a}`, `/crm/companies/${c}`, `/crm/companies/${nobody}`].sort());
-        expect(got.find((n) => n.link === `/crm/companies/${a}`)?.title).toMatch(/Cert Alpha Works: the MSME certificate runs out in 30 days/);
-        expect(got.find((n) => n.link === `/crm/companies/${c}`)?.title).toMatch(/MCCIA membership certificate runs out in 5 days/);
-      }
-      expect(await noticesOf(sales)).toHaveLength(0);
-      expect(await noticesOf(hod)).toHaveLength(0);
-
-      // The same day again: nothing new, however often the job runs.
-      expect(await sendCertificateExpiryNotices(db, now)).toEqual({ certificates: 3, notices: 0 });
-
-      // The next day Beta (31 days on the first day, 30 now) comes inside the period: it is told then, once.
-      const day2 = new Date("2026-12-21T05:00:00Z");
-      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 2 });
-      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 0 });
-      expect((await noticesOf(support)).map((n) => n.link)).toContain(`/crm/companies/${b}`);
-      expect(await noticesOf(support)).toHaveLength(4);
-
-      // A renewed certificate (a new date) is warned about again when its own time comes, but the same date never twice.
-      await saveCertificate(db, a, certA, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 400) });
-      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 3, notices: 0 });
-      await saveCertificate(db, a, certA, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 20) });
-      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 2 });
-      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 0 });
-    });
-
-    it("uses the number of days set in Settings > CRM", async () => {
-      const now = new Date("2027-02-01T05:00:00Z");
-      const today = todayInIndia(now);
-      const near = (await createCompany(db, { name: "Cert Near Works" })).id;
-      const far = (await createCompany(db, { name: "Cert Far Works" })).id;
-      await saveCertificate(db, near, null, { kind: "MSME", number: "TEST-NEAR", expiresOn: addDays(today, 9) });
-      await saveCertificate(db, far, null, { kind: "MSME", number: "TEST-FAR", expiresOn: addDays(today, 11) });
-      await db.update(s.settings).set({ certificateAlertDays: 10 }).where(eq(s.settings.id, 1));
-      try {
-        const r = await sendCertificateExpiryNotices(db, now);
-        expect(r).toEqual({ certificates: 1, notices: 2 }); // the one inside 10 days, to Customer Support and the Quotation person made above
-      } finally {
-        await db.update(s.settings).set({ certificateAlertDays: 30 }).where(eq(s.settings.id, 1));
-      }
-    });
-  });
-
+  describe("a certificate about to run out (issue #25)", () => {
+    const someoneAt = async (name: string, roleName: string) => {
+      await ensureDefaultRoles(db);
+      await ensureFoundation(db);
+      const [m] = await db.insert(s.teamMembers).values({ name }).returning({ id: s.teamMembers.id });
+      const [u] = await db.insert(s.appUsers).values({ teamMemberId: m.id, fullName: name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@example.com`, canSignIn: true }).returning({ id: s.appUsers.id });
+      await db.insert(s.userRoles).values({ userId: u.id, roleId: (await db.select().from(s.roles).where(eq(s.roles.name, roleName)))[0].id });
+      madePeople.push(u.id);
+      return u.id;
+    };
+    const noticesOf = (userId: string) => db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, userId), eq(hrNotifications.kind, "certificate")));
+    afterAll(forgetPeople);
+
+    it("makes no notice, and no error, when nobody holds Level 1 or Level 2 yet", async () => {
+      await ensureDefaultRoles(db);
+      await ensureFoundation(db);
+      const now = new Date("2026-12-19T05:00:00Z");
+      const co = (await createCompany(db, { name: "Cert Nobody Works" })).id;
+      await saveCertificate(db, co, null, { kind: "MSME", number: "TEST-N", expiresOn: addDays(todayInIndia(now), 10) });
+      expect(await sendCertificateExpiryNotices(db, now)).toEqual({ certificates: 1, notices: 0 });
+    });
+
+    it("tells Customer Support and the Quotation person once, 30 days before an MSME or MCCIA certificate runs out, and nobody else", async () => {
+      const support = await someoneAt("Cert Support", "Level 1: Customer Support");
+      const quote = await someoneAt("Cert Quote", "Level 2: Quotation");
+      const sales = await someoneAt("Cert Sales", "Sales");
+      const hod = await someoneAt("Cert Hod", "Level 4: HOD");
+      const now = new Date("2026-12-20T05:00:00Z");
+      const today = todayInIndia(now);
+      const company = async (name: string) => (await createCompany(db, { name })).id;
+      const a = await company("Cert Alpha Works");
+      const b = await company("Cert Beta Works");
+      const c = await company("Cert Gamma Works");
+      const d = await company("Cert Delta Works");
+      const e = await company("Cert Epsilon Works");
+      const gone = await company("Cert Gone Works");
+      // The company from the first test ("Cert Nobody Works", 9 days left) is also inside the period, so it is told now as well.
+      const certA = await saveCertificate(db, a, null, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 30) }); // exactly 30 days: told
+      await saveCertificate(db, b, null, { kind: "MCCIA", number: "TEST-B", expiresOn: addDays(today, 31) }); // 31 days: not yet
+      await saveCertificate(db, c, null, { kind: "MCCIA", number: "TEST-C", expiresOn: addDays(today, 5) }); // inside the period: told
+      await saveCertificate(db, d, null, { kind: "MSME", number: "TEST-D", issuedOn: "2020-01-01", expiresOn: addDays(today, -1) }); // already run out: no "before" notice
+      await saveCertificate(db, e, null, { kind: "MSME", number: "TEST-E" }); // no date
+      await saveCertificate(db, gone, null, { kind: "MSME", number: "TEST-G", expiresOn: addDays(today, 3) });
+      await deleteCompany(db, gone, "Removed for the test");
+
+      const nobody = (await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, "Cert Nobody Works")))[0].id;
+      const first = await sendCertificateExpiryNotices(db, now);
+      expect(first).toEqual({ certificates: 3, notices: 6 }); // Nobody (9 days), Alpha (30) and Gamma (5), to two people each
+      for (const who of [support, quote]) {
+        const got = await noticesOf(who);
+        expect(got.map((n) => n.link).sort()).toEqual([`/crm/companies/${a}`, `/crm/companies/${c}`, `/crm/companies/${nobody}`].sort());
+        expect(got.find((n) => n.link === `/crm/companies/${a}`)?.title).toMatch(/Cert Alpha Works: the MSME certificate runs out in 30 days/);
+        expect(got.find((n) => n.link === `/crm/companies/${c}`)?.title).toMatch(/MCCIA membership certificate runs out in 5 days/);
+      }
+      expect(await noticesOf(sales)).toHaveLength(0);
+      expect(await noticesOf(hod)).toHaveLength(0);
+
+      // The same day again: nothing new, however often the job runs.
+      expect(await sendCertificateExpiryNotices(db, now)).toEqual({ certificates: 3, notices: 0 });
+
+      // The next day Beta (31 days on the first day, 30 now) comes inside the period: it is told then, once.
+      const day2 = new Date("2026-12-21T05:00:00Z");
+      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 2 });
+      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 0 });
+      expect((await noticesOf(support)).map((n) => n.link)).toContain(`/crm/companies/${b}`);
+      expect(await noticesOf(support)).toHaveLength(4);
+
+      // A renewed certificate (a new date) is warned about again when its own time comes, but the same date never twice.
+      await saveCertificate(db, a, certA, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 400) });
+      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 3, notices: 0 });
+      await saveCertificate(db, a, certA, { kind: "MSME", number: "TEST-A", expiresOn: addDays(today, 20) });
+      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 2 });
+      expect(await sendCertificateExpiryNotices(db, day2)).toEqual({ certificates: 4, notices: 0 });
+    });
+
+    it("uses the number of days set in Settings > CRM", async () => {
+      const now = new Date("2027-02-01T05:00:00Z");
+      const today = todayInIndia(now);
+      const near = (await createCompany(db, { name: "Cert Near Works" })).id;
+      const far = (await createCompany(db, { name: "Cert Far Works" })).id;
+      await saveCertificate(db, near, null, { kind: "MSME", number: "TEST-NEAR", expiresOn: addDays(today, 9) });
+      await saveCertificate(db, far, null, { kind: "MSME", number: "TEST-FAR", expiresOn: addDays(today, 11) });
+      await db.update(s.settings).set({ certificateAlertDays: 10 }).where(eq(s.settings.id, 1));
+      try {
+        const r = await sendCertificateExpiryNotices(db, now);
+        expect(r).toEqual({ certificates: 1, notices: 2 }); // the one inside 10 days, to Customer Support and the Quotation person made above
+      } finally {
+        await db.update(s.settings).set({ certificateAlertDays: 30 }).where(eq(s.settings.id, 1));
+      }
+    });
+  });
+
   describe("the enquiry form", () => {
     it("the full form needs a mobile AND an email, a department, and a reason when the source is Other", async () => {
       const [dept] = await db.select().from(s.departments).limit(1);
