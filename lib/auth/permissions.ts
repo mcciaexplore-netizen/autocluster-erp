@@ -87,7 +87,7 @@ export const PERMISSIONS = {
   "approvals.setup": { area: "Approvals", label: "Set up approvals: forms, categories, departments, access, watching, imports (Settings > Approvals)" },
   // HR Studio: the person's HR Studio access level (owner, HR, employee) follows these (lib/hrstudio/sso.ts)
   "hr.use": { area: "HR", label: "Open HR Studio: their own profile, leave, attendance and requests" },
-  "hr.manage": { area: "HR", label: "Run HR: employees, leave, attendance, payroll, documents, recruitment" },
+  "hr.manage": { area: "HR", label: "Run HR: employees, leave, attendance, payroll, documents" },
   "hr.setup": { area: "HR", label: "Set up HR Studio: company details, departments, leave types, team access (Settings > HR)" },
   // Audio Translation
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },

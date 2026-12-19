@@ -1,24 +1,12 @@
-import { PageHeader } from "@/components/attendance/ui";
-import { SettingsView } from "@/components/attendance/admin/SettingsView";
-import { requireAdmin } from "@/lib/attendance/dal";
-import { getSettings, listShifts } from "@/lib/attendance/config";
-import { holidaysOfYear, listLeaveTypes } from "@/lib/attendance/leave";
-import { istDay } from "@/lib/attendance/time";
+import { redirect } from "next/navigation";
 
+/** It only sends the person on, so there is nothing to validate for instant navigation. */
 export const instant = false;
 export const metadata = { title: "Settings · Attendance Admin" };
 
-export default async function AdminSettingsPage({ searchParams }: PageProps<"/attendance/admin/settings">) {
-  await requireAdmin();
+/** The Attendance set-up moved to Settings > Attendance (setup lives in Settings, one tab per module). Old links and bookmarks land there. */
+export default async function AdminSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const thisYear = Number(istDay().slice(0, 4));
-  const y = Number(sp.year);
-  const year = Number.isInteger(y) && Math.abs(y - thisYear) <= 5 ? y : thisYear;
-  const [settings, shifts, types, hols] = await Promise.all([getSettings(), listShifts(), listLeaveTypes(false), holidaysOfYear(year)]);
-  return (
-    <>
-      <PageHeader title="Settings" subtitle="Shifts, leave types, holidays, the office location and network, and the rules." />
-      <SettingsView settings={settings} shifts={shifts} leaveTypes={types} holidays={hols} year={year} />
-    </>
-  );
+  const y = Number(Array.isArray(sp.year) ? sp.year[0] : sp.year);
+  redirect(Number.isInteger(y) ? `/settings/attendance?year=${y}` : "/settings/attendance");
 }

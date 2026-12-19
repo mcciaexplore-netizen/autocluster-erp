@@ -277,6 +277,19 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("office: once set, it is read back", (await cfg.getSettings()).office.lat === OFFICE.lat);
   });
 
+  it("Settings > Attendance: HR's biometric device answer is saved with the other settings, read back, and changing it leaves the rest alone", async () => {
+    const { AD, cfg } = M_;
+    const before = await cfg.getSettings();
+    check("biometric: the answer starts as no", before.biometricDevice === false, before.biometricDevice);
+    const hr = { id: F.mgr.id, name: "ZZA HR" };
+    const saved = await AD.updateSettings(hr, { ...before, biometricDevice: true });
+    const after = await cfg.getSettings();
+    check("biometric: yes is saved and read back", saved.biometricDevice === true && after.biometricDevice === true, after.biometricDevice);
+    check("biometric: the rest of the settings did not change", after.office.lat === before.office.lat && after.regularizationWindowDays === before.regularizationWindowDays && after.offSaturdays.join() === before.offSaturdays.join() && after.firstEnabledOn === before.firstEnabledOn, { before, after });
+    await AD.updateSettings(hr, { ...after, biometricDevice: false });
+    check("biometric: back to no", (await cfg.getSettings()).biometricDevice === false);
+  });
+
   it("check-in and check-out", async () => {
     const { CI, RQ, AP, OV, cfg } = M_;
     const { today } = F;
