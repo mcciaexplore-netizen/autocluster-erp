@@ -9,6 +9,7 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
   { href: "/settings", label: "General", perm: "settings.edit" },
   { href: "/settings/users", label: "Users", perm: "users.manage" },
   { href: "/settings/roles", label: "Roles", perm: "users.manage" },
+  { href: "/settings/organisation", label: "Organisation", perm: "org.setup" },
   { href: "/settings/lists", label: "Lists", perm: "settings.edit" },
   { href: "/settings/modules", label: "Modules", perm: "settings.edit" },
   { href: "/settings/activity", label: "Activity log", perm: "users.manage" },

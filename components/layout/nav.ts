@@ -3,7 +3,7 @@ import type { Permission } from "@/lib/auth/permissions";
 import { AudioLines, Building2, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
-export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin"];
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup"];
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;

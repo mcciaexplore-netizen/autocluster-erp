@@ -27,6 +27,14 @@ describe("Settings landing (/settings)", () => {
     expect(SETTINGS_PERMS).toContain("attendance.admin");
   });
 
+  it("Settings > Organisation is for whoever sets up the organisation (org.setup): the Admin, nobody else (not even the AGM or MD levels)", () => {
+    const tab = SETTINGS_TABS.find((t) => t.href === "/settings/organisation")!;
+    expect(tab.perm).toBe("org.setup");
+    const who = DEFAULT_ROLES.filter((r) => asRole(r.name)(tab.perm)).map((r) => r.name);
+    expect(who).toEqual(["Admin"]);
+    expect(SETTINGS_PERMS).toContain("org.setup");
+  });
+
   it("every default role whose menu shows Settings can open the page it lands on", () => {
     for (const r of DEFAULT_ROLES) {
       const may = asRole(r.name);

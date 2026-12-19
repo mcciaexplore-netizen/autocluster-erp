@@ -13,6 +13,7 @@ import {
   pgTable,
   primaryKey,
   serial,
+  smallint,
   text,
   time,
   timestamp,
@@ -300,6 +301,8 @@ export const settings = pgTable("settings", {
   disabledModules: text("disabled_modules").array().notNull().default(sql`'{}'::text[]`),
   /** Every module Settings > Modules has been saved with. On the real ERP (APP_ENV=live) a module not listed here is off until an admin switches it on (lib/modules.ts effectiveOff). */
   knownModules: text("known_modules").array().notNull().default(sql`'{}'::text[]`),
+  /** Settings > Organisation: the largest emergency goods receipt (in rupees) that may be taken in against an approval instead of a purchase order. ACDRI: Rs 5,000. */
+  emergencyReceiptLimit: integer("emergency_receipt_limit").notNull().default(5000),
   /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
   mealsAdminUrl: text("meals_admin_url"),
   mealsScannerUrl: text("meals_scanner_url"),
@@ -1348,7 +1351,51 @@ export const roles = pgTable("roles", {
   /** "Can only act on their own departments". */
   scopeOwnDepartments: boolean("scope_own_departments").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** 1 to 13 when the role is one of ACDRI's authority levels (lib/org/authority-levels.ts); the approval table refers to levels by this number. */
+  authorityLevel: smallint("authority_level"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("roles_authority_level_uq").on(t.authorityLevel).where(sql`${t.authorityLevel} is not null`)]);
+
+/** Settings > Organisation: who heads each department, and its Assistant Managers. One head per department; a head may head several departments. */
+export const deptPeople = pgTable(
+  "dept_people",
+  {
+    deptCode: text("dept_code")
+      .notNull()
+      .references(() => departments.code),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    /** HEAD or ASSISTANT. */
+    position: text("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.deptCode, t.userId, t.position] })],
+);
+
+/** Settings > Organisation: the people who are the AGM and the MD. Either one of the people listed for a position may give its approval. */
+export const orgLeaders = pgTable(
+  "org_leaders",
+  {
+    /** AGM or MD. */
+    position: text("position").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.position, t.userId] })],
+);
+
+/** Settings > Organisation: the approval table. One row per action (lib/org/approval-table.ts has the 23 starting rows and the meaning of the codes). */
+export const approvalRules = pgTable("approval_rules", {
+  key: text("key").primaryKey(),
+  sortNo: integer("sort_no").notNull(),
+  action: text("action").notNull(),
+  requestedBy: text("requested_by").array().notNull().default(sql`'{}'::text[]`),
+  firstApprovers: text("first_approvers").array().notNull().default(sql`'{}'::text[]`),
+  finalApprovers: text("final_approvers").array().notNull().default(sql`'{}'::text[]`),
+  note: text("note").notNull().default(""),
+  updatedBy: uuid("updated_by").references(() => appUsers.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1402,7 +1449,7 @@ export const activityLog = pgTable(
     userAgent: text("user_agent"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("activity_log_created_idx").on(t.createdAt), index("activity_log_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("activity_log_created_idx").on(t.createdAt), index("activity_log_user_idx").on(t.userId, t.createdAt), index("activity_log_entity_idx").on(t.entityType, t.entityId)],
 );
 
 export const signInAttempts = pgTable(

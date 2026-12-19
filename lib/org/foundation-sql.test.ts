@@ -1,0 +1,81 @@
+/**
+ * db/manual/2026-12-foundation.sql is written from the lists the app uses (scripts/gen-foundation-sql.ts). It must still agree with them,
+ * it must only ADD (ACDRI's rule: database changes add things), and it must be listed in ORDER.txt.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { APPROVAL_RULES } from "./approval-table";
+import { ACDRI_DEPARTMENTS } from "./departments";
+
+const sql = readFileSync("db/manual/2026-12-foundation.sql", "utf8");
+const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const levels = DEFAULT_ROLES.filter((r) => r.authorityLevel != null);
+
+describe("db/manual/2026-12-foundation.sql", () => {
+  it("is listed in ORDER.txt", () => {
+    const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    expect(order).toContain("2026-12-foundation.sql");
+    expect(order.filter((f) => f === "2026-12-foundation.sql")).toHaveLength(1);
+  });
+
+  it("only adds: no DROP, DELETE, TRUNCATE or UPDATE of existing rows, no changing a column", () => {
+    // Without the comments, and without "ON DELETE CASCADE" / "ON DELETE SET NULL" (what happens to a new table's rows, not to existing rows).
+    const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").replace(/ON DELETE (CASCADE|SET NULL)/g, "");
+    expect(code).not.toMatch(/\bDROP\b/i);
+    expect(code).not.toMatch(/\bDELETE\b/i);
+    expect(code).not.toMatch(/\bTRUNCATE\b/i);
+    expect(code).not.toMatch(/\bUPDATE\b/i);
+    expect(code).not.toMatch(/ALTER\s+COLUMN/i);
+    expect(code).not.toMatch(/RENAME/i);
+    // Every statement that creates something says IF NOT EXISTS, so running it twice is safe.
+    expect(code.match(/CREATE TABLE /g)?.length).toBe(code.match(/CREATE TABLE IF NOT EXISTS /g)?.length);
+    expect(code.match(/ADD COLUMN /g)?.length).toBe(code.match(/ADD COLUMN IF NOT EXISTS /g)?.length);
+    expect(code.match(/CREATE (UNIQUE )?INDEX /g)?.length).toBe(code.match(/CREATE (UNIQUE )?INDEX IF NOT EXISTS /g)?.length);
+    expect(sql.startsWith("--")).toBe(true);
+    expect(code).toMatch(/BEGIN;[\s\S]*COMMIT;/);
+  });
+
+  it("has the 13 levels, each with exactly the permissions the app gives it", () => {
+    expect(levels).toHaveLength(13);
+    for (const r of levels) {
+      expect(sql, r.name).toContain(`(${q(r.name)}, ${q(r.description)}, ${r.scopeOwnDepartments}, ${r.authorityLevel})`);
+      for (const p of r.permissions) expect(sql, `${r.name}: ${p}`).toContain(`(${q(r.name)}, ${q(p)})`);
+    }
+    const tuples = sql.match(/^ {2}\('Level \d+: [^']*(?:''[^']*)*', '[a-z_.]+'\)/gm) ?? [];
+    expect(tuples).toHaveLength(levels.reduce((n, r) => n + r.permissions.length, 0));
+  });
+
+  it("puts a level's permissions only where the role is new (an admin's edits are never put back)", () => {
+    expect(sql).toMatch(/WITH new_roles AS \(\s*INSERT INTO "roles"[\s\S]*ON CONFLICT \("name"\) DO NOTHING\s*RETURNING/);
+    expect(sql).toMatch(/FROM new_roles n\s*JOIN \(VALUES/);
+  });
+
+  it("has every department of ACDRI's list, and none of MET or CMM", () => {
+    for (const d of ACDRI_DEPARTMENTS) expect(sql, d.code).toContain(`(${q(d.code)}, ${q(d.name)}, ${q(d.description)}, ${d.sortOrder}, ${d.isLab}, ${d.sameAs ? q(d.sameAs) : "NULL"})`);
+    expect(sql).not.toMatch(/\('MET'|\('CMM'/);
+  });
+
+  it("has the 23 approval rows as the app has them, and gives the Admin role the new permission", () => {
+    for (const r of APPROVAL_RULES) {
+      const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;
+      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(r.requestedBy)}, ${arr(r.first)}, ${arr(r.final)}, ${q(r.note)})`);
+    }
+    expect(sql).toContain(`SELECT r.id, 'org.setup' FROM "roles" r WHERE r.name = 'Admin'`);
+  });
+
+  it("is written by hand-run script only: no package script, build command or install step runs scripts/gen-foundation-sql.ts", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+    for (const [name, cmd] of Object.entries(pkg.scripts)) expect(cmd, `package.json script "${name}"`).not.toContain("gen-foundation-sql");
+    for (const hook of ["preinstall", "install", "postinstall", "prepare", "prebuild", "postbuild", "predev", "pretest"]) expect(pkg.scripts[hook], hook).toBeUndefined();
+    const vercel = readFileSync("vercel.json", "utf8");
+    expect(vercel).not.toContain("gen-foundation-sql");
+    expect(readFileSync("scripts/vercel-db-manual.mjs", "utf8")).not.toContain("gen-foundation-sql");
+  });
+
+  it("holds no password or key, and no person: its only INSERTs are roles, permissions, departments and approval rows", () => {
+    for (const bad of ["password", "secret", "api_key", "team_members"]) expect(sql.toLowerCase()).not.toContain(bad);
+    const into = [...sql.matchAll(/INSERT INTO "?([a-z_]+)"?/g)].map((m) => m[1]);
+    expect([...new Set(into)].sort()).toEqual(["approval_rules", "departments", "role_permissions", "roles"]);
+  });
+});

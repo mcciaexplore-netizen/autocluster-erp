@@ -46,6 +46,9 @@ const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
 // Every role may see the events (Admin and Manager also register them). Attendance: every default role uses it (HR and Admin also run it).
 const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use"];
+// What all 13 authority levels have on top of their own work: the doors, the Payment Desk door, Audio Translation, and seeing prices and costs.
+const EVERY_LEVEL: Permission[] = ["money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS];
+const LEVEL_SEES_ALL: Permission[] = ["crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
@@ -63,6 +66,22 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
   // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
   HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
+  // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
+  // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
+  "Level 1: Customer Support": ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "ratecard.view", ...EVERY_LEVEL],
+  "Level 2: Quotation": ["crm.view", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "ratecard.view", "planning.view", ...EVERY_LEVEL],
+  "Level 3: ERP / Sales Order": ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
+  "Level 4: HOD": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
+  "Level 5: Assistant Manager": ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 6: Execution Team": ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 7: Material Planning": ["orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL],
+  "Level 8: Store": ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL],
+  "Level 9: Purchase": ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL],
+  "Level 10: Admin": ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", ...EVERY_LEVEL],
+  "Level 11: Finance": ["crm.view", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL],
+  // The AGM and MD see everything and change nothing.
+  "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
+  "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -91,6 +110,12 @@ const NEEDS: Record<string, Need[]> = {
   // Events
   saveEventAction: p("events.edit"), setEventWebsiteAction: p("events.edit"), setEventCancelledAction: p("events.edit"), deleteEventAction: p("events.edit"),
   saveEventPageAction: p("events.edit"),
+  // Settings > Organisation (Foundation): heads, AGM and MD, the approval table, the emergency receipt limit. History pop-up: each kind needs its own permission.
+  saveDeptPeopleAction: p("org.setup"), saveLeadersAction: p("org.setup"), saveApprovalRuleAction: p("org.setup"), saveEmergencyLimitAction: p("org.setup"),
+  historyAction: [
+    { any: ["org.setup"], args: ["approval_rule", "quote_special_rate"] }, { any: ["org.setup"], args: ["department", "RPT"] },
+    { any: ["org.setup"], args: ["org_leaders", "AGM+MD"] }, { any: ["org.setup"], args: ["org_setting", "emergency_receipt_limit"] },
+  ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
   saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
