@@ -225,6 +225,7 @@ const EXEMPT: Record<string, string> = {
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
   runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
+  inDept: "a helper the Lab work actions call (lib/actions/lab-common.ts), not an action: it refuses a scoped permission outside the person's departments",
 };
 
 const ROUTE_NEEDS: Record<string, Need[]> = {
