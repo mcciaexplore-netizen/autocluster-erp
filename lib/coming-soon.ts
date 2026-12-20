@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { Building2, FileCheck2, GraduationCap, LayoutDashboard, Rocket, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
+import { Building2, FileCheck2, GraduationCap, LayoutDashboard, Rocket, Wrench, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -42,20 +42,6 @@ export const COMING_SOON: ComingSoonModule[] = [
     ],
     worksWith: [PLANNING, INVENTORY],
     sketch: "calendar",
-  },
-  {
-    slug: "purchase",
-    name: "Purchase & Approvals",
-    icon: ShoppingCart,
-    summary: "From reorder list to approved supplier order.",
-    bullets: [
-      "Turn the Reorder list into purchase orders",
-      "Approval limits (e.g. above ₹50,000 to the Director)",
-      "Receive stock against the PO",
-      "Supplier bills and payment due dates",
-    ],
-    worksWith: [INVENTORY],
-    sketch: "approvals",
   },
   {
     slug: "dashboard",

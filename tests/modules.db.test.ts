@@ -122,9 +122,10 @@ describe.skipIf(skip)("module switches (database)", () => {
       expect(a).toMatchObject({ ok: false });
       expect(!a.ok && a.message).toMatch(/Organisation can't be switched off while Quotations is on/);
       expect(await saved()).toEqual([]);
-      // Quotations off first, then Organisation off: fine.
+      // Quotations off first, then Organisation off: fine (Purchase asks for approvals too, so it goes off with them).
       expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
-      expect(await saveModulesAction(without("quotations", "organisation"))).toEqual({ ok: true });
+      expect(await saveModulesAction(without("quotations", "organisation"))).toMatchObject({ ok: false, message: expect.stringMatching(/Organisation can't be switched off while Purchase is on/) });
+      expect(await saveModulesAction(without("quotations", "organisation", "purchase"))).toEqual({ ok: true });
       // Quotations on while Organisation is off: refused, and still off.
       const b = await saveModulesAction(without("organisation"));
       expect(b).toMatchObject({ ok: false });

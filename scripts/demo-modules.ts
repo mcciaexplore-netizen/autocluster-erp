@@ -18,6 +18,7 @@ import { DemoRun, type DemoOptions } from "./demo-kit";
 import { loadLabDemo } from "./demo-lab";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 import { loadProjectsDemo } from "./demo-projects";
+import { loadPurchaseDemo } from "./demo-purchase";
 import { loadQuotesDemo } from "./demo-quotes";
 
 export async function loadModuleDemos(db: DB, url: string, log: (m: string) => void, opts: DemoOptions = {}): Promise<DemoRun> {
@@ -38,5 +39,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadLabDemo(db, log, run);
   // Invoicing (Module 7): sales orders, invoices of every age, payments, a credit note, the outbox. After the demo users exist.
   await loadInvoicingDemo(db, log, run);
+  // Purchase (Module 8): vendors in every state, requests in every state, a PCS of three suppliers, an order partly received and an emergency receipt.
+  await loadPurchaseDemo(db, log, run);
   return run;
 }

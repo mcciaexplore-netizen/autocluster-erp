@@ -97,6 +97,18 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     expect(await count("lab_job_cards")).toBeGreaterThan(0);
     expect(await count("pa_requests")).toBe(6);
     expect(await count("apr_requests")).toBe(6);
+    // Purchase (Module 8): requests in every state, three quotations on one PCS, one order partly received, one emergency receipt.
+    expect(run.stateOf("purchase:all")).toBeUndefined(); // not skipped
+    expect(await count("pur_requests")).toBe(5);
+    expect(await count("pur_vendor_profiles")).toBe(6);
+    expect(await count("pur_quotes")).toBe(3);
+    expect(await count("pur_pcs")).toBe(1);
+    expect(await count("pur_orders")).toBe(1);
+    expect(await count("pur_grns")).toBe(2);
+    const states = (await db.execute<{ status: string }>(sql`select status from pur_requests order by status`)).rows.map((r) => r.status);
+    expect(states).toEqual(["APPROVED", "ASKED", "CONVERTED", "DRAFT", "REJECTED"]);
+    const [stock] = (await db.execute<{ q: string }>(sql`select qty_on_hand::text as q from inv_items where name = 'Demo Purchase Bolt M8'`)).rows;
+    expect(Number(stock.q)).toBe(60); // the receipt of 60 bolts went into Inventory
   }, 300_000);
 
   it("the Invoicing demo made its orders, invoices, payments, a credit note and an email, and the dues are aged as planned", async () => {

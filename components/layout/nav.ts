@@ -1,6 +1,6 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { AudioLines, BadgeCheck, Building2, Contact, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptIndianRupee, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, BadgeCheck, Building2, Contact, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptIndianRupee, ReceiptText, Settings, ShoppingCart, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
 export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings", "invoicing.settings", "purchase.settings", "purchase.import"];
@@ -24,6 +24,8 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/orders", label: "Orders & Billing", short: "Orders", icon: SquareKanban, bar: true, perms: ["orders.view"] },
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
+  // Purchase: vendors, purchase requests, quotations and the PCS, purchase orders and goods receipts (tabs inside the area).
+  { href: "/purchase", label: "Purchase", icon: ShoppingCart, perms: ["purchase.view"] },
   { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
   // Events: registered here, shown automatically on the main website's Events page (public feed /api/public/events, public page /website/events).

@@ -1,12 +1,13 @@
 /**
  * Every 15 minutes (vercel.json): the "no update" reminder for website enquiries, the due-date reminders for invoices, and venue
  * bookings (paying windows, pencil holds and approvals that ran out, "hold expiring" emails, online
- * refunds). Only the scheduler may call it (Bearer CRON_SECRET; lib/cron-auth.ts).
+ * refunds), and the Purchase reminders (late deliveries, requests waiting too long). Only the scheduler may call it (Bearer CRON_SECRET; lib/cron-auth.ts).
  */
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
 import { sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
+import { sendPurchaseNotices } from "@/db/purchase-notices";
 import { sendTrfReminders } from "@/db/trf-writer";
 import { sendWebsiteNudges } from "@/lib/crm/website-notify";
 import { venueEvery15Minutes } from "@/lib/venues/jobs";
@@ -23,6 +24,13 @@ export async function GET(request: Request) {
   const lab = (await moduleOn("lab")) ? await sendDisposalReminders(db, now) : { reminded: 0 };
   // Invoicing: payment reminders before and after an invoice's due date (Settings > Invoicing), once each, from 9 in the morning India time.
   const invoices = (await moduleOn("invoicing")) ? await sendInvoiceReminders(db, now) : { reminded: 0 };
+  // Purchase: a late delivery and a request that waits too long, on the bell (not before 09:00 India time, once a day each).
+  const purchase = (await moduleOn("purchase"))
+    ? await sendPurchaseNotices(db, now).catch((e) => {
+        console.error("[cron] Purchase reminders failed:", e instanceof Error ? e.message : "unknown error");
+        return null;
+      })
+    : { skipped: "Purchase is switched off." };
   const venues = (await moduleOn("venues")) ? await venueEvery15Minutes(db, now) : "skipped: Venues is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, venues }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues }, { headers: { "Cache-Control": "no-store" } });
 }
