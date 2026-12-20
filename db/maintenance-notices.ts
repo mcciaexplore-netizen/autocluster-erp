@@ -3,9 +3,11 @@
  * head and the assistant managers of the machine's department, and the Purchase / Store / Maintenance department (PSM). One notice per
  * person and key, so a job that runs every 15 minutes never repeats one. Kept free of Next.js imports.
  */
+import { and, eq, inArray } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { sendNotices, type NoticeInput } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
+import { hrNotifications } from "./schema-attendance";
 
 /** The department of Purchase, Store and Maintenance (lib/org/departments.ts). */
 export const PSM_DEPT = "PSM";
@@ -26,8 +28,16 @@ export interface MntNotice {
   key: string;
 }
 
+/** Sends the notice to each person who has not had it yet (one per person and key). Gives back how many people it was new for. */
 export async function noticeTo(db: DB | Tx, userIds: string[], n: MntNotice): Promise<number> {
-  const list: NoticeInput[] = userIds.map((userId) => ({ userId, title: n.title, body: n.body, link: n.link, key: n.key }));
+  const people = [...new Set(userIds)];
+  if (!people.length) return 0;
+  const had = await db
+    .select({ userId: hrNotifications.userId })
+    .from(hrNotifications)
+    .where(and(eq(hrNotifications.dedupeKey, `${MNT_NOTICE_KIND}:${n.key}`), inArray(hrNotifications.userId, people)));
+  const have = new Set(had.map((h) => h.userId));
+  const list: NoticeInput[] = people.filter((userId) => !have.has(userId)).map((userId) => ({ userId, title: n.title, body: n.body, link: n.link, key: n.key }));
   await sendNotices(db, MNT_NOTICE_KIND, list);
   return list.length;
 }

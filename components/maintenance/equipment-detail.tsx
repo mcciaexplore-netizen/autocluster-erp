@@ -7,20 +7,25 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { stamp, Tag, useAct } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { voidCalibrationAction } from "@/lib/actions/maintenance-calibration";
 import { reinstateEquipmentAction, retireEquipmentAction, updateEquipmentAction } from "@/lib/actions/maintenance-equipment";
 import { formatDate } from "@/lib/format";
 import type { EquipmentDetailView } from "@/lib/maintenance/views";
+import { RecordCalibrationDialog, SetDueDialog } from "./calibration-forms";
 import { EquipmentForm, toInput, type EquipmentValues } from "./equipment-form";
 import { CalTag, Fact, Section, StatusTag } from "./ui";
 
 const fileLink = "inline-flex items-center gap-1.5 font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 
-export function EquipmentDetail({ data }: { data: EquipmentDetailView }) {
+export function EquipmentDetail({ data, openCalibration = false }: { data: EquipmentDetailView; openCalibration?: boolean }) {
   const m = data.machine;
   const { pending, run } = useAct();
   const [reasonDialog, askReason] = useAskReason();
   const [editing, setEditing] = useState(false);
   const retired = m.status === "RETIRED";
+  const canRecord = data.can.calibrate && m.needsCalibration && !retired;
+  const [recording, setRecording] = useState(openCalibration && canRecord);
+  const [settingDue, setSettingDue] = useState(false);
 
   const values: EquipmentValues = {
     equipmentId: m.equipmentId,
@@ -40,6 +45,14 @@ export function EquipmentDetail({ data }: { data: EquipmentDetailView }) {
   async function retire() {
     const reason = await askReason({ title: `Retire ${m.equipmentId}?`, description: "A retired machine stays in the register with its history and certificates; it is no longer used or reminded about. You can bring it back later.", confirmLabel: "Retire the machine" });
     if (reason) run(() => retireEquipmentAction(m.id, reason), "Machine retired");
+  }
+  async function voidIt(id: string, on: string) {
+    const reason = await askReason({
+      title: `Void the calibration of ${formatDate(on)}?`,
+      description: "A wrong entry is voided, never deleted: it stays in the history with your reason. The machine's dates go back to the calibration before it.",
+      confirmLabel: "Void the calibration",
+    });
+    if (reason) run(() => voidCalibrationAction(id, reason), "Calibration voided");
   }
   async function reinstate() {
     const reason = await askReason({ title: `Bring ${m.equipmentId} back?`, description: "The machine goes back into the register as in service, and its dates are checked again.", confirmLabel: "Bring it back" });
@@ -128,6 +141,14 @@ export function EquipmentDetail({ data }: { data: EquipmentDetailView }) {
           </dl>
         ) : null}
 
+        {canRecord ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button onClick={() => setRecording(true)}>Record a calibration</Button>
+            <Button variant="outline" onClick={() => setSettingDue(true)}>
+              Set the due date by hand
+            </Button>
+          </div>
+        ) : null}
         <h3 className="mt-4 mb-2 text-base font-semibold">Calibration history</h3>
         {data.calibrations.length ? (
           <ul className="flex flex-col divide-y rounded-xl border">
@@ -149,6 +170,13 @@ export function EquipmentDetail({ data }: { data: EquipmentDetailView }) {
                   </a>
                 ) : null}
                 {c.notes ? <p className="wrap-anywhere">{c.notes}</p> : null}
+                {data.can.calibrate && !c.voided && !retired ? (
+                  <div>
+                    <Button size="sm" variant="outline" disabled={pending} onClick={() => void voidIt(c.id, c.calibratedOn)}>
+                      Void this entry
+                    </Button>
+                  </div>
+                ) : null}
                 {c.voided ? (
                   <p className="text-red-800 wrap-anywhere">
                     Voided {stamp(c.voided.at)} by {c.voided.by}. Reason: {c.voided.reason}
@@ -211,6 +239,10 @@ export function EquipmentDetail({ data }: { data: EquipmentDetailView }) {
           />
         </DialogContent>
       </Dialog>
+      {recording ? (
+        <RecordCalibrationDialog open onOpenChange={setRecording} machine={{ id: m.id, equipmentId: m.equipmentId, interval: data.effectiveInterval }} vendors={data.vendors} env={data.uploadEnv} today={data.today} />
+      ) : null}
+      {settingDue ? <SetDueDialog open onOpenChange={setSettingDue} machine={{ id: m.id, equipmentId: m.equipmentId, nextDueOn: m.nextDueOn }} /> : null}
       {reasonDialog}
     </div>
   );

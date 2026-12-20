@@ -7,17 +7,18 @@ import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { getMntSettings } from "@/db/maintenance-common";
-import { departments, files, mntCalibrations, mntEquipment, mntHistory, mntRequests, quoteFacilities } from "@/db/schema";
+import { MNT_SETTINGS_ENTITY } from "@/db/maintenance-settings-writer";
+import { departments, files, mntCalibrations, mntEquipment, mntHistory, mntRequests, quoteFacilities, vendors } from "@/db/schema";
 import { blobEnv } from "@/lib/blob";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
-import { calibrationStatus } from "@/lib/maintenance/calibration";
+import { CAL_ORDER, calibrationStatus } from "@/lib/maintenance/calibration";
 import { LIMIT } from "@/lib/maintenance/limits";
 import { nextEquipmentId } from "@/lib/maintenance/equipment-id";
 import type { ImportContext } from "@/lib/maintenance/import";
 import { isEquipmentStatus } from "@/lib/maintenance/states";
 import { deptsFor } from "@/lib/maintenance/access";
-import type { CalibrationRow, DeptOption, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, NewEquipmentView } from "@/lib/maintenance/views";
+import type { CalibrationRow, DeptOption, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, VendorOption } from "@/lib/maintenance/views";
 import { todayInIndia } from "@/lib/tickets";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -27,6 +28,11 @@ const fileRef = (id: string | null, names: Map<string, string>): FileRef | null 
 /** The departments to choose from (active ones, in the order Settings > Lists gives). */
 export async function deptOptions(): Promise<DeptOption[]> {
   return db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name));
+}
+
+/** The vendors (Settings > Projects keeps the list): who a calibration agency or an AMC contractor can be. */
+export async function vendorOptions(): Promise<VendorOption[]> {
+  return db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name));
 }
 
 /** The rate-card facilities (Settings > Quotations), each with the machine in service that already provides it. The hourly rate is never read. */
@@ -92,12 +98,13 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
   const m = row.m;
   const s = await getMntSettings(db);
   const today = todayInIndia();
-  const [cals, hist, depts, facilities, open] = await Promise.all([
+  const [cals, hist, depts, facilities, open, vendorList] = await Promise.all([
     db.select().from(mntCalibrations).where(eq(mntCalibrations.equipmentId, id)).orderBy(desc(mntCalibrations.calibratedOn), desc(mntCalibrations.createdAt)),
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "equipment"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
     deptOptions(),
     facilityOptions(id),
     db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(and(eq(mntRequests.equipmentId, id), inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]))),
+    vendorOptions(),
   ]);
   const fileIds = [m.photoFileId, ...cals.map((c) => c.certificateFileId)].filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
@@ -153,6 +160,7 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
     // Only the departments this person may put a machine in (and the one it is in now).
     depts: depts.filter((d) => d.code === m.deptCode || deptsFor(me, "maintenance.equipment", depts.map((x) => x.code)).includes(d.code)),
     facilities,
+    vendors: vendorList,
     uploadEnv: blobEnv(),
     today,
     can: {
@@ -209,4 +217,64 @@ export async function getImportPage() {
   const me = await need("maintenance.equipment");
   const all = await deptOptions();
   return { depts: all.filter((d) => deptsFor(me, "maintenance.equipment", all.map((x) => x.code)).includes(d.code)), maxRows: LIMIT.importRows };
+}
+
+/**
+ * Calibration due: every machine that needs calibration (not retired), worst first: overdue, due soon, no due date, then the rest.
+ * Anyone who may see Maintenance sees the list; recording is limited to the machine's department.
+ */
+export async function getCalibrationDue(): Promise<DueView> {
+  const me = await need("maintenance.view");
+  const s = await getMntSettings(db);
+  const today = todayInIndia();
+  const [rows, depts] = await Promise.all([
+    db
+      .select({ m: mntEquipment, deptName: departments.name })
+      .from(mntEquipment)
+      .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
+      .where(and(eq(mntEquipment.needsCalibration, true), ne(mntEquipment.status, "RETIRED"))),
+    deptOptions(),
+  ]);
+  const list: DueRow[] = rows
+    .map(({ m, deptName }) => {
+      const status = isEquipmentStatus(m.status) ? m.status : "IN_SERVICE";
+      return {
+        id: m.id,
+        equipmentId: m.equipmentId,
+        name: m.name,
+        deptCode: m.deptCode,
+        deptName,
+        status,
+        lastCalibratedOn: m.lastCalibratedOn,
+        nextDueOn: m.nextDueOn,
+        dueManual: m.dueManual,
+        cal: calibrationStatus({ needsCalibration: true, status, nextDueOn: m.nextDueOn }, today, s.calibrationLeadDays),
+        canCalibrate: can(me, "maintenance.calibration", { dept: m.deptCode }),
+      };
+    })
+    .sort((a, b) => CAL_ORDER[a.cal.state] - CAL_ORDER[b.cal.state] || (a.nextDueOn ?? "9999").localeCompare(b.nextDueOn ?? "9999") || a.equipmentId.localeCompare(b.equipmentId, "en", { numeric: true }));
+  const n = (state: string) => list.filter((r) => r.cal.state === state).length;
+  return { rows: list, depts, today, leadDays: s.calibrationLeadDays, counts: { overdue: n("OVERDUE"), dueSoon: n("DUE_SOON"), noDate: n("NO_DATE"), ok: n("OK") } };
+}
+
+/** Settings > Maintenance, with the last changes. */
+export async function getMaintenanceSettingsPage(): Promise<MaintenanceSettingsView> {
+  await need("maintenance.settings");
+  const s = await getMntSettings(db);
+  const [hist, machines] = await Promise.all([
+    db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "settings"), eq(mntHistory.entityId, MNT_SETTINGS_ENTITY))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(30),
+    db.select({ id: mntEquipment.equipmentId }).from(mntEquipment),
+  ]);
+  return {
+    equipmentIdPattern: s.equipmentIdPattern,
+    requestPrefix: s.requestPrefix,
+    defaultIntervalMonths: s.defaultIntervalMonths,
+    calibrationLeadDays: s.calibrationLeadDays,
+    amcLeadDays: s.amcLeadDays,
+    pmLeadDays: s.pmLeadDays,
+    hardBlockPolicy: s.hardBlockPolicy,
+    machines: machines.length,
+    nextId: nextEquipmentId(s.equipmentIdPattern, machines.map((m) => m.id)),
+    history: hist.map((h) => ({ id: h.id, action: h.action, detail: h.detail, reason: h.reason, by: h.byName, at: iso(h.at) })),
+  };
 }

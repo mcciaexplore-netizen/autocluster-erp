@@ -8,15 +8,16 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Machine" };
 
-export default function MachinePage({ params }: { params: Promise<{ id: string }> }) {
+export default function MachinePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ calibrate?: string }> }) {
   return (
     <Suspense fallback={<ListSkeleton />}>
-      <Body params={params} />
+      <Body params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Body({ params }: { params: Promise<{ id: string }> }) {
+async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ calibrate?: string }> }) {
   const { id } = await params;
-  return <EquipmentDetail data={await getEquipmentDetail(id)} />;
+  const { calibrate } = await searchParams;
+  return <EquipmentDetail data={await getEquipmentDetail(id)} openCalibration={calibrate === "1"} />;
 }

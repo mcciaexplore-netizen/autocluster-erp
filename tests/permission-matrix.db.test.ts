@@ -207,6 +207,9 @@ const NEEDS: Record<string, Need[]> = {
   // Maintenance (Module 9): the equipment register
   createEquipmentAction: p("maintenance.equipment"), updateEquipmentAction: p("maintenance.equipment"), retireEquipmentAction: p("maintenance.equipment"), reinstateEquipmentAction: p("maintenance.equipment"),
   previewEquipmentImportAction: p("maintenance.equipment"), importEquipmentAction: p("maintenance.equipment"), equipmentProblemRowsAction: p("maintenance.equipment"),
+  // Calibration, and Settings > Maintenance
+  recordCalibrationAction: p("maintenance.calibration"), voidCalibrationAction: p("maintenance.calibration"), setManualDueAction: p("maintenance.calibration"),
+  saveMaintenanceSettingsAction: p("maintenance.settings"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),

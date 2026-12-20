@@ -102,6 +102,7 @@ export interface EquipmentDetailView {
   idPattern: string;
   depts: DeptOption[];
   facilities: FacilityOption[];
+  vendors: VendorOption[];
   uploadEnv: BlobEnv;
   today: string;
   can: { edit: boolean; calibrate: boolean; raise: boolean; manage: boolean };
@@ -114,6 +115,48 @@ export interface NewEquipmentView {
   facilities: FacilityOption[];
   defaultInterval: number;
   uploadEnv: BlobEnv;
+}
+
+export interface VendorOption {
+  id: string;
+  name: string;
+}
+
+/** One line of Calibration due: a machine that needs calibration and where it stands. */
+export interface DueRow {
+  id: string;
+  equipmentId: string;
+  name: string;
+  deptCode: string;
+  deptName: string;
+  status: EquipmentStatus;
+  lastCalibratedOn: string | null;
+  nextDueOn: string | null;
+  dueManual: boolean;
+  cal: CalStatus;
+  /** This person may record a calibration for it. */
+  canCalibrate: boolean;
+}
+
+export interface DueView {
+  rows: DueRow[];
+  depts: DeptOption[];
+  today: string;
+  leadDays: number;
+  counts: { overdue: number; dueSoon: number; noDate: number; ok: number };
+}
+
+export interface MaintenanceSettingsView {
+  equipmentIdPattern: string;
+  requestPrefix: string;
+  defaultIntervalMonths: number;
+  calibrationLeadDays: number;
+  amcLeadDays: number;
+  pmLeadDays: number;
+  hardBlockPolicy: string;
+  machines: number;
+  nextId: string | null;
+  history: HistoryRow[];
 }
 
 export interface ImportPreviewRow {
