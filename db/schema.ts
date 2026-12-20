@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, PgTableExtraConfigValue } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  check,
   customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -156,11 +158,15 @@ export const customers = pgTable(
     /** Days the customer gets to pay an invoice. */
     creditDays: integer("credit_days").notNull().default(30),
     /** A draft customer made from a CRM company when it was first quoted (status DRAFT, never listed). */
-    crmCompanyId: uuid("crm_company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
+    crmCompanyId: uuid("crm_company_id"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("customers_name_idx").on(t.companyName), index("customers_crm_company_idx").on(t.crmCompanyId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("customers_name_idx").on(t.companyName),
+    index("customers_crm_company_idx").on(t.crmCompanyId),
+    foreignKey({ columns: [t.crmCompanyId], foreignColumns: [crmCompanies.id], name: "customers_crm_company_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const customerDepartments = pgTable(
@@ -244,21 +250,21 @@ export const quotations = pgTable(
     // ---- Module 4: ACDRI's quotation sheet ("ACDRI" layout); a "STANDARD" one is the older rate-card quotation ----
     layout: text("layout").notNull().default("STANDARD"),
     /** The CRM company, copied into companySnapshot so a later change to the company never changes an issued quotation. */
-    companyId: uuid("company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
-    contactId: uuid("contact_id").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    companyId: uuid("company_id"),
+    contactId: uuid("contact_id"),
     deptCode: text("dept_code"),
     companySnapshot: jsonb("company_snapshot").$type<CompanySnapshot>(),
     sacCode: text("sac_code"),
     leadTimeDays: integer("lead_time_days"),
     /** Empty = "tax as applicable" on the sheet (Settings > Quotations). */
     taxRate: numeric("tax_rate", { precision: 5, scale: 2 }),
-    taxTotal: money("tax_total").notNull().default("0"),
+    taxTotal: money("tax_total").notNull().default(sql`0`),
     refEmailSubject: text("ref_email_subject"),
     refEmailDate: date("ref_email_date"),
     kindAttention: text("kind_attention"),
     contactDetails: text("contact_details"),
     contactEmail: text("contact_email"),
-    paymentTermId: uuid("payment_term_id").references((): AnyPgColumn => crmPaymentTerms.id, { onDelete: "set null" }),
+    paymentTermId: uuid("payment_term_id"),
     paymentTermsText: text("payment_terms_text"),
     termsOverridden: boolean("terms_overridden").notNull().default(false),
     /** The ticked discounts: keys of quote_discount_kinds (MCCIA, MSME, STARTUP, INCUBATEE). */
@@ -276,13 +282,16 @@ export const quotations = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
     index("quotations_company_idx").on(t.companyId),
     uniqueIndex("quotations_quote_no_idx").on(t.quoteNo),
     index("quotations_lead_idx").on(t.leadId),
     uniqueIndex("quotations_fy_seq_idx").on(t.fy, t.seq),
     index("quotations_customer_idx").on(t.customerId),
     index("quotations_date_idx").on(t.quoteDate),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quotations_company_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.contactId], foreignColumns: [crmContacts.id], name: "quotations_contact_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.paymentTermId], foreignColumns: [crmPaymentTerms.id], name: "quotations_payment_term_id_fkey" }).onDelete("set null"),
   ],
 );
 
@@ -2187,11 +2196,15 @@ export const crmContacts = pgTable(
     notes: text("notes"),
     sortOrder: integer("sort_order").notNull().default(0),
     /** Set when the website or an import added this person and an existing contact looks like the same person: staff merge or clear it. */
-    possibleMatchOf: uuid("possible_match_of").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    possibleMatchOf: uuid("possible_match_of"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("crm_contacts_company_idx").on(t.companyId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("crm_contacts_company_idx").on(t.companyId),
+    index("crm_contacts_match_idx").on(t.possibleMatchOf).where(sql`${t.possibleMatchOf} is not null`),
+    foreignKey({ columns: [t.possibleMatchOf], foreignColumns: [t.id], name: "crm_contacts_possible_match_of_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const crmContactPhones = pgTable(
@@ -2363,7 +2376,7 @@ export const flowRequests = pgTable(
     summary: text("summary").notNull(),
     reason: text("reason").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>(),
-    requestedBy: uuid("requested_by").notNull().references(() => appUsers.id),
+    requestedBy: uuid("requested_by").notNull(),
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
     /** WAITING, APPROVED, REJECTED or CANCELLED. */
     status: text("status").notNull().default("WAITING"),
@@ -2373,23 +2386,32 @@ export const flowRequests = pgTable(
     finalTokens: text("final_tokens").array().notNull().default(sql`'{}'::text[]`),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
   },
-  (t) => [index("flow_requests_status_idx").on(t.status, t.stage), index("flow_requests_subject_idx").on(t.subjectKind, t.subjectId), index("flow_requests_by_idx").on(t.requestedBy)],
+  (t): PgTableExtraConfigValue[] => [
+    index("flow_requests_status_idx").on(t.status, t.stage),
+    index("flow_requests_subject_idx").on(t.subjectKind, t.subjectId),
+    index("flow_requests_by_idx").on(t.requestedBy),
+    foreignKey({ columns: [t.requestedBy], foreignColumns: [appUsers.id], name: "flow_requests_requested_by_fkey" }),
+  ],
 );
 
 export const flowSteps = pgTable(
   "flow_steps",
   {
     id: serial("id").primaryKey(),
-    requestId: uuid("request_id").notNull().references(() => flowRequests.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
     /** FIRST, FINAL, or RAISED / CANCELLED. */
     stage: text("stage").notNull(),
     /** RAISE, APPROVE, REJECT or CANCEL. */
     action: text("action").notNull(),
-    userId: uuid("user_id").references(() => appUsers.id, { onDelete: "set null" }),
+    userId: uuid("user_id"),
     reason: text("reason").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("flow_steps_request_idx").on(t.requestId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("flow_steps_request_idx").on(t.requestId),
+    foreignKey({ columns: [t.requestId], foreignColumns: [flowRequests.id], name: "flow_steps_request_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.userId], foreignColumns: [appUsers.id], name: "flow_steps_user_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 /** Settings > Quotations: a department's facilities and, once ACDRI fills it in, the rate per hour. */
@@ -2397,7 +2419,7 @@ export const quoteFacilities = pgTable(
   "quote_facilities",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    deptCode: text("dept_code").notNull().references(() => departments.code),
+    deptCode: text("dept_code").notNull(),
     name: text("name").notNull(),
     ratePerHour: money("rate_per_hour"),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -2406,16 +2428,21 @@ export const quoteFacilities = pgTable(
     machineCode: text("machine_code"),
     calibrationDueOn: date("calibration_due_on"),
   },
-  (t) => [index("quote_facilities_dept_idx").on(t.deptCode)],
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_facilities_dept_idx").on(t.deptCode),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "quote_facilities_dept_code_fkey" }),
+  ],
 );
 
 /** Terms and conditions (and TRF extras) of one department. */
 export const quoteDeptSettings = pgTable("quote_dept_settings", {
-  deptCode: text("dept_code").primaryKey().references(() => departments.code),
+  deptCode: text("dept_code").primaryKey(),
   terms: text("terms"),
   trfIntro: text("trf_intro"),
   trfExtraQuestions: text("trf_extra_questions"),
-});
+}, (t): PgTableExtraConfigValue[] => [
+  foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "quote_dept_settings_dept_code_fkey" }),
+]);
 
 /** The discount tick boxes (MCCIA member, MSME, Startup, Incubatee) and their percentages (empty until ACDRI gives them). */
 export const quoteDiscountKinds = pgTable("quote_discount_kinds", {
@@ -2431,8 +2458,10 @@ export const quoteSignoffs = pgTable("quote_signoffs", {
   label: text("label").notNull(),
   /** An approval-table token: level:11, agm, md... */
   token: text("token").notNull(),
-  signatureFileId: uuid("signature_file_id").references(() => files.id, { onDelete: "set null" }),
-});
+  signatureFileId: uuid("signature_file_id"),
+}, (t): PgTableExtraConfigValue[] => [
+  foreignKey({ columns: [t.signatureFileId], foreignColumns: [files.id], name: "quote_signoffs_signature_file_id_fkey" }).onDelete("set null"),
+]);
 
 /** What one revision (or the original, or a supplementary quotation) said. Kept for good, so the history stays. */
 export type QuoteContent = {
@@ -2465,7 +2494,7 @@ export const quoteRevisions = pgTable(
   "quote_revisions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    quotationId: uuid("quotation_id").notNull().references(() => quotations.id, { onDelete: "cascade" }),
+    quotationId: uuid("quotation_id").notNull(),
     /** ORIGINAL, REVISION, AMENDMENT or SUPPLEMENTARY. */
     kind: text("kind").notNull(),
     no: integer("no").notNull().default(0),
@@ -2476,32 +2505,45 @@ export const quoteRevisions = pgTable(
     reason: text("reason").notNull(),
     snapshot: jsonb("snapshot").$type<QuoteContent>().notNull(),
     /** An email already logged on the enquiry that the customer sent about this revision. */
-    emailId: uuid("email_id").references(() => crmLeadEmails.id, { onDelete: "set null" }),
+    emailId: uuid("email_id"),
     /** The customer's email itself, uploaded with the drag-and-drop box (an EML or MSG file, a PDF or a picture): Issue #32. */
-    emailFileId: uuid("email_file_id").references(() => files.id, { onDelete: "set null" }),
+    emailFileId: uuid("email_file_id"),
     /** The customer's revised PO. */
-    poFileId: uuid("po_file_id").references(() => files.id, { onDelete: "set null" }),
+    poFileId: uuid("po_file_id"),
     requestId: uuid("request_id"),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("quote_revisions_quotation_idx").on(t.quotationId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_revisions_quotation_idx").on(t.quotationId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_revisions_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailFileId], foreignColumns: [files.id], name: "quote_revisions_email_file_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "quote_revisions_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.poFileId], foreignColumns: [files.id], name: "quote_revisions_po_file_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "quote_revisions_quotation_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 export const quoteNegotiations = pgTable(
   "quote_negotiations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    quotationId: uuid("quotation_id").notNull().references(() => quotations.id, { onDelete: "cascade" }),
-    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    quotationId: uuid("quotation_id").notNull(),
+    leadId: uuid("lead_id"),
     roundNo: integer("round_no").notNull().default(1),
     heldOn: date("held_on").notNull(),
     note: text("note").notNull(),
-    emailId: uuid("email_id").references(() => crmLeadEmails.id, { onDelete: "set null" }),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    emailId: uuid("email_id"),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("quote_negotiations_quotation_idx").on(t.quotationId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_negotiations_quotation_idx").on(t.quotationId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_negotiations_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "quote_negotiations_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "quote_negotiations_lead_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "quote_negotiations_quotation_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** A customer's authorised rate for a facility (a rate card line, or a special rate that needed approval), with its validity. */
@@ -2509,7 +2551,7 @@ export const quoteRates = pgTable(
   "quote_rates",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
     /** CARD or SPECIAL. */
     kind: text("kind").notNull(),
     deptCode: text("dept_code"),
@@ -2521,41 +2563,54 @@ export const quoteRates = pgTable(
     /** ACTIVE, WAITING (for approval), REJECTED or CANCELLED. */
     status: text("status").notNull().default("ACTIVE"),
     requestId: uuid("request_id"),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     ...timestamps,
   },
-  (t) => [index("quote_rates_company_idx").on(t.companyId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_rates_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quote_rates_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_rates_created_by_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const quoteRateContracts = pgTable(
   "quote_rate_contracts",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
     title: text("title").notNull(),
     validFrom: date("valid_from").notNull(),
     validTo: date("valid_to"),
     note: text("note"),
-    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    fileId: uuid("file_id"),
     /** WAITING, ACTIVE, REJECTED or CANCELLED. */
     status: text("status").notNull().default("WAITING"),
     requestId: uuid("request_id"),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("quote_rate_contracts_company_idx").on(t.companyId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_rate_contracts_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quote_rate_contracts_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_rate_contracts_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.fileId], foreignColumns: [files.id], name: "quote_rate_contracts_file_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const companyIssues = pgTable(
   "company_issues",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
     note: text("note").notNull(),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("company_issues_company_idx").on(t.companyId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("company_issues_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "company_issues_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "company_issues_created_by_fkey" }).onDelete("set null"),
+  ],
 );
 
 /** What was written into the Test Request Form (see lib/quotes/trf.ts). */
@@ -2565,15 +2620,19 @@ export const trfForms = pgTable(
   "trf_forms",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").notNull(),
     deptCode: text("dept_code"),
     data: jsonb("data").$type<TrfData>().notNull(),
     /** DRAFT, SENT or RECEIVED. */
     status: text("status").notNull().default("DRAFT"),
-    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     ...timestamps,
   },
-  (t) => [index("trf_forms_lead_idx").on(t.leadId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("trf_forms_lead_idx").on(t.leadId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "trf_forms_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "trf_forms_lead_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** The emails waiting to go out. Email is not connected yet: they wait here, with a preview and the Word file to download. */
@@ -2581,8 +2640,8 @@ export const trfOutbox = pgTable(
   "trf_outbox",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    trfId: uuid("trf_id").notNull().references(() => trfForms.id, { onDelete: "cascade" }),
-    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    trfId: uuid("trf_id").notNull(),
+    leadId: uuid("lead_id").notNull(),
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
     body: text("body").notNull(),
@@ -2592,7 +2651,11 @@ export const trfOutbox = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp("sent_at", { withTimezone: true }),
   },
-  (t) => [index("trf_outbox_status_idx").on(t.status)],
+  (t): PgTableExtraConfigValue[] => [
+    index("trf_outbox_status_idx").on(t.status),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "trf_outbox_lead_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.trfId], foreignColumns: [trfForms.id], name: "trf_outbox_trf_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 export type FlowRequest = typeof flowRequests.$inferSelect;
@@ -2627,7 +2690,7 @@ export const projectSettings = pgTable("project_settings", {
   challanReset: text("challan_reset"),
   feedbackLink: text("feedback_link"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [check("project_settings_one_row", sql`${t.id} = 1`)]);
 
 /** Running numbers by series: never go backwards, so a number is never used twice. */
 export const projectCounters = pgTable("project_counters", {
@@ -2657,13 +2720,13 @@ export const projects = pgTable(
   "projects",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    leadId: uuid("lead_id").notNull().references((): AnyPgColumn => leads.id, { onDelete: "restrict" }),
-    quotationId: uuid("quotation_id").references((): AnyPgColumn => quotations.id, { onDelete: "set null" }),
-    companyId: uuid("company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
+    leadId: uuid("lead_id").notNull(),
+    quotationId: uuid("quotation_id"),
+    companyId: uuid("company_id"),
     ref: text("ref").notNull(),
-    deptCode: text("dept_code").references(() => departments.code),
+    deptCode: text("dept_code"),
     isOutsourced: boolean("is_outsourced").notNull().default(false),
-    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ownerUserId: uuid("owner_user_id"),
     /** The date promised to the customer. Changing it needs a reason (kept in the timeline). */
     promiseDate: date("promise_date"),
     /** ACTIVE, ON_HOLD, CANCELLED or CLOSED. */
@@ -2676,18 +2739,25 @@ export const projects = pgTable(
     confirmedVia: text("confirmed_via"),
     confirmedNote: text("confirmed_note"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
-    currentStageId: uuid("current_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
-    openedBy: uuid("opened_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    currentStageId: uuid("current_stage_id"),
+    openedBy: uuid("opened_by"),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
     uniqueIndex("projects_lead_uq").on(t.leadId),
     index("projects_status_idx").on(t.status),
     index("projects_promise_idx").on(t.promiseDate),
     index("projects_dept_idx").on(t.deptCode),
     index("projects_stage_idx").on(t.currentStageId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "projects_company_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.currentStageId], foreignColumns: [projectStages.id], name: "projects_current_stage_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "projects_dept_code_fkey" }),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "projects_lead_id_fkey" }).onDelete("restrict"),
+    foreignKey({ columns: [t.openedBy], foreignColumns: [appUsers.id], name: "projects_opened_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.ownerUserId], foreignColumns: [appUsers.id], name: "projects_owner_user_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "projects_quotation_id_fkey" }).onDelete("set null"),
   ],
 );
 
@@ -2696,17 +2766,23 @@ export const projectSteps = pgTable(
   "project_steps",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
-    stageId: uuid("stage_id").notNull().references(() => projectStages.id, { onDelete: "restrict" }),
+    projectId: uuid("project_id").notNull(),
+    stageId: uuid("stage_id").notNull(),
     /** PENDING or DONE. */
     status: text("status").notNull().default("PENDING"),
-    doneBy: uuid("done_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    doneBy: uuid("done_by"),
     doneByName: text("done_by_name"),
     doneAt: timestamp("done_at", { withTimezone: true }),
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("project_steps_project_stage_uq").on(t.projectId, t.stageId), index("project_steps_stage_idx").on(t.stageId)],
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_steps_project_stage_uq").on(t.projectId, t.stageId),
+    index("project_steps_stage_idx").on(t.stageId),
+    foreignKey({ columns: [t.doneBy], foreignColumns: [appUsers.id], name: "project_steps_done_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_steps_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.stageId], foreignColumns: [projectStages.id], name: "project_steps_stage_id_fkey" }).onDelete("restrict"),
+  ],
 );
 
 /** The timeline of a project, kept for good (the Activity log is cleaned up after a while; this is not). */
@@ -2714,10 +2790,10 @@ export const projectEvents = pgTable(
   "project_events",
   {
     id: serial("id").primaryKey(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
     kind: text("kind").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
-    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byUserId: uuid("by_user_id"),
     byName: text("by_name").notNull().default(""),
     summary: text("summary").notNull(),
     reason: text("reason"),
@@ -2725,7 +2801,11 @@ export const projectEvents = pgTable(
     promiseDate: date("promise_date"),
     data: jsonb("data").$type<Record<string, unknown>>(),
   },
-  (t) => [index("project_events_project_idx").on(t.projectId, t.at)],
+  (t): PgTableExtraConfigValue[] => [
+    index("project_events_project_idx").on(t.projectId, t.at),
+    foreignKey({ columns: [t.byUserId], foreignColumns: [appUsers.id], name: "project_events_by_user_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_events_project_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** Material received for a project (the inward register): one entry, with a number, holds its items. */
@@ -2733,25 +2813,32 @@ export const inwardEntries = pgTable(
   "inward_entries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
     number: text("number").notNull(),
     receivedOn: date("received_on").notNull(),
-    receivedBy: uuid("received_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    receivedBy: uuid("received_by"),
     receivedByName: text("received_by_name").notNull(),
     note: text("note"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelReason: text("cancel_reason"),
-    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("inward_entries_number_uq").on(t.number), index("inward_entries_project_idx").on(t.projectId), index("inward_entries_date_idx").on(t.receivedOn)],
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("inward_entries_number_uq").on(t.number),
+    index("inward_entries_project_idx").on(t.projectId),
+    index("inward_entries_date_idx").on(t.receivedOn),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "inward_entries_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "inward_entries_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.receivedBy], foreignColumns: [appUsers.id], name: "inward_entries_received_by_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const inwardItems = pgTable(
   "inward_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    entryId: uuid("entry_id").notNull().references(() => inwardEntries.id, { onDelete: "cascade" }),
+    entryId: uuid("entry_id").notNull(),
     description: text("description").notNull(),
     quantity: qty("quantity").notNull(),
     unit: text("unit"),
@@ -2759,7 +2846,10 @@ export const inwardItems = pgTable(
     note: text("note"),
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [index("inward_items_entry_idx").on(t.entryId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("inward_items_entry_idx").on(t.entryId),
+    foreignKey({ columns: [t.entryId], foreignColumns: [inwardEntries.id], name: "inward_items_entry_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** The plan of one department for one project. "Start test" stamps started_at and locks it. */
@@ -2767,22 +2857,27 @@ export const projectPlans = pgTable(
   "project_plans",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
-    deptCode: text("dept_code").notNull().references(() => departments.code),
+    projectId: uuid("project_id").notNull(),
+    deptCode: text("dept_code").notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
-    startedBy: uuid("started_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    startedBy: uuid("started_by"),
     startedByName: text("started_by_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("project_plans_project_dept_uq").on(t.projectId, t.deptCode)],
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_plans_project_dept_uq").on(t.projectId, t.deptCode),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "project_plans_dept_code_fkey" }),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_plans_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.startedBy], foreignColumns: [appUsers.id], name: "project_plans_started_by_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const projectPlanEntries = pgTable(
   "project_plan_entries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    planId: uuid("plan_id").notNull().references(() => projectPlans.id, { onDelete: "cascade" }),
-    facilityId: uuid("facility_id").references((): AnyPgColumn => quoteFacilities.id, { onDelete: "set null" }),
+    planId: uuid("plan_id").notNull(),
+    facilityId: uuid("facility_id"),
     facilityName: text("facility_name").notNull(),
     activity: text("activity").notNull(),
     planDate: date("plan_date").notNull(),
@@ -2791,10 +2886,16 @@ export const projectPlanEntries = pgTable(
     note: text("note"),
     /** PLANNED, DONE or REMOVED. */
     status: text("status").notNull().default("PLANNED"),
-    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     ...timestamps,
   },
-  (t) => [index("project_plan_entries_plan_idx").on(t.planId), index("project_plan_entries_date_idx").on(t.planDate)],
+  (t): PgTableExtraConfigValue[] => [
+    index("project_plan_entries_plan_idx").on(t.planId),
+    index("project_plan_entries_date_idx").on(t.planDate),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_plan_entries_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.facilityId], foreignColumns: [quoteFacilities.id], name: "project_plan_entries_facility_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.planId], foreignColumns: [projectPlans.id], name: "project_plan_entries_plan_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** Planning negotiation rounds on a project (a date, a note and an attached email), like the quotation negotiation rounds. */
@@ -2802,15 +2903,20 @@ export const projectPlanNotes = pgTable(
   "project_plan_notes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
     roundNo: integer("round_no").notNull().default(1),
     heldOn: date("held_on").notNull(),
     note: text("note").notNull(),
-    emailId: uuid("email_id").references((): AnyPgColumn => crmLeadEmails.id, { onDelete: "set null" }),
-    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    emailId: uuid("email_id"),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("project_plan_notes_project_idx").on(t.projectId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("project_plan_notes_project_idx").on(t.projectId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_plan_notes_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "project_plan_notes_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_plan_notes_project_id_fkey" }).onDelete("cascade"),
+  ],
 );
 
 /** A returnable challan for an outsourced job: OUT (sent to the vendor) or IN (received back, linked to the OUT one). */
@@ -2818,40 +2924,52 @@ export const projectChallans = pgTable(
   "project_challans",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
     /** OUT or IN. */
     direction: text("direction").notNull(),
     number: text("number").notNull(),
     challanDate: date("challan_date").notNull(),
-    vendorId: uuid("vendor_id").references((): AnyPgColumn => vendors.id, { onDelete: "set null" }),
+    vendorId: uuid("vendor_id"),
     vendorName: text("vendor_name").notNull(),
     purpose: text("purpose"),
     expectedReturnOn: date("expected_return_on"),
-    outChallanId: uuid("out_challan_id").references((): AnyPgColumn => projectChallans.id, { onDelete: "set null" }),
+    outChallanId: uuid("out_challan_id"),
     /** OUT: OPEN, PARTLY_RETURNED, RETURNED or CANCELLED. IN: RECEIVED or CANCELLED. */
     status: text("status").notNull().default("OPEN"),
     note: text("note"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelReason: text("cancel_reason"),
-    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("project_challans_number_uq").on(t.number), index("project_challans_project_idx").on(t.projectId), index("project_challans_status_idx").on(t.direction, t.status)],
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_challans_number_uq").on(t.number),
+    index("project_challans_project_idx").on(t.projectId),
+    index("project_challans_status_idx").on(t.direction, t.status),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_challans_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.outChallanId], foreignColumns: [t.id], name: "project_challans_out_challan_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_challans_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.vendorId], foreignColumns: [vendors.id], name: "project_challans_vendor_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const projectChallanItems = pgTable(
   "project_challan_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    challanId: uuid("challan_id").notNull().references(() => projectChallans.id, { onDelete: "cascade" }),
+    challanId: uuid("challan_id").notNull(),
     description: text("description").notNull(),
     quantity: qty("quantity").notNull(),
     unit: text("unit"),
     /** On a challan IN: the line of the challan OUT it brings back. */
-    outItemId: uuid("out_item_id").references((): AnyPgColumn => projectChallanItems.id, { onDelete: "set null" }),
+    outItemId: uuid("out_item_id"),
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [index("project_challan_items_challan_idx").on(t.challanId)],
+  (t): PgTableExtraConfigValue[] => [
+    index("project_challan_items_challan_idx").on(t.challanId),
+    foreignKey({ columns: [t.challanId], foreignColumns: [projectChallans.id], name: "project_challan_items_challan_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.outItemId], foreignColumns: [t.id], name: "project_challan_items_out_item_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 /** Material out / delivery of a project (the delivery challan). */
@@ -2859,16 +2977,21 @@ export const projectDeliveries = pgTable(
   "project_deliveries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
     number: text("number").notNull(),
     deliveredOn: date("delivered_on").notNull(),
-    sentBy: uuid("sent_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    sentBy: uuid("sent_by"),
     sentByName: text("sent_by_name").notNull(),
     itemsNote: text("items_note"),
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("project_deliveries_number_uq").on(t.number), index("project_deliveries_project_idx").on(t.projectId)],
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_deliveries_number_uq").on(t.number),
+    index("project_deliveries_project_idx").on(t.projectId),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_deliveries_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.sentBy], foreignColumns: [appUsers.id], name: "project_deliveries_sent_by_fkey" }).onDelete("set null"),
+  ],
 );
 
 export type Project = typeof projects.$inferSelect;
