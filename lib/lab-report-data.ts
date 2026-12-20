@@ -11,7 +11,8 @@ import { ensureLabDefaults } from "@/db/lab-defaults";
 import { getLabSettings } from "@/db/lab-common";
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
-import { calibrationProblemsOf } from "@/db/lab-report-writer";
+import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
+import { labCalibrationRule } from "@/db/maintenance-lab-link";
 import { loadDirectory } from "@/db/org-writer";
 import {
   appUsers,
@@ -61,7 +62,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
     db.select().from(labReportVersions).where(eq(labReportVersions.reportId, id)).orderBy(asc(labReportVersions.amendNo)),
     orgHeader(),
     controlOf("report"),
-    equipmentOptions(),
+    equipmentOptions(testDateOf(r.content)),
     db.select({ id: labReports.id, number: labReports.number, status: labReports.status }).from(labReports).where(and(eq(labReports.cardId, r.cardId), ne(labReports.id, id))).orderBy(asc(labReports.sampleNo)),
     db.select().from(labOutbox).where(eq(labOutbox.reportId, id)).orderBy(desc(labOutbox.createdAt)),
     r.deptCode ? db.select().from(labUlrPrefixes).where(eq(labUlrPrefixes.deptCode, r.deptCode)) : Promise.resolve([] as { prefix: string }[]),
@@ -90,7 +91,9 @@ export async function getReportPage(id: string, version?: string | null): Promis
   );
   const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
   const reqFinal = wait ? resolveApprovers(wait.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
-  const allowExpired = (await getLabSettings(db)).allowExpiredCalibration;
+  // While Maintenance is on and its policy is Warn or Block, that policy decides (Warn: a reason is recorded; Block: refused); otherwise Settings > Lab work does.
+  const rule = await labCalibrationRule(db);
+  const allowExpired = rule.labRulesOnly ? (await getLabSettings(db)).allowExpiredCalibration : rule.askReason;
   // While the report is open for an amendment, the person who approved the change (row 8, final step) records the calibration reason, if the amendment needs one.
   const [editReq] = r.status === "AMENDING" && r.editRequestId ? await db.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
   const amendFinal = editReq ? resolveApprovers(editReq.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
@@ -118,6 +121,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
     calibrationNoteBy: r.calibrationNoteBy,
     calibrationNoteFor: r.calibrationNoteFor,
     allowExpiredCalibration: allowExpired,
+    maintenanceBlock: rule.block,
     org,
     control,
     versions: versions.map((v) => ({ amendNo: v.amendNo, reason: v.reason, byName: v.byName, at: v.at.toISOString() })),

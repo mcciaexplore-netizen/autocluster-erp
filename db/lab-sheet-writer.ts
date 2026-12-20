@@ -13,6 +13,7 @@ import type { DB, Tx } from "./client";
 import { approveDoc, beginEdit, checkDoc, lockDoc, sendBackDoc, stampPreparer } from "./lab-doc";
 import { labLog, nameOf, SHEET_ENTITY } from "./lab-common";
 import { inwardOf, leadParty, linkedDatesOf } from "./lab-links";
+import { refuseBlockedPicks, registerPickIds } from "./maintenance-lab-link";
 import { UserFacingError } from "./quote-writer";
 import { labJobCards, labReports, labSheetRows, labSheets, labTemplates, labTests, projects, quoteFacilities } from "./schema";
 
@@ -114,9 +115,15 @@ export async function saveSheet(db: DB, id: string, input: SheetInput, userId: s
     const doc = await lockDoc(tx, SHEET_ENTITY, id);
     const [tpl] = await tx.select().from(labTemplates).where(eq(labTemplates.id, doc.templateId));
     if (!tpl) throw new UserFacingError("The template of this sheet could not be found.");
-    const facilities = new Set((await tx.select({ id: quoteFacilities.id }).from(quoteFacilities)).map((f) => f.id));
+    // A pick is a facility, or (while Maintenance is on) a machine of the register.
+    const facilities = new Set([...(await tx.select({ id: quoteFacilities.id }).from(quoteFacilities)).map((f) => f.id), ...(await registerPickIds(tx))]);
     const header = cleanValues(tpl.definition.headerFields, input.headerValues, facilities);
     const test = cleanValues(tpl.definition.testFields, input.testValues, facilities);
+    // Under Maintenance's Block policy a machine newly picked on the sheet must be in calibration on the test date (nothing is checked while Maintenance is off).
+    const picked = (values: FieldValues, fields: TemplateField[]) => fields.filter((f) => f.type === "equipment").flatMap((f) => equipmentIds(values[f.key]));
+    const had = new Set([...picked(doc.headerValues, tpl.definition.headerFields), ...picked(doc.testValues, tpl.definition.testFields)]);
+    const added = [...picked(header, tpl.definition.headerFields), ...picked(test, tpl.definition.testFields)].filter((i) => !had.has(i));
+    await refuseBlockedPicks(tx, added, header.start_date ?? todayInIndia());
     const rows = cleanRows(tpl.definition, input.rows);
     const edit = await beginEdit(tx, SHEET_ENTITY, doc, userId, reason);
     await tx.update(labSheets).set({ headerValues: header, testValues: test, updatedAt: new Date() }).where(eq(labSheets.id, id));

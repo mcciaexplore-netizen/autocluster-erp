@@ -83,7 +83,7 @@ export function MaintenanceSettings({ data }: { data: MaintenanceSettingsView })
         </div>
       </Section>
 
-      <Section title="A machine that is out of calibration" hint="What Lab work does when someone picks such a machine for a test. It only applies while Maintenance is switched on.">
+      <Section title="A machine that is out of calibration" hint="What Lab work does when a data sheet or test report uses a machine with no valid calibration on the test date. Warn and Block take the place of the switch in Settings > Lab work. It only applies while Maintenance is switched on.">
         <fieldset className="flex flex-col gap-2">
           <legend className="sr-only">What happens when a machine is out of calibration</legend>
           {POLICIES.map((o) => (
@@ -93,7 +93,7 @@ export function MaintenanceSettings({ data }: { data: MaintenanceSettingsView })
             </label>
           ))}
         </fieldset>
-        <p className="mt-2 text-sm text-muted-foreground">Off is the starting setting: Lab work keeps working exactly as it does now.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Off is the starting setting: Lab work keeps working exactly as it does now (its own switch in Settings &gt; Lab work decides).</p>
       </Section>
 
       {error ? (

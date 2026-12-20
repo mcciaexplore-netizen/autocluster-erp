@@ -116,7 +116,11 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
               <li key={w}>{w}</li>
             ))}
           </ul>
-          {!data.allowExpiredCalibration ? (
+          {data.maintenanceBlock ? (
+            <p className="mt-1">
+              Maintenance&apos;s policy (Settings &gt; Maintenance) does not allow a machine without a valid calibration to be used. {status === "AMENDING" ? "The amendment cannot be saved" : "The report cannot be authorised"} until the machine&apos;s calibration is recorded (Maintenance &gt; Machines).
+            </p>
+          ) : !data.allowExpiredCalibration ? (
             <p className="mt-1">
               Authorising with an expired calibration is switched off (Settings &gt; Lab work). {status === "AMENDING" ? "The amendment cannot be saved" : "The report cannot be authorised"} until the machine&apos;s calibration date is put right (Settings &gt; Projects, machine list).
             </p>

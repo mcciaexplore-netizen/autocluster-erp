@@ -213,6 +213,8 @@ export interface ReportView {
   calibrationNoteFor: number | null;
   /** Settings > Lab work: may a report go ahead with an expired calibration when the authoriser records why? */
   allowExpiredCalibration: boolean;
+  /** Maintenance is on and its policy is Block: a machine without a valid calibration cannot be used, whatever Settings > Lab work says. */
+  maintenanceBlock: boolean;
   org: OrgHeader;
   control: ControlDetails;
   versions: VersionView[];
