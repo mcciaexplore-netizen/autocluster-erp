@@ -10,6 +10,7 @@
  *   project_cancel  cancelling a project (row 4): approved = the project is cancelled
  *   plan_change     a change to a department's plan (rows 6 and 7): approved = the change is made
  *   lab_report      a test report: row 9 (final review) authorises it, row 8 (edit after authorisation) opens it for one amendment
+ *   sales_order_cancel / invoice_doc_cancel   cancelling a confirmed sales order or a raised tax invoice (row 5): approved = it is cancelled
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -18,6 +19,8 @@ import { applyRevision } from "./quote-acdri-writer";
 import { applyProjectCancel, cancelRefused } from "./project-writer";
 import { applyApprovedPlanChange, planRequestEnded } from "./project-plan-writer";
 import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEnded } from "./lab-report-writer";
+import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
+import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
 
@@ -71,6 +74,32 @@ registerFlowHook("plan_change", {
   onApproved: async (tx, r) => applyApprovedPlanChange(tx, r),
   onRejected: async (tx, r) => planRequestEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => planRequestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(SO_CANCEL_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => soCancelBeforeFinal(tx, r.subjectId),
+  onApproved: async (tx, r) => {
+    if (r.subjectId) await applySalesOrderCancel(tx, r.subjectId, r.reason, r.requestedBy);
+  },
+  onRejected: async (tx, r) => {
+    if (r.subjectId) await salesOrderCancelRefused(tx, r.subjectId, "rejected");
+  },
+  onCancelled: async (tx, r) => {
+    if (r.subjectId) await salesOrderCancelRefused(tx, r.subjectId, "withdrawn");
+  },
+});
+
+registerFlowHook(DOC_CANCEL_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => invoiceCancelBeforeFinal(tx, r.subjectId),
+  onApproved: async (tx, r) => {
+    if (r.subjectId) await applyInvoiceCancel(tx, r.subjectId, r.reason, r.requestedBy);
+  },
+  onRejected: async (tx, r) => {
+    if (r.subjectId) await invoiceCancelRefused(tx, r.subjectId, "rejected");
+  },
+  onCancelled: async (tx, r) => {
+    if (r.subjectId) await invoiceCancelRefused(tx, r.subjectId, "withdrawn");
+  },
 });
 
 registerFlowHook(REPORT_SUBJECT, {

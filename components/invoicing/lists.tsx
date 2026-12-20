@@ -1,0 +1,170 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
+import type { InvoiceListData, SalesOrderListData } from "@/lib/invoicing-docs-data";
+import { KIND_TAG, Notice, StatusTag, rs } from "./doc-parts";
+
+const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
+const inputCls = "h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+function Pager({ base, params, page, pageSize, total }: { base: string; params: Record<string, string>; page: number; pageSize: number; total: number }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  const href = (p: number) => {
+    const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([, v]) => v)), page: String(p) });
+    return `${base}?${q.toString()}`;
+  };
+  return (
+    <nav aria-label="Pages" className="mt-3 flex items-center justify-between gap-2 text-sm">
+      {page > 1 ? (
+        <Button asChild variant="outline" size="sm">
+          <Link href={href(page - 1)}>Previous</Link>
+        </Button>
+      ) : (
+        <span />
+      )}
+      <span className="text-muted-foreground">
+        Page {page} of {pages} · {total} in all
+      </span>
+      {page < pages ? (
+        <Button asChild variant="outline" size="sm">
+          <Link href={href(page + 1)}>Next</Link>
+        </Button>
+      ) : (
+        <span />
+      )}
+    </nav>
+  );
+}
+
+export function SalesOrderList({ data }: { data: SalesOrderListData }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold">Sales orders</h1>
+        <p className="text-muted-foreground">A sales order is made from an accepted quotation. Start one from the Overview page, or from the quotation.</p>
+      </div>
+      {data.notice ? <Notice>{data.notice}</Notice> : null}
+      <form method="get" className="grid gap-2 rounded-2xl border bg-card p-3 sm:grid-cols-[1fr_12rem_auto]">
+        <input name="q" defaultValue={data.q} placeholder="Search number, customer, quotation or PO" className={inputCls} maxLength={80} aria-label="Search" />
+        <select name="status" defaultValue={data.status} className={inputCls} aria-label="Status">
+          <option value="">Any status</option>
+          <option value="DRAFT">Draft</option>
+          <option value="CONFIRMED">Confirmed</option>
+          <option value="CANCELLED">Cancelled</option>
+        </select>
+        <Button type="submit">Search</Button>
+      </form>
+      {data.rows.length ? (
+        <div className="overflow-x-auto rounded-2xl border bg-card p-3">
+          <table className="w-full min-w-[44rem] text-left text-sm">
+            <thead className="text-xs text-muted-foreground uppercase">
+              <tr>
+                <th className="py-2 pr-2">Number</th>
+                <th className="py-2 pr-2">Date</th>
+                <th className="py-2 pr-2">Customer</th>
+                <th className="py-2 pr-2">Quotation</th>
+                <th className="py-2 pr-2">PO</th>
+                <th className="py-2 pr-2 text-right">Total</th>
+                <th className="py-2 pr-2 text-right">Invoiced</th>
+                <th className="py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {data.rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-2 pr-2">
+                    <Link href={`/invoicing/sales-orders/${r.id}`} className={linkCls}>
+                      {r.number ?? "Draft"}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-2 whitespace-nowrap">{formatDate(r.soDate)}</td>
+                  <td className="py-2 pr-2 wrap-anywhere">{r.company}</td>
+                  <td className="py-2 pr-2">{r.quotationNo}</td>
+                  <td className="py-2 pr-2 wrap-anywhere">{r.poNumber}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{rs(r.grandTotal)}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{rs(r.invoiced)}</td>
+                  <td className="py-2">
+                    <StatusTag status={r.status} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager base="/invoicing/sales-orders" params={{ q: data.q, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
+        </div>
+      ) : (
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">No sales order matches.</p>
+      )}
+    </div>
+  );
+}
+
+export function InvoiceList({ data }: { data: InvoiceListData }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold">Invoices</h1>
+        <p className="text-muted-foreground">Tax invoices and proforma invoices. Start one from a confirmed sales order.</p>
+      </div>
+      {data.notice ? <Notice>{data.notice}</Notice> : null}
+      <form method="get" className="grid gap-2 rounded-2xl border bg-card p-3 sm:grid-cols-[1fr_11rem_11rem_auto]">
+        <input name="q" defaultValue={data.q} placeholder="Search number, customer or sales order" className={inputCls} maxLength={80} aria-label="Search" />
+        <select name="kind" defaultValue={data.kind} className={inputCls} aria-label="Kind">
+          <option value="">Tax and proforma</option>
+          <option value="TAX">Tax invoices</option>
+          <option value="PROFORMA">Proforma invoices</option>
+        </select>
+        <select name="status" defaultValue={data.status} className={inputCls} aria-label="Status">
+          <option value="">Any status</option>
+          <option value="DRAFT">Draft</option>
+          <option value="RAISED">Raised</option>
+          <option value="CANCELLED">Cancelled</option>
+        </select>
+        <Button type="submit">Search</Button>
+      </form>
+      {data.rows.length ? (
+        <div className="overflow-x-auto rounded-2xl border bg-card p-3">
+          <table className="w-full min-w-[46rem] text-left text-sm">
+            <thead className="text-xs text-muted-foreground uppercase">
+              <tr>
+                <th className="py-2 pr-2">Number</th>
+                <th className="py-2 pr-2">Kind</th>
+                <th className="py-2 pr-2">Date</th>
+                <th className="py-2 pr-2">Customer</th>
+                <th className="py-2 pr-2">Sales order</th>
+                <th className="py-2 pr-2 text-right">Total</th>
+                <th className="py-2 pr-2">Due</th>
+                <th className="py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {data.rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-2 pr-2">
+                    <Link href={`/invoicing/invoices/${r.id}`} className={linkCls}>
+                      {r.number ?? "Draft"}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-2">{KIND_TAG[r.kind]}</td>
+                  <td className="py-2 pr-2 whitespace-nowrap">{formatDate(r.docDate)}</td>
+                  <td className="py-2 pr-2 wrap-anywhere">{r.company}</td>
+                  <td className="py-2 pr-2">{r.salesOrderNumber}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{rs(r.grandTotal)}</td>
+                  <td className="py-2 pr-2 whitespace-nowrap">{r.dueDate ? formatDate(r.dueDate) : ""}</td>
+                  <td className="py-2">
+                    <StatusTag status={r.status} />
+                    {r.kind === "TAX" && r.status === "RAISED" ? <span className="ml-1.5 text-xs text-muted-foreground">{r.unregisteredBuyer ? "Unregistered buyer" : r.hasIrn ? "IRN entered" : "IRN not entered"}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager base="/invoicing/invoices" params={{ q: data.q, kind: data.kind, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
+        </div>
+      ) : (
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">No invoice matches.</p>
+      )}
+    </div>
+  );
+}

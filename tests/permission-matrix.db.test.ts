@@ -187,6 +187,11 @@ const NEEDS: Record<string, Need[]> = {
   // Invoicing (Module 7): Settings > Invoicing
   saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"),
   searchTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),
+  // Invoicing (Module 7): sales orders, tax and proforma invoices. A right that is limited to a department (so, raise, cancel) is checked again on the record.
+  startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
+  askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
+  startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"),
+  saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),

@@ -21,6 +21,13 @@ describe("the History pop-up's kinds of record", () => {
     expect(HISTORY_KINDS.flow_request.perms).toEqual(["org.requests"]);
   });
 
+  it("a sales order and an invoice need the permission that opens Invoicing (it is not limited to a department, so no record-level check)", () => {
+    expect(isHistoryKind("sales_order")).toBe(true);
+    expect(isHistoryKind("invoice_doc")).toBe(true);
+    expect(HISTORY_KINDS.sales_order.perms).toEqual(["invoicing.view"]);
+    expect(HISTORY_KINDS.invoice_doc.perms).toEqual(["invoicing.view"]);
+  });
+
   it("the CRM kinds need the permission that shows the record (an enquiry is also limited to the person's departments in the action)", () => {
     expect(HISTORY_KINDS.crm_company.perms).toEqual(["crm.view"]);
     expect(HISTORY_KINDS.lead.perms).toEqual(["crm.view"]);

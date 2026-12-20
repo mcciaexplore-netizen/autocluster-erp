@@ -38,8 +38,10 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   lab_job_card: { perms: ["lab.view"], label: "Job card" },
   lab_sheet: { perms: ["lab.view"], label: "Data sheet" },
   lab_report: { perms: ["lab.view"], label: "Test report" },
-  // Invoicing (Module 7). Sales orders and invoices are added with their record-level (department) check.
+  // Invoicing (Module 7). Anyone who may open Invoicing sees every sales order and invoice (invoicing.view is not limited to a department), so no record-level check is needed.
   invoice_setting: { perms: ["invoicing.settings"], label: "Invoicing setting" },
+  sales_order: { perms: ["invoicing.view"], label: "Sales order" },
+  invoice_doc: { perms: ["invoicing.view"], label: "Invoice" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

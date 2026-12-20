@@ -1882,7 +1882,7 @@ CREATE TABLE "sales_order_lines" (
 
 CREATE TABLE "sales_orders" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"number" text NOT NULL,
+	"number" text,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"so_date" date NOT NULL,
 	"quotation_id" uuid NOT NULL,

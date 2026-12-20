@@ -3506,7 +3506,8 @@ export const salesOrders = pgTable(
   "sales_orders",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    number: text("number").notNull(),
+    /** Empty while a draft; given when the order is confirmed. */
+    number: text("number"),
     /** DRAFT, CONFIRMED or CANCELLED. A confirmed order is locked; a change is a cancel and a new order. */
     status: text("status").notNull().default("DRAFT"),
     soDate: date("so_date").notNull(),

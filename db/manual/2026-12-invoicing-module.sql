@@ -82,7 +82,7 @@ CREATE INDEX IF NOT EXISTS "invoice_tax_codes_code_idx" ON "invoice_tax_codes" U
 
 CREATE TABLE IF NOT EXISTS "sales_orders" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"number" text NOT NULL,
+	"number" text,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"so_date" date NOT NULL,
 	"quotation_id" uuid NOT NULL CONSTRAINT "sales_orders_quotation_id_quotations_id_fk" REFERENCES "quotations"("id") ON DELETE no action,
