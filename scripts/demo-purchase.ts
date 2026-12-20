@@ -90,7 +90,9 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
 
   // ---- Items ---------------------------------------------------------------------------------------------------------------------------
   const [cat] = await db.select().from(s.invCategories).limit(1);
-  const [unit] = await db.select().from(s.invUnits).limit(1);
+  // The unit "pcs" when the list has it (bolts and gaskets are counted), otherwise the first one.
+  const units = await db.select().from(s.invUnits);
+  const unit = units.find((u) => /^(pcs|nos|pieces?)$/i.test(u.name.trim())) ?? units[0];
   if (!cat || !unit) return void kit.skip("purchase:all", "Purchase demo", "Inventory has no item group or unit");
   const itemId = async (name: string) => (await db.select({ id: s.invItems.id }).from(s.invItems).where(eq(s.invItems.name, name)))[0]?.id ?? null;
   for (const name of Object.values(ITEMS)) {
