@@ -58,7 +58,24 @@ export function SalesOrderList({ data }: { data: SalesOrderListData }) {
       </form>
       {data.rows.length ? (
         <div className="overflow-x-auto rounded-2xl border bg-card p-3">
-          <table className="w-full min-w-[44rem] text-left text-sm">
+          <ul className="flex flex-col divide-y text-sm md:hidden">
+            {data.rows.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link href={`/invoicing/sales-orders/${r.id}`} className={linkCls}>
+                    {r.number ?? "Draft"}
+                  </Link>
+                  <StatusTag status={r.status} />
+                </div>
+                <p className="wrap-anywhere">{r.company}</p>
+                <p className="text-xs text-muted-foreground wrap-anywhere">{[formatDate(r.soDate), r.quotationNo && `quotation ${r.quotationNo}`, r.poNumber && `PO ${r.poNumber}`].filter(Boolean).join(" · ")}</p>
+                <p className="tabular-nums">
+                  {rs(r.grandTotal)} <span className="text-xs text-muted-foreground">· invoiced {rs(r.invoiced)}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+          <table className="hidden w-full min-w-[44rem] text-left text-sm md:table">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-2">Number</th>
@@ -110,7 +127,7 @@ export function InvoiceList({ data }: { data: InvoiceListData }) {
         <p className="text-muted-foreground">{notes ? "A note is made from a raised tax invoice: open the invoice and use \"Make a credit note\" or \"Make a debit note\"." : "Tax invoices and proforma invoices. Start one from a confirmed sales order."}</p>
       </div>
       {data.notice ? <Notice>{data.notice}</Notice> : null}
-      <form method="get" className="grid gap-2 rounded-2xl border bg-card p-3 sm:grid-cols-[1fr_11rem_11rem_auto]">
+      <form method="get" className="grid gap-2 rounded-2xl border bg-card p-3 sm:grid-cols-[1fr_14rem_11rem_auto]">
         <input name="q" defaultValue={data.q} placeholder="Search number, customer or sales order" className={inputCls} maxLength={80} aria-label="Search" />
         {notes ? (
           <select name="kind" defaultValue={data.kind} className={inputCls} aria-label="Kind">
@@ -135,7 +152,25 @@ export function InvoiceList({ data }: { data: InvoiceListData }) {
       </form>
       {data.rows.length ? (
         <div className="overflow-x-auto rounded-2xl border bg-card p-3">
-          <table className="w-full min-w-[46rem] text-left text-sm">
+          <ul className="flex flex-col divide-y text-sm md:hidden">
+            {data.rows.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link href={`/invoicing/invoices/${r.id}`} className={linkCls}>
+                    {r.number ?? "Draft"}
+                  </Link>
+                  <span>
+                    <StatusTag status={r.status} />
+                    {r.kind === "TAX" && r.status === "RAISED" ? <span className="ml-1.5 text-xs text-muted-foreground">{r.unregisteredBuyer ? "Unregistered buyer" : r.hasIrn ? "IRN entered" : "IRN not entered"}</span> : null}
+                  </span>
+                </div>
+                <p className="wrap-anywhere">{r.company}</p>
+                <p className="text-xs text-muted-foreground wrap-anywhere">{[KIND_TAG[r.kind], formatDate(r.docDate), r.salesOrderNumber && `order ${r.salesOrderNumber}`, r.dueDate && `due ${formatDate(r.dueDate)}`].filter(Boolean).join(" · ")}</p>
+                <p className="tabular-nums">{rs(r.grandTotal)}</p>
+              </li>
+            ))}
+          </ul>
+          <table className="hidden w-full min-w-[46rem] text-left text-sm md:table">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-2">Number</th>
