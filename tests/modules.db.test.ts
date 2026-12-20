@@ -130,6 +130,9 @@ describe.skipIf(skip)("module switches (database)", () => {
       expect(b).toMatchObject({ ok: false });
       expect(!b.ok && b.message).toMatch(/Quotations can't be switched on while Organisation is off/);
       expect(await saved()).toEqual(expect.arrayContaining(["quotations", "organisation"]));
+      // Both off, both switched on in ONE save: fine (the rule looks at the set being saved, not at what was saved before; Pratham's catch).
+      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      expect(await saved()).toEqual([]);
       // Organisation on, then Quotations on: fine. Every ready-made set is accepted.
       expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
       expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
