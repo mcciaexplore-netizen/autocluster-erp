@@ -20,7 +20,7 @@ import type { SalesOrderPageData } from "@/lib/invoicing-docs-data";
 import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
-import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, StatusTag, TotalsBox, rs } from "./doc-parts";
+import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, PhoneLines, StatusTag, TotalsBox, rs } from "./doc-parts";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 
@@ -306,7 +306,23 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
           </Panel>
 
           <Panel title="What is ordered">
-            <div className="overflow-x-auto">
+            <PhoneLines
+              lines={d.lines.map((l) => ({
+                id: l.id,
+                no: l.lineNo,
+                description: l.description,
+                facts: [
+                  ["HSN / SAC", l.hsnSac],
+                  ["Due on", formatDate(l.dueOn)],
+                  ["Quantity", `${Number(l.qty)} ${l.uom}`],
+                  ["Rate", rs(l.unitPrice)],
+                  ["Discount %", String(Number(l.discountPct))],
+                  ["GST %", String(Number(l.gstPct))],
+                  ["Billed / left", `${Number(l.billedQty)} / ${Number(l.leftQty)}`],
+                ],
+              }))}
+            />
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[44rem] text-left text-sm">
                 <thead className="text-xs text-muted-foreground uppercase">
                   <tr>

@@ -19,7 +19,7 @@ import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
 import { dateToIst, EINVOICE_NOT_ENTERED, TRANSPORT_MODES, UNREGISTERED_BUYER } from "@/lib/invoicing/einvoice";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
-import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, StatusTag, TotalsBox, rs } from "./doc-parts";
+import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, PhoneLines, StatusTag, TotalsBox, rs } from "./doc-parts";
 import { EmailPanel, NotesPanel, PaymentsPanel } from "./invoice-money-panels";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
@@ -361,7 +361,22 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
           </Panel>
 
           <Panel title="What is billed">
-            <div className="overflow-x-auto">
+            <PhoneLines
+              lines={d.lines.map((l) => ({
+                id: l.id,
+                no: l.lineNo,
+                description: l.description,
+                facts: [
+                  ["HSN / SAC", l.hsnSac],
+                  ["Quantity", `${Number(l.qty)} ${l.uom}`],
+                  ["Rate", rs(l.unitPrice)],
+                  ["Discount %", String(Number(l.discountPct))],
+                  ["GST %", String(Number(l.gstPct))],
+                  ["Taxable", rs(l.taxable)],
+                ],
+              }))}
+            />
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[40rem] text-left text-sm">
                 <thead className="text-xs text-muted-foreground uppercase">
                   <tr>

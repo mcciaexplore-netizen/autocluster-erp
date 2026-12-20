@@ -281,6 +281,32 @@ export function Fact({ label, children }: { label: string; children: React.React
   );
 }
 
+/**
+ * The lines of a read-only document on a phone. The table needs more width than a phone has (quantity, rate and amount ended up off to the
+ * right behind a sideways scroll), so below the "md" width each line is a small card and the table is hidden.
+ */
+export function PhoneLines({ lines }: { lines: { id: string; no: number; description: string; facts: [string, string][] }[] }) {
+  return (
+    <ul className="flex flex-col divide-y text-sm md:hidden">
+      {lines.map((l) => (
+        <li key={l.id} className="py-3">
+          <p className="wrap-anywhere">
+            <span className="text-muted-foreground">{l.no}.</span> {l.description}
+          </p>
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            {l.facts.map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-muted-foreground">{k}</dt>
+                <dd className="font-medium tabular-nums wrap-anywhere">{v || "-"}</dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function PartyBlock({ title, p }: { title: string; p: InvoiceParty }) {
   return (
     <div className="min-w-0 rounded-xl border p-3 text-sm">
