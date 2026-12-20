@@ -204,6 +204,9 @@ const NEEDS: Record<string, Need[]> = {
   recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
   queueInvoiceEmailAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], markOutboxSentAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], removeOutboxAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }],
   markInvoicingStepAction: p("projects.steps"),
+  // Maintenance (Module 9): the equipment register
+  createEquipmentAction: p("maintenance.equipment"), updateEquipmentAction: p("maintenance.equipment"), retireEquipmentAction: p("maintenance.equipment"), reinstateEquipmentAction: p("maintenance.equipment"),
+  previewEquipmentImportAction: p("maintenance.equipment"), importEquipmentAction: p("maintenance.equipment"), equipmentProblemRowsAction: p("maintenance.equipment"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),
@@ -214,7 +217,7 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["inventory.receive"], args: [{ kind: "BILL" }] },
     { any: ["planning.book", "planning.operate"], args: [{ kind: "JOB" }] },
     // Enquiry files, the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box, and what Purchase keeps (a vendor agreement, request and quotation files, inspection reports).
-    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "purchase.emergency"],
+    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "purchase.emergency", "maintenance.equipment", "maintenance.calibration", "maintenance.amc"],
 args: [{ kind: "CRM" }] },
   ],
   // Planning
@@ -278,6 +281,7 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "planning/jobs/export:GET": p("planning.view"),
   "inventory/insights:GET": p("insights.inventory"),
   "inventory/import-template:GET": p("inventory.items"),
+  "maintenance/import-template:GET": p("maintenance.equipment"),
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),

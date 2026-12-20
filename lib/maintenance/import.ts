@@ -25,6 +25,11 @@ export const IMPORT_COLUMNS = [
 export type ImportKey = (typeof IMPORT_COLUMNS)[number]["key"];
 export type RawRow = Partial<Record<ImportKey, string>>;
 
+/** The made-up example row of the template. A row that still has this name is skipped, so the template can be uploaded as it is. */
+export const EXAMPLE_NAME = "Example machine (this row is skipped)";
+export const EXAMPLE_ROW: RawRow = { name: EXAMPLE_NAME, makeModel: "Example make X1", serialNo: "EX-0001", location: "Example room", needsCalibration: "Yes", intervalMonths: "12", notes: "Delete this row or leave it: it is not imported" };
+export const isExampleRow = (raw: RawRow) => (raw.name ?? "").trim() === EXAMPLE_NAME;
+
 /** The column a header belongs to (ignoring capitals, spaces and a trailing star), or null. */
 export function columnForHeader(header: string): ImportKey | null {
   const h = header.toLowerCase().replace(/\*/g, "").replace(/[^a-z0-9]+/g, " ").trim();

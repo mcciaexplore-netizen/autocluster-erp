@@ -6,7 +6,7 @@
  */
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
@@ -86,13 +86,14 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onMaintenance] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
     labFilePermissions(db, fileId),
     invoicingFilePermissions(db, fileId),
     mayOpenPurchaseFile(db, me, fileId),
+    maintenanceFilePermissions(db, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
@@ -104,6 +105,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onInvoicing.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Purchase (a vendor agreement, a request's files, ...): the Purchase rule decides (lib/purchase/file-access.ts).
   if (onPurchase === true) return true;
+  // Uploaded with the same box but kept by Maintenance: a machine's photo and a calibration certificate (maintenance.view), an AMC contract and a visit report (maintenance.amc).
+  if (onMaintenance.some((perm) => can(me, perm))) return true;
   if (!can(me, "crm.view")) return false;
   const [onLead] = await db
     .select({ id: leadFiles.leadId })
@@ -144,6 +147,22 @@ async function invoicingFilePermissions(db: DB, fileId: string): Promise<("invoi
     db.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)).limit(1),
   ]);
   return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(pos.length ? (["invoicing.view"] as const) : [])];
+}
+
+/**
+ * What Maintenance keeps, uploaded with the same drag-and-drop box, and the permission that opens each: a machine's photo and a
+ * calibration certificate follow the Maintenance pages ("maintenance.view"); an AMC contract and an AMC visit's report are part of the
+ * AMC pages ("maintenance.amc"), because the contract carries the amount. Empty when nothing in Maintenance uses the file. A file
+ * Maintenance does not keep is never opened by a Maintenance permission.
+ */
+async function maintenanceFilePermissions(db: DB, fileId: string): Promise<("maintenance.view" | "maintenance.amc")[]> {
+  const [photos, certificates, contracts, reports] = await Promise.all([
+    db.select({ id: mntEquipment.id }).from(mntEquipment).where(eq(mntEquipment.photoFileId, fileId)).limit(1),
+    db.select({ id: mntCalibrations.id }).from(mntCalibrations).where(eq(mntCalibrations.certificateFileId, fileId)).limit(1),
+    db.select({ id: mntAmcs.id }).from(mntAmcs).where(eq(mntAmcs.fileId, fileId)).limit(1),
+    db.select({ id: mntAmcVisits.id }).from(mntAmcVisits).where(eq(mntAmcVisits.reportFileId, fileId)).limit(1),
+  ]);
+  return [...(photos.length || certificates.length ? (["maintenance.view"] as const) : []), ...(contracts.length || reports.length ? (["maintenance.amc"] as const) : [])];
 }
 
 /**

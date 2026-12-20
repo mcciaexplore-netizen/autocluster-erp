@@ -4,7 +4,7 @@
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { dueAfter, isIsoDate } from "../lib/maintenance/calibration";
-import { idProblem } from "../lib/maintenance/equipment-id";
+import { idProblem, nextEquipmentId } from "../lib/maintenance/equipment-id";
 import { type EquipmentInput } from "../lib/maintenance/import";
 import { LIMIT, cleanText } from "../lib/maintenance/limits";
 import { todayInIndia } from "../lib/tickets";
@@ -99,7 +99,15 @@ export async function createEquipment(db: DB, userId: string, form: EquipmentFor
 
 export async function createEquipmentTx(tx: Tx, userId: string | null, form: EquipmentForm, calibration: Pick<EquipmentInput, "lastCalibratedOn" | "nextDueOn"> | null, how: string): Promise<{ id: string }> {
   const s = await getMntSettings(tx);
-  const v = await clean(tx, form, null, s.equipmentIdPattern);
+  let given = form;
+  if (!String(form.equipmentId ?? "").trim()) {
+    // No ID typed: the next one from the pattern in Settings > Maintenance (when there is a pattern).
+    const taken = await tx.select({ id: mntEquipment.equipmentId }).from(mntEquipment);
+    const next = nextEquipmentId(s.equipmentIdPattern, taken.map((t) => t.id));
+    if (!next) throw new UserFacingError("Please write the equipment ID. Settings > Maintenance can number the machines for you once a pattern is set there.");
+    given = { ...form, equipmentId: next };
+  }
+  const v = await clean(tx, given, null, s.equipmentIdPattern);
   let row: { id: string };
   try {
     [row] = await tx.insert(mntEquipment).values({ ...v, status: "IN_SERVICE", createdBy: userId }).returning({ id: mntEquipment.id });

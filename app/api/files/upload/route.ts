@@ -33,7 +33,7 @@ export async function POST(request: Request) {
         if (!isValidUploadPath(pathname, blobEnv())) throw new Error("Invalid upload path");
         // Each folder needs the permission for that kind of file.
         const folder = pathname.split("/")[1];
-        const ok = folder === "po" ? can(me, "orders.po") : folder === "invoice" ? can(me, "orders.billing") : folder === "bill" ? can(me, "inventory.receive") : folder === "crm" ? canAny(me, ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn"]) : canAny(me, ["planning.book", "planning.operate"]);
+        const ok = folder === "po" ? can(me, "orders.po") : folder === "invoice" ? can(me, "orders.billing") : folder === "bill" ? can(me, "inventory.receive") : folder === "crm" ? canAny(me, ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "maintenance.equipment", "maintenance.calibration", "maintenance.amc"]) : canAny(me, ["planning.book", "planning.operate"]);
         if (!ok) throw new Error("Not allowed to upload this kind of file");
         // CRM files (enquiry attachments, certificates, NDAs) may also be Word, Excel, ZIP and CAD files, up to 50 MB.
         const crm = folder === "crm";
