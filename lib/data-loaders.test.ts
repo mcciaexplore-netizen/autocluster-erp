@@ -11,7 +11,8 @@ const FILES = ["lib/data.ts", "lib/crm-data.ts", "lib/inventory-data.ts", "lib/i
 
 /** Each exported async loader with the first two statements of its body. */
 function loaders(file: string) {
-  const src = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
+  // A Windows checkout has CRLF line endings; the parsing below looks for "\n", so read every file with LF endings.
+  const src = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8").replace(/\r\n/g, "\n");
   return [...src.matchAll(/export async function (\w+)\(/g)].map((m) => {
     // The body starts at the first "{" that ends a line after the signature.
     const open = src.indexOf("{\n", src.indexOf(")", m.index!));
