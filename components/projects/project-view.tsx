@@ -6,6 +6,7 @@ import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Labelled, Panel } from "@/components/quotations/ui";
+import { ProjectInvoicingPanel } from "@/components/invoicing/project-panel";
 import { ProjectLabPanel } from "@/components/lab/project-lab-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ export function ProjectView({ data }: { data: ProjectPage }) {
       </div>
       <ProjectPlanPanel data={data} />
       {data.lab ? <ProjectLabPanel lab={data.lab} projectId={data.project.id} /> : null}
+      {data.invoicing ? <ProjectInvoicingPanel data={data.invoicing} projectId={data.project.id} /> : null}
       <ProjectMaterialPanel data={data} />
     </div>
   );

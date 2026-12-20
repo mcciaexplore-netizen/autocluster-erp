@@ -10,6 +10,10 @@ import { z } from "zod";
 import { db } from "@/db";
 import { askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
 import { deptOfDoc, deptOfQuotation, deptOfSalesOrder } from "@/db/invoicing-doc-common";
+import { discardNoteDraft, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
+import { markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
+import { recordReceipt, removeReceipt } from "@/db/invoicing-pay-writer";
+import { markInvoicingStep } from "@/db/invoicing-step-writer";
 import { listTaxCodes } from "@/db/invoicing-settings-writer";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder } from "@/db/invoicing-so-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
@@ -213,6 +217,86 @@ export async function cancelProformaAction(id: string, why: string) {
     const did = uuid.parse(id);
     needDept(me, "invoicing.cancel", await deptOfDoc(db, did));
     await cancelProforma(db, did, me.id, reason.parse(why));
+    return {};
+  }, OPTS);
+}
+
+// ---- Credit and debit notes (Level 11) ------------------------------------------------------------------------------------------------
+
+/** Starts a credit or debit note against a raised tax invoice. */
+export async function startNoteAction(refDocId: string, kind: string) {
+  return runAction("invoicing.notes", async (me) => startNoteDraft(db, uuid.parse(refDocId), z.enum(["CREDIT", "DEBIT"]).parse(kind), me.id), OPTS);
+}
+
+export async function saveNoteAction(id: string, form: unknown) {
+  return runAction("invoicing.notes", async (me) => {
+    await saveNoteDraft(db, uuid.parse(id), invoiceForm.parse(form), me.id);
+    return {};
+  }, OPTS);
+}
+
+/** Raises a note: the number and the lock. */
+export async function raiseNoteAction(id: string) {
+  return runAction("invoicing.notes", async (me) => raiseNote(db, uuid.parse(id), me.id), OPTS);
+}
+
+export async function discardNoteAction(id: string) {
+  return runAction("invoicing.notes", async (me) => {
+    await discardNoteDraft(db, uuid.parse(id), me.id);
+    return {};
+  }, OPTS);
+}
+
+// ---- Payments received (Level 11) -----------------------------------------------------------------------------------------------------
+
+const receipt = z.object({ amount: text(40), tds: text(40), paidOn: text(20), mode: text(20), reference: text(500), notes: text(1000) });
+
+/** Records a payment received against a raised tax invoice (part payments and TDS are fine). */
+export async function recordReceiptAction(docId: string, input: unknown) {
+  return runAction("invoicing.payments", async (me) => recordReceipt(db, uuid.parse(docId), receipt.parse(input), me.id), OPTS);
+}
+
+/** Takes a wrongly entered payment out, with a reason. */
+export async function removeReceiptAction(paymentId: string, why: string) {
+  return runAction("invoicing.payments", async (me) => {
+    await removeReceipt(db, uuid.parse(paymentId), reason.parse(why), me.id);
+    return {};
+  }, OPTS);
+}
+
+// ---- The outbox -----------------------------------------------------------------------------------------------------------------------
+
+const mail = z.object({ toEmail: text(300), subject: text(500), body: text(8000) });
+const OUTBOX_PERMS = ["invoicing.raise", "invoicing.payments"] as const;
+
+/** Puts the email with an invoice (and issued test reports of the same project) in the outbox. Nothing is sent: email is not connected. */
+export async function queueInvoiceEmailAction(docId: string, input: unknown, reportIds: string[]) {
+  return runAction([...OUTBOX_PERMS], async (me) => queueInvoiceEmail(db, uuid.parse(docId), me.id, mail.parse(input), z.array(uuid).max(20).parse(reportIds)), OPTS);
+}
+
+export async function markOutboxSentAction(id: string) {
+  return runAction([...OUTBOX_PERMS], async (me) => {
+    await markOutboxSent(db, uuid.parse(id), me.id);
+    return {};
+  }, OPTS);
+}
+
+export async function removeOutboxAction(id: string) {
+  return runAction([...OUTBOX_PERMS], async (me) => {
+    await removeOutbox(db, uuid.parse(id), me.id);
+    return {};
+  }, OPTS);
+}
+
+// ---- Projects steps -------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Ticks Sales Order, Invoice or Payment Follow-up on a project after the person confirmed it. The work behind the step is checked first and
+ * the step's owner rules still apply (the board's own "Mark done").
+ */
+export async function markInvoicingStepAction(projectId: string, stepKey: string, note: string) {
+  return runAction("projects.steps", async (me) => {
+    await markInvoicingStep(db, uuid.parse(projectId), z.string().max(40).parse(stepKey), me.id, z.string().max(300).parse(note ?? ""));
     return {};
   }, OPTS);
 }

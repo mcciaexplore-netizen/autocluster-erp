@@ -6,6 +6,8 @@ import "server-only";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { getInvoiceSettings } from "@/db/invoicing-common";
+import { listDues, type DueDetail } from "@/db/invoicing-pay-writer";
+import { listOutbox, type OutboxRow } from "@/db/invoicing-outbox-writer";
 import { numberNotice } from "@/db/invoicing-numbers";
 import {
   getInvoiceDetail,
@@ -24,7 +26,11 @@ import {
 import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need, signedInUser } from "@/lib/auth/guard";
+import { ageing } from "@/lib/invoicing/dues";
 import { instituteNotice, type Rounding } from "@/lib/invoicing/settings";
+import { formatDate } from "@/lib/format";
+import { formatINR } from "@/lib/pricing";
+import { todayInIndia } from "@/lib/tickets";
 import { buyerGate } from "@/lib/invoicing/parties";
 import { salesOrders, settings } from "@/db/schema";
 import { and, eq, ne } from "drizzle-orm";
@@ -52,15 +58,17 @@ export const canOf = (me: CurrentUser): InvoicingCan => ({
 
 /** Notices for the top of the screens: what Accounts still has to set before a document can be numbered. */
 async function notices() {
-  const [so, tax, proforma, st, [org]] = await Promise.all([
+  const [so, tax, proforma, credit, debit, st, [org]] = await Promise.all([
     numberNotice(db, "SALES_ORDER"),
     numberNotice(db, "TAX_INVOICE"),
     numberNotice(db, "PROFORMA"),
+    numberNotice(db, "CREDIT_NOTE"),
+    numberNotice(db, "DEBIT_NOTE"),
     getInvoiceSettings(db),
     db.select().from(settings).where(eq(settings.id, 1)),
   ]);
   const institute = instituteNotice({ orgName: org?.orgName ?? "", orgAddress: org?.orgAddress ?? "", orgGstin: org?.orgGstin ?? "", homeStateCode: org?.homeStateCode ?? "", pan: st.pan, bankAccountNo: st.bankAccountNo, bankIfsc: st.bankIfsc });
-  return { salesOrder: so, taxInvoice: tax, proforma, institute };
+  return { salesOrder: so, taxInvoice: tax, proforma, creditNote: credit, debitNote: debit, institute };
 }
 export type InvoicingNotices = Awaited<ReturnType<typeof notices>>;
 
@@ -152,17 +160,20 @@ export interface InvoiceListData {
   status: string;
   kind: string;
   q: string;
+  /** Which documents this list is for: invoices (tax and proforma) or credit and debit notes. */
+  scope: "INVOICES" | "NOTES";
 }
 
-export async function getInvoiceList(sp: Params): Promise<InvoiceListData> {
+export async function getInvoiceList(sp: Params, scope: "INVOICES" | "NOTES" = "INVOICES"): Promise<InvoiceListData> {
   await connection();
   const me = await need("invoicing.view");
   const status = ["DRAFT", "RAISED", "CANCELLED"].includes(one(sp.status) ?? "") ? one(sp.status)! : "";
-  const kind = ["TAX", "PROFORMA"].includes(one(sp.kind) ?? "") ? one(sp.kind)! : "";
+  const allowed = scope === "NOTES" ? ["CREDIT", "DEBIT"] : ["TAX", "PROFORMA"];
+  const kind = allowed.includes(one(sp.kind) ?? "") ? one(sp.kind)! : "";
   const q = (one(sp.q) ?? "").slice(0, 80);
   const page = pageOf(sp);
-  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : ["TAX", "PROFORMA"], status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }), notices()]);
-  return { can: canOf(me), notice: n.taxInvoice, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, kind, q };
+  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : allowed, status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }), notices()]);
+  return { can: canOf(me), notice: scope === "NOTES" ? (n.creditNote ?? n.debitNote) : n.taxInvoice, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, kind, q, scope };
 }
 
 // ---- One sales order, one invoice -----------------------------------------------------------------------------------------------------
@@ -213,7 +224,22 @@ export async function getSalesOrderPage(id: string): Promise<SalesOrderPageData 
 
 export interface InvoicePageData {
   d: InvoiceDetail;
-  can: { edit: boolean; raise: boolean; discard: boolean; einvoice: boolean; cancel: boolean; replace: boolean };
+  can: {
+    edit: boolean;
+    raise: boolean;
+    discard: boolean;
+    einvoice: boolean;
+    cancel: boolean;
+    replace: boolean;
+    /** May start a credit or debit note on this (raised tax) invoice. */
+    note: boolean;
+    /** May record and remove payments on this (raised tax) invoice. */
+    payment: boolean;
+    /** May put an email for this raised document in the outbox. */
+    mail: boolean;
+  };
+  /** What the default text of an email for this raised document is made from (the screen adds the chosen test reports). */
+  mail: { kind: string; number: string; date: string; amount: string; dueDate: string | null; attention: string; org: string } | null;
   /** Plain words: why this draft cannot be raised yet (number not set up, buyer's GST, ...); null when nothing stops it. */
   raiseNotice: string | null;
   institute: string | null;
@@ -223,6 +249,8 @@ export interface InvoicePageData {
   showEway: boolean;
   showTransport: boolean;
   homeStateCode: string;
+  /** Today in India (yyyy-mm-dd): the default date of a payment. */
+  today: string;
 }
 
 export async function getInvoicePage(id: string): Promise<InvoicePageData | null> {
@@ -230,15 +258,19 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
   const me = await need("invoicing.view");
   const d = await getInvoiceDetail(db, id);
   if (!d) return null;
-  const [n, st, [org]] = await Promise.all([notices(), getInvoiceSettings(db), db.select({ h: settings.homeStateCode }).from(settings).where(eq(settings.id, 1))]);
+  const [n, st, [org]] = await Promise.all([notices(), getInvoiceSettings(db), db.select({ h: settings.homeStateCode, name: settings.orgName }).from(settings).where(eq(settings.id, 1))]);
   const dept = d.doc.deptCode;
   const draft = d.doc.status === "DRAFT";
   const raised = d.doc.status === "RAISED";
   const tax = d.doc.kind === "TAX";
+  const isNote = d.doc.kind === "CREDIT" || d.doc.kind === "DEBIT";
+  // A draft invoice is the sales side's (invoicing.raise, by department); a draft note is Finance's (invoicing.notes).
+  const mayDraft = isNote ? can(me, "invoicing.notes") : can(me, "invoicing.raise", { dept });
+  const mayMail = can(me, "invoicing.raise") || can(me, "invoicing.payments");
   let raiseNotice: string | null = null;
   if (draft) {
-    raiseNotice = (tax ? n.taxInvoice : n.proforma) ?? null;
-    if (!raiseNotice && tax) {
+    raiseNotice = (tax ? n.taxInvoice : d.doc.kind === "CREDIT" ? n.creditNote : d.doc.kind === "DEBIT" ? n.debitNote : n.proforma) ?? null;
+    if (!raiseNotice && (tax || isNote)) {
       const gate = buyerGate(d.doc.billTo);
       if (!gate.ok) raiseNotice = gate.message;
     }
@@ -246,13 +278,28 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
   return {
     d,
     can: {
-      edit: draft && can(me, "invoicing.raise", { dept }),
-      raise: draft && can(me, "invoicing.raise", { dept }),
-      discard: draft && can(me, "invoicing.raise", { dept }),
-      einvoice: raised && tax && can(me, "invoicing.einvoice"),
-      cancel: raised && !d.doc.cancelRequestId && can(me, "invoicing.cancel", { dept }),
+      edit: draft && mayDraft,
+      raise: draft && mayDraft,
+      discard: draft && mayDraft,
+      einvoice: raised && d.doc.kind !== "PROFORMA" && can(me, "invoicing.einvoice"),
+      // A raised note stays: it is put right with a note the other way, not cancelled.
+      cancel: raised && !isNote && !d.doc.cancelRequestId && can(me, "invoicing.cancel", { dept }),
       replace: d.doc.status === "CANCELLED" && (d.doc.kind === "TAX" || d.doc.kind === "PROFORMA") && !d.replacedBy && can(me, "invoicing.raise", { dept }),
+      note: raised && tax && can(me, "invoicing.notes"),
+      payment: raised && tax && can(me, "invoicing.payments"),
+      mail: raised && mayMail,
     },
+    mail: raised
+      ? {
+          kind: d.doc.kind,
+          number: d.doc.number ?? "",
+          date: formatDate(d.doc.docDate),
+          amount: formatINR(Math.round(Number(d.doc.grandTotal) * 100)),
+          dueDate: d.doc.dueDate ? formatDate(d.doc.dueDate) : null,
+          attention: d.doc.kindAttention,
+          org: org?.name ?? "",
+        }
+      : null,
     raiseNotice,
     institute: n.institute,
     gstRates: st.gstRates,
@@ -261,5 +308,47 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
     showEway: st.showEway,
     showTransport: st.showTransport,
     homeStateCode: org?.h ?? "",
+    today: todayInIndia(),
   };
+}
+
+// ---- What is owed ---------------------------------------------------------------------------------------------------------------------
+
+export interface DuesPageData {
+  can: InvoicingCan;
+  today: string;
+  company: { id: string; name: string } | null;
+  ageing: ReturnType<typeof ageing>;
+  rows: DueDetail[];
+  remindersOn: boolean;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Every raised tax invoice with something owed on it, and each customer's total by age. Optional filter: one customer. */
+export async function getDuesPage(sp: Params): Promise<DuesPageData> {
+  await connection();
+  const me = await need("invoicing.view");
+  const wanted = one(sp.company);
+  const companyId = wanted && UUID_RE.test(wanted) ? wanted : undefined;
+  const [rows, st] = await Promise.all([listDues(db, { companyId }), getInvoiceSettings(db)]);
+  const today = todayInIndia();
+  const first = rows[0];
+  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, remindersOn: st.remindersOn };
+}
+
+// ---- The outbox -----------------------------------------------------------------------------------------------------------------------
+
+export interface OutboxPageData {
+  can: { act: boolean };
+  status: "WAITING" | "SENT";
+  rows: OutboxRow[];
+}
+
+export async function getOutboxPage(sp: Params): Promise<OutboxPageData> {
+  await connection();
+  const me = await need("invoicing.view");
+  const status = one(sp.status) === "SENT" ? "SENT" : "WAITING";
+  const rows = await listOutbox(db, { status, limit: 100 });
+  return { can: { act: can(me, "invoicing.raise") || can(me, "invoicing.payments") }, status, rows };
 }

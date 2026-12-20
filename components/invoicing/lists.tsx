@@ -101,20 +101,29 @@ export function SalesOrderList({ data }: { data: SalesOrderListData }) {
 }
 
 export function InvoiceList({ data }: { data: InvoiceListData }) {
+  const notes = data.scope === "NOTES";
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">Invoices</h1>
-        <p className="text-muted-foreground">Tax invoices and proforma invoices. Start one from a confirmed sales order.</p>
+        <h1 className="text-2xl font-semibold">{notes ? "Credit and debit notes" : "Invoices"}</h1>
+        <p className="text-muted-foreground">{notes ? "A note is made from a raised tax invoice: open the invoice and use \"Make a credit note\" or \"Make a debit note\"." : "Tax invoices and proforma invoices. Start one from a confirmed sales order."}</p>
       </div>
       {data.notice ? <Notice>{data.notice}</Notice> : null}
       <form method="get" className="grid gap-2 rounded-2xl border bg-card p-3 sm:grid-cols-[1fr_11rem_11rem_auto]">
         <input name="q" defaultValue={data.q} placeholder="Search number, customer or sales order" className={inputCls} maxLength={80} aria-label="Search" />
-        <select name="kind" defaultValue={data.kind} className={inputCls} aria-label="Kind">
-          <option value="">Tax and proforma</option>
-          <option value="TAX">Tax invoices</option>
-          <option value="PROFORMA">Proforma invoices</option>
-        </select>
+        {notes ? (
+          <select name="kind" defaultValue={data.kind} className={inputCls} aria-label="Kind">
+            <option value="">Credit and debit notes</option>
+            <option value="CREDIT">Credit notes</option>
+            <option value="DEBIT">Debit notes</option>
+          </select>
+        ) : (
+          <select name="kind" defaultValue={data.kind} className={inputCls} aria-label="Kind">
+            <option value="">Tax and proforma</option>
+            <option value="TAX">Tax invoices</option>
+            <option value="PROFORMA">Proforma invoices</option>
+          </select>
+        )}
         <select name="status" defaultValue={data.status} className={inputCls} aria-label="Status">
           <option value="">Any status</option>
           <option value="DRAFT">Draft</option>
@@ -160,10 +169,10 @@ export function InvoiceList({ data }: { data: InvoiceListData }) {
               ))}
             </tbody>
           </table>
-          <Pager base="/invoicing/invoices" params={{ q: data.q, kind: data.kind, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
+          <Pager base={notes ? "/invoicing/notes" : "/invoicing/invoices"} params={{ q: data.q, kind: data.kind, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
         </div>
       ) : (
-        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">No invoice matches.</p>
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{notes ? "No note matches." : "No invoice matches."}</p>
       )}
     </div>
   );

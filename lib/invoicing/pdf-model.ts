@@ -66,6 +66,10 @@ export type EinvoiceBlock =
 
 export interface InvoicePdfModel {
   title: string;
+  /** "Invoice no", "Credit note no"... */
+  numberLabel: string;
+  /** A credit or debit note: the invoice it is against. */
+  refInvoice: { number: string; date: string } | null;
   /** Printed large across the top when the document is not a valid invoice yet (or any more). */
   mark: "DRAFT" | "CANCELLED" | null;
   copies: string[];
@@ -160,7 +164,7 @@ export function copiesOf(st: Pick<InvoiceSettings, "copies">): string[] {
 
 /** The e-invoice block of a tax invoice, from what Accounts typed in. Nothing is made up: an empty one says so. */
 export function einvoiceBlock(doc: Pick<InvoiceDoc, "kind" | "status" | "unregisteredBuyer" | "irn" | "ackNo" | "ackAt">, qr: string | null): EinvoiceBlock {
-  if (doc.kind !== "TAX") return { state: "NOT_APPLICABLE" };
+  if (doc.kind === "PROFORMA") return { state: "NOT_APPLICABLE" };
   if (doc.unregisteredBuyer) return { state: "UNREGISTERED", text: UNREGISTERED_BUYER };
   if (!doc.irn) return { state: "NOT_ENTERED", text: EINVOICE_NOT_ENTERED };
   return { state: "ENTERED", irn: doc.irn, ackNo: doc.ackNo ?? "", ackAt: doc.ackAt ? dateToIst(doc.ackAt).replace("T", " ") : "", qr, barcodeText: code128Problem(doc.irn) ? null : doc.irn };
@@ -172,6 +176,7 @@ export function buildInvoiceModel(i: {
   org: PdfOrg;
   st: InvoiceSettings;
   salesOrderNumber: string | null;
+  refInvoice?: { number: string; date: string } | null;
   stateName: (code: string) => string | null;
   pictures: PdfPictures;
 }): InvoicePdfModel {
@@ -187,9 +192,11 @@ export function buildInvoiceModel(i: {
   const eway = doc.ewayNo ? `${doc.ewayNo}${doc.ewayAt ? ` dated ${dateToIst(doc.ewayAt).replace("T", " ")}` : ""}` : null;
   return {
     title: titles[doc.kind] ?? "Invoice",
+    numberLabel: { TAX: "Invoice no", PROFORMA: "Proforma no", CREDIT: "Credit note no", DEBIT: "Debit note no" }[doc.kind] ?? "Number",
+    refInvoice: i.refInvoice ?? null,
     mark: doc.status === "DRAFT" ? "DRAFT" : doc.status === "CANCELLED" ? "CANCELLED" : null,
-    // A proforma invoice and a draft are single sheets; the copies are for a raised tax invoice.
-    copies: doc.kind === "TAX" && doc.status === "RAISED" ? copiesOf(st) : [""],
+    // A proforma invoice and a draft are single sheets; the copies are for a raised tax invoice, credit note or debit note.
+    copies: doc.kind !== "PROFORMA" && doc.status === "RAISED" ? copiesOf(st) : [""],
     org: i.org,
     number: doc.number ?? "",
     date: doc.docDate,

@@ -8,6 +8,9 @@ const TABS = [
   ["/invoicing", "Overview"],
   ["/invoicing/sales-orders", "Sales orders"],
   ["/invoicing/invoices", "Invoices"],
+  ["/invoicing/notes", "Credit and debit notes"],
+  ["/invoicing/dues", "Dues"],
+  ["/invoicing/outbox", "Outbox"],
 ] as const;
 
 /** The tabs across the top of every Invoicing page. */

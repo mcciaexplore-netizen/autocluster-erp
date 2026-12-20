@@ -105,7 +105,7 @@ export async function formFromSalesOrder(db: DB | Tx, salesOrderId: string, toda
   };
 }
 
-interface Checked {
+export interface Checked {
   docDate: string;
   billTo: InvoiceParty;
   shipTo: InvoiceParty;
@@ -117,7 +117,7 @@ interface Checked {
   lines: DocLine[];
 }
 
-function checkForm(f: InvoiceForm, today: string, what: string): Checked {
+export function checkForm(f: InvoiceForm, today: string, what: string): Checked {
   const bad = docDateProblem(f.docDate, today, what);
   if (bad) throw new UserFacingError(bad);
   const parties = checkParties(f);
@@ -133,7 +133,7 @@ function checkForm(f: InvoiceForm, today: string, what: string): Checked {
   return { docDate: f.docDate, billTo: parties.billTo, shipTo: parties.shipTo, placeOfSupplyCode: parties.placeOfSupplyCode, texts, buyerRefDate: f.buyerRefDate || null, internalRefDate: f.internalRefDate || null, creditDays: f.creditDays, lines: lines.lines };
 }
 
-function lineRows(docId: string, lines: DocLine[], calc: ReturnType<typeof priceLines>["totals"]["lines"]) {
+export function lineRows(docId: string, lines: DocLine[], calc: ReturnType<typeof priceLines>["totals"]["lines"]) {
   return lines.map((l, i) => ({
     docId,
     lineNo: i + 1,
@@ -151,7 +151,7 @@ function lineRows(docId: string, lines: DocLine[], calc: ReturnType<typeof price
   }));
 }
 
-function headerColumns(c: Checked, priced: ReturnType<typeof priceLines>) {
+export function headerColumns(c: Checked, priced: ReturnType<typeof priceLines>) {
   return {
     docDate: c.docDate,
     billTo: c.billTo,
@@ -172,7 +172,7 @@ function headerColumns(c: Checked, priced: ReturnType<typeof priceLines>) {
   };
 }
 
-async function price(tx: Tx | DB, c: Checked) {
+export async function price(tx: Tx | DB, c: Checked) {
   const home = await loadHome(tx);
   const inv = await getInvoiceSettings(tx);
   return priceLines(c.lines, { homeStateCode: home.homeStateCode, placeOfSupplyCode: c.placeOfSupplyCode, rounding: inv.rounding as Rounding });
@@ -326,7 +326,7 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
 export async function saveEinvoiceDetails(db: DB, id: string, input: EinvoiceInput, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     const d = await lockDoc(tx, id);
-    if (d.kind !== "TAX") throw new UserFacingError("E-invoice details belong to a tax invoice.");
+    if (d.kind === "PROFORMA") throw new UserFacingError("E-invoice details belong to a tax invoice, a credit note or a debit note, not to a proforma invoice.");
     if (d.status !== "RAISED") throw new UserFacingError(d.status === "CANCELLED" ? "This invoice was cancelled." : "Please raise the invoice first. The e-invoice details are entered after it is raised.");
     if (d.unregisteredBuyer && (input.irn || input.ackNo || input.signedQr || input.ackAt)) throw new UserFacingError("This invoice is to an unregistered buyer, so it has no IRN. Only the e-way bill and transport details can be entered.");
     const r = checkEinvoice(input);
@@ -346,10 +346,10 @@ export async function saveEinvoiceDetails(db: DB, id: string, input: EinvoiceInp
 async function cancelBlockers(tx: Tx | DB, d: InvoiceDoc): Promise<string | null> {
   if (d.invoiceId) {
     const [p] = await tx.select({ id: payments.id }).from(payments).where(eq(payments.invoiceId, d.invoiceId)).limit(1);
-    if (p) return "A payment has been recorded against this invoice, so it cannot be cancelled. Please ask Accounts to deal with the payment first.";
+    if (p) return "A payment has been recorded against this invoice, so it cannot be cancelled. If the payment was entered by mistake, Accounts can remove it (with a reason) first.";
   }
   const [note] = await tx.select({ number: invoiceDocs.number }).from(invoiceDocs).where(and(eq(invoiceDocs.refDocId, d.id), inArray(invoiceDocs.kind, ["CREDIT", "DEBIT"]), eq(invoiceDocs.status, "RAISED"))).limit(1);
-  if (note) return `A credit or debit note (${note.number}) has been raised on this invoice. Please cancel that first.`;
+  if (note) return `A credit or debit note (${note.number}) has been raised on this invoice, so it cannot be cancelled. Put it right with a note the other way instead.`;
   return null;
 }
 

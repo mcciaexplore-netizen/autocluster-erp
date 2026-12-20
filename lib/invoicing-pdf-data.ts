@@ -50,7 +50,7 @@ export async function getInvoicePdfModel(id: string): Promise<InvoicePdfModel | 
   if (!d) return null;
   const st = await getInvoiceSettings(db);
   const [org, pics] = await Promise.all([orgOf(st.pan), pictures(st.sealFileId, st.signatureFileId, d.doc.signedQr)]);
-  return buildInvoiceModel({ doc: d.doc, lines: d.lines, org, st, salesOrderNumber: d.salesOrder?.number ?? null, stateName, pictures: pics });
+  return buildInvoiceModel({ doc: d.doc, lines: d.lines, org, st, salesOrderNumber: d.salesOrder?.number ?? null, refInvoice: d.ref ? { number: d.ref.number ?? "", date: d.ref.docDate } : null, stateName, pictures: pics });
 }
 
 export async function getSalesOrderPdfModel(id: string): Promise<SalesOrderPdfModel | null> {

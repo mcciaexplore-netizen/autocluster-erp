@@ -192,6 +192,11 @@ const NEEDS: Record<string, Need[]> = {
   askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
   startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"),
   saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
+  // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
+  startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
+  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"),
+  queueInvoiceEmailAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], markOutboxSentAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], removeOutboxAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }],
+  markInvoicingStepAction: p("projects.steps"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),

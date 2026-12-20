@@ -1,0 +1,126 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
+import type { DuesPageData } from "@/lib/invoicing-docs-data";
+import { AGE_BUCKETS, daysOverdue } from "@/lib/invoicing/dues";
+import { Notice, rupees } from "./doc-parts";
+
+const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
+
+/** What customers owe: the total by age, each customer's total by age, and every invoice with something still to be paid. */
+export function DuesView({ data }: { data: DuesPageData }) {
+  const { ageing: a, rows, today } = data;
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold">Dues{data.company ? `: ${data.company.name}` : ""}</h1>
+        <p className="text-muted-foreground">
+          What is still to be paid on raised tax invoices, after credit and debit notes, payments and TDS. The age is counted from the due date: &quot;0-30 days&quot; is due today up to 30 days late.
+        </p>
+      </div>
+      {data.company ? (
+        <div>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/invoicing/dues">Show every customer</Link>
+          </Button>
+        </div>
+      ) : null}
+      {data.remindersOn ? null : <Notice tone="info">Payment reminders are switched off in Settings, so nobody is reminded automatically.</Notice>}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Box label="Total to be paid" value={rupees(a.totalPaise)} strong />
+        {AGE_BUCKETS.map((b) => (
+          <Box key={b.key} label={b.label} value={rupees(a.totals[b.key])} />
+        ))}
+      </div>
+
+      {a.companies.length ? (
+        <>
+          {data.company ? null : (
+            <section className="overflow-x-auto rounded-2xl border bg-card p-3">
+              <h2 className="mb-2 text-base font-semibold">By customer</h2>
+              <table className="w-full min-w-[44rem] text-left text-sm">
+                <thead className="text-xs text-muted-foreground uppercase">
+                  <tr>
+                    <th className="py-2 pr-2">Customer</th>
+                    <th className="py-2 pr-2 text-right">Invoices</th>
+                    {AGE_BUCKETS.map((b) => (
+                      <th key={b.key} className="py-2 pr-2 text-right">
+                        {b.label}
+                      </th>
+                    ))}
+                    <th className="py-2 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {a.companies.map((c) => (
+                    <tr key={c.companyId} className="align-top">
+                      <td className="py-2 pr-2">
+                        <Link href={`/invoicing/dues?company=${c.companyId}`} className={linkCls}>
+                          {c.company}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{c.invoices}</td>
+                      {AGE_BUCKETS.map((b) => (
+                        <td key={b.key} className="py-2 pr-2 text-right tabular-nums">
+                          {c.buckets[b.key] ? rupees(c.buckets[b.key]) : ""}
+                        </td>
+                      ))}
+                      <td className="py-2 text-right font-semibold tabular-nums">{rupees(c.totalPaise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          <section className="overflow-x-auto rounded-2xl border bg-card p-3">
+            <h2 className="mb-2 text-base font-semibold">Invoices to be paid</h2>
+            <table className="w-full min-w-[40rem] text-left text-sm">
+              <thead className="text-xs text-muted-foreground uppercase">
+                <tr>
+                  <th className="py-2 pr-2">Invoice</th>
+                  <th className="py-2 pr-2">Customer</th>
+                  <th className="py-2 pr-2">Due on</th>
+                  <th className="py-2 pr-2">Late by</th>
+                  <th className="py-2 pr-2 text-right">Invoice total</th>
+                  <th className="py-2 text-right">Still to be paid</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {rows.map((r) => {
+                  const late = daysOverdue(r.dueDate, today);
+                  return (
+                    <tr key={r.docId} className="align-top">
+                      <td className="py-2 pr-2">
+                        <Link href={`/invoicing/invoices/${r.docId}`} className={linkCls}>
+                          {r.number}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-2 wrap-anywhere">{r.company}</td>
+                      <td className="py-2 pr-2 whitespace-nowrap">{formatDate(r.dueDate)}</td>
+                      <td className="py-2 pr-2 whitespace-nowrap">{late > 0 ? `${late} ${late === 1 ? "day" : "days"}` : late === 0 ? "Due today" : "Not yet due"}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{rupees(r.grandPaise)}</td>
+                      <td className="py-2 text-right font-semibold tabular-nums">{rupees(r.balancePaise)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        </>
+      ) : (
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Nothing is waiting to be paid.</p>
+      )}
+    </div>
+  );
+}
+
+function Box({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="min-w-0 rounded-2xl border bg-card p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={strong ? "text-lg font-semibold tabular-nums" : "text-base tabular-nums"}>{value}</p>
+    </div>
+  );
+}

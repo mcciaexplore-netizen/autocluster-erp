@@ -280,6 +280,7 @@ const Mark = ({ text }: { text: "DRAFT" | "CANCELLED" | null }) => (text ? <Text
 
 function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
   const tax = m.title !== "Proforma Invoice";
+  const note = m.refInvoice != null;
   return (
     <Page size="A4" style={s.page}>
       <Mark text={m.mark} />
@@ -290,7 +291,8 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
       <OrgHead org={m.org} />
       <View style={s.grid2}>
         <Box w="50%">
-          <Fact l={tax ? "Invoice no" : "Proforma no"} v={m.number || "(draft)"} />
+          <Fact l={m.numberLabel} v={m.number || "(draft)"} />
+          <Fact l="Against invoice" v={m.refInvoice ? `${m.refInvoice.number} dated ${formatDate(m.refInvoice.date)}` : null} />
           <Fact l="Date" v={formatDate(m.date)} />
           <Fact l="Due date" v={m.dueDate ? `${formatDate(m.dueDate)} (${m.creditDays} days)` : null} />
           <Fact l="Sales order" v={m.salesOrderNumber} />
@@ -321,7 +323,7 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
         <View style={{ marginTop: 6 }} wrap={false}>
           <Fact l="Payment terms" v={m.paymentTerms} />
           <Fact l="Delivery terms" v={m.deliveryTerms} />
-          <Fact l="Notes" v={m.notes} />
+          <Fact l={note ? "Reason" : "Notes"} v={m.notes} />
         </View>
       ) : null}
       <View style={[s.grid2, { marginTop: 8 }]} wrap={false}>

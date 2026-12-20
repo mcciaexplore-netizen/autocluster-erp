@@ -3,10 +3,12 @@
  * purchase order position (how much of a PO is invoiced, how much is left), and the accepted quotations still waiting for a sales order.
  * Plain reads: the permission checks are in lib/invoicing-docs-data.ts. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { billedQtyByLine } from "./invoicing-doc-writer";
-import { crmCompanies, flowRequests, invoiceDocLines, invoiceDocs, projects, purchaseOrders, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine, type SalesOrder, type SalesOrderLine } from "./schema";
+import { defaultRecipient, issuedReportsFor, listOutbox, type OutboxRow } from "./invoicing-outbox-writer";
+import { figuresOf, paymentsOf, type Figures } from "./invoicing-pay-writer";
+import { crmCompanies, flowRequests, invoiceDocLines, invoiceDocs, projects, purchaseOrders, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine, type Payment, type SalesOrder, type SalesOrderLine } from "./schema";
 
 export interface PoPosition {
   purchaseOrderId: string;
@@ -194,10 +196,20 @@ export interface InvoiceDetail {
   company: string;
   salesOrder: { id: string; number: string | null; poNumber: string; poDate: string | null } | null;
   replaces: { id: string; number: string | null } | null;
+  /** A credit or debit note: the tax invoice it is against. */
+  ref: { id: string; number: string | null; docDate: string; grandTotal: string } | null;
   replacedBy: { id: string; number: string | null; status: string } | null;
   /** The payment position of a raised tax invoice (Stage 3 fills the payments in). */
   cancelRequest: { id: string; status: string; summary: string; link: string | null } | null;
   po: PoPosition | null;
+  /** A raised tax invoice: what was invoiced, adjusted by notes, received, and what is still owed. */
+  figures: Figures | null;
+  payments: Payment[];
+  outbox: OutboxRow[];
+  /** The issued test reports of the same project, which can go with the invoice by email. */
+  reports: { id: string; number: string }[];
+  /** Where the email goes by default. */
+  recipient: string;
   /** Credit and debit notes raised on this invoice. */
   notes: { id: string; kind: string; number: string | null; status: string; grandTotal: string }[];
   /** For each line of the sales order: how much can still be billed (raised tax invoices other than this one are taken off). */
@@ -207,7 +219,7 @@ export interface InvoiceDetail {
 export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<InvoiceDetail | null> {
   const [doc] = await db.select().from(invoiceDocs).where(eq(invoiceDocs.id, id));
   if (!doc) return null;
-  const [lines, [company], so, replaces, replacedBy, cancelRequest, notes] = await Promise.all([
+  const [lines, [company], so, replaces, replacedBy, cancelRequest, notes, refDoc] = await Promise.all([
     db.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, id)).orderBy(asc(invoiceDocLines.lineNo)),
     db.select({ n: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, doc.companyId)),
     doc.salesOrderId ? db.select({ id: salesOrders.id, number: salesOrders.number, poNumber: salesOrders.poNumber, poDate: salesOrders.poDate, purchaseOrderId: salesOrders.purchaseOrderId }).from(salesOrders).where(eq(salesOrders.id, doc.salesOrderId)) : Promise.resolve([]),
@@ -215,6 +227,7 @@ export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<Invoice
     db.select({ id: invoiceDocs.id, number: invoiceDocs.number, status: invoiceDocs.status }).from(invoiceDocs).where(and(eq(invoiceDocs.replacesId, id), ne(invoiceDocs.status, "CANCELLED"))).limit(1),
     doc.cancelRequestId ? db.select({ id: flowRequests.id, status: flowRequests.status, summary: flowRequests.summary, link: flowRequests.link }).from(flowRequests).where(eq(flowRequests.id, doc.cancelRequestId)) : Promise.resolve([]),
     db.select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, grandTotal: invoiceDocs.grandTotal }).from(invoiceDocs).where(eq(invoiceDocs.refDocId, id)).orderBy(asc(invoiceDocs.createdAt)),
+    doc.refDocId ? db.select({ id: invoiceDocs.id, number: invoiceDocs.number, docDate: invoiceDocs.docDate, grandTotal: invoiceDocs.grandTotal }).from(invoiceDocs).where(eq(invoiceDocs.id, doc.refDocId)) : Promise.resolve([]),
   ]);
   const s = so[0];
   const leftBySoLine: Record<string, string> = {};
@@ -229,11 +242,49 @@ export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<Invoice
     company: company?.n ?? "",
     salesOrder: s ? { id: s.id, number: s.number, poNumber: s.poNumber, poDate: s.poDate } : null,
     replaces: replaces[0] ?? null,
+    ref: refDoc[0] ?? null,
     replacedBy: replacedBy[0] ?? null,
     cancelRequest: cancelRequest[0] ?? null,
     po: s?.purchaseOrderId ? ((await poPositions(db, { purchaseOrderId: s.purchaseOrderId }))[0] ?? null) : null,
     notes,
+    figures: doc.kind === "TAX" && doc.status === "RAISED" ? await figuresOf(db, doc) : null,
+    payments: await paymentsOf(db, doc.invoiceId),
+    outbox: await listOutbox(db, { docId: id }),
+    reports: doc.status === "RAISED" ? await issuedReportsFor(db, doc.projectId) : [],
+    recipient: doc.status === "RAISED" ? await defaultRecipient(db, doc.companyId) : "",
   };
+}
+
+export interface ProjectInvoicingFacts {
+  orders: { id: string; number: string | null; status: string; grandTotal: string }[];
+  docs: { id: string; kind: string; number: string | null; status: string; grandTotal: string }[];
+  confirmedOrders: number;
+  taxRaised: number;
+  /** Still owed on the raised tax invoices of the project, in paise. */
+  owedPaise: number;
+}
+
+/** What Invoicing knows about a project: its sales orders (by the project or by its quotation), their invoices, and what is still owed. */
+export async function projectInvoicingFacts(db: DB | Tx, projectId: string, quotationId: string | null): Promise<ProjectInvoicingFacts> {
+  const orders = await db
+    .select({ id: salesOrders.id, number: salesOrders.number, status: salesOrders.status, grandTotal: salesOrders.grandTotal })
+    .from(salesOrders)
+    .where(and(ne(salesOrders.status, "CANCELLED"), quotationId ? or(eq(salesOrders.projectId, projectId), eq(salesOrders.quotationId, quotationId)) : eq(salesOrders.projectId, projectId)))
+    .orderBy(asc(salesOrders.createdAt));
+  const ids = orders.map((o) => o.id);
+  const docs = await db
+    .select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, grandTotal: invoiceDocs.grandTotal, invoiceId: invoiceDocs.invoiceId })
+    .from(invoiceDocs)
+    .where(and(ne(invoiceDocs.status, "CANCELLED"), ids.length ? or(eq(invoiceDocs.projectId, projectId), inArray(invoiceDocs.salesOrderId, ids)) : eq(invoiceDocs.projectId, projectId)))
+    .orderBy(asc(invoiceDocs.createdAt));
+  let owedPaise = 0;
+  let taxRaised = 0;
+  for (const d of docs) {
+    if (d.kind !== "TAX" || d.status !== "RAISED") continue;
+    taxRaised++;
+    owedPaise += Math.max(0, (await figuresOf(db, { id: d.id, grandTotal: d.grandTotal, invoiceId: d.invoiceId })).balancePaise);
+  }
+  return { orders, docs: docs.map((d) => ({ id: d.id, kind: d.kind, number: d.number, status: d.status, grandTotal: d.grandTotal })), confirmedOrders: orders.filter((o) => o.status === "CONFIRMED").length, taxRaised, owedPaise };
 }
 
 export interface WaitingQuotation {

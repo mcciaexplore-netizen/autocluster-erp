@@ -37,6 +37,7 @@ import {
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { getProjectInvoicingPanel, type ProjectInvoicingPanel } from "@/lib/invoicing-project-data";
 import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
 import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
@@ -285,6 +286,8 @@ export interface ProjectPage {
   shared: { report: boolean | null; invoice: boolean | null };
   /** Lab work (Module 6): the job card, data sheets and reports of this project; null when the module is off or the person may not see it. */
   lab: LabPanel | null;
+  /** Invoicing (Module 7): the sales orders and invoices of this project and the steps it can help to tick; null when the module is off or the person may not see it. */
+  invoicing: ProjectInvoicingPanel | null;
   today: string;
   can: { edit: boolean; steps: boolean; askCancel: boolean; material: boolean };
 }
@@ -456,6 +459,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     feedbackLink: pset.feedbackLink,
     shared: { report: flag("report_to_customer"), invoice: flag("invoice") },
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
+    invoicing: (await moduleOn("invoicing")) && can(me, "invoicing.view") ? await getProjectInvoicingPanel({ id: p.id, quotationId: p.quotationId }, steps.map((s, i) => ({ key: s.key, stageId: s.stageId, name: s.name, status: s.status, mayAct: stepRows[i].mayAct }))) : null,
     today,
     can: { edit: can(me, "projects.edit"), steps: mayStep, askCancel, material: can(me, "projects.material") },
   };

@@ -10,7 +10,7 @@ import { useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, raiseInvoiceAction, saveEinvoiceAction, saveInvoiceAction, startReplacementAction } from "@/lib/actions/invoicing";
+import { askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveInvoiceAction, saveNoteAction, startReplacementAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
 import { INDIAN_STATES } from "@/lib/india";
 import type { InvoicePageData } from "@/lib/invoicing-docs-data";
@@ -19,10 +19,14 @@ import { dateToIst, EINVOICE_NOT_ENTERED, TRANSPORT_MODES, UNREGISTERED_BUYER } 
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, StatusTag, TotalsBox, rs } from "./doc-parts";
+import { EmailPanel, NotesPanel, PaymentsPanel } from "./invoice-money-panels";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 
-/** A tax or proforma invoice: a draft is typed and raised here; a raised one is shown locked, with the e-invoice details Accounts types in. */
+/**
+ * A tax invoice, a proforma invoice, or a credit or debit note: a draft is typed and raised here; a raised one is shown locked, with the
+ * e-invoice details Accounts types in, the payments received, the notes made on it and the email to the customer.
+ */
 export function InvoiceView({ data }: { data: InvoicePageData }) {
   const { d, can, rounding, wordsOnly } = data;
   const doc = d.doc;
@@ -42,6 +46,9 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
 
   const editing = can.edit;
   const tax = doc.kind === "TAX";
+  const note = doc.kind === "CREDIT" || doc.kind === "DEBIT";
+  /** Tax invoices and notes are tax documents: they carry the e-invoice details; a proforma does not. */
+  const taxLike = doc.kind !== "PROFORMA";
   const ship = sameShip ? billTo : shipTo;
   const preview = previewDocument(lines, data.homeStateCode, place, rounding);
   const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
@@ -111,6 +118,15 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
           ) : null}
         </Notice>
       ) : null}
+      {d.ref ? (
+        <Notice tone="info">
+          This {kindWord.toLowerCase()} is against tax invoice{" "}
+          <Link href={`/invoicing/invoices/${d.ref.id}`} className={linkCls}>
+            {d.ref.number}
+          </Link>{" "}
+          dated {formatDate(d.ref.docDate)}, which came to {rs(d.ref.grandTotal)}.
+        </Notice>
+      ) : null}
       {d.replaces ? (
         <Notice tone="info">
           This replaces{" "}
@@ -131,12 +147,14 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
         <>
           <Panel title="Details">
             <div className="grid gap-3 sm:grid-cols-3">
-              <Labelled label={tax ? "Invoice date" : "Proforma date"}>
+              <Labelled label={note ? `${kindWord} date` : tax ? "Invoice date" : "Proforma date"} hint={note && d.ref ? `Not before the invoice date (${formatDate(d.ref.docDate)}).` : undefined}>
                 <Input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
               </Labelled>
-              <Labelled label="Credit days" hint="The payment falls due this many days after the invoice date.">
-                <Input value={creditDays} inputMode="numeric" onChange={(e) => setCreditDays(e.target.value)} />
-              </Labelled>
+              {note ? null : (
+                <Labelled label="Credit days" hint="The payment falls due this many days after the invoice date.">
+                  <Input value={creditDays} inputMode="numeric" onChange={(e) => setCreditDays(e.target.value)} />
+                </Labelled>
+              )}
               <Labelled label="Place of supply" hint={preview.mode ? (preview.mode === "IGST" ? "Another state: IGST is charged." : "Same state as the institute: CGST and SGST are charged.") : undefined}>
                 <select className={selectCls} value={place} onChange={(e) => setPlace(e.target.value)}>
                   <option value="">Choose the state</option>
@@ -150,30 +168,42 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
               <Labelled label="Kind attention">
                 <Input value={texts.kindAttention} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, kindAttention: e.target.value })} />
               </Labelled>
-              <Labelled label="Buyer's order number (PO)">
-                <Input value={texts.buyerRef} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, buyerRef: e.target.value })} />
-              </Labelled>
-              <Labelled label="Buyer's order date">
-                <Input type="date" value={buyerRefDate} onChange={(e) => setBuyerRefDate(e.target.value)} />
-              </Labelled>
-              <Labelled label="Our reference">
-                <Input value={texts.internalRef} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, internalRef: e.target.value })} />
-              </Labelled>
-              <Labelled label="Our reference date">
-                <Input type="date" value={internalRefDate} onChange={(e) => setInternalRefDate(e.target.value)} />
-              </Labelled>
+              {note ? null : (
+                <>
+                  <Labelled label="Buyer's order number (PO)">
+                    <Input value={texts.buyerRef} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, buyerRef: e.target.value })} />
+                  </Labelled>
+                  <Labelled label="Buyer's order date">
+                    <Input type="date" value={buyerRefDate} onChange={(e) => setBuyerRefDate(e.target.value)} />
+                  </Labelled>
+                  <Labelled label="Our reference">
+                    <Input value={texts.internalRef} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, internalRef: e.target.value })} />
+                  </Labelled>
+                  <Labelled label="Our reference date">
+                    <Input type="date" value={internalRefDate} onChange={(e) => setInternalRefDate(e.target.value)} />
+                  </Labelled>
+                </>
+              )}
             </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <Labelled label="Payment terms">
-                <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.terms} value={texts.paymentTerms} onChange={(e) => setTexts({ ...texts, paymentTerms: e.target.value })} />
-              </Labelled>
-              <Labelled label="Delivery terms">
-                <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.terms} value={texts.deliveryTerms} onChange={(e) => setTexts({ ...texts, deliveryTerms: e.target.value })} />
-              </Labelled>
-              <Labelled label="Notes" hint="Printed under the lines.">
-                <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.notes} value={texts.notes} onChange={(e) => setTexts({ ...texts, notes: e.target.value })} />
-              </Labelled>
-            </div>
+            {note ? (
+              <div className="mt-3">
+                <Labelled label="Reason" hint={`Why this ${kindWord.toLowerCase()} is made, for example a return, a lower rate or extra work. It is required and is printed on the ${kindWord.toLowerCase()}.`}>
+                  <textarea className={textareaCls} rows={3} maxLength={DOC_LIMIT.notes} value={texts.notes} onChange={(e) => setTexts({ ...texts, notes: e.target.value })} />
+                </Labelled>
+              </div>
+            ) : (
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Labelled label="Payment terms">
+                  <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.terms} value={texts.paymentTerms} onChange={(e) => setTexts({ ...texts, paymentTerms: e.target.value })} />
+                </Labelled>
+                <Labelled label="Delivery terms">
+                  <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.terms} value={texts.deliveryTerms} onChange={(e) => setTexts({ ...texts, deliveryTerms: e.target.value })} />
+                </Labelled>
+                <Labelled label="Notes" hint="Printed under the lines.">
+                  <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.notes} value={texts.notes} onChange={(e) => setTexts({ ...texts, notes: e.target.value })} />
+                </Labelled>
+              </div>
+            )}
           </Panel>
 
           <Panel title="Customer">
@@ -189,15 +219,19 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
           </Panel>
 
           <Panel title="What is billed">
-            <p className="mb-3 text-sm text-muted-foreground">Rates are without tax; the tax is added on top. Lower a quantity to bill only part of the sales order. Every line needs its HSN / SAC code before a tax invoice can be raised.</p>
-            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={d.leftBySoLine} />
+            {note ? (
+              <p className="mb-3 text-sm text-muted-foreground">The lines start as a copy of the invoice. Change the quantity or the rate to the amount this {kindWord.toLowerCase()} is for, and remove the lines it does not touch. Every line needs its HSN / SAC code.{doc.kind === "CREDIT" ? " A credit note cannot be for more than the invoice came to." : ""}</p>
+            ) : (
+              <p className="mb-3 text-sm text-muted-foreground">Rates are without tax; the tax is added on top. Lower a quantity to bill only part of the sales order. Every line needs its HSN / SAC code before a tax invoice can be raised.</p>
+            )}
+            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={note ? {} : d.leftBySoLine} />
             <div className="mt-4">
               <TotalsBox preview={preview} wordsOnly={wordsOnly} />
             </div>
           </Panel>
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={pending} onClick={() => run(() => saveInvoiceAction(doc.id, form()), "Saved.")}>
+            <Button type="button" disabled={pending} onClick={() => run(() => (note ? saveNoteAction : saveInvoiceAction)(doc.id, form()), "Saved.")}>
               {pending ? "Saving…" : "Save draft"}
             </Button>
             {can.raise ? (
@@ -206,8 +240,9 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                 disabled={pending}
                 onClick={() =>
                   run<{ number?: string }>(async () => {
-                    const saved = await saveInvoiceAction(doc.id, form());
-                    return saved.ok ? raiseInvoiceAction(doc.id) : saved;
+                    const saved = await (note ? saveNoteAction : saveInvoiceAction)(doc.id, form());
+                    if (!saved.ok) return saved;
+                    return note ? raiseNoteAction(doc.id) : raiseInvoiceAction(doc.id);
                   }, `The ${kindWord.toLowerCase()} is raised and numbered. It is now locked.`)
                 }
               >
@@ -220,7 +255,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                 variant="outline"
                 disabled={pending}
                 onClick={() => {
-                  if (window.confirm("Discard this draft? It has no number, so nothing is lost but what you typed.")) run(() => discardInvoiceAction(doc.id), "The draft was discarded.", () => router.push(d.salesOrder ? `/invoicing/sales-orders/${d.salesOrder.id}` : "/invoicing/invoices"));
+                  if (window.confirm("Discard this draft? It has no number, so nothing is lost but what you typed.")) run(() => (note ? discardNoteAction : discardInvoiceAction)(doc.id), "The draft was discarded.", () => router.push(d.ref ? `/invoicing/invoices/${d.ref.id}` : d.salesOrder ? `/invoicing/sales-orders/${d.salesOrder.id}` : "/invoicing/invoices"));
                 }}
               >
                 Discard the draft
@@ -232,16 +267,21 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
         <>
           <Panel title="Details">
             <dl className="grid gap-3 sm:grid-cols-3">
-              <Fact label={tax ? "Invoice date" : "Proforma date"}>{formatDate(doc.docDate)}</Fact>
+              <Fact label={note ? `${kindWord} date` : tax ? "Invoice date" : "Proforma date"}>{formatDate(doc.docDate)}</Fact>
               {tax ? <Fact label="Due date">{doc.dueDate ? `${formatDate(doc.dueDate)} (${doc.creditDays} days)` : ""}</Fact> : null}
+              {note ? <Fact label="Reason">{doc.notes}</Fact> : null}
               <Fact label="Place of supply">{INDIAN_STATES.find((s) => s.code === doc.placeOfSupplyCode)?.name}</Fact>
               <Fact label="Tax">{doc.taxMode === "IGST" ? "IGST" : "CGST + SGST"}</Fact>
               <Fact label="Kind attention">{doc.kindAttention}</Fact>
-              <Fact label="Buyer's order number">{doc.buyerRef ? `${doc.buyerRef}${doc.buyerRefDate ? ` dated ${formatDate(doc.buyerRefDate)}` : ""}` : ""}</Fact>
-              <Fact label="Our reference">{doc.internalRef ? `${doc.internalRef}${doc.internalRefDate ? ` dated ${formatDate(doc.internalRefDate)}` : ""}` : ""}</Fact>
-              <Fact label="Payment terms">{doc.paymentTerms}</Fact>
-              <Fact label="Delivery terms">{doc.deliveryTerms}</Fact>
-              <Fact label="Notes">{doc.notes}</Fact>
+              {note ? null : (
+                <>
+                  <Fact label="Buyer's order number">{doc.buyerRef ? `${doc.buyerRef}${doc.buyerRefDate ? ` dated ${formatDate(doc.buyerRefDate)}` : ""}` : ""}</Fact>
+                  <Fact label="Our reference">{doc.internalRef ? `${doc.internalRef}${doc.internalRefDate ? ` dated ${formatDate(doc.internalRefDate)}` : ""}` : ""}</Fact>
+                  <Fact label="Payment terms">{doc.paymentTerms}</Fact>
+                  <Fact label="Delivery terms">{doc.deliveryTerms}</Fact>
+                  <Fact label="Notes">{doc.notes}</Fact>
+                </>
+              )}
             </dl>
             <div className="mt-3 grid gap-3 lg:grid-cols-2">
               <PartyBlock title="Invoice to (bill to)" p={doc.billTo} />
@@ -287,7 +327,10 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             </div>
           </Panel>
 
-          {tax && doc.status !== "DRAFT" ? <EinvoicePanel data={data} /> : null}
+          {taxLike && doc.status !== "DRAFT" ? <EinvoicePanel data={data} /> : null}
+          {doc.status === "RAISED" && tax ? <PaymentsPanel data={data} /> : null}
+          {doc.status === "RAISED" && tax ? <NotesPanel data={data} /> : null}
+          {doc.status === "RAISED" ? <EmailPanel data={data} /> : null}
 
           <div className="flex flex-wrap gap-2">
             {can.cancel ? (
