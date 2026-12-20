@@ -67,6 +67,14 @@ export const PERMISSIONS = {
   "purchase.emergency": { area: "Purchase", label: "Record an emergency goods receipt without a purchase order (up to the limit)" },
   "purchase.import": { area: "Purchase", label: "Import the item master from Excel (Settings > Purchase)" },
   "purchase.settings": { area: "Purchase", label: "Set up Purchase: number patterns, minimum suppliers, PCS limit, budget guidance, reminders (Settings > Purchase)" },
+  // Maintenance and calibration (Module 9)
+  "maintenance.view": { area: "Maintenance", label: "See machines, calibration due dates, maintenance requests and AMC contracts" },
+  "maintenance.equipment": { area: "Maintenance", label: "Add, change and retire machines in the equipment register", scoped: true },
+  "maintenance.calibration": { area: "Maintenance", label: "Record and void calibrations, with the certificate", scoped: true },
+  "maintenance.request": { area: "Maintenance", label: "Raise maintenance and breakdown requests for their department's machines", scoped: true },
+  "maintenance.manage": { area: "Maintenance", label: "Assign, work on and close requests; record machine downtime and preventive maintenance schedules" },
+  "maintenance.amc": { area: "Maintenance", label: "AMC contracts: add and change them, see their amounts and files, record visits" },
+  "maintenance.settings": { area: "Maintenance", label: "Set up Maintenance: equipment ID pattern, calibration interval, reminder days, hard-block policy (Settings > Maintenance)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -198,7 +206,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("maintenance.").filter((p) => p !== "maintenance.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -216,7 +224,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", "projects.view", "lab.view", ...MODULE_DOORS],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", "projects.view", "lab.view", "maintenance.view", ...MODULE_DOORS],
   },
   {
     name: "Operator",
@@ -228,9 +236,9 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import", ...MODULE_DOORS],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import", "maintenance.view", "maintenance.manage", ...MODULE_DOORS],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "invoicing.view", "purchase.view", ...MODULE_DOORS, "approvals.view_all"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "invoicing.view", "purchase.view", "maintenance.view", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
@@ -242,7 +250,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", ...MODULE_DOORS],
   },
   {
     name: "Venue manager",

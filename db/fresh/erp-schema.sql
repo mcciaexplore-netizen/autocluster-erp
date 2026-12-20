@@ -1495,6 +1495,188 @@ CREATE TABLE "machines" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "mnt_amc_machines" (
+	"amc_id" uuid NOT NULL,
+	"equipment_id" uuid NOT NULL,
+	CONSTRAINT "mnt_amc_machines_amc_id_equipment_id_pk" PRIMARY KEY("amc_id","equipment_id")
+);
+
+CREATE TABLE "mnt_amc_visits" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"amc_id" uuid NOT NULL,
+	"visited_on" date NOT NULL,
+	"done" text NOT NULL,
+	"report_file_id" uuid,
+	"created_by" uuid,
+	"created_by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "mnt_amcs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"contract_no" text DEFAULT '' NOT NULL,
+	"vendor_id" uuid NOT NULL,
+	"starts_on" date NOT NULL,
+	"ends_on" date NOT NULL,
+	"frequency" text DEFAULT 'QUARTERLY' NOT NULL,
+	"location" text DEFAULT '' NOT NULL,
+	"amount" numeric(14, 2),
+	"file_id" uuid,
+	"notes" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"cancel_reason" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_amcs_range_check" CHECK ("mnt_amcs"."ends_on" >= "mnt_amcs"."starts_on"),
+	CONSTRAINT "mnt_amcs_frequency_check" CHECK ("mnt_amcs"."frequency" in ('MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'ON_CALL')),
+	CONSTRAINT "mnt_amcs_status_check" CHECK ("mnt_amcs"."status" in ('ACTIVE', 'CANCELLED'))
+);
+
+CREATE TABLE "mnt_calibrations" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"equipment_id" uuid NOT NULL,
+	"calibrated_on" date NOT NULL,
+	"next_due_on" date NOT NULL,
+	"interval_months" integer NOT NULL,
+	"due_manual" boolean DEFAULT false NOT NULL,
+	"due_reason" text,
+	"agency_vendor_id" uuid,
+	"agency_name" text DEFAULT '' NOT NULL,
+	"certificate_no" text DEFAULT '' NOT NULL,
+	"nabl_ref" text DEFAULT '' NOT NULL,
+	"certificate_file_id" uuid,
+	"notes" text DEFAULT '' NOT NULL,
+	"voided_at" timestamp with time zone,
+	"void_reason" text,
+	"voided_by_name" text,
+	"created_by" uuid,
+	"created_by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_calibrations_due_check" CHECK ("mnt_calibrations"."next_due_on" >= "mnt_calibrations"."calibrated_on"),
+	CONSTRAINT "mnt_calibrations_void_check" CHECK (("mnt_calibrations"."voided_at" is null) = ("mnt_calibrations"."void_reason" is null))
+);
+
+CREATE TABLE "mnt_counters" (
+	"key" text PRIMARY KEY NOT NULL,
+	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "mnt_downtime" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"equipment_id" uuid NOT NULL,
+	"starts_at" timestamp with time zone NOT NULL,
+	"ends_at" timestamp with time zone,
+	"reason" text NOT NULL,
+	"request_id" uuid,
+	"created_by" uuid,
+	"created_by_name" text DEFAULT '' NOT NULL,
+	"ended_by_name" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_downtime_range_check" CHECK ("mnt_downtime"."ends_at" is null or "mnt_downtime"."ends_at" >= "mnt_downtime"."starts_at")
+);
+
+CREATE TABLE "mnt_equipment" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"equipment_id" text NOT NULL,
+	"name" text NOT NULL,
+	"dept_code" text NOT NULL,
+	"make_model" text DEFAULT '' NOT NULL,
+	"serial_no" text DEFAULT '' NOT NULL,
+	"location" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'IN_SERVICE' NOT NULL,
+	"purchase_date" date,
+	"facility_id" uuid,
+	"notes" text DEFAULT '' NOT NULL,
+	"photo_file_id" uuid,
+	"needs_calibration" boolean DEFAULT true NOT NULL,
+	"interval_months" integer,
+	"last_calibrated_on" date,
+	"next_due_on" date,
+	"due_manual" boolean DEFAULT false NOT NULL,
+	"due_reason" text,
+	"retired_at" timestamp with time zone,
+	"retired_reason" text,
+	"retired_by_name" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_equipment_status_check" CHECK ("mnt_equipment"."status" in ('IN_SERVICE', 'UNDER_MAINTENANCE', 'OUT_OF_CALIBRATION', 'RETIRED')),
+	CONSTRAINT "mnt_equipment_interval_check" CHECK ("mnt_equipment"."interval_months" is null or ("mnt_equipment"."interval_months" >= 1 and "mnt_equipment"."interval_months" <= 120))
+);
+
+CREATE TABLE "mnt_history" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"entity_kind" text NOT NULL,
+	"entity_id" uuid NOT NULL,
+	"action" text NOT NULL,
+	"detail" text DEFAULT '' NOT NULL,
+	"reason" text,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "mnt_pm_schedules" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"equipment_id" uuid NOT NULL,
+	"title" text NOT NULL,
+	"every_n" integer NOT NULL,
+	"unit" text DEFAULT 'MONTHS' NOT NULL,
+	"next_due_on" date NOT NULL,
+	"last_done_on" date,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_pm_schedules_every_check" CHECK ("mnt_pm_schedules"."every_n" >= 1 and "mnt_pm_schedules"."every_n" <= 999),
+	CONSTRAINT "mnt_pm_schedules_unit_check" CHECK ("mnt_pm_schedules"."unit" in ('DAYS', 'MONTHS'))
+);
+
+CREATE TABLE "mnt_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"request_no" text NOT NULL,
+	"equipment_id" uuid NOT NULL,
+	"dept_code" text NOT NULL,
+	"kind" text DEFAULT 'BREAKDOWN' NOT NULL,
+	"problem" text NOT NULL,
+	"urgency" text DEFAULT 'NORMAL' NOT NULL,
+	"noticed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"machine_down" boolean DEFAULT false NOT NULL,
+	"status" text DEFAULT 'OPEN' NOT NULL,
+	"raised_by" uuid,
+	"raised_by_name" text DEFAULT '' NOT NULL,
+	"assigned_to" uuid,
+	"assigned_to_name" text,
+	"assigned_at" timestamp with time zone,
+	"action_taken" text DEFAULT '' NOT NULL,
+	"parts_used" text DEFAULT '' NOT NULL,
+	"vendor_id" uuid,
+	"vendor_name" text DEFAULT '' NOT NULL,
+	"fixed_at" timestamp with time zone,
+	"closed_by_name" text,
+	"cancel_reason" text,
+	"pm_schedule_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_requests_kind_check" CHECK ("mnt_requests"."kind" in ('BREAKDOWN', 'MAINTENANCE', 'PREVENTIVE')),
+	CONSTRAINT "mnt_requests_urgency_check" CHECK ("mnt_requests"."urgency" in ('LOW', 'NORMAL', 'URGENT')),
+	CONSTRAINT "mnt_requests_status_check" CHECK ("mnt_requests"."status" in ('OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'))
+);
+
+CREATE TABLE "mnt_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"equipment_id_pattern" text DEFAULT '' NOT NULL,
+	"request_prefix" text DEFAULT 'MR' NOT NULL,
+	"default_interval_months" integer DEFAULT 12 NOT NULL,
+	"calibration_lead_days" integer DEFAULT 30 NOT NULL,
+	"amc_lead_days" integer DEFAULT 30 NOT NULL,
+	"pm_lead_days" integer DEFAULT 7 NOT NULL,
+	"hard_block_policy" text DEFAULT 'OFF' NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "mnt_settings_one_row" CHECK ("mnt_settings"."id" = 1),
+	CONSTRAINT "mnt_settings_policy_check" CHECK ("mnt_settings"."hard_block_policy" in ('OFF', 'WARN', 'BLOCK'))
+);
+
 CREATE TABLE "org_leaders" (
 	"position" text NOT NULL,
 	"user_id" uuid NOT NULL,
@@ -3994,6 +4176,33 @@ ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_inv_document_id_inv_
 ALTER TABLE "machine_services" ADD CONSTRAINT "machine_services_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "machine_services" ADD CONSTRAINT "machine_services_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "machines" ADD CONSTRAINT "machines_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "mnt_amc_machines" ADD CONSTRAINT "mnt_amc_machines_amc_id_mnt_amcs_id_fk" FOREIGN KEY ("amc_id") REFERENCES "public"."mnt_amcs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "mnt_amc_machines" ADD CONSTRAINT "mnt_amc_machines_equipment_id_mnt_equipment_id_fk" FOREIGN KEY ("equipment_id") REFERENCES "public"."mnt_equipment"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_amc_visits" ADD CONSTRAINT "mnt_amc_visits_amc_id_mnt_amcs_id_fk" FOREIGN KEY ("amc_id") REFERENCES "public"."mnt_amcs"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_amc_visits" ADD CONSTRAINT "mnt_amc_visits_report_file_id_files_id_fk" FOREIGN KEY ("report_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_amc_visits" ADD CONSTRAINT "mnt_amc_visits_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_amcs" ADD CONSTRAINT "mnt_amcs_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_amcs" ADD CONSTRAINT "mnt_amcs_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_amcs" ADD CONSTRAINT "mnt_amcs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_calibrations" ADD CONSTRAINT "mnt_calibrations_equipment_id_mnt_equipment_id_fk" FOREIGN KEY ("equipment_id") REFERENCES "public"."mnt_equipment"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_calibrations" ADD CONSTRAINT "mnt_calibrations_agency_vendor_id_vendors_id_fk" FOREIGN KEY ("agency_vendor_id") REFERENCES "public"."vendors"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_calibrations" ADD CONSTRAINT "mnt_calibrations_certificate_file_id_files_id_fk" FOREIGN KEY ("certificate_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_calibrations" ADD CONSTRAINT "mnt_calibrations_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_downtime" ADD CONSTRAINT "mnt_downtime_equipment_id_mnt_equipment_id_fk" FOREIGN KEY ("equipment_id") REFERENCES "public"."mnt_equipment"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_downtime" ADD CONSTRAINT "mnt_downtime_request_id_mnt_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."mnt_requests"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_downtime" ADD CONSTRAINT "mnt_downtime_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_equipment" ADD CONSTRAINT "mnt_equipment_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "mnt_equipment" ADD CONSTRAINT "mnt_equipment_facility_id_quote_facilities_id_fk" FOREIGN KEY ("facility_id") REFERENCES "public"."quote_facilities"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_equipment" ADD CONSTRAINT "mnt_equipment_photo_file_id_files_id_fk" FOREIGN KEY ("photo_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_equipment" ADD CONSTRAINT "mnt_equipment_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_history" ADD CONSTRAINT "mnt_history_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_pm_schedules" ADD CONSTRAINT "mnt_pm_schedules_equipment_id_mnt_equipment_id_fk" FOREIGN KEY ("equipment_id") REFERENCES "public"."mnt_equipment"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_equipment_id_mnt_equipment_id_fk" FOREIGN KEY ("equipment_id") REFERENCES "public"."mnt_equipment"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_assigned_to_app_users_id_fk" FOREIGN KEY ("assigned_to") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "mnt_requests" ADD CONSTRAINT "mnt_requests_pm_schedule_id_mnt_pm_schedules_id_fk" FOREIGN KEY ("pm_schedule_id") REFERENCES "public"."mnt_pm_schedules"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "org_leaders" ADD CONSTRAINT "org_leaders_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "payments" ADD CONSTRAINT "payments_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "project_challan_items" ADD CONSTRAINT "project_challan_items_challan_id_fkey" FOREIGN KEY ("challan_id") REFERENCES "public"."project_challans"("id") ON DELETE cascade ON UPDATE no action;
@@ -4370,6 +4579,20 @@ CREATE INDEX "leads_assigned_idx" ON "leads" USING btree ("assigned_to");
 CREATE INDEX "machine_blocks_machine_idx" ON "machine_blocks" USING btree ("machine_id","start_at");
 CREATE UNIQUE INDEX "machines_code_idx" ON "machines" USING btree ("code");
 CREATE INDEX "machines_dept_idx" ON "machines" USING btree ("dept_code");
+CREATE INDEX "mnt_amc_machines_equipment_idx" ON "mnt_amc_machines" USING btree ("equipment_id");
+CREATE INDEX "mnt_amc_visits_amc_idx" ON "mnt_amc_visits" USING btree ("amc_id","visited_on");
+CREATE INDEX "mnt_amcs_ends_idx" ON "mnt_amcs" USING btree ("ends_on");
+CREATE INDEX "mnt_calibrations_equipment_idx" ON "mnt_calibrations" USING btree ("equipment_id","calibrated_on");
+CREATE INDEX "mnt_downtime_equipment_idx" ON "mnt_downtime" USING btree ("equipment_id","starts_at");
+CREATE UNIQUE INDEX "mnt_equipment_id_uq" ON "mnt_equipment" USING btree (lower("equipment_id"));
+CREATE UNIQUE INDEX "mnt_equipment_facility_uq" ON "mnt_equipment" USING btree ("facility_id") WHERE "mnt_equipment"."facility_id" is not null and "mnt_equipment"."status" <> 'RETIRED';
+CREATE INDEX "mnt_equipment_dept_idx" ON "mnt_equipment" USING btree ("dept_code");
+CREATE INDEX "mnt_equipment_due_idx" ON "mnt_equipment" USING btree ("next_due_on");
+CREATE INDEX "mnt_history_entity_idx" ON "mnt_history" USING btree ("entity_kind","entity_id");
+CREATE INDEX "mnt_pm_schedules_equipment_idx" ON "mnt_pm_schedules" USING btree ("equipment_id");
+CREATE UNIQUE INDEX "mnt_requests_no_uq" ON "mnt_requests" USING btree ("request_no");
+CREATE INDEX "mnt_requests_status_idx" ON "mnt_requests" USING btree ("status");
+CREATE INDEX "mnt_requests_equipment_idx" ON "mnt_requests" USING btree ("equipment_id");
 CREATE INDEX "payments_invoice_idx" ON "payments" USING btree ("invoice_id");
 CREATE INDEX "project_challan_items_challan_idx" ON "project_challan_items" USING btree ("challan_id");
 CREATE UNIQUE INDEX "project_challans_number_uq" ON "project_challans" USING btree ("number");

@@ -55,3 +55,5 @@
 2026-12-invoicing-permissions.sql
 2026-12-purchase-module.sql
 2026-12-purchase-permissions.sql
+2026-12-maintenance-module.sql
+2026-12-maintenance-permissions.sql

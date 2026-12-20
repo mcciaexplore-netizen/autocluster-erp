@@ -3780,3 +3780,281 @@ export type SalesOrderLine = typeof salesOrderLines.$inferSelect;
 export type InvoiceDoc = typeof invoiceDocs.$inferSelect;
 export type InvoiceDocLine = typeof invoiceDocLines.$inferSelect;
 export type InvoiceOutboxRow = typeof invoiceOutbox.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 9: Maintenance and calibration (equipment register, calibration, requests, downtime, preventive schedules, AMCs)
+// ---------------------------------------------------------------------------
+
+/** Settings > Maintenance: one row. Everything ACDRI has not decided is empty, or a plain starting value Settings shows and changes. */
+export const mntSettings = pgTable(
+  "mnt_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    /** How an equipment ID is written, e.g. "XX/MC/{seq2}" ({seq2} to {seq4}: the next number). Empty: an ID is typed as it is. */
+    equipmentIdPattern: text("equipment_id_pattern").notNull().default(""),
+    /** The start of a request number, e.g. MR gives MR-0001. */
+    requestPrefix: text("request_prefix").notNull().default("MR"),
+    /** Months between calibrations when a machine has no interval of its own. */
+    defaultIntervalMonths: integer("default_interval_months").notNull().default(12),
+    /** "Due soon" starts this many days before the calibration due date. */
+    calibrationLeadDays: integer("calibration_lead_days").notNull().default(30),
+    /** An AMC is "ending soon" this many days before its end date. */
+    amcLeadDays: integer("amc_lead_days").notNull().default(30),
+    /** A preventive maintenance task is reminded this many days before it is due. */
+    pmLeadDays: integer("pm_lead_days").notNull().default(7),
+    /** OFF (Lab work only shows its own warning), WARN (a warning and a reason) or BLOCK (refuse an out-of-calibration machine). Read by Lab work only while Maintenance is on. */
+    hardBlockPolicy: text("hard_block_policy").notNull().default("OFF"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("mnt_settings_one_row", sql`${t.id} = 1`), check("mnt_settings_policy_check", sql`${t.hardBlockPolicy} in ('OFF', 'WARN', 'BLOCK')`)],
+);
+
+/** Running numbers (request numbers, the next equipment ID): never go backwards. */
+export const mntCounters = pgTable("mnt_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** The equipment register: one row per machine. Retired machines stay (their history and certificates are kept). */
+export const mntEquipment = pgTable(
+  "mnt_equipment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The machine's own ID as printed on reports (unique, ignoring capital letters). */
+    equipmentId: text("equipment_id").notNull(),
+    name: text("name").notNull(),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    makeModel: text("make_model").notNull().default(""),
+    serialNo: text("serial_no").notNull().default(""),
+    location: text("location").notNull().default(""),
+    /** IN_SERVICE, UNDER_MAINTENANCE, OUT_OF_CALIBRATION or RETIRED. */
+    status: text("status").notNull().default("IN_SERVICE"),
+    purchaseDate: date("purchase_date"),
+    /** The rate-card facility this machine provides (Settings > Quotations). The hourly rate is never copied: it stays there. */
+    facilityId: uuid("facility_id").references(() => quoteFacilities.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    photoFileId: uuid("photo_file_id").references(() => files.id, { onDelete: "set null" }),
+    /** A machine that is never calibrated is not shown as due or overdue. */
+    needsCalibration: boolean("needs_calibration").notNull().default(true),
+    /** Months between calibrations; empty: the Settings default. */
+    intervalMonths: integer("interval_months"),
+    /** Kept in step with the calibration history: the latest calibration that has not been voided. */
+    lastCalibratedOn: date("last_calibrated_on"),
+    /** The date the calibration is due: the latest calibration's, or one typed by hand (due_manual, with its reason). */
+    nextDueOn: date("next_due_on"),
+    dueManual: boolean("due_manual").notNull().default(false),
+    dueReason: text("due_reason"),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retiredReason: text("retired_reason"),
+    retiredByName: text("retired_by_name"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("mnt_equipment_id_uq").on(sql`lower(${t.equipmentId})`),
+    uniqueIndex("mnt_equipment_facility_uq").on(t.facilityId).where(sql`${t.facilityId} is not null and ${t.status} <> 'RETIRED'`),
+    index("mnt_equipment_dept_idx").on(t.deptCode),
+    index("mnt_equipment_due_idx").on(t.nextDueOn),
+    check("mnt_equipment_status_check", sql`${t.status} in ('IN_SERVICE', 'UNDER_MAINTENANCE', 'OUT_OF_CALIBRATION', 'RETIRED')`),
+    check("mnt_equipment_interval_check", sql`${t.intervalMonths} is null or (${t.intervalMonths} >= 1 and ${t.intervalMonths} <= 120)`),
+  ],
+);
+
+/** One calibration of a machine. Never changed or deleted: a wrong entry is voided with a reason. */
+export const mntCalibrations = pgTable(
+  "mnt_calibrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    calibratedOn: date("calibrated_on").notNull(),
+    /** What this calibration made due: calibrated_on plus the interval, or a date typed from the certificate (due_manual, with due_reason). */
+    nextDueOn: date("next_due_on").notNull(),
+    intervalMonths: integer("interval_months").notNull(),
+    dueManual: boolean("due_manual").notNull().default(false),
+    dueReason: text("due_reason"),
+    agencyVendorId: uuid("agency_vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    /** The agency's name as typed or as it was when picked from the vendor list. */
+    agencyName: text("agency_name").notNull().default(""),
+    certificateNo: text("certificate_no").notNull().default(""),
+    nablRef: text("nabl_ref").notNull().default(""),
+    certificateFileId: uuid("certificate_file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidReason: text("void_reason"),
+    voidedByName: text("voided_by_name"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("mnt_calibrations_equipment_idx").on(t.equipmentId, t.calibratedOn),
+    check("mnt_calibrations_due_check", sql`${t.nextDueOn} >= ${t.calibratedOn}`),
+    check("mnt_calibrations_void_check", sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+  ],
+);
+
+/** A repeating preventive task of a machine ("every 3 months"). When it falls due a request is made for it. */
+export const mntPmSchedules = pgTable(
+  "mnt_pm_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    everyN: integer("every_n").notNull(),
+    /** DAYS or MONTHS. */
+    unit: text("unit").notNull().default("MONTHS"),
+    nextDueOn: date("next_due_on").notNull(),
+    lastDoneOn: date("last_done_on"),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    index("mnt_pm_schedules_equipment_idx").on(t.equipmentId),
+    check("mnt_pm_schedules_every_check", sql`${t.everyN} >= 1 and ${t.everyN} <= 999`),
+    check("mnt_pm_schedules_unit_check", sql`${t.unit} in ('DAYS', 'MONTHS')`),
+  ],
+);
+
+/** A maintenance, breakdown or preventive request for a machine, with the action taken. */
+export const mntRequests = pgTable(
+  "mnt_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestNo: text("request_no").notNull(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    /** The machine's department when the request was raised. */
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    /** BREAKDOWN, MAINTENANCE or PREVENTIVE. */
+    kind: text("kind").notNull().default("BREAKDOWN"),
+    problem: text("problem").notNull(),
+    /** LOW, NORMAL or URGENT. */
+    urgency: text("urgency").notNull().default("NORMAL"),
+    noticedAt: timestamp("noticed_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The machine cannot be used until it is fixed: a downtime period opens with the request. */
+    machineDown: boolean("machine_down").notNull().default(false),
+    /** OPEN, IN_PROGRESS, DONE or CANCELLED. */
+    status: text("status").notNull().default("OPEN"),
+    raisedBy: uuid("raised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    raisedByName: text("raised_by_name").notNull().default(""),
+    assignedTo: uuid("assigned_to").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    assignedToName: text("assigned_to_name"),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }),
+    actionTaken: text("action_taken").notNull().default(""),
+    partsUsed: text("parts_used").notNull().default(""),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    vendorName: text("vendor_name").notNull().default(""),
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    closedByName: text("closed_by_name"),
+    cancelReason: text("cancel_reason"),
+    pmScheduleId: uuid("pm_schedule_id").references(() => mntPmSchedules.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("mnt_requests_no_uq").on(t.requestNo),
+    index("mnt_requests_status_idx").on(t.status),
+    index("mnt_requests_equipment_idx").on(t.equipmentId),
+    check("mnt_requests_kind_check", sql`${t.kind} in ('BREAKDOWN', 'MAINTENANCE', 'PREVENTIVE')`),
+    check("mnt_requests_urgency_check", sql`${t.urgency} in ('LOW', 'NORMAL', 'URGENT')`),
+    check("mnt_requests_status_check", sql`${t.status} in ('OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED')`),
+  ],
+);
+
+/** Out-of-service time of a machine: a planned maintenance range, or a breakdown (ends_at empty until it is back). */
+export const mntDowntime = pgTable(
+  "mnt_downtime",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    reason: text("reason").notNull(),
+    requestId: uuid("request_id").references(() => mntRequests.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    endedByName: text("ended_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_downtime_equipment_idx").on(t.equipmentId, t.startsAt), check("mnt_downtime_range_check", sql`${t.endsAt} is null or ${t.endsAt} >= ${t.startsAt}`)],
+);
+
+/** An annual maintenance contract with a vendor, for one or more machines. */
+export const mntAmcs = pgTable(
+  "mnt_amcs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contractNo: text("contract_no").notNull().default(""),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    /** MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY or ON_CALL. */
+    frequency: text("frequency").notNull().default("QUARTERLY"),
+    location: text("location").notNull().default(""),
+    amount: money("amount"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    /** ACTIVE or CANCELLED. */
+    status: text("status").notNull().default("ACTIVE"),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("mnt_amcs_ends_idx").on(t.endsOn),
+    check("mnt_amcs_range_check", sql`${t.endsOn} >= ${t.startsOn}`),
+    check("mnt_amcs_frequency_check", sql`${t.frequency} in ('MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'ON_CALL')`),
+    check("mnt_amcs_status_check", sql`${t.status} in ('ACTIVE', 'CANCELLED')`),
+  ],
+);
+
+/** The machines an AMC covers (its departments follow from them). */
+export const mntAmcMachines = pgTable(
+  "mnt_amc_machines",
+  {
+    amcId: uuid("amc_id").notNull().references(() => mntAmcs.id, { onDelete: "cascade" }),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.amcId, t.equipmentId] }), index("mnt_amc_machines_equipment_idx").on(t.equipmentId)],
+);
+
+/** A visit the AMC vendor made, with what was done and the visit report. */
+export const mntAmcVisits = pgTable(
+  "mnt_amc_visits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    amcId: uuid("amc_id").notNull().references(() => mntAmcs.id, { onDelete: "restrict" }),
+    visitedOn: date("visited_on").notNull(),
+    done: text("done").notNull(),
+    reportFileId: uuid("report_file_id").references(() => files.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_amc_visits_amc_idx").on(t.amcId, t.visitedOn)],
+);
+
+/** History of machines, calibrations, requests and AMCs: who did what and when, with the reason where one was asked for. */
+export const mntHistory = pgTable(
+  "mnt_history",
+  {
+    id: serial("id").primaryKey(),
+    /** equipment, calibration, request, amc or settings. */
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    action: text("action").notNull(),
+    detail: text("detail").notNull().default(""),
+    reason: text("reason"),
+    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_history_entity_idx").on(t.entityKind, t.entityId)],
+);
+
+export type MntSettings = typeof mntSettings.$inferSelect;
+export type MntEquipment = typeof mntEquipment.$inferSelect;
+export type MntCalibration = typeof mntCalibrations.$inferSelect;
+export type MntRequest = typeof mntRequests.$inferSelect;
+export type MntDowntime = typeof mntDowntime.$inferSelect;
+export type MntPmSchedule = typeof mntPmSchedules.$inferSelect;
+export type MntAmc = typeof mntAmcs.$inferSelect;
+export type MntAmcVisit = typeof mntAmcVisits.$inferSelect;

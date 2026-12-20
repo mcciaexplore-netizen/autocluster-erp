@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -25,6 +25,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "projects", label: "Projects", description: "The Project board: a confirmed enquiry moves from Material in to Payment, with one timeline per project, the inward register, each department's plan, challans for outsourced jobs, and delivery.", permissions: ["projects."] },
   { key: "lab", label: "Lab work", description: "Feasibility forms, job cards, raw data sheets and test reports (one per sample), with sample retention, the outbox and each form's document-control details.", permissions: ["lab."] },
   { key: "invoicing", label: "Invoicing", description: "Sales orders from accepted quotations, proforma and tax invoices with GST, e-invoice details, credit and debit notes, payments received, dues and reminders, and the invoice outbox. Money in; Payment Desk is money out.", permissions: ["invoicing."] },
+  { key: "maintenance", label: "Maintenance", description: "The equipment register, calibration with certificates and due dates, maintenance and breakdown requests, downtime, preventive schedules and AMC contracts.", permissions: ["maintenance."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
