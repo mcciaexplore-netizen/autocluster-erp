@@ -22,8 +22,11 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 # ---- 2. Build -------------------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
+# The type check inside next build needs more than Node's default memory since Module 5 (Projects): 8 GB, as in
+# package.json's build and typecheck scripts.
 ENV NEXT_TELEMETRY_DISABLED=1 \
-    NEXT_OUTPUT=standalone
+    NEXT_OUTPUT=standalone \
+    NODE_OPTIONS=--max-old-space-size=8192
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # The Audio Translation browser bundle (committed already; rebuilt so it always matches the code), then the app.
