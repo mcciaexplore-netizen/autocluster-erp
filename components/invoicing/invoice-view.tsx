@@ -10,7 +10,7 @@ import { useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveInvoiceAction, saveNoteAction, startReplacementAction } from "@/lib/actions/invoicing";
+import { addOrderToInvoiceDraftAction, askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveInvoiceAction, saveNoteAction, startReplacementAction, startTaxFromProformaAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
 import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
@@ -75,6 +75,32 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                 · on{" "}
                 <Link href={`/invoicing/sales-orders/${d.salesOrder.id}`} className={linkCls}>
                   sales order {d.salesOrder.number}
+                </Link>
+                {d.otherOrders.map((o) => (
+                  <span key={o.id}>
+                    {" and "}
+                    <Link href={`/invoicing/sales-orders/${o.id}`} className={linkCls}>
+                      {o.number}
+                    </Link>
+                  </span>
+                ))}
+              </>
+            ) : null}
+            {d.madeFrom ? (
+              <>
+                {" "}
+                · made from proforma invoice{" "}
+                <Link href={`/invoicing/invoices/${d.madeFrom.id}`} className={linkCls}>
+                  {d.madeFrom.number}
+                </Link>
+              </>
+            ) : null}
+            {d.turnedInto ? (
+              <>
+                {" "}
+                · turned into{" "}
+                <Link href={`/invoicing/invoices/${d.turnedInto.id}`} className={linkCls}>
+                  {d.turnedInto.number ?? "a draft tax invoice"}
                 </Link>
               </>
             ) : null}
@@ -232,6 +258,38 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             </div>
           </Panel>
 
+          {d.addable.length ? (
+            <Panel title="More from the same PO">
+              <p className="mb-3 text-sm text-muted-foreground">
+                The customer ordered more than one quotation under PO {d.salesOrder?.poNumber}. Put what is left to bill on another of its sales orders on this invoice; the lines can be made smaller or taken out like any other line. What you typed above is saved first.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {d.addable.map((o) => (
+                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
+                    <span className="min-w-0 wrap-anywhere">
+                      Sales order {o.number} <span className="text-muted-foreground">(quotation {o.quotationNo}, {o.linesLeft} {o.linesLeft === 1 ? "line" : "lines"} left to bill)</span>
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() =>
+                        run<{ added?: number }>(async () => {
+                          const saved = await saveInvoiceAction(doc.id, form());
+                          if (!saved.ok) return saved;
+                          return addOrderToInvoiceDraftAction(doc.id, o.id);
+                        }, `The lines of sales order ${o.number} are on the draft.`)
+                      }
+                    >
+                      Add its lines
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+
           {can.override && (note ? doc.kind === "CREDIT" : tax && d.po) ? (
             <Panel title={note ? "Going past the invoice amount" : "Going past the PO balance"}>
               <Labelled
@@ -362,6 +420,11 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                 }}
               >
                 {tax ? "Ask to cancel this invoice" : "Cancel this proforma invoice"}
+              </Button>
+            ) : null}
+            {can.turn ? (
+              <Button type="button" disabled={pending} onClick={() => run(() => startTaxFromProformaAction(doc.id), undefined, (r) => router.push(`/invoicing/invoices/${r.id}`))}>
+                Turn into a tax invoice
               </Button>
             ) : null}
             {can.replace ? (

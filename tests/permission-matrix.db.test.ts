@@ -185,16 +185,16 @@ const NEEDS: Record<string, Need[]> = {
   saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
   saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
   // Invoicing (Module 7): Settings > Invoicing
-  saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"),
+  saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"), saveFacilityCodeAction: p("invoicing.settings"),
   searchTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),
   // Invoicing (Module 7): sales orders, tax and proforma invoices. A right that is limited to a department (so, raise, cancel) is checked again on the record.
   startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
   askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
-  startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"),
+  startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"), startTaxFromProformaAction: p("invoicing.raise"), addOrderToInvoiceDraftAction: p("invoicing.raise"),
   saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
   // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
   startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
-  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"),
+  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
   queueInvoiceEmailAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], markOutboxSentAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }], removeOutboxAction: [{ any: ["invoicing.raise", "invoicing.payments"], args: [] }],
   markInvoicingStepAction: p("projects.steps"),
   // Orders & Billing

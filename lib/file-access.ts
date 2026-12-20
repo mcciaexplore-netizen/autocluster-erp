@@ -7,6 +7,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files } from "@/db/schema";
+import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 
@@ -132,6 +133,8 @@ async function labFilePermissions(db: DB, fileId: string): Promise<("lab.view" |
  * part of Settings > Invoicing ("invoicing.settings"); a sales order's customer PO follows the sales order pages ("invoicing.view").
  */
 async function invoicingFilePermissions(db: DB, fileId: string): Promise<("invoicing.view" | "invoicing.settings")[]> {
+  // Settings > Modules: while Invoicing is switched off, its pictures and customer POs open for nobody through Invoicing.
+  if (!(await moduleIsOn(db, "invoicing"))) return [];
   const [pictures, pos] = await Promise.all([
     db.select({ id: invoiceSettings.id }).from(invoiceSettings).where(or(eq(invoiceSettings.logoFileId, fileId), eq(invoiceSettings.sealFileId, fileId), eq(invoiceSettings.signatureFileId, fileId))).limit(1),
     db.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)).limit(1),

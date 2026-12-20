@@ -106,6 +106,11 @@ export function LinesEditor({
 }) {
   const [lookup, setLookup] = useState<number | null>(null);
   const set = (i: number, patch: Partial<RawLine>) => onChange(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  // A saved rate comes back as "18.00"; the options are "18".
+  const ratePick = (v: string) => {
+    const n = parsePct(v);
+    return n == null ? "" : String(n);
+  };
   const rateOptions = [...new Set([...rates, ...lines.map((l) => parsePct(l.gstPct)).filter((n): n is number => n != null)])].sort((a, b) => a - b);
   return (
     <div className="flex flex-col gap-3">
@@ -149,7 +154,7 @@ export function LinesEditor({
                 <Input value={l.discountPct} inputMode="decimal" disabled={disabled} onChange={(e) => set(i, { discountPct: e.target.value })} />
               </Labelled>
               <Labelled label="GST rate %">
-                <select className={selectCls} value={l.gstPct} disabled={disabled} onChange={(e) => set(i, { gstPct: e.target.value })}>
+                <select className={selectCls} value={ratePick(l.gstPct)} disabled={disabled} onChange={(e) => set(i, { gstPct: e.target.value })}>
                   <option value="">Choose</option>
                   {rateOptions.map((r) => (
                     <option key={r} value={String(r)}>

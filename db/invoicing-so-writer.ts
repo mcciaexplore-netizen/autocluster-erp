@@ -18,6 +18,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { checkInvoiceFiles, getInvoiceSettings, invLog } from "./invoicing-common";
+import { docOnOrder } from "./invoicing-orders";
 import { facilityCodesOf, facilityKey } from "./invoicing-facility-codes";
 import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
@@ -344,8 +345,19 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string, over
 
 // ---- Cancelling (approval table row 5) ------------------------------------------------------------------------------------------------
 
+/** Raised documents on the order: started from it, or holding some of its lines (an invoice can take lines from other orders of the same PO). */
 async function raisedDocsOf(tx: Tx | DB, soId: string) {
-  return tx.select({ id: invoiceDocs.id, number: invoiceDocs.number, kind: invoiceDocs.kind }).from(invoiceDocs).where(and(eq(invoiceDocs.salesOrderId, soId), eq(invoiceDocs.status, "RAISED")));
+  return tx.select({ id: invoiceDocs.id, number: invoiceDocs.number, kind: invoiceDocs.kind }).from(invoiceDocs).where(and(docOnOrder(soId), eq(invoiceDocs.status, "RAISED")));
+}
+
+/** Drafts of ANOTHER order's invoice that already hold some of this order's lines: they must let go of them before the order is cancelled. */
+async function draftsHoldingLinesOf(tx: Tx | DB, soId: string) {
+  return tx.select({ id: invoiceDocs.id, kind: invoiceDocs.kind }).from(invoiceDocs).where(and(docOnOrder(soId), ne(invoiceDocs.salesOrderId, soId), eq(invoiceDocs.status, "DRAFT")));
+}
+
+async function heldProblem(tx: Tx | DB, soId: string): Promise<string | null> {
+  const held = await draftsHoldingLinesOf(tx, soId);
+  return held.length ? "A draft invoice made on another sales order of the same PO has lines from this order. Please take those lines out of that draft first." : null;
 }
 
 const docsMessage = (docs: { number: string | null; kind: string }[]) => `These documents have been raised on this sales order: ${docs.map((d) => d.number ?? d.kind).join(", ")}. Please cancel them first.`;
@@ -360,6 +372,8 @@ export async function askCancelSalesOrder(db: DB, id: string, userId: string, re
     if (so.status === "DRAFT") throw new UserFacingError("A draft is discarded, not cancelled.");
     const docs = await raisedDocsOf(tx, id);
     if (docs.length) throw new UserFacingError(docsMessage(docs));
+    const held = await heldProblem(tx, id);
+    if (held) throw new UserFacingError(held);
     const [c] = await tx.select({ n: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, so.companyId));
     const req = await raiseCancelRequest(tx, {
       subjectKind: SO_CANCEL_SUBJECT,
@@ -382,6 +396,8 @@ export async function soCancelBeforeFinal(tx: Tx, subjectId: string | null): Pro
   if (!subjectId) return;
   const docs = await raisedDocsOf(tx, subjectId);
   if (docs.length) throw new UserFacingError(docsMessage(docs));
+  const held = await heldProblem(tx, subjectId);
+  if (held) throw new UserFacingError(held);
 }
 
 /** The approval was given: the order is cancelled, with the reason it was asked for; any draft invoice made on it is dropped. */

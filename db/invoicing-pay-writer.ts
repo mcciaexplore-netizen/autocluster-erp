@@ -15,6 +15,7 @@ import { DOC_ENTITY, lockDoc } from "./invoicing-doc-writer";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
 import { notesTotals } from "./invoicing-note-writer";
+import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
@@ -198,6 +199,8 @@ async function financePeople(db: Conn): Promise<string[]> {
  * the morning India time. Does nothing when Settings > Invoicing has reminders off.
  */
 export async function sendInvoiceReminders(db: DB, now: Date = new Date()): Promise<{ reminded: number }> {
+  // A module that is switched off sends nothing (the job also checks, so a caller that forgets cannot send by mistake).
+  if (!(await moduleIsOn(db, "invoicing"))) return { reminded: 0 };
   const st = await getInvoiceSettings(db);
   if (!st.remindersOn || istHour(now) < 9) return { reminded: 0 };
   const today = todayInIndia(now);

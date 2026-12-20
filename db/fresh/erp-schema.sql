@@ -808,6 +808,7 @@ CREATE TABLE "invoice_docs" (
 	"invoice_id" uuid,
 	"ref_doc_id" uuid,
 	"replaces_id" uuid,
+	"proforma_id" uuid,
 	"irn" text,
 	"ack_no" text,
 	"ack_at" timestamp with time zone,
@@ -3585,6 +3586,7 @@ ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_dept_code_departments_co
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_ref_doc_id_invoice_docs_id_fk" FOREIGN KEY ("ref_doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_replaces_id_invoice_docs_id_fk" FOREIGN KEY ("replaces_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_proforma_id_invoice_docs_id_fk" FOREIGN KEY ("proforma_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_einvoice_by_app_users_id_fk" FOREIGN KEY ("einvoice_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_override_by_app_users_id_fk" FOREIGN KEY ("override_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;

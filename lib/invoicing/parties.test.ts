@@ -60,6 +60,12 @@ describe("can an invoice be raised to this buyer?", () => {
     expect(buyerGate(base({ gstRegistered: false }))).toEqual({ ok: true, unregistered: true });
   });
 
+  it("an unregistered buyer needs a state, because there is no GST number to take it from", () => {
+    const g = buyerGate(base({ gstRegistered: false, stateCode: "", stateName: "" }));
+    expect(g.ok).toBe(false);
+    if (!g.ok) expect(g.message).toMatch(/needs the buyer's state/);
+  });
+
   it("a GST number that is wrong, or that contradicts 'not registered': no", () => {
     expect(buyerGate(base({ gstin: "BAD", gstRegistered: true })).ok).toBe(false);
     expect(buyerGate(base({ gstin: GOOD_GSTIN, gstRegistered: false })).ok).toBe(false);

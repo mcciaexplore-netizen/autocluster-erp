@@ -3653,6 +3653,8 @@ export const invoiceDocs = pgTable(
     refDocId: uuid("ref_doc_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
     /** The cancelled document this one replaces. */
     replacesId: uuid("replaces_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    /** A tax invoice made from a proforma invoice points back at it. */
+    proformaId: uuid("proforma_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
     // E-invoice details, typed in by Accounts after raising (no outside connection yet).
     irn: text("irn"),
     ackNo: text("ack_no"),

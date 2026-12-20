@@ -8,8 +8,9 @@
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
-import { askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { addOrderToDraft, askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft, startTaxFromProforma } from "@/db/invoicing-doc-writer";
 import { deptOfDoc, deptOfQuotation, deptOfSalesOrder } from "@/db/invoicing-doc-common";
+import { addFollowUp } from "@/db/invoicing-followups";
 import { discardNoteDraft, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
 import { recordReceipt, removeReceipt } from "@/db/invoicing-pay-writer";
@@ -193,6 +194,37 @@ export async function startReplacementAction(id: string) {
     const did = uuid.parse(id);
     needDept(me, "invoicing.raise", await deptOfDoc(db, did));
     return startReplacementDraft(db, did, me.id);
+  }, OPTS);
+}
+
+/** Turns a raised proforma invoice into a draft tax invoice. */
+export async function startTaxFromProformaAction(id: string) {
+  return runAction("invoicing.raise", async (me) => {
+    const did = uuid.parse(id);
+    needDept(me, "invoicing.raise", await deptOfDoc(db, did));
+    return startTaxFromProforma(db, did, me.id);
+  }, OPTS);
+}
+
+/** Puts what is left to bill on another sales order of the same PO onto a draft invoice. */
+export async function addOrderToInvoiceDraftAction(id: string, otherSalesOrderId: string) {
+  return runAction("invoicing.raise", async (me) => {
+    const did = uuid.parse(id);
+    needDept(me, "invoicing.raise", await deptOfDoc(db, did));
+    const other = uuid.parse(otherSalesOrderId);
+    // Someone limited to their own departments cannot pull in an order of another department either.
+    needDept(me, "invoicing.raise", await deptOfSalesOrder(db, other));
+    return addOrderToDraft(db, did, other, me.id);
+  }, OPTS);
+}
+
+const followUp = z.object({ method: text(20), note: text(2000), promisedDate: text(20), nextFollowUpDate: text(20) });
+
+/** A note about following up a payment (kept in the follow-ups of the invoice). Only people who record payments. */
+export async function addInvoiceFollowUpAction(id: string, input: unknown) {
+  return runAction("invoicing.payments", async (me) => {
+    await addFollowUp(db, uuid.parse(id), followUp.parse(input), me.id);
+    return {};
   }, OPTS);
 }
 

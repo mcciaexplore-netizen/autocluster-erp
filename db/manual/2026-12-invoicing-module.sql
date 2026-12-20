@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS "invoice_docs" (
 	"invoice_id" uuid CONSTRAINT "invoice_docs_invoice_id_invoices_id_fk" REFERENCES "invoices"("id") ON DELETE set null,
 	"ref_doc_id" uuid CONSTRAINT "invoice_docs_ref_doc_id_invoice_docs_id_fk" REFERENCES "invoice_docs"("id") ON DELETE set null,
 	"replaces_id" uuid CONSTRAINT "invoice_docs_replaces_id_invoice_docs_id_fk" REFERENCES "invoice_docs"("id") ON DELETE set null,
+	"proforma_id" uuid CONSTRAINT "invoice_docs_proforma_id_invoice_docs_id_fk" REFERENCES "invoice_docs"("id") ON DELETE set null,
 	"irn" text,
 	"ack_no" text,
 	"ack_at" timestamp with time zone,

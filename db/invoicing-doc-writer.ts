@@ -20,12 +20,13 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
+import { lockOrders, orderScope, sameOrderGroupProblem } from "./invoicing-orders";
 import { lockPurchaseOrder, overrideColumns, raisedOnPoPaise, type Override } from "./invoicing-po";
 import { loadHome, personName, priceLines, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc } from "./schema";
+import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
 
 export const DOC_ENTITY = "invoice_doc";
 export const DOC_CANCEL_SUBJECT = "invoice_doc_cancel";
@@ -55,13 +56,17 @@ export const docLabel = (d: Pick<InvoiceDoc, "kind" | "number">): string => `${K
 
 // ---- What is already billed -----------------------------------------------------------------------------------------------------------
 
-/** How much of each sales order line is on raised tax invoices (a draft or a proforma does not count; a cancelled invoice frees its quantity). */
+/**
+ * How much of each sales order line is on raised tax invoices (a draft or a proforma does not count; a cancelled invoice frees its
+ * quantity). Counted by the sales order line, so an invoice that also took lines from this order counts, whichever order it started from.
+ */
 export async function billedQtyByLine(tx: DB | Tx, salesOrderId: string, exceptDocId?: string): Promise<Map<string, number>> {
   const rows = await tx
     .select({ line: invoiceDocLines.salesOrderLineId, qty: sql<string>`sum(${invoiceDocLines.qty})` })
     .from(invoiceDocLines)
     .innerJoin(invoiceDocs, eq(invoiceDocs.id, invoiceDocLines.docId))
-    .where(and(eq(invoiceDocs.salesOrderId, salesOrderId), eq(invoiceDocs.kind, "TAX"), eq(invoiceDocs.status, "RAISED"), exceptDocId ? ne(invoiceDocs.id, exceptDocId) : sql`true`))
+    .innerJoin(salesOrderLines, eq(salesOrderLines.id, invoiceDocLines.salesOrderLineId))
+    .where(and(eq(salesOrderLines.salesOrderId, salesOrderId), eq(invoiceDocs.kind, "TAX"), eq(invoiceDocs.status, "RAISED"), exceptDocId ? ne(invoiceDocs.id, exceptDocId) : sql`true`))
     .groupBy(invoiceDocLines.salesOrderLineId);
   const m = new Map<string, number>();
   for (const r of rows) if (r.line) m.set(r.line, Number(r.qty));
@@ -243,6 +248,33 @@ export async function startReplacementDraft(db: DB, cancelledDocId: string, user
   });
 }
 
+/**
+ * Turns a raised proforma invoice into a tax invoice: a new DRAFT tax invoice with the proforma's parties, lines and terms, dated today,
+ * pointing back at the proforma. The proforma stays as it was (it is not a bill). One at a time: while a tax invoice made from it is
+ * open or raised, it cannot be turned again.
+ */
+export async function startTaxFromProforma(db: DB, proformaId: string, userId: string, today: string = todayInIndia()): Promise<{ id: string }> {
+  return db.transaction(async (tx) => {
+    const pi = await lockDoc(tx, proformaId);
+    if (pi.kind !== "PROFORMA") throw new UserFacingError("Only a proforma invoice is turned into a tax invoice.");
+    if (pi.status !== "RAISED") throw new UserFacingError(pi.status === "CANCELLED" ? "This proforma invoice was cancelled." : "Please raise the proforma invoice first.");
+    const [open] = await tx.select({ id: invoiceDocs.id, number: invoiceDocs.number }).from(invoiceDocs).where(and(eq(invoiceDocs.proformaId, pi.id), ne(invoiceDocs.status, "CANCELLED"))).limit(1);
+    if (open) throw new UserFacingError(`A tax invoice has already been made from this proforma invoice${open.number ? ` (${open.number})` : " and is still a draft"}. Please open that one.`);
+    const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, pi.id)).orderBy(asc(invoiceDocLines.lineNo));
+    const form = { ...docForm(pi, rows), docDate: today };
+    const c = checkForm(form, today, "invoice");
+    const priced = await price(tx, c);
+    const [row] = await tx
+      .insert(invoiceDocs)
+      .values({ ...headerColumns(c, priced), kind: "TAX", status: "DRAFT", salesOrderId: pi.salesOrderId, quotationId: pi.quotationId, projectId: pi.projectId, companyId: pi.companyId, deptCode: pi.deptCode, proformaId: pi.id, createdBy: userId })
+      .returning({ id: invoiceDocs.id });
+    await tx.insert(invoiceDocLines).values(lineRows(row.id, c.lines, priced.totals.lines));
+    await invLog(tx, { type: DOC_ENTITY, id: row.id }, "created", `${await personName(tx, userId)} started a tax invoice from proforma invoice ${pi.number}.`);
+    await invLog(tx, { type: DOC_ENTITY, id: pi.id }, "turned into a tax invoice", `${await personName(tx, userId)} started a tax invoice from this proforma invoice.`);
+    return { id: row.id };
+  });
+}
+
 // ---- Changing and discarding a draft --------------------------------------------------------------------------------------------------
 
 export async function saveInvoiceDraft(db: DB, id: string, form: InvoiceForm, userId: string, today: string = todayInIndia()): Promise<void> {
@@ -251,12 +283,73 @@ export async function saveInvoiceDraft(db: DB, id: string, form: InvoiceForm, us
     if (d.status !== "DRAFT") throw new UserFacingError(`A raised document is locked. To change it, cancel it with a reason and make a new one that replaces it.`);
     if (d.kind !== "TAX" && d.kind !== "PROFORMA") throw new UserFacingError("This kind of document is changed from its own screen.");
     const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
+    const scope = await orderScope(tx, d, c.lines.map((l) => l.salesOrderLineId));
+    if (!scope.ok) throw new UserFacingError(scope.message);
     const priced = await price(tx, c);
     await tx.update(invoiceDocs).set(headerColumns(c, priced)).where(eq(invoiceDocs.id, id));
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
     await invLog(tx, { type: DOC_ENTITY, id }, "edited", `${await personName(tx, userId)} saved the draft ${KIND_WORDS[d.kind]}.`);
   });
+}
+
+/**
+ * Takes what is left to bill on another sales order of the same PO onto a draft: the customer ordered under one PO number, and the lines
+ * of two or more quotations go on one invoice. Same company, same department, same PO number; the other order must be confirmed.
+ * Nothing already on the draft is changed; the new lines can be made smaller or taken out like any other line.
+ */
+export async function addOrderToDraft(db: DB, id: string, otherSalesOrderId: string, userId: string, today: string = todayInIndia()): Promise<{ added: number }> {
+  return db.transaction(async (tx) => {
+    const d = await lockDoc(tx, id);
+    if (d.status !== "DRAFT") throw new UserFacingError("Lines can be added to a draft only. A raised document is locked.");
+    if (d.kind !== "TAX" && d.kind !== "PROFORMA") throw new UserFacingError("Another sales order can be added to a tax invoice or a proforma invoice.");
+    if (!d.salesOrderId) throw new UserFacingError("This document did not start from a sales order.");
+    if (otherSalesOrderId === d.salesOrderId) throw new UserFacingError("The invoice already started from this sales order.");
+    const orders = await lockOrders(tx, [d.salesOrderId, otherSalesOrderId]);
+    const main = orders.find((o) => o.id === d.salesOrderId);
+    const other = orders.find((o) => o.id === otherSalesOrderId);
+    if (!main || !other) throw new UserFacingError("This sales order could not be found.");
+    const problem = sameOrderGroupProblem(main, other);
+    if (problem) throw new UserFacingError(problem);
+    const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, id)).orderBy(asc(invoiceDocLines.lineNo));
+    const otherLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, other.id)).orderBy(asc(salesOrderLines.lineNo));
+    const onDraft = new Set(rows.map((r) => r.salesOrderLineId).filter(Boolean));
+    if (otherLines.some((l) => onDraft.has(l.id))) throw new UserFacingError(`Lines of sales order ${other.number} are already on this draft.`);
+    const billed = await billedQtyByLine(tx, other.id);
+    const add: RawLine[] = [];
+    for (const l of otherLines) {
+      const remaining = Number(l.qty) - (billed.get(l.id) ?? 0);
+      if (remaining <= 0.0005) continue;
+      add.push({ salesOrderLineId: l.id, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: qty3(remaining), unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct });
+    }
+    if (!add.length) throw new UserFacingError(`Everything on sales order ${other.number} has already been billed.`);
+    const base = docForm(d, rows);
+    const form = { ...base, lines: [...base.lines, ...add] };
+    const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
+    const priced = await price(tx, c);
+    // "Our reference" shows every sales order on the invoice, unless someone typed their own text there.
+    const refs = main.number && d.internalRef === main.number ? { internalRef: `${main.number}, ${other.number}` } : {};
+    await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), ...refs }).where(eq(invoiceDocs.id, id));
+    await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
+    await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
+    await invLog(tx, { type: DOC_ENTITY, id }, "edited", `${await personName(tx, userId)} added what is left to bill on sales order ${other.number} (the same PO) to the draft ${KIND_WORDS[d.kind]}.`);
+    return { added: add.length };
+  });
+}
+
+/** The typed form of a stored document: the same thing the screen sends when it saves. */
+export function docForm(d: InvoiceDoc, rows: InvoiceDocLine[]): InvoiceForm {
+  return {
+    docDate: d.docDate,
+    billTo: d.billTo,
+    shipTo: d.shipTo,
+    placeOfSupplyCode: d.placeOfSupplyCode,
+    texts: { kindAttention: d.kindAttention, paymentTerms: d.paymentTerms, deliveryTerms: d.deliveryTerms, notes: d.notes, buyerRef: d.buyerRef, internalRef: d.internalRef },
+    buyerRefDate: d.buyerRefDate,
+    internalRefDate: d.internalRefDate,
+    creditDays: d.creditDays,
+    lines: rows.map((l) => ({ salesOrderLineId: l.salesOrderLineId, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })),
+  };
 }
 
 export async function discardInvoiceDraft(db: DB, id: string, userId: string): Promise<void> {
@@ -281,18 +374,7 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     if (d.status !== "DRAFT") throw new UserFacingError(d.status === "RAISED" ? "This document is already raised." : "This document was cancelled.");
     if (d.kind !== "TAX" && d.kind !== "PROFORMA") throw new UserFacingError("This kind of document is raised from its own screen.");
     const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, id)).orderBy(asc(invoiceDocLines.lineNo));
-    const form: InvoiceForm = {
-      docDate: d.docDate,
-      billTo: d.billTo,
-      shipTo: d.shipTo,
-      placeOfSupplyCode: d.placeOfSupplyCode,
-      texts: { kindAttention: d.kindAttention, paymentTerms: d.paymentTerms, deliveryTerms: d.deliveryTerms, notes: d.notes, buyerRef: d.buyerRef, internalRef: d.internalRef },
-      buyerRefDate: d.buyerRefDate,
-      internalRefDate: d.internalRefDate,
-      creditDays: d.creditDays,
-      lines: rows.map((l) => ({ salesOrderLineId: l.salesOrderLineId, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })),
-    };
-    const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
+    const c = checkForm(docForm(d, rows), today, d.kind === "TAX" ? "invoice" : "proforma invoice");
     let unregistered = false;
     if (d.kind === "TAX") {
       const gate = buyerGate(c.billTo);
@@ -303,12 +385,20 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     }
     let poId: string | null = null;
     if (d.salesOrderId) {
-      const [so] = await tx.select({ status: salesOrders.status, purchaseOrderId: salesOrders.purchaseOrderId }).from(salesOrders).where(eq(salesOrders.id, d.salesOrderId));
-      poId = so?.purchaseOrderId ?? null;
-      if (!so || so.status !== "CONFIRMED") throw new UserFacingError("The sales order of this document is not confirmed any more, so it cannot be raised.");
+      const scope = await orderScope(tx, d, c.lines.map((l) => l.salesOrderLineId));
+      if (!scope.ok) throw new UserFacingError(scope.message);
+      // Every order on the invoice is locked (in one fixed order) before what is left on it is counted: two invoices cannot both take the same quantity.
+      const orders = await lockOrders(tx, scope.orderIds);
+      const main = orders.find((o) => o.id === d.salesOrderId);
+      if (!main || main.status !== "CONFIRMED") throw new UserFacingError("The sales order of this document is not confirmed any more, so it cannot be raised.");
+      const other = orders.find((o) => o.status !== "CONFIRMED");
+      if (other) throw new UserFacingError(`Sales order${other.number ? ` ${other.number}` : ""} on this document is not confirmed any more, so it cannot be raised.`);
+      const [mainRow] = await tx.select({ purchaseOrderId: salesOrders.purchaseOrderId }).from(salesOrders).where(eq(salesOrders.id, d.salesOrderId));
+      poId = mainRow?.purchaseOrderId ?? null;
       if (d.kind === "TAX") {
-        const soLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, d.salesOrderId));
-        const billed = await billedQtyByLine(tx, d.salesOrderId, id);
+        const soLines = await tx.select().from(salesOrderLines).where(inArray(salesOrderLines.salesOrderId, scope.orderIds));
+        const billed = new Map<string, number>();
+        for (const oid of scope.orderIds) for (const [k, v] of await billedQtyByLine(tx, oid, id)) billed.set(k, v);
         for (let i = 0; i < c.lines.length; i++) {
           const l = c.lines[i];
           const sol = soLines.find((x) => x.id === l.salesOrderLineId);

@@ -73,7 +73,7 @@ export type BuyerGate = { ok: true; unregistered: boolean } | { ok: false; messa
  * Can a tax invoice be raised to this buyer?
  *   - a GST number that is valid: yes, a registered buyer (the IRN is added later by Accounts);
  *   - the company is marked "not registered for GST" and has no GST number: yes, as an "Unregistered buyer" (GST is still charged by the
- *     place of supply, and no IRN is needed);
+ *     place of supply, and no IRN is needed), as long as the buyer's state is known;
  *   - the company is marked registered, or nobody has recorded it, and there is no GST number: NO, with a plain notice. The invoice
  *     would otherwise go out without the number the buyer needs to claim the tax.
  */
@@ -84,7 +84,11 @@ export function buyerGate(p: InvoiceParty): BuyerGate {
     if (p.gstRegistered === false) return { ok: false, message: "The company is marked as not registered for GST, but it has a GST number. Please correct the company's details, then try again." };
     return { ok: true, unregistered: false };
   }
-  if (p.gstRegistered === false) return { ok: true, unregistered: true };
+  if (p.gstRegistered === false) {
+    // The state decides CGST and SGST or IGST, and an unregistered buyer has no GST number to take it from.
+    if (!stateOfParty(p)) return { ok: false, message: "This buyer is not registered for GST, so the invoice needs the buyer's state. Please choose the state in the company's details, then raise the invoice." };
+    return { ok: true, unregistered: true };
+  }
   if (p.gstRegistered === true) return { ok: false, message: "This company is registered for GST but its GST number is not filled in. Please add it in the company's details, then raise the invoice." };
   return { ok: false, message: "It is not known whether this company is registered for GST, and it has no GST number. Please fill in the GST number (or mark it as not registered) in the company's details, then raise the invoice." };
 }

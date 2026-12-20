@@ -232,6 +232,8 @@ export interface InvoicePageData {
     einvoice: boolean;
     cancel: boolean;
     replace: boolean;
+    /** May turn this raised proforma invoice into a tax invoice. */
+    turn: boolean;
     /** May start a credit or debit note on this (raised tax) invoice. */
     note: boolean;
     /** May record and remove payments on this (raised tax) invoice. */
@@ -288,6 +290,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
       // A raised note stays: it is put right with a note the other way, not cancelled.
       cancel: raised && !isNote && !d.doc.cancelRequestId && can(me, "invoicing.cancel", { dept }),
       replace: d.doc.status === "CANCELLED" && (d.doc.kind === "TAX" || d.doc.kind === "PROFORMA") && !d.replacedBy && can(me, "invoicing.raise", { dept }),
+      turn: raised && d.doc.kind === "PROFORMA" && !d.turnedInto && can(me, "invoicing.raise", { dept }),
       note: raised && tax && can(me, "invoicing.notes"),
       payment: raised && tax && can(me, "invoicing.payments"),
       mail: raised && mayMail,

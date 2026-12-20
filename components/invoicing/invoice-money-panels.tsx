@@ -9,9 +9,10 @@ import { useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { queueInvoiceEmailAction, recordReceiptAction, removeReceiptAction, startNoteAction } from "@/lib/actions/invoicing";
+import { addInvoiceFollowUpAction, queueInvoiceEmailAction, recordReceiptAction, removeReceiptAction, startNoteAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
 import type { InvoicePageData } from "@/lib/invoicing-docs-data";
+import { FOLLOW_UP_METHODS, FOLLOW_UP_NOTE_MAX } from "@/lib/invoicing/follow-ups";
 import { defaultMail, NOT_CONNECTED, OUTBOX_LIMIT } from "@/lib/invoicing/outbox";
 import { RECEIPT_LIMIT, RECEIPT_MODES } from "@/lib/invoicing/receipts";
 import { KIND_TAG, Notice, StatusTag, rs, rupees } from "./doc-parts";
@@ -166,7 +167,83 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
           </div>
         </form>
       ) : null}
+      <FollowUps data={data} />
     </Panel>
+  );
+}
+
+/** Notes about following up the payment: who was spoken to, what was promised, when to ask again. Kept in the follow-ups of the invoice. */
+function FollowUps({ data }: { data: InvoicePageData }) {
+  const { d, can, today } = data;
+  const router = useRouter();
+  const { pending, run } = useAct();
+  const [f, setF] = useState({ method: "CALL", note: "", promisedDate: "", nextFollowUpDate: "" });
+  const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
+  if (!d.followUps.length && !can.payment) return null;
+  return (
+    <>
+      <h3 className="mt-6 text-sm font-semibold">Follow-ups</h3>
+      {d.followUps.length ? (
+        <ul className="mt-1 flex flex-col gap-2 text-sm">
+          {d.followUps.map((u) => (
+            <li key={u.id} className="min-w-0 rounded-lg border px-3 py-2 wrap-anywhere">
+              <span className="font-medium">{FOLLOW_UP_METHODS[u.method as keyof typeof FOLLOW_UP_METHODS] ?? u.method}</span> on {formatDate(u.createdAt)}: {u.note}
+              {u.promisedDate || u.nextFollowUpDate ? (
+                <span className="block text-xs text-muted-foreground">
+                  {u.promisedDate ? `Promised for ${formatDate(u.promisedDate)}. ` : ""}
+                  {u.nextFollowUpDate ? `Ask again on ${formatDate(u.nextFollowUpDate)}.` : ""}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">No follow-up has been noted yet.</p>
+      )}
+      {can.payment ? (
+        <form
+          className="mt-3 flex flex-col gap-3 rounded-xl border bg-muted/30 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              () => addInvoiceFollowUpAction(d.doc.id, f),
+              "The follow-up is noted.",
+              () => {
+                setF({ method: f.method, note: "", promisedDate: "", nextFollowUpDate: "" });
+                router.refresh();
+              },
+            );
+          }}
+        >
+          <h4 className="text-sm font-semibold">Note a follow-up</h4>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Labelled label="How">
+              <select className={selectCls} value={f.method} onChange={(e) => set("method", e.target.value)}>
+                {Object.entries(FOLLOW_UP_METHODS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+            <Labelled label="Promised to pay on" hint="Leave empty if no date was given.">
+              <Input type="date" value={f.promisedDate} onChange={(e) => set("promisedDate", e.target.value)} />
+            </Labelled>
+            <Labelled label="Ask again on">
+              <Input type="date" value={f.nextFollowUpDate} min={today} onChange={(e) => set("nextFollowUpDate", e.target.value)} />
+            </Labelled>
+          </div>
+          <Labelled label="What was said">
+            <textarea className={textareaCls} rows={2} maxLength={FOLLOW_UP_NOTE_MAX} value={f.note} onChange={(e) => set("note", e.target.value)} />
+          </Labelled>
+          <div>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save the note"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </>
   );
 }
 

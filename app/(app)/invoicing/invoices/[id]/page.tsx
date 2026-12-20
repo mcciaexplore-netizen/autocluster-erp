@@ -32,5 +32,6 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getInvoicePage(id);
   if (!data) notFound();
-  return <InvoiceView data={data} />;
+  // The screen keeps what was typed in its own state; a new set of lines (after a save, or after another sales order was added) starts it afresh.
+  return <InvoiceView key={data.d.lines.map((l) => l.id).join(",")} data={data} />;
 }

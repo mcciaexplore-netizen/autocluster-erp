@@ -3,9 +3,11 @@
  * purchase order position (how much of a PO is invoiced, how much is left), and the accepted quotations still waiting for a sales order.
  * Plain reads: the permission checks are in lib/invoicing-docs-data.ts. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { billedQtyByLine } from "./invoicing-doc-writer";
+import { followUpsOf, type FollowUpRow } from "./invoicing-followups";
+import { addableOrders, docOnAnyOrder, docOnOrder, otherOrdersOfDoc, type AddableOrder } from "./invoicing-orders";
 import { defaultRecipient, issuedReportsFor, listOutbox, type OutboxRow } from "./invoicing-outbox-writer";
 import { figuresOf, paymentsOf, voidsOf, type Figures } from "./invoicing-pay-writer";
 import { crmCompanies, flowRequests, invoiceDocLines, invoiceDocs, projects, purchaseOrders, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine, type Payment, type SalesOrder, type SalesOrderLine } from "./schema";
@@ -88,7 +90,8 @@ export async function listSalesOrders(db: DB | Tx, opts: { status?: string; q?: 
       quotationNo: quotations.quoteNo,
       poNumber: salesOrders.poNumber,
       grandTotal: salesOrders.grandTotal,
-      invoiced: sql<string>`coalesce((select sum(d.grand_total) from invoice_docs d where d.sales_order_id = ${salesOrders.id} and d.kind = 'TAX' and d.status = 'RAISED'), 0)`,
+      // The invoices that started from this order, plus its share of an invoice that started from another order of the same PO.
+      invoiced: sql<string>`coalesce((select sum(d.grand_total) from invoice_docs d where d.sales_order_id = ${salesOrders.id} and d.kind = 'TAX' and d.status = 'RAISED'), 0) + coalesce((select sum(l.total) from invoice_doc_lines l join invoice_docs d on d.id = l.doc_id join sales_order_lines sl on sl.id = l.sales_order_line_id where sl.sales_order_id = ${salesOrders.id} and d.sales_order_id <> ${salesOrders.id} and d.kind = 'TAX' and d.status = 'RAISED'), 0)`,
     })
     .from(salesOrders)
     .innerJoin(crmCompanies, eq(crmCompanies.id, salesOrders.companyId))
@@ -118,7 +121,7 @@ export async function getSalesOrderDetail(db: DB | Tx, id: string): Promise<Sale
     db.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, id)).orderBy(asc(salesOrderLines.lineNo)),
     db.select({ n: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, so.companyId)),
     db.select({ n: quotations.quoteNo }).from(quotations).where(eq(quotations.id, so.quotationId)),
-    db.select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, docDate: invoiceDocs.docDate, grandTotal: invoiceDocs.grandTotal }).from(invoiceDocs).where(eq(invoiceDocs.salesOrderId, id)).orderBy(asc(invoiceDocs.createdAt)),
+    db.select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, docDate: invoiceDocs.docDate, grandTotal: invoiceDocs.grandTotal }).from(invoiceDocs).where(docOnOrder(id)).orderBy(asc(invoiceDocs.createdAt)),
     billedQtyByLine(db, id),
     so.projectId ? db.select({ ref: projects.ref }).from(projects).where(eq(projects.id, so.projectId)) : Promise.resolve([] as { ref: string }[]),
     so.cancelRequestId ? db.select({ id: flowRequests.id, status: flowRequests.status, summary: flowRequests.summary, link: flowRequests.link }).from(flowRequests).where(eq(flowRequests.id, so.cancelRequestId)) : Promise.resolve([]),
@@ -214,8 +217,18 @@ export interface InvoiceDetail {
   recipient: string;
   /** Credit and debit notes raised on this invoice. */
   notes: { id: string; kind: string; number: string | null; status: string; grandTotal: string }[];
-  /** For each line of the sales order: how much can still be billed (raised tax invoices other than this one are taken off). */
+  /** For each line of the sales order (and of the other orders on this invoice): how much can still be billed (raised tax invoices other than this one are taken off). */
   leftBySoLine: Record<string, string>;
+  /** A tax invoice made from a proforma invoice: that proforma. */
+  madeFrom: { id: string; number: string | null } | null;
+  /** A proforma invoice: the tax invoice made from it (the latest one that is not cancelled). */
+  turnedInto: { id: string; number: string | null; status: string } | null;
+  /** The follow-up notes on a raised tax invoice, newest first. */
+  followUps: FollowUpRow[];
+  /** Other sales orders of the same PO whose lines are on this invoice. */
+  otherOrders: { id: string; number: string | null }[];
+  /** A draft: the other sales orders of the same PO that it could still take lines from. */
+  addable: AddableOrder[];
 }
 
 export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<InvoiceDetail | null> {
@@ -233,12 +246,20 @@ export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<Invoice
   ]);
   const s = so[0];
   const leftBySoLine: Record<string, string> = {};
-  if (doc.salesOrderId) {
-    const [soLines, billed] = await Promise.all([db.select({ id: salesOrderLines.id, qty: salesOrderLines.qty }).from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, doc.salesOrderId)), billedQtyByLine(db, doc.salesOrderId, id)]);
+  const otherOrders = doc.salesOrderId ? await otherOrdersOfDoc(db, doc) : [];
+  for (const oid of doc.salesOrderId ? [doc.salesOrderId, ...otherOrders.map((o) => o.id)] : []) {
+    const [soLines, billed] = await Promise.all([db.select({ id: salesOrderLines.id, qty: salesOrderLines.qty }).from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, oid)), billedQtyByLine(db, oid, id)]);
     for (const l of soLines) leftBySoLine[l.id] = Math.max(0, Number(l.qty) - (billed.get(l.id) ?? 0)).toFixed(3);
   }
+  const [madeFrom] = doc.proformaId ? await db.select({ id: invoiceDocs.id, number: invoiceDocs.number }).from(invoiceDocs).where(eq(invoiceDocs.id, doc.proformaId)) : [];
+  const [turnedInto] = doc.kind === "PROFORMA" ? await db.select({ id: invoiceDocs.id, number: invoiceDocs.number, status: invoiceDocs.status }).from(invoiceDocs).where(and(eq(invoiceDocs.proformaId, id), ne(invoiceDocs.status, "CANCELLED"))).orderBy(desc(invoiceDocs.createdAt)).limit(1) : [];
   return {
     leftBySoLine,
+    madeFrom: madeFrom ?? null,
+    turnedInto: turnedInto ?? null,
+    followUps: doc.kind === "TAX" && doc.status === "RAISED" ? await followUpsOf(db, doc.invoiceId) : [],
+    otherOrders,
+    addable: doc.status === "DRAFT" && (doc.kind === "TAX" || doc.kind === "PROFORMA") ? await addableOrders(db, doc) : [],
     doc,
     lines,
     company: company?.n ?? "",
@@ -278,7 +299,7 @@ export async function projectInvoicingFacts(db: DB | Tx, projectId: string, quot
   const docs = await db
     .select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, grandTotal: invoiceDocs.grandTotal, invoiceId: invoiceDocs.invoiceId })
     .from(invoiceDocs)
-    .where(and(ne(invoiceDocs.status, "CANCELLED"), ids.length ? or(eq(invoiceDocs.projectId, projectId), inArray(invoiceDocs.salesOrderId, ids)) : eq(invoiceDocs.projectId, projectId)))
+    .where(and(ne(invoiceDocs.status, "CANCELLED"), ids.length ? or(eq(invoiceDocs.projectId, projectId), docOnAnyOrder(ids)) : eq(invoiceDocs.projectId, projectId)))
     .orderBy(asc(invoiceDocs.createdAt));
   let owedPaise = 0;
   let taxRaised = 0;

@@ -4,7 +4,7 @@ import { renderInvoicePdf } from "@/lib/pdf/invoice-render";
 
 /** A tax or proforma invoice as a PDF (PDF only: there is no Word version). A draft is stamped DRAFT; a cancelled one CANCELLED. */
 export async function GET(request: Request, ctx: RouteContext<"/invoicing/invoices/[id]/pdf">) {
-  const gate = await routeAllow("invoicing.view");
+  const gate = await routeAllow("invoicing.view", { module: "invoicing" });
   if (gate.denied) return gate.denied;
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("This invoice could not be found.", { status: 404 });

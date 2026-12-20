@@ -84,8 +84,8 @@ export async function may(perm: Permission | Permission[]): Promise<CurrentUser 
   return me && canAny(me, perms) ? me : null;
 }
 
-/** For route handlers (downloads, exports): the person, or a Response to return as it is. */
-export async function routeAllow(perm: Permission | Permission[], opts: { dept?: string | null | string[] } = {}): Promise<{ me: CurrentUser; denied?: undefined } | { me?: undefined; denied: Response }> {
+/** For route handlers (downloads, exports): the person, or a Response to return as it is. `module`: refused while that module is switched off. */
+export async function routeAllow(perm: Permission | Permission[], opts: { dept?: string | null | string[]; module?: ModuleKey } = {}): Promise<{ me: CurrentUser; denied?: undefined } | { me?: undefined; denied: Response }> {
   const r = await allow(perm, opts);
   if (r.ok) return { me: r.me };
   const signedOut = r.message === SIGNED_OUT_MESSAGE;
