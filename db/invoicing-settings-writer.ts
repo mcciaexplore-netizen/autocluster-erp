@@ -6,7 +6,7 @@
 import { and, asc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { cleanSettings, LIMIT, settingsProblem, type InvoiceSettingsInput } from "@/lib/invoicing/settings";
 import { isInvoiceKind, KIND_LABEL, ruleSaveProblem, type InvoiceKind } from "@/lib/invoicing/number";
-import { checkTaxRow, MAX_TAX_IMPORT_ROWS, type ImportMode, type ImportSummary, type RawTaxRow } from "@/lib/invoicing/tax-codes";
+import { checkTaxRow, MAX_TAX_IMPORT_ROWS, type ImportMode, type ImportPreview, type ImportSummary, type PreviewGroup, type RawTaxRow } from "@/lib/invoicing/tax-codes";
 import type { DB } from "./client";
 import { checkInvoiceFiles, ensureInvoicingDefaults, getInvoiceSettings, invLog, PICTURE_MIMES, SETTING_ENTITY } from "./invoicing-common";
 import { UserFacingError } from "./quote-writer";
@@ -177,12 +177,55 @@ export async function listTaxCodes(db: DB, f: TaxCodeFilter) {
 }
 
 /**
+ * What a sheet holds, before anything is saved: the SERVICE rows (a code starting with 99) by department, one row for each distinct
+ * code and description, each marked new, changed or already there. Goods rows, rows with no code and rows with no description are never
+ * offered. The person ticks what to keep; importTaxCodes then takes only those rows.
+ */
+export async function previewTaxCodes(db: DB, rows: { rowNo: number; raw: RawTaxRow }[], sheet: string): Promise<ImportPreview> {
+  if (rows.length > MAX_TAX_IMPORT_ROWS) throw new UserFacingError(`The file has ${rows.length} rows. Please import at most ${MAX_TAX_IMPORT_ROWS} at a time.`);
+  const depts = await db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(departments.name);
+  const known = new Set(depts.map((d) => d.code.toUpperCase()));
+  const nameOf = new Map(depts.map((d) => [d.code.toUpperCase(), d.name]));
+  const existing = new Map((await db.select().from(invoiceTaxCodes)).map((e) => [`${e.deptCode}\u0000${e.name}`, e]));
+  const preview: ImportPreview = { sheet, rowsRead: rows.length, skipped: 0, skippedSample: [], repeated: 0, groups: [] };
+  const seen = new Set<string>();
+  const by = new Map<string, PreviewGroup>();
+  for (const { rowNo, raw } of rows) {
+    const r = checkTaxRow(raw, "SERVICES", known);
+    if (!r.ok) {
+      preview.skipped++;
+      if (preview.skippedSample.length < 8) preview.skippedSample.push([rowNo, r.reason]);
+      continue;
+    }
+    const same = `${r.row.code}\u0000${r.row.name.toLowerCase()}`;
+    if (seen.has(same)) {
+      preview.repeated++;
+      continue;
+    }
+    seen.add(same);
+    const e = existing.get(`${r.row.deptCode}\u0000${r.row.name}`);
+    const state = !e ? "NEW" : (r.row.code || e.code) === e.code && (r.row.uom || e.uom) === e.uom && (r.row.itemNo || e.itemNo) === e.itemNo ? "SAME" : "CHANGED";
+    let g = by.get(r.row.deptCode);
+    if (!g) {
+      g = { deptCode: r.row.deptCode, deptName: r.row.deptCode ? (nameOf.get(r.row.deptCode) ?? r.row.deptCode) : "", items: [] };
+      by.set(r.row.deptCode, g);
+    }
+    g.items.push({ rowNo, name: r.row.name, code: r.row.code, uom: r.row.uom, itemNo: r.row.itemNo, state });
+  }
+  for (const g of by.values()) g.items.sort((a, b) => a.name.localeCompare(b.name) || a.rowNo - b.rowNo);
+  preview.groups = [...by.values()].sort((a, b) => (a.deptCode === "" ? 1 : 0) - (b.deptCode === "" ? 1 : 0) || a.deptName.localeCompare(b.deptName));
+  return preview;
+}
+
+/**
  * Imports a sheet's rows: a new (department, description) is added; one already there takes the sheet's code, unit and item number when
  * they differ. A GST rate typed by hand and the switched-off state are never touched. Importing the same sheet twice changes nothing.
  * `checkOnly` reads and counts without saving.
  */
-export async function importTaxCodes(db: DB, rows: { rowNo: number; raw: RawTaxRow }[], mode: ImportMode, checkOnly: boolean): Promise<ImportSummary> {
-  if (rows.length > MAX_TAX_IMPORT_ROWS) throw new UserFacingError(`The file has ${rows.length} rows. Please import at most ${MAX_TAX_IMPORT_ROWS} at a time.`);
+export async function importTaxCodes(db: DB, allRows: { rowNo: number; raw: RawTaxRow }[], mode: ImportMode, checkOnly: boolean, only?: ReadonlySet<number>): Promise<ImportSummary> {
+  if (allRows.length > MAX_TAX_IMPORT_ROWS) throw new UserFacingError(`The file has ${allRows.length} rows. Please import at most ${MAX_TAX_IMPORT_ROWS} at a time.`);
+  // "only": the rows the person ticked in the preview (by sheet row number); every other row is left alone.
+  const rows = only ? allRows.filter((r) => only.has(r.rowNo)) : allRows;
   const depts = new Set((await db.select({ code: departments.code }).from(departments)).map((d) => d.code.toUpperCase()));
   const summary: ImportSummary = { rowsRead: rows.length, added: 0, updated: 0, unchanged: 0, skipped: 0, skippedSample: [], unknownGroups: 0, repeated: 0, checkedOnly: checkOnly };
   const wanted = new Map<string, ReturnType<typeof checkTaxRow> & { ok: true }>();

@@ -281,7 +281,8 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
     }
   }
   return {
-    d,
+    // The issued test reports are offered for the email only to someone who may open test reports (lab.view) as well.
+    d: can(me, "lab.view") ? d : { ...d, reports: [] },
     can: {
       edit: draft && mayDraft,
       raise: draft && mayDraft,

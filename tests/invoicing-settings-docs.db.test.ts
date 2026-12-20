@@ -8,14 +8,16 @@
  * "nothing printed until the IRN is typed in" rule is in tests/invoicing-docs.db.test.ts.)
  */
 import { and, eq } from "drizzle-orm";
+import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook, which History reads
 import { creditDaysFor, formFromSalesOrder } from "@/db/invoicing-doc-writer";
 import { facilityCodesOf, listFacilityCodes, saveFacilityCode } from "@/db/invoicing-facility-codes";
-import { saveInvoiceSettings, saveTaxCode } from "@/db/invoicing-settings-writer";
+import { importTaxCodes, previewTaxCodes, saveInvoiceSettings, saveTaxCode } from "@/db/invoicing-settings-writer";
 import { startSalesOrder } from "@/db/invoicing-so-writer";
 import * as s from "@/db/schema";
 import { getInvoicePdfModel } from "@/lib/invoicing-pdf-data";
+import { readTaxCodeSheet } from "@/lib/invoicing/tax-codes-excel";
 import { renderInvoicePdf } from "@/lib/pdf/invoice-render";
 import { BASE_SETTINGS, makeKit } from "./invoicing-fixtures";
 import { testDb } from "./helpers";
@@ -152,6 +154,62 @@ describe.skipIf(skip)("Invoicing correction, stage 3: facility SAC codes, paymen
       const { form } = await formFromSalesOrder(db, o.id);
       expect(form.texts.buyerRef).toBe("PO-DEMO-77");
       expect(form.buyerRefDate).toBe("2026-12-01");
+    });
+  });
+
+  describe("the HSN / SAC import preview", () => {
+    /** A made-up item sheet shaped like the old system's list: services, goods, a row with no code, a repeat and an unknown group. */
+    const sheet = async (saltCode = "998346") => {
+      const [d1, d2] = (await db.select({ code: s.departments.code }).from(s.departments).orderBy(s.departments.code)).map((d) => d.code);
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Items");
+      ws.addRow(["ItemNo", "ItemDesc", "Item_Group", "StoreName", "TariffHeadNo"]);
+      ws.addRow(["D-1", "Demo import salt spray test", d1, "Main", saltCode]); // row 2: a service
+      ws.addRow(["D-2", "Demo import salt spray test", d1, "Main", saltCode]); // row 3: the same code and description again
+      ws.addRow(["D-3", "Demo import tensile test", d2, "Main", "998347"]); // row 4: a service in another department
+      ws.addRow(["D-4", "Demo import box of bolts", d1, "Store", "7318"]); // row 5: goods
+      ws.addRow(["D-5", "Demo import grease", d1, "Store", ""]); // row 6: no code
+      ws.addRow(["D-6", "Demo import training course", "NOT-A-DEPARTMENT", "Main", "999293"]); // row 7: a service whose group is not a department here
+      return readTaxCodeSheet(new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer));
+    };
+    const count = async () => (await db.select().from(s.invoiceTaxCodes)).length;
+    const names = (p: Awaited<ReturnType<typeof previewTaxCodes>>) => p.groups.flatMap((g) => g.items.map((i) => i.name));
+
+    it("shows only the service rows, by department, once for each code and description, and saves nothing", async () => {
+      const { rows, sheet: name } = await sheet();
+      const before = await count();
+      const p = await previewTaxCodes(db, rows, name);
+      expect(await count()).toBe(before);
+      expect(p).toMatchObject({ sheet: "Items", rowsRead: 6, skipped: 2, repeated: 1 });
+      expect(names(p).sort()).toEqual(["Demo import salt spray test", "Demo import tensile test", "Demo import training course"]);
+      expect(names(p)).not.toContain("Demo import box of bolts"); // goods are never offered
+      expect(names(p)).not.toContain("Demo import grease"); // nor a row with no code
+      expect(p.groups.at(-1)).toMatchObject({ deptCode: "", deptName: "" }); // a group that is no department comes last
+      expect(p.groups.flatMap((g) => g.items).every((i) => i.state === "NEW")).toBe(true);
+      expect(p.skippedSample.map(([n]) => n).sort()).toEqual([5, 6]);
+    });
+
+    it("imports only the rows that were ticked; a row number that was never offered (goods, no code) cannot be smuggled in", async () => {
+      const { rows } = await sheet();
+      const before = await count();
+      const smuggled = await importTaxCodes(db, rows, "SERVICES", false, new Set([5, 6]));
+      expect(smuggled).toMatchObject({ rowsRead: 2, added: 0, skipped: 2 });
+      expect(await count()).toBe(before);
+      const done = await importTaxCodes(db, rows, "SERVICES", false, new Set([2, 4]));
+      expect(done).toMatchObject({ rowsRead: 2, added: 2 });
+      expect(await count()).toBe(before + 2);
+      const stored = await db.select().from(s.invoiceTaxCodes);
+      expect(stored.filter((r) => /^Demo import/.test(r.name)).map((r) => r.name).sort()).toEqual(["Demo import salt spray test", "Demo import tensile test"]); // the unticked row stayed out
+    });
+
+    it("a second look marks what is already there, and what the sheet would change", async () => {
+      const first = await sheet();
+      const same = await previewTaxCodes(db, first.rows, first.sheet);
+      const states = Object.fromEntries(same.groups.flatMap((g) => g.items.map((i) => [i.name, i.state])));
+      expect(states).toEqual({ "Demo import salt spray test": "SAME", "Demo import tensile test": "SAME", "Demo import training course": "NEW" });
+      const other = await sheet("998399");
+      const changed = await previewTaxCodes(db, other.rows, other.sheet);
+      expect(Object.fromEntries(changed.groups.flatMap((g) => g.items.map((i) => [i.name, i.state])))["Demo import salt spray test"]).toBe("CHANGED");
     });
   });
 

@@ -186,7 +186,7 @@ const NEEDS: Record<string, Need[]> = {
   saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
   // Invoicing (Module 7): Settings > Invoicing
   saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"), saveFacilityCodeAction: p("invoicing.settings"),
-  searchTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),
+  searchTaxCodesAction: p("invoicing.settings"), previewTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),
   // Invoicing (Module 7): sales orders, tax and proforma invoices. A right that is limited to a department (so, raise, cancel) is checked again on the record.
   startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
   askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),

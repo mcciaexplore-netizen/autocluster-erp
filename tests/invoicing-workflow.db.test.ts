@@ -5,7 +5,7 @@
  * its OWN test database, because database tests drop and rebuild the one they use and other sessions share the default one:
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_invoicing_s4 npx vitest run tests/invoicing-workflow.db.test.ts
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook, which History reads
 import "@/db/flow-hooks";
@@ -45,6 +45,8 @@ const userAs = (role: string): CurrentUser => {
   const grants = buildGrants([{ scopeOwnDepartments: r.scopeOwnDepartments, permissions: r.permissions as string[] }], scope);
   return { id: "00000000-0000-4000-8000-0000000000ee", authUserId: "t", sessionId: "t", name: `Test ${role}`, email: "t@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000bb", mustChangePassword: false, isDemo: false, ...scope, roles: [{ id: 1, name: role }], grants } as unknown as CurrentUser;
 };
+/** Someone who holds exactly these permissions (every department). */
+const userWith = (perms: string[], id: string): CurrentUser => ({ ...userAs("Admin"), id, grants: buildGrants([{ scopeOwnDepartments: false, permissions: perms }], { allDepartments: true, departments: [] }) });
 const switchOff = (on: boolean) => db.update(s.settings).set({ disabledModules: on ? [] : ["invoicing"] }).where(eq(s.settings.id, 1));
 const history = async (id: string) => (await db.select().from(s.activityLog).where(and(eq(s.activityLog.entityType, "invoice_doc"), eq(s.activityLog.entityId, id))).orderBy(s.activityLog.id)).map((r) => `${r.action}: ${r.summary}`);
 
@@ -255,6 +257,39 @@ describe.skipIf(skip)("Invoicing correction, stage 4: orders on one PO, proforma
         const res = await addInvoiceFollowUpAction(inv.id, input);
         expect(res.ok, r.name).toBe(may.has(r.name));
       }
+      current = null;
+    });
+  });
+
+  describe("the outbox and the test reports", () => {
+    it("a test report goes with the invoice only for someone who may open test reports as well; the invoice alone needs only Invoicing", async () => {
+      const { queueInvoiceEmailAction } = await import("@/lib/actions/invoicing");
+      const { getInvoicePage } = await import("@/lib/invoicing-docs-data");
+      const inv = await kit.raisedInvoice();
+      const rep = await db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        const [p] = await tx.insert(s.projects).values({ leadId: crypto.randomUUID(), ref: `DEMO-P-${Math.random().toString(36).slice(2, 8)}`, status: "ACTIVE" }).returning({ id: s.projects.id });
+        const [card] = await tx.insert(s.labJobCards).values({ projectId: p.id, cardDate: today }).returning({ id: s.labJobCards.id });
+        const [r] = await tx.insert(s.labReports).values({ cardId: card.id, number: `DEMO-R-${Math.random().toString(36).slice(2, 7)}`, reportBase: "DEMO", sampleNo: 1, status: "ISSUED", content: {} as never }).returning({ id: s.labReports.id });
+        await tx.update(s.invoiceDocs).set({ projectId: p.id }).where(eq(s.invoiceDocs.id, inv.id));
+        return r.id;
+      });
+      const mail = { toEmail: "accounts@demo.example", subject: "Tax invoice and test report", body: "Please find the documents attached." };
+
+      current = userWith(["invoicing.view", "invoicing.raise"], kit.fiona.id);
+      const refused = await queueInvoiceEmailAction(inv.id, mail, [rep]);
+      expect(refused.ok).toBe(false);
+      expect(refused.ok ? "" : refused.message).toMatch(/not allowed|permission|access/i);
+      expect((await getInvoicePage(inv.id))!.d.reports).toEqual([]); // the choice is not even offered
+      const alone = await queueInvoiceEmailAction(inv.id, mail, []);
+      expect(alone.ok ? "" : alone.message).toBe(""); // the invoice alone is fine
+
+      current = userWith(["invoicing.view", "invoicing.raise", "lab.view"], kit.fiona.id);
+      expect((await getInvoicePage(inv.id))!.d.reports.map((r) => r.id)).toEqual([rep]);
+      expect((await queueInvoiceEmailAction(inv.id, mail, [rep])).ok).toBe(true);
+
+      current = userWith(["invoicing.view", "lab.view"], kit.fiona.id); // may see both, but sends nothing
+      expect((await queueInvoiceEmailAction(inv.id, mail, [])).ok).toBe(false);
       current = null;
     });
   });

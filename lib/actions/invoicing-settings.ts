@@ -4,11 +4,11 @@
 import { z } from "zod";
 import { db } from "@/db";
 import { saveFacilityCode } from "@/db/invoicing-facility-codes";
-import { importTaxCodes, listTaxCodes, saveInvoiceSettings, saveNumberRule, saveTaxCode, setTaxCodeActive } from "@/db/invoicing-settings-writer";
+import { importTaxCodes, listTaxCodes, previewTaxCodes, saveInvoiceSettings, saveNumberRule, saveTaxCode, setTaxCodeActive } from "@/db/invoicing-settings-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { readTaxCodeSheet } from "@/lib/invoicing/tax-codes-excel";
-import { IMPORT_MODES } from "@/lib/invoicing/tax-codes";
+import { MAX_TAX_IMPORT_ROWS } from "@/lib/invoicing/tax-codes";
 
 const OPTS = { module: "invoicing" } as const;
 const text = (max = 2000) => z.string().max(max);
@@ -97,16 +97,35 @@ export async function searchTaxCodesAction(input: unknown) {
   }, OPTS);
 }
 
-/** Reads an uploaded sheet of items and tariff codes. "checkOnly" counts what would happen without saving. */
+async function sheetOf(form: FormData) {
+  const file = form instanceof FormData ? form.get("file") : null;
+  if (!(file instanceof File) || !file.size) throw new UserFacingError("Please choose the Excel file first.");
+  if (!/\.xlsx$/i.test(file.name)) throw new UserFacingError("Please upload an Excel file (.xlsx). If you have a .xls or .csv file, open it in Excel and save it as .xlsx.");
+  return readTaxCodeSheet(new Uint8Array(await file.arrayBuffer()));
+}
+
+/** Reads an uploaded sheet of items and tariff codes and shows its SERVICE rows (codes starting 99) by department. Saves nothing. */
+export async function previewTaxCodesAction(form: FormData) {
+  return runAction("invoicing.settings", async () => {
+    const { rows, sheet } = await sheetOf(form);
+    return previewTaxCodes(db, rows, sheet);
+  }, OPTS);
+}
+
+/** Imports the rows the person ticked in the preview. The file is read again here; only service rows can come in, and only the ticked ones. */
 export async function importTaxCodesAction(form: FormData) {
   return runAction("invoicing.settings", async () => {
-    const file = form instanceof FormData ? form.get("file") : null;
-    if (!(file instanceof File) || !file.size) throw new UserFacingError("Please choose the Excel file first.");
-    if (!/\.xlsx$/i.test(file.name)) throw new UserFacingError("Please upload an Excel file (.xlsx). If you have a .xls or .csv file, open it in Excel and save it as .xlsx.");
-    const mode = z.enum(IMPORT_MODES).parse(form.get("mode"));
-    const checkOnly = form.get("checkOnly") === "1";
-    const { rows, sheet } = await readTaxCodeSheet(new Uint8Array(await file.arrayBuffer()));
-    const summary = await importTaxCodes(db, rows, mode, checkOnly);
+    let given: unknown = [];
+    try {
+      given = JSON.parse(String(form instanceof FormData ? (form.get("rows") ?? "[]") : "[]"));
+    } catch {
+      given = [];
+    }
+    const parsed = z.array(z.number().int().min(1).max(1_000_000)).max(MAX_TAX_IMPORT_ROWS).safeParse(given);
+    if (!parsed.success || !parsed.data.length) throw new UserFacingError("Please tick at least one row to import.");
+    const ticked = parsed.data;
+    const { rows, sheet } = await sheetOf(form);
+    const summary = await importTaxCodes(db, rows, "SERVICES", false, new Set(ticked));
     return { sheet, ...summary };
   }, OPTS);
 }

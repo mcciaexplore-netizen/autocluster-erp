@@ -8,13 +8,13 @@ import { FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { importTaxCodesAction, saveFacilityCodeAction, saveInvoiceSettingsAction, saveNumberRuleAction, saveTaxCodeAction, searchTaxCodesAction, setTaxCodeActiveAction } from "@/lib/actions/invoicing-settings";
+import { importTaxCodesAction, previewTaxCodesAction, saveFacilityCodeAction, saveInvoiceSettingsAction, saveNumberRuleAction, saveTaxCodeAction, searchTaxCodesAction, setTaxCodeActiveAction } from "@/lib/actions/invoicing-settings";
 import type { BlobEnv } from "@/lib/files";
 import type { InvoicingSettingsData, TaxCodeRowData } from "@/lib/invoicing-data";
 import { EINVOICE_MODES, EINVOICE_PROVIDERS } from "@/lib/invoicing/einvoice";
 import { COUNTER_RESET_OPTIONS, COUNTER_SCOPE_OPTIONS, MAX_START_NO } from "@/lib/invoicing/number";
 import { LIMIT, ROUNDINGS, ROUNDING_LABEL, type InvoiceSettingsInput, type Rounding } from "@/lib/invoicing/settings";
-import { IMPORT_MODES, IMPORT_MODE_LABEL, MAX_TAX_IMPORT_BYTES, TAX_IMPORT_TOO_BIG, type ImportMode, type ImportSummary } from "@/lib/invoicing/tax-codes";
+import { MAX_TAX_IMPORT_BYTES, TAX_IMPORT_TOO_BIG, type ImportPreview, type ImportSummary } from "@/lib/invoicing/tax-codes";
 import { COUNTER_RESET_LABEL, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
 
@@ -381,67 +381,146 @@ const emptyCode: CodeForm = { deptCode: "", name: "", code: "", uom: "", gstRate
 function ImportBox() {
   const [pending, start] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState<ImportMode>("WITH_CODE");
-  const [checkOnly, setCheckOnly] = useState(true);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   const [result, setResult] = useState<(ImportSummary & { sheet: string }) | null>(null);
-  const go = () => {
+  const formOf = () => {
     const file = fileRef.current?.files?.[0];
-    if (!file) return void toast.error("Please choose the Excel file first.");
-    if (file.size > MAX_TAX_IMPORT_BYTES) return void toast.error(TAX_IMPORT_TOO_BIG);
+    if (!file) {
+      toast.error("Please choose the Excel file first.");
+      return null;
+    }
+    if (file.size > MAX_TAX_IMPORT_BYTES) {
+      toast.error(TAX_IMPORT_TOO_BIG);
+      return null;
+    }
     const form = new FormData();
     form.set("file", file);
-    form.set("mode", mode);
-    form.set("checkOnly", checkOnly ? "1" : "0");
+    return form;
+  };
+  const read = () => {
+    const form = formOf();
+    if (!form) return;
+    start(async () => {
+      const r = await previewTaxCodesAction(form);
+      if (!r.ok) return void toast.error(r.message);
+      setResult(null);
+      setPreview(r.data);
+      // What is new or changed is ticked to begin with; what is already there as it is, is not.
+      setPicked(new Set(r.data.groups.flatMap((g) => g.items.filter((i) => i.state !== "SAME").map((i) => i.rowNo))));
+    });
+  };
+  const doImport = () => {
+    const form = formOf();
+    if (!form) return;
+    form.set("rows", JSON.stringify([...picked]));
     start(async () => {
       const r = await importTaxCodesAction(form);
       if (!r.ok) return void toast.error(r.message);
       setResult(r.data);
-      toast.success(r.data.checkedOnly ? "Checked. Nothing was saved." : "Imported.");
+      setPreview(null);
+      setPicked(new Set());
+      toast.success("Imported.");
     });
   };
+  const toggle = (rowNos: number[], on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const n of rowNos) if (on) next.add(n);
+      else next.delete(n);
+      return next;
+    });
+  const shown = preview ? preview.groups.reduce((n, g) => n + g.items.length, 0) : 0;
   return (
     <Panel title="Import from an Excel sheet">
       <p className="mb-3 text-sm text-muted-foreground">
-        Use a sheet with a heading row that has an item description and a tariff (HSN / SAC) code; an item number, a group (the department code) and a unit are used when the sheet has them. The sheet has no GST rate, so rates are typed in the list afterwards. Importing the same sheet again changes nothing, and never changes a rate you typed.
+        Use a sheet with a heading row that has an item description and a tariff (HSN / SAC) code; an item number, a group (the department code) and a unit are used when the sheet has them. Only service rows (a code starting with 99) are shown, by
+        department: tick the ones to keep. Goods and rows without a code are never offered. The sheet has no GST rate, so rates are typed in the list afterwards. Importing the same rows again changes nothing, and never changes a rate you typed.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Labelled label="Excel file (.xlsx, up to 900 KB)">
-          <input ref={fileRef} type="file" accept=".xlsx" className="text-base" />
-        </Labelled>
-        <Labelled label="Which rows">
-          <select className={selectCls} value={mode} onChange={(e) => setMode(e.target.value as ImportMode)}>
-            {IMPORT_MODES.map((m) => (
-              <option key={m} value={m}>
-                {IMPORT_MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </Labelled>
-      </div>
-      <div className="mt-3">
-        <Toggle checked={checkOnly} onChange={setCheckOnly} title="Only check the file: count what would be added, but save nothing." />
-      </div>
-      <Button type="button" className="mt-4" disabled={pending} onClick={go}>
-        {pending ? "Reading…" : checkOnly ? "Check the file" : "Import"}
+      <Labelled label="Excel file (.xlsx, up to 900 KB)">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx"
+          className="text-base"
+          onChange={() => {
+            setPreview(null);
+            setResult(null);
+          }}
+        />
+      </Labelled>
+      <Button type="button" className="mt-4" disabled={pending} onClick={read}>
+        {pending && !preview ? "Reading…" : "Read the file"}
       </Button>
+      {preview ? (
+        <div className="mt-4 flex flex-col gap-4">
+          <p className="text-sm" role="status">
+            Read the sheet “{preview.sheet}”: {preview.rowsRead} rows. {shown} service rows to choose from; {preview.skipped} rows left out (goods, no code or no description).
+            {preview.repeated ? ` ${preview.repeated} ${preview.repeated === 1 ? "row repeats an earlier row" : "rows repeat earlier rows"} (same code and description) and ${preview.repeated === 1 ? "is" : "are"} not shown again.` : ""} Nothing is saved yet.
+          </p>
+          {preview.groups.map((g) => {
+            const all = g.items.map((i) => i.rowNo);
+            const on = all.filter((n) => picked.has(n)).length;
+            return (
+              <fieldset key={g.deptCode || "any"} className="rounded-xl border p-3">
+                <legend className="px-1 text-sm font-medium">
+                  {g.deptCode ? `${g.deptName} (${g.deptCode})` : "Group is not a department here (kept for any department)"} · {on} of {all.length} ticked
+                </legend>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => toggle(all, true)}>
+                    Tick all
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => toggle(all, false)}>
+                    Tick none
+                  </Button>
+                </div>
+                <ul className="flex flex-col divide-y">
+                  {g.items.map((i) => (
+                    <li key={i.rowNo}>
+                      <label className="flex items-start gap-3 py-2 text-sm">
+                        <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={picked.has(i.rowNo)} onChange={(e) => toggle([i.rowNo], e.target.checked)} />
+                        <span className="min-w-0 flex-1 break-words">
+                          {i.name}
+                          <span className="block text-muted-foreground">
+                            Code {i.code}
+                            {i.uom ? ` · ${i.uom}` : ""}
+                            {i.itemNo ? ` · item ${i.itemNo}` : ""}
+                          </span>
+                        </span>
+                        <Tag>{i.state === "NEW" ? "new" : i.state === "CHANGED" ? "changed" : "already there"}</Tag>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            );
+          })}
+          {!shown ? <p className="text-sm text-muted-foreground">This sheet has no service rows (a code starting with 99), so there is nothing to import.</p> : null}
+          {preview.skippedSample.length ? (
+            <p className="text-sm text-muted-foreground">Examples of rows left out: {preview.skippedSample.map(([n, why]) => `row ${n} (${why})`).join("; ")}</p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" disabled={pending || !picked.size} onClick={doImport}>
+              {pending ? "Importing…" : `Import the ${picked.size} ticked row${picked.size === 1 ? "" : "s"}`}
+            </Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => setPreview(null)}>
+              Start again
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {result ? (
         <div className="mt-4 rounded-xl border bg-muted/40 p-3 text-sm" role="status">
           <p className="font-medium">
-            {result.checkedOnly ? "Checked (nothing saved)" : "Imported"} from the sheet “{result.sheet}”: {result.rowsRead} rows read.
+            Imported from the sheet “{result.sheet}”: {result.rowsRead} ticked rows.
           </p>
           <ul className="mt-1 list-disc pl-5">
             <li>{result.added} new</li>
             <li>{result.updated} changed</li>
             <li>{result.unchanged} already the same</li>
-            <li>{result.skipped} left out</li>
+            {result.skipped ? <li>{result.skipped} left out</li> : null}
             {result.unknownGroups ? <li>{result.unknownGroups} have a group that is not a department here (kept for any department)</li> : null}
-            {result.repeated ? <li>{result.repeated} repeat an earlier row (the later one is used)</li> : null}
           </ul>
-          {result.skippedSample.length ? (
-            <p className="mt-2 text-muted-foreground">
-              Examples of rows left out: {result.skippedSample.map(([n, why]) => `row ${n} (${why})`).join("; ")}
-            </p>
-          ) : null}
         </div>
       ) : null}
     </Panel>

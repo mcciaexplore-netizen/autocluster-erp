@@ -18,6 +18,9 @@ import { markInvoicingStep } from "@/db/invoicing-step-writer";
 import { listTaxCodes } from "@/db/invoicing-settings-writer";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder } from "@/db/invoicing-so-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
+import { can } from "@/lib/auth/can";
+import { denyMessage } from "@/lib/auth/guard";
+import { UserFacingError } from "@/db/quote-writer";
 import { needDept, overrideFrom } from "@/lib/invoicing-access";
 
 const OPTS = { module: "invoicing" } as const;
@@ -304,7 +307,12 @@ const OUTBOX_PERMS = ["invoicing.raise", "invoicing.payments"] as const;
 
 /** Puts the email with an invoice (and issued test reports of the same project) in the outbox. Nothing is sent: email is not connected. */
 export async function queueInvoiceEmailAction(docId: string, input: unknown, reportIds: string[]) {
-  return runAction([...OUTBOX_PERMS], async (me) => queueInvoiceEmail(db, uuid.parse(docId), me.id, mail.parse(input), z.array(uuid).max(20).parse(reportIds)), OPTS);
+  return runAction([...OUTBOX_PERMS], async (me) => {
+    const reports = z.array(uuid).max(20).parse(reportIds);
+    // A test report goes with the invoice only for someone who may open test reports too (both permissions).
+    if (reports.length && !can(me, "lab.view")) throw new UserFacingError(denyMessage("lab.view"));
+    return queueInvoiceEmail(db, uuid.parse(docId), me.id, mail.parse(input), reports);
+  }, OPTS);
 }
 
 export async function markOutboxSentAction(id: string) {

@@ -82,6 +82,36 @@ export function checkTaxRow(raw: RawTaxRow, mode: ImportMode, deptCodes: Readonl
   return { ok: true, row: { deptCode: known ? group : "", name, code, uom, itemNo }, unknownGroup: !!group && !known };
 }
 
+/** One service row of a sheet, as shown in the preview before anything is saved. */
+export interface PreviewItem {
+  rowNo: number;
+  name: string;
+  code: string;
+  uom: string;
+  itemNo: string;
+  /** NEW: not in the list yet. CHANGED: in the list with another code, unit or item number. SAME: already there as it is. */
+  state: "NEW" | "CHANGED" | "SAME";
+}
+
+export interface PreviewGroup {
+  /** "" for rows whose group is not a department here (kept for any department). */
+  deptCode: string;
+  deptName: string;
+  items: PreviewItem[];
+}
+
+/** What reading a sheet shows before anything is saved: only service rows (codes starting 99), by department. */
+export interface ImportPreview {
+  sheet: string;
+  rowsRead: number;
+  /** Rows that are not a service row (goods, no code, no description...): never offered. */
+  skipped: number;
+  skippedSample: [number, string][];
+  /** Rows with the same code and description as an earlier row: shown once. */
+  repeated: number;
+  groups: PreviewGroup[];
+}
+
 export interface ImportSummary {
   rowsRead: number;
   added: number;
