@@ -33,11 +33,20 @@ export interface DocState {
   preparer: string | null;
 }
 
-export async function lockDoc(tx: Tx, kind: DocKind, id: string): Promise<DocState & Record<string, any>> {
+/** The row each kind of form has in its own table. */
+interface DocRows {
+  lab_feasibility: typeof labFeasibility.$inferSelect;
+  lab_job_card: typeof labJobCards.$inferSelect;
+  lab_sheet: typeof labSheets.$inferSelect;
+}
+/** A locked form: its own row (so a job card has its projectId and rework number, a sheet its template) plus who prepared it. */
+export type LockedDoc<K extends DocKind = DocKind> = DocRows[K] & { preparer: string | null };
+
+export async function lockDoc<K extends DocKind>(tx: Tx, kind: K, id: string): Promise<LockedDoc<K>> {
   const t = T(kind);
   const [row] = await tx.select().from(t).where(eq(t.id, id)).for("update");
   if (!row) throw new UserFacingError(`This ${DOC_LABEL[kind]} could not be found.`);
-  return { ...row, preparer: row[CFG[kind].by] ?? null };
+  return { ...row, preparer: row[CFG[kind].by] ?? null } as LockedDoc<K>;
 }
 
 export interface EditResult {

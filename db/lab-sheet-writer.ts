@@ -112,7 +112,7 @@ function cleanRows(def: TemplateDefinition, given: Record<string, SheetRowValues
 export async function saveSheet(db: DB, id: string, input: SheetInput, userId: string, reason?: string | null) {
   return db.transaction(async (tx) => {
     const doc = await lockDoc(tx, SHEET_ENTITY, id);
-    const [tpl] = await tx.select().from(labTemplates).where(eq(labTemplates.id, (doc as { templateId: string }).templateId));
+    const [tpl] = await tx.select().from(labTemplates).where(eq(labTemplates.id, doc.templateId));
     if (!tpl) throw new UserFacingError("The template of this sheet could not be found.");
     const facilities = new Set((await tx.select({ id: quoteFacilities.id }).from(quoteFacilities)).map((f) => f.id));
     const header = cleanValues(tpl.definition.headerFields, input.headerValues, facilities);

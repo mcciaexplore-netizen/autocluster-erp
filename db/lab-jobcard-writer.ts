@@ -102,10 +102,10 @@ export async function reworkJobCard(db: DB, id: string, userId: string, remarks:
   if (rem.length > LIMIT.text) throw new UserFacingError(tooLong("the remarks", LIMIT.text));
   return db.transaction(async (tx) => {
     const doc = await lockDoc(tx, CARD_ENTITY, id);
-    const [p] = await tx.select().from(projects).where(eq(projects.id, (doc as { projectId: string }).projectId));
+    const [p] = await tx.select().from(projects).where(eq(projects.id, doc.projectId));
     if (!(await isHeadOf(tx, userId, p?.deptCode ?? null))) throw new UserFacingError("Only the head of the department reopens a job card for rework.");
     if (doc.status !== "APPROVED") throw new UserFacingError("Only an approved job card is reopened for rework. This one is still being prepared.");
-    const no = (doc as { reworkNo: number }).reworkNo + 1;
+    const no = doc.reworkNo + 1;
     const by = await nameOf(tx, userId);
     await tx.update(labJobCards).set({ status: "DRAFT", reworkNo: no, reworkRemarks: rem, checkedBy: null, checkedByName: null, checkedAt: null, approvedBy: null, approvedByName: null, approvedAt: null }).where(eq(labJobCards.id, id));
     await recordChange(tx, { kind: CARD_ENTITY, id, change: "REWORK", no, reason: why, byUserId: userId, byName: by });
