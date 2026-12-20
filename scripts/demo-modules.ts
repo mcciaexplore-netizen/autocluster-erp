@@ -16,6 +16,7 @@ import { loadHrDemo } from "./demo-hr";
 import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
 import { loadLabDemo } from "./demo-lab";
+import { loadMaintenanceDemo } from "./demo-maintenance";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 import { loadProjectsDemo } from "./demo-projects";
 import { loadPurchaseDemo } from "./demo-purchase";
@@ -41,5 +42,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadInvoicingDemo(db, log, run);
   // Purchase (Module 8): vendors in every state, requests in every state, a PCS of three suppliers, an order partly received and an emergency receipt.
   await loadPurchaseDemo(db, log, run);
+  // Maintenance and calibration (Module 9): made-up machines in every status, requests, preventive tasks and two AMCs. After the Lab demo (its rate-card machines).
+  await loadMaintenanceDemo(db, log, run);
   return run;
 }

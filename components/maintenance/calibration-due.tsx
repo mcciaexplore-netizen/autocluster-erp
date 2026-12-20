@@ -17,9 +17,9 @@ const STATE_OPTIONS = [
 ];
 
 /** Calibration due: the machines that need calibration, the ones that need attention first. */
-export function CalibrationDue({ data }: { data: DueView }) {
+export function CalibrationDue({ data, initialState = "" }: { data: DueView; initialState?: string }) {
   const [dept, setDept] = useState("");
-  const [state, setState] = useState("");
+  const [state, setState] = useState(STATE_OPTIONS.some((o) => o.value === initialState) ? initialState : "");
   const rows = useMemo(() => data.rows.filter((r) => (dept ? r.deptCode === dept : true)).filter((r) => (state ? r.cal.state === state : true)), [data.rows, dept, state]);
   const cards = [
     { key: "OVERDUE", label: "Overdue", n: data.counts.overdue, cls: "border-red-300 bg-red-50 text-red-900" },

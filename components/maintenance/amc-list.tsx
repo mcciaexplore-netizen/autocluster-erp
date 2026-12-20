@@ -21,8 +21,8 @@ const STATE_OPTIONS = [
 const freq = (f: string) => AMC_FREQUENCY_LABEL[f as AmcFrequency] ?? f;
 
 /** AMC contracts: the ones ending soon first. */
-export function AmcList({ data }: { data: AmcListView }) {
-  const [state, setState] = useState("CURRENT");
+export function AmcList({ data, initialState = "CURRENT" }: { data: AmcListView; initialState?: string }) {
+  const [state, setState] = useState(STATE_OPTIONS.some((o) => o.value === initialState) ? initialState : "CURRENT");
   const [dept, setDept] = useState("");
   const [find, setFind] = useState("");
   const rows = useMemo(() => {

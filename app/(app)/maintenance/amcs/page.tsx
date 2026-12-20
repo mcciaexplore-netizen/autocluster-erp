@@ -9,14 +9,15 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "AMCs" };
 
-export default function AmcsPage() {
+export default function AmcsPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   return (
     <Suspense fallback={<ListSkeleton />}>
-      <Body />
+      <Body searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Body() {
-  return <AmcList data={await getAmcList()} />;
+async function Body({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+  const { state } = await searchParams;
+  return <AmcList data={await getAmcList()} initialState={state} />;
 }

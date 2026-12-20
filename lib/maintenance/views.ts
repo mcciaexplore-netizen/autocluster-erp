@@ -385,3 +385,20 @@ export interface MachineAmcRow {
   endsOn: string;
   st: AmcStatus;
 }
+
+// ---- The Maintenance home page ----------------------------------------------------------------------------------------------------------------
+
+export interface HomeView {
+  cards: { overdue: number; dueSoon: number; openRequests: number; urgentRequests: number; amcsEndingSoon: number };
+  /** The machines that need calibration first: overdue ones, then those due soon (at most 6). */
+  calibration: { id: string; equipmentId: string; name: string; deptName: string; cal: CalStatus }[];
+  /** The open requests, urgent first (at most 6). */
+  requests: RequestRow[];
+  amcs: { id: string; vendorName: string; endsOn: string; st: AmcStatus; machines: number }[];
+  /** Preventive tasks coming up within the reminder days (at most 6). */
+  tasks: { id: string; machineId: string; equipmentId: string; title: string; nextDueOn: string }[];
+  /** The register by status. */
+  machines: { total: number; inService: number; underMaintenance: number; outOfCalibration: number; retired: number };
+  leadDays: { calibration: number; amc: number; pm: number };
+  can: { add: boolean; raise: boolean };
+}

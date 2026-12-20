@@ -9,14 +9,15 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Calibration due" };
 
-export default function CalibrationPage() {
+export default function CalibrationPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   return (
     <Suspense fallback={<ListSkeleton />}>
-      <Body />
+      <Body searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Body() {
-  return <CalibrationDue data={await getCalibrationDue()} />;
+async function Body({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+  const { state } = await searchParams;
+  return <CalibrationDue data={await getCalibrationDue()} initialState={state} />;
 }

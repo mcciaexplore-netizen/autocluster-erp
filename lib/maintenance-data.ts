@@ -22,8 +22,8 @@ import type { ImportContext } from "@/lib/maintenance/import";
 import { istLocal } from "@/lib/maintenance/ist";
 import { isEquipmentStatus, isOpenRequest } from "@/lib/maintenance/states";
 import { deptsFor } from "@/lib/maintenance/access";
-import type { AmcDetailView, AmcFormView, AmcListView, AmcMachine, AmcRow, CalibrationRow, DeptOption, DowntimeRow, MachineAmcRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
-import { todayInIndia } from "@/lib/tickets";
+import type { AmcDetailView, HomeView, AmcFormView, AmcListView, AmcMachine, AmcRow, CalibrationRow, DeptOption, DowntimeRow, MachineAmcRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
+import { addDays, todayInIndia } from "@/lib/tickets";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : "");
@@ -619,5 +619,50 @@ export async function getAmcForm(id?: string): Promise<AmcFormView> {
     amc,
     uploadEnv: blobEnv(),
     today: todayInIndia(),
+  };
+}
+
+// ---- The Maintenance home page ----------------------------------------------------------------------------------------------------------------
+
+/** The cards and short lists of the Maintenance home page: what needs attention first. Built from the same loaders as the lists behind each card. */
+export async function getMaintenanceHome(): Promise<HomeView> {
+  const me = await need("maintenance.view");
+  const s = await getMntSettings(db);
+  const today = todayInIndia();
+  const [due, reqs, amcs, counts, tasks, depts] = await Promise.all([
+    getCalibrationDue(),
+    getRequestList(),
+    getAmcList(),
+    db.select({ status: mntEquipment.status, n: sql<number>`count(*)::int` }).from(mntEquipment).groupBy(mntEquipment.status),
+    db
+      .select({ id: mntPmSchedules.id, machineId: mntEquipment.id, equipmentId: mntEquipment.equipmentId, title: mntPmSchedules.title, nextDueOn: mntPmSchedules.nextDueOn })
+      .from(mntPmSchedules)
+      .innerJoin(mntEquipment, eq(mntEquipment.id, mntPmSchedules.equipmentId))
+      .where(and(eq(mntPmSchedules.isActive, true), ne(mntEquipment.status, "RETIRED"), sql`${mntPmSchedules.nextDueOn} <= ${addDays(today, s.pmLeadDays)}`))
+      .orderBy(asc(mntPmSchedules.nextDueOn), asc(mntPmSchedules.title))
+      .limit(6),
+    deptOptions(),
+  ]);
+  const n = (status: string) => counts.find((c) => c.status === status)?.n ?? 0;
+  const open = reqs.rows.filter((r) => isOpenRequest(r.status));
+  const attention = due.rows.filter((r) => r.cal.state === "OVERDUE" || r.cal.state === "DUE_SOON");
+  return {
+    cards: {
+      overdue: due.counts.overdue,
+      dueSoon: due.counts.dueSoon,
+      openRequests: open.length,
+      urgentRequests: open.filter((r) => r.urgency === "URGENT").length,
+      amcsEndingSoon: amcs.counts.endingSoon,
+    },
+    calibration: attention.slice(0, 6).map((r) => ({ id: r.id, equipmentId: r.equipmentId, name: r.name, deptName: r.deptName, cal: r.cal })),
+    requests: open.slice(0, 6),
+    amcs: amcs.rows
+      .filter((a) => a.st.state === "ENDING_SOON")
+      .slice(0, 6)
+      .map((a) => ({ id: a.id, vendorName: a.vendorName, endsOn: a.endsOn, st: a.st, machines: a.machines })),
+    tasks,
+    machines: { total: counts.reduce((t, c) => t + c.n, 0), inService: n("IN_SERVICE"), underMaintenance: n("UNDER_MAINTENANCE"), outOfCalibration: n("OUT_OF_CALIBRATION"), retired: n("RETIRED") },
+    leadDays: { calibration: s.calibrationLeadDays, amc: s.amcLeadDays, pm: s.pmLeadDays },
+    can: { add: deptsFor(me, "maintenance.equipment", depts.map((d) => d.code)).length > 0, raise: reqs.can.raise },
   };
 }
