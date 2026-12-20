@@ -25,10 +25,6 @@ export const leadFormSchema = z
       .trim()
       .max(20)
       .refine((v) => !v || parseRupees(v) != null, { message: "Enter an amount in rupees, e.g. 50000 or 1,25,000." }),
-    expectedCloseDate: z
-      .string()
-      .trim()
-      .refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: "Please choose a date." }),
     priority: z.number().int().min(0).max(3),
     assignedTo: z.string(),
     tagIds: z.array(z.string()).max(30),
@@ -71,7 +67,6 @@ export const EMPTY_LEAD_FORM: LeadFormValues = {
   deptCodes: [],
   serviceIds: [],
   expectedValue: "",
-  expectedCloseDate: "",
   priority: 0,
   assignedTo: "",
   tagIds: [],
@@ -126,7 +121,6 @@ export function leadInputFromForm(v: LeadFormValues) {
     /** The full form: a mobile AND an email, a department, and a reason for "Other" (see db/lead-writer.ts). */
     strict: true,
     expectedValuePaise: v.expectedValue ? parseRupees(v.expectedValue) : null,
-    expectedCloseDate: v.expectedCloseDate || null,
     priority: v.priority,
     assignedTo: v.assignedTo || null,
     tagIds: v.tagIds,

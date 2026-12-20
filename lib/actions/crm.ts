@@ -221,11 +221,12 @@ export async function updateLeadAction(leadId: string, values: LeadFormValues, r
     const v = leadFormSchema.parse(values);
     const input = leadInputFromForm(v);
     // "Expected value" and "Assigned to" are no longer on the form: an enquiry keeps what it already has.
-    const [kept] = await db.select({ v: leads.expectedValue, a: leads.assignedTo }).from(leads).where(eq(leads.id, id.parse(leadId)));
+    const [kept] = await db.select({ v: leads.expectedValue, a: leads.assignedTo, c: leads.expectedCloseDate }).from(leads).where(eq(leads.id, id.parse(leadId)));
     input.expectedValuePaise = kept?.v ?? null;
     input.assignedTo = kept?.a ?? null;
     assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
-    const r = await updateLead(db, id.parse(leadId), input);
+    // "Expected close date" is not on the form any more either; a saved date stays as it is (issue #35).
+    const r = await updateLead(db, id.parse(leadId), { ...input, expectedCloseDate: kept?.c ?? null });
     if (r.changed) await logActivity({ area: "CRM", action: "edited", summary: withReason("Enquiry edited.", why.reason), entityType: "lead", entityId: id.parse(leadId), data: { reason: why.reason } });
     if (r.moved?.changed) await afterStageChange(db, [id.parse(leadId)]);
     return { changed: r.changed, moved: r.moved };

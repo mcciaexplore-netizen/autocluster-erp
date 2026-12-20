@@ -140,6 +140,12 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       const [after] = await db.select().from(s.leads).where(eq(s.leads.id, lead.id));
       expect(after.title.endsWith("(checked)")).toBe(true);
       expect(after.expectedValue).toBe(lead.expectedValue);
+      // The same for the expected close date (issue #35): not on the form any more, and an edit leaves a saved date as it is.
+      expect(values).not.toHaveProperty("expectedCloseDate");
+      await db.update(s.leads).set({ expectedCloseDate: "2026-12-31" }).where(eq(s.leads.id, lead.id));
+      const again = await updateLeadAction(lead.id, { ...values, title: `${values.title} (again)` }, "Checking the edit again");
+      expect(again.ok).toBe(true);
+      expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].expectedCloseDate).toBe("2026-12-31");
 
       const [stage] = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder).limit(1);
       const [source] = await db.select().from(s.crmSources).limit(1);

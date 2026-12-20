@@ -18,7 +18,6 @@ export const IMPORT_COLUMNS = [
   { key: "source", header: "Source", required: true, width: 18, example: "Website" },
   { key: "stage", header: "Stage", required: false, width: 14, example: "New" },
   { key: "departments", header: "Departments", required: false, width: 16, example: "RPT, RPL" },
-  { key: "expectedCloseDate", header: "Expected close date", required: false, width: 18, example: "31/12/2026" },
   { key: "priority", header: "Priority (0-3)", required: false, width: 12, example: "2" },
   { key: "tags", header: "Tags", required: false, width: 18, example: "Urgent" },
   { key: "category", header: "Company category", required: false, width: 16, example: "MSME" },
@@ -54,7 +53,6 @@ export interface ImportInput {
   sourceId: string;
   stageId: string;
   deptCodes: string[];
-  expectedCloseDate: string | null;
   priority: number;
   tagIds: string[];
   category: "OEM" | "TIER1" | "TIER2" | "MSME" | null;
@@ -77,7 +75,7 @@ export function columnForHeader(header: string): ImportKey | null {
   if (!h) return null;
   const hit = IMPORT_COLUMNS.find((c) => norm(c.header) === h || c.key.toLowerCase() === h);
   if (hit) return hit.key;
-  const aliases: Record<string, ImportKey> = { title: "title", enquiry: "title", company: "companyName", companyname: "companyName", contact: "contactName", name: "contactName", phone: "phone", mobileno: "phone", mobilenumber: "phone", department: "departments", closedate: "expectedCloseDate", tag: "tags", category: "category", mcciamember: "isMcciaMember" };
+  const aliases: Record<string, ImportKey> = { title: "title", enquiry: "title", company: "companyName", companyname: "companyName", contact: "contactName", name: "contactName", phone: "phone", mobileno: "phone", mobilenumber: "phone", department: "departments", tag: "tags", category: "category", mcciamember: "isMcciaMember" };
   return aliases[h] ?? null;
 }
 
@@ -158,10 +156,6 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
     else bad(`department “${d}” isn't known. Use ${lists.departments.map((x) => x.code).join(", ")}.`);
   }
 
-  const closeText = v("expectedCloseDate");
-  const close = parseImportDate(closeText);
-  if (closeText && !close) bad(`expected close date “${closeText}” should be a date, e.g. 31/12/2026.`);
-
   const prText = v("priority");
   let priority = 0;
   if (prText) {
@@ -205,7 +199,6 @@ export function checkImportRow(raw: RawRow, rowNo: number, lists: ImportLists): 
           sourceId: source.id,
           stageId: stage.id,
           deptCodes: [...new Set(deptCodes)],
-          expectedCloseDate: close,
           priority,
           tagIds: [...new Set(tagIds)],
           category: category ?? null,

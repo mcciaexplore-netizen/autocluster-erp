@@ -36,7 +36,7 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     const ws = wb.getWorksheet("Enquiries")!;
     // Typed into rows 3, 4 and 5, as a person would (the dropdowns already reserve rows 2-301).
     const put = (r: number, vals: unknown[]) => vals.forEach((v, i) => (ws.getCell(r, i + 1).value = v as ExcelJS.CellValue));
-    put(3, ["Salt spray test", "Bharat Fasteners", "Amit Joshi", "", "9890011122", "", "Chakan", "Phone call", "Negotiation", "ENV", new Date(Date.UTC(2026, 11, 15)), 3, "Urgent"]);
+    put(3, ["Salt spray test", "Bharat Fasteners", "Amit Joshi", "", "9000100122", "", "Chakan", "Phone call", "Negotiation", "ENV", 3, "Urgent"]);
     put(4, ["Bad row", "Nowhere Ltd", "Ravi", "", "12345", "", "", "LinkedIn", "Site visit"]);
     put(5, ["Email only", "Sample Lights Pune", "Sunil Rao", "", "", "sunil@samplelights.example", "", "Website"]);
     const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
@@ -64,7 +64,7 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     expect((await db.select().from(s.crmStages)).length).toBe(stagesBefore);
 
     const [salt] = await db.select().from(s.leads).where(eq(s.leads.title, "Salt spray test"));
-    expect(salt).toMatchObject({ phone: "9890011122", expectedValue: null, assignedTo: null, expectedCloseDate: "2026-12-15", priority: 3, city: "Chakan" });
+    expect(salt).toMatchObject({ phone: "9000100122", expectedValue: null, assignedTo: null, expectedCloseDate: null, priority: 3, city: "Chakan" });
     expect(salt.stageId).toBe(l.stages.find((x) => x.name === "Negotiation")!.id);
     const [ev] = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, salt.id));
     expect(ev.message).toBe("Enquiry imported from Excel into Negotiation (enquiries.xlsx, row 3)");
@@ -83,7 +83,7 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Enquiries");
     ws.addRow(["Enquiry title *", "Company *", "Contact person *", "Source *", "Mobile", "Expected value (₹)", "Assigned to"]);
-    ws.addRow(["Old file row", "Bharat Fasteners", "Amit Joshi", "Phone call", "9890011122", 99000, "Priya Shah"]);
+    ws.addRow(["Old file row", "Bharat Fasteners", "Amit Joshi", "Phone call", "9000100122", 99000, "Priya Shah"]);
     const read = await readImportFile(new Uint8Array(await wb.xlsx.writeBuffer()));
     expect(read.rows).toHaveLength(1);
     expect(Object.keys(read.rows[0].raw)).not.toContain("expectedValue");

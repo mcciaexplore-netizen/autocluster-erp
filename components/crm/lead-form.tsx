@@ -497,9 +497,6 @@ export function LeadForm({
             </div>
           </div>
 
-          <Field label="Expected close date" optional error={e.expectedCloseDate?.message}>
-            {(p) => <Input {...p} type="date" {...register("expectedCloseDate")} />}
-          </Field>
           <div className="flex flex-col gap-1.5">
             <span className="text-base font-medium">Priority</span>
             <div className="flex min-h-11 items-center">

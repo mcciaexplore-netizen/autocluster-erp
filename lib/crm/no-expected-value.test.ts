@@ -35,6 +35,16 @@ describe("the CRM shows no expected value and no assignee (issue #35)", () => {
     }
   });
 
+  it("the enquiry form, its schema, the edit panel and the import template do not ask for an expected close date (issue #35)", () => {
+    for (const file of ["components/crm/lead-form.tsx", "components/crm/lead-panel.tsx", "lib/validation/lead.ts", "lib/crm/import.ts"]) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/Expected close|expectedCloseDate|closedate/i);
+    }
+  });
+
+  it("editing an enquiry puts its saved close date back before saving, so the form can never erase it", () => {
+    expect(readFileSync("lib/actions/crm.ts", "utf8")).toMatch(/c: leads\.expectedCloseDate[\s\S]*?expectedCloseDate: kept\?\.c \?\? null \}\);/);
+  });
+
   it("the server has no bulk assign any more", () => {
     expect(readFileSync("lib/actions/crm.ts", "utf8")).not.toMatch(/bulkAssign/);
     expect(readFileSync("db/lead-writer.ts", "utf8")).not.toMatch(/bulkAssign/);

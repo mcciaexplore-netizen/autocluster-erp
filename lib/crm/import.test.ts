@@ -22,7 +22,7 @@ const good: RawRow = { title: "UTM tests", companyName: "Sample Tooling", contac
 
 describe("import rows", () => {
   it("a good row becomes an enquiry in the first open stage", () => {
-    const r = checkImportRow({ ...good, departments: "RPT, rubber & polymer lab", tags: "urgent", expectedCloseDate: "31/12/2026", priority: "★★", category: "Tier 1", isMcciaMember: "yes", mcciaMembershipId: "M/1" }, 3, lists);
+    const r = checkImportRow({ ...good, departments: "RPT, rubber & polymer lab", tags: "urgent", priority: "★★", category: "Tier 1", isMcciaMember: "yes", mcciaMembershipId: "M/1" }, 3, lists);
     expect(r.problems).toEqual([]);
     expect(r.input).toMatchObject({
       phone: "9822012345",
@@ -30,7 +30,6 @@ describe("import rows", () => {
       stageId: "st-new",
       deptCodes: ["RPT", "RPL"],
       tagIds: ["t-urgent"],
-      expectedCloseDate: "2026-12-31",
       priority: 2,
       category: "TIER1",
       isMcciaMember: true,
@@ -62,15 +61,21 @@ describe("import rows", () => {
     expect(checkImportRow({ ...good, stage: "Won" }, 9, lists).input?.stageId).toBe("st-won");
   });
 
-  it("other checks: department, date, priority, category, member", () => {
-    const r = checkImportRow({ ...good, departments: "XYZ", expectedCloseDate: "31/02/2026", priority: "5", category: "Big", isMcciaMember: "maybe" }, 10, lists);
+  it("other checks: department, priority, category, member", () => {
+    const r = checkImportRow({ ...good, departments: "XYZ", priority: "5", category: "Big", isMcciaMember: "maybe" }, 10, lists);
     expect(r.problems.map((p) => p.split(":")[1].trim().split(" ").slice(0, 2).join(" "))).toEqual([
       "department “XYZ”",
-      "expected close",
       "priority “5”",
       "company category",
       "MCCIA member",
     ]);
+  });
+
+  it("the template has no Expected close date column; that header in an older file is simply ignored (issue #35)", () => {
+    expect(IMPORT_COLUMNS.map((c) => c.header)).not.toContain("Expected close date");
+    expect(columnForHeader("Expected close date")).toBeNull();
+    expect(columnForHeader("Close date")).toBeNull();
+    expect(checkImportRow({ ...good }, 3, lists).input).not.toHaveProperty("expectedCloseDate", expect.anything());
   });
 
   it("dates in the usual Indian and Excel forms", () => {
