@@ -19,6 +19,7 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
   { href: "/settings/quotations", label: "Quotations", perm: "settings.edit" },
   { href: "/settings/projects", label: "Projects", perm: "settings.edit" },
   { href: "/settings/lab", label: "Lab work", perm: "lab.settings" },
+  { href: "/settings/invoicing", label: "Invoicing", perm: "invoicing.settings" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
   { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
   // One tab per module, holding its set-up screens.

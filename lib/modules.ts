@@ -7,7 +7,7 @@
 import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
-  | "crm" | "customers" | "quotations" | "projects" | "lab" | "orders" | "planning" | "inventory" | "ratecard"
+  | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
   | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation";
 
 export interface ModuleInfo {
@@ -24,6 +24,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "quotations", label: "Quotations", description: "ACDRI's quotation sheet made from an enquiry, revisions, rate cards and discounts, the customer history, and the automatic Test Request Form.", permissions: ["quotes."] },
   { key: "projects", label: "Projects", description: "The Project board: a confirmed enquiry moves from Material in to Payment, with one timeline per project, the inward register, each department's plan, challans for outsourced jobs, and delivery.", permissions: ["projects."] },
   { key: "lab", label: "Lab work", description: "Feasibility forms, job cards, raw data sheets and test reports (one per sample), with sample retention, the outbox and each form's document-control details.", permissions: ["lab."] },
+  { key: "invoicing", label: "Invoicing", description: "Sales orders from accepted quotations, proforma and tax invoices with GST, e-invoice details, credit and debit notes, payments received, dues and reminders, and the invoice outbox. Money in; Payment Desk is money out.", permissions: ["invoicing."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
@@ -71,7 +72,10 @@ export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.fil
  * Modules that go live together (decision 5, 19 Dec 2026): the first can't be on without the second. Quotations asks for approvals (a special
  * rate, a discount, a revised quotation) and they are decided in Organisation's My approvals, so with Organisation off nobody could decide them.
  */
-export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation", lab: "projects" };
+export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation", lab: "projects", invoicing: "quotations" };
+
+/** Why a module needs another, when it is not about approvals. */
+const NEED_WHY: Partial<Record<ModuleKey, string>> = { invoicing: "a sales order is made from an accepted quotation" };
 
 const labelOf = (k: string) => MODULES.find((m) => m.key === k)?.label ?? k;
 
@@ -84,8 +88,8 @@ export function moduleDependencyProblem(on: readonly ModuleKey[], wasOn: readonl
     if (!on.includes(mod) || on.includes(needs)) continue;
     const m = labelOf(mod);
     const n = labelOf(needs);
-    if (wasOn.includes(mod) && wasOn.includes(needs)) return `${n} can't be switched off while ${m} is on: ${m} asks for approvals, and they are decided in ${n}. Switch ${m} off first.`;
-    return `${m} can't be switched on while ${n} is off: approval requests would be raised and nobody could decide them. Switch ${n} on first, or leave ${m} off.`;
+    if (wasOn.includes(mod) && wasOn.includes(needs)) return `${n} can't be switched off while ${m} is on: ${NEED_WHY[mod] ?? `${m} asks for approvals, and they are decided in ${n}`}. Switch ${m} off first.`;
+    return `${m} can't be switched on while ${n} is off: ${NEED_WHY[mod] ?? "approval requests would be raised and nobody could decide them"}. Switch ${n} on first, or leave ${m} off.`;
   }
   return null;
 }

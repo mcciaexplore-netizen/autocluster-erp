@@ -6,7 +6,7 @@
  */
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, settings, userDepartments, userRoles, type files } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files } from "@/db/schema";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 
@@ -84,11 +84,12 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
     labFilePermissions(db, fileId),
+    invoicingFilePermissions(db, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
@@ -96,6 +97,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onQuote.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Lab work: a feasibility drawing, a job card file, a report photo (lab.view); a signature picture (lab.settings).
   if (onLab.some((perm) => can(me, perm))) return true;
+  // Uploaded with the same box but kept by Invoicing: the seal and signature pictures (invoicing.settings), a sales order's customer PO (invoicing.view).
+  if (onInvoicing.some((perm) => can(me, perm))) return true;
   if (!can(me, "crm.view")) return false;
   const [onLead] = await db
     .select({ id: leadFiles.leadId })
@@ -122,6 +125,18 @@ async function labFilePermissions(db: DB, fileId: string): Promise<("lab.view" |
     db.select({ id: labReportVersions.id }).from(labReportVersions).where(sql`${labReportVersions.content}::text like ${`%${fileId}%`}`).limit(1),
   ]);
   return [...(drawings.length || cardFiles.length || photos.length || versions.length ? (["lab.view"] as const) : []), ...(signoffs.length ? (["lab.settings"] as const) : [])];
+}
+
+/**
+ * What Invoicing keeps, uploaded with the same drag-and-drop box, and the permission that opens each: the seal and signature pictures are
+ * part of Settings > Invoicing ("invoicing.settings"); a sales order's customer PO follows the sales order pages ("invoicing.view").
+ */
+async function invoicingFilePermissions(db: DB, fileId: string): Promise<("invoicing.view" | "invoicing.settings")[]> {
+  const [pictures, pos] = await Promise.all([
+    db.select({ id: invoiceSettings.id }).from(invoiceSettings).where(or(eq(invoiceSettings.sealFileId, fileId), eq(invoiceSettings.signatureFileId, fileId))).limit(1),
+    db.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)).limit(1),
+  ]);
+  return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(pos.length ? (["invoicing.view"] as const) : [])];
 }
 
 /**

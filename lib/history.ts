@@ -38,6 +38,8 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   lab_job_card: { perms: ["lab.view"], label: "Job card" },
   lab_sheet: { perms: ["lab.view"], label: "Data sheet" },
   lab_report: { perms: ["lab.view"], label: "Test report" },
+  // Invoicing (Module 7). Sales orders and invoices are added with their record-level (department) check.
+  invoice_setting: { perms: ["invoicing.settings"], label: "Invoicing setting" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

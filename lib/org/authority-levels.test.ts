@@ -101,4 +101,21 @@ describe("ACDRI's 13 authority levels", () => {
     // Nobody holds the check and approve rights of a department without being limited to it, except Admin and Manager.
     for (const r of levelRoles.filter((x) => x.permissions.some((p) => p === "lab.review" || p === "lab.authorise"))) expect(r.scopeOwnDepartments, r.name).toBe(true);
   });
+
+  it("Invoicing (Module 7): Level 3 makes sales orders and raises invoices, Finance (11) does the rest of the money-in work, the HOD and Levels 3 and 11 can ask to cancel", () => {
+    const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
+    const inv = (n: number) => has(n).filter((p) => p.startsWith("invoicing."));
+    expect(inv(3)).toEqual(["invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.cancel"]);
+    expect(inv(11)).toEqual(["invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings"]);
+    expect(inv(4)).toEqual(["invoicing.view", "invoicing.cancel"]); // the HOD sees their department's documents and may ask to cancel one
+    for (const n of [12, 13]) expect(inv(n), `level ${n}`).toEqual(["invoicing.view"]); // Management only looks
+    for (const n of [1, 2, 5, 6, 7, 8, 9, 10]) expect(inv(n), `level ${n}`).toEqual([]);
+    // Only Finance enters e-invoice details, records payments and makes credit and debit notes.
+    for (const p of ["invoicing.einvoice", "invoicing.payments", "invoicing.notes"]) {
+      expect(levelRoles.filter((r) => r.permissions.includes(p as never)).map((r) => r.authorityLevel), p).toEqual([11]);
+    }
+    // The HOD's rights are limited to their own departments; Level 3 and Finance work across departments.
+    expect(levelRoles.find((r) => r.authorityLevel === 4)!.scopeOwnDepartments).toBe(true);
+    for (const n of [3, 11]) expect(levelRoles.find((r) => r.authorityLevel === n)!.scopeOwnDepartments).toBe(false);
+  });
 });

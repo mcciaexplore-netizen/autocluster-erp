@@ -46,6 +46,15 @@ export const PERMISSIONS = {
   "lab.authorise": { area: "Lab work", label: "Approve feasibility forms, job cards and data sheets, reopen a job card for rework, issue authorised reports, record sample disposal (the HOD)", scoped: true },
   "lab.send": { area: "Lab work", label: "Send an issued test report to the customer (the outbox)" },
   "lab.settings": { area: "Lab work", label: "Set up Lab work: document-control details, lists, data sheet templates, report numbers, sign-off roles (Settings > Lab work)" },
+  // Invoicing (Module 7): sales orders, tax invoices, credit and debit notes, payments received. Money in; Payment Desk is money out.
+  "invoicing.view": { area: "Invoicing", label: "See sales orders, invoices, credit and debit notes, payments received and what is due" },
+  "invoicing.so": { area: "Invoicing", label: "Make and change sales orders from accepted quotations, and track purchase orders (Level 3)", scoped: true },
+  "invoicing.raise": { area: "Invoicing", label: "Make proforma and tax invoices, raise them, and send an invoice with its test reports (Levels 3 and 11)", scoped: true },
+  "invoicing.notes": { area: "Invoicing", label: "Make credit and debit notes against an invoice (Finance)" },
+  "invoicing.einvoice": { area: "Invoicing", label: "Enter and change the e-invoice details of a raised invoice: IRN, ACK number, QR text, e-way bill (Finance)" },
+  "invoicing.payments": { area: "Invoicing", label: "Record payments received, follow up dues and send reminders (Finance)" },
+  "invoicing.cancel": { area: "Invoicing", label: "Ask to cancel a sales order or an invoice (needs approval)", scoped: true },
+  "invoicing.settings": { area: "Invoicing", label: "Set up Invoicing: institute details, numbers, GST, tax codes, texts, copies, reminders (Settings > Invoicing)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -177,19 +186,19 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", "projects.view", "lab.view", "projects.edit", "projects.steps", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", "projects.view", "lab.view", "projects.edit", "projects.steps", "invoicing.view", ...MODULE_DOORS],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
   },
   {
     name: "Planner",
@@ -209,7 +218,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", ...MODULE_DOORS],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", ...MODULE_DOORS, "approvals.view_all"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "invoicing.view", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
@@ -221,7 +230,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "invoicing.view", "invoicing.cancel", ...MODULE_DOORS],
   },
   {
     name: "Venue manager",

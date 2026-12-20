@@ -3398,3 +3398,332 @@ export type LabFeasibilityRow = typeof labFeasibilityRows.$inferSelect;
 export type LabJobCard = typeof labJobCards.$inferSelect;
 export type LabSheet = typeof labSheets.$inferSelect;
 export type LabReport = typeof labReports.$inferSelect;
+
+// ---- Invoicing (Module 7): sales orders, tax invoices, credit and debit notes, payments received ---------------------------------------------
+// Money in (Payment Desk is money out). A raised tax invoice also gets its row in the older `invoices` table, in one step, so payments,
+// follow-ups and the old ageing keep working on the same table; nothing in the older tables is changed.
+type InvoicePartyJson = import("../lib/invoicing/types").InvoiceParty;
+type PoHistoryJson = import("../lib/invoicing/types").PoHistoryEntry;
+type OutboxAttachmentJson = import("../lib/invoicing/types").OutboxAttachment;
+
+/**
+ * Settings > Invoicing: the institute's details that are not already in Settings (PAN, bank, seal and signature pictures), what prints
+ * on the documents, GST choices, rounding, copies, and reminders. One row. Every text starts EMPTY: Accounts types the real values.
+ */
+export const invoiceSettings = pgTable(
+  "invoice_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    pan: text("pan").notNull().default(""),
+    bankAccountName: text("bank_account_name").notNull().default(""),
+    bankName: text("bank_name").notNull().default(""),
+    bankBranch: text("bank_branch").notNull().default(""),
+    bankAccountNo: text("bank_account_no").notNull().default(""),
+    bankIfsc: text("bank_ifsc").notNull().default(""),
+    sealFileId: uuid("seal_file_id").references(() => files.id, { onDelete: "set null" }),
+    signatureFileId: uuid("signature_file_id").references(() => files.id, { onDelete: "set null" }),
+    signatoryLabel: text("signatory_label").notNull().default("Authorised Signatory"),
+    footerLine: text("footer_line").notNull().default(""),
+    /** NONE, NEAREST (to the rupee), UP or DOWN: what is done to the grand total. */
+    rounding: text("rounding").notNull().default("NONE"),
+    /** Print "Only" after the amount in words. */
+    wordsOnly: boolean("words_only").notNull().default(true),
+    showPlaceOfSupply: boolean("show_place_of_supply").notNull().default(true),
+    showEway: boolean("show_eway").notNull().default(false),
+    showTransport: boolean("show_transport").notNull().default(false),
+    /** The GST rates offered on a line (the default rate is the one in Settings > Quotations). */
+    gstRates: jsonb("gst_rates").$type<number[]>().notNull().default(sql`'[0,5,12,18,28]'::jsonb`),
+    /** The copies printed, in order: each is one page set labelled at the top right. */
+    copies: jsonb("copies").$type<string[]>().notNull().default(sql`'["Original for Recipient","Duplicate for Transporter","Triplicate for Supplier"]'::jsonb`),
+    defaultPaymentTerms: text("default_payment_terms").notNull().default(""),
+    defaultDeliveryTerms: text("default_delivery_terms").notNull().default(""),
+    defaultNotes: text("default_notes").notNull().default(""),
+    /** The line about taxes under the totals (quoted rates are without tax; tax is added on top). */
+    taxNote: text("tax_note").notNull().default(""),
+    declarationText: text("declaration_text").notNull().default(""),
+    certificateText: text("certificate_text").notNull().default(""),
+    computerGeneratedText: text("computer_generated_text").notNull().default(""),
+    remindersOn: boolean("reminders_on").notNull().default(true),
+    remindDaysBefore: integer("remind_days_before").notNull().default(3),
+    remindEveryDays: integer("remind_every_days").notNull().default(7),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("invoice_settings_one_row", sql`${t.id} = 1`),
+    check("invoice_settings_rounding_ck", sql`${t.rounding} IN ('NONE', 'NEAREST', 'UP', 'DOWN')`),
+  ],
+);
+
+/**
+ * How each kind of document is numbered: a pattern, a prefix, how the running number counts (institute-wide or each department), when it
+ * starts again, and the first number. Pattern, scope and restart are EMPTY until Accounts chooses: nothing is numbered until then.
+ * kind: SALES_ORDER, TAX_INVOICE, PROFORMA, CREDIT_NOTE, DEBIT_NOTE.
+ */
+export const invoiceNumberRules = pgTable(
+  "invoice_number_rules",
+  {
+    kind: text("kind").primaryKey(),
+    prefix: text("prefix").notNull().default(""),
+    pattern: text("pattern").notNull().default(""),
+    scope: text("scope"),
+    reset: text("reset"),
+    startNo: integer("start_no").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("invoice_number_rules_kind_ck", sql`${t.kind} IN ('SALES_ORDER', 'TAX_INVOICE', 'PROFORMA', 'CREDIT_NOTE', 'DEBIT_NOTE')`), check("invoice_number_rules_start_ck", sql`${t.startNo} >= 1`)],
+);
+
+/** The running numbers: one per kind, restart period and department (as the rule chooses). A number is never given twice. */
+export const invoiceCounters = pgTable("invoice_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** The HSN / SAC list (imported from a sheet or typed): the code, its unit and GST rate, per department. */
+export const invoiceTaxCodes = pgTable(
+  "invoice_tax_codes",
+  {
+    id: serial("id").primaryKey(),
+    /** The department this item belongs to; empty = any department. */
+    deptCode: text("dept_code").notNull().default(""),
+    name: text("name").notNull(),
+    code: text("code").notNull().default(""),
+    uom: text("uom").notNull().default(""),
+    /** GST percent; empty until Accounts sets it (the sheet has no rate). */
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }),
+    /** The item number in the sheet it came from, so importing the same sheet again updates instead of doubling. */
+    itemNo: text("item_no").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    /** MANUAL or IMPORT. */
+    source: text("source").notNull().default("MANUAL"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("invoice_tax_codes_dept_name_uq").on(t.deptCode, t.name), index("invoice_tax_codes_code_idx").on(t.code)],
+);
+
+/** A sales order: the customer's order for what a quotation offered, with the PO it came on. Only made from an accepted quotation. */
+export const salesOrders = pgTable(
+  "sales_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: text("number").notNull(),
+    /** DRAFT, CONFIRMED or CANCELLED. A confirmed order is locked; a change is a cancel and a new order. */
+    status: text("status").notNull().default("DRAFT"),
+    soDate: date("so_date").notNull(),
+    quotationId: uuid("quotation_id").notNull().references(() => quotations.id),
+    revisionId: uuid("revision_id").references(() => quoteRevisions.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    billTo: jsonb("bill_to").$type<InvoicePartyJson>().notNull(),
+    shipTo: jsonb("ship_to").$type<InvoicePartyJson>().notNull(),
+    placeOfSupplyCode: text("place_of_supply_code").notNull().default(""),
+    /** CGST_SGST (same state) or IGST (another state). */
+    taxMode: text("tax_mode").notNull().default("CGST_SGST"),
+    kindAttention: text("kind_attention").notNull().default(""),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deliveryTerms: text("delivery_terms").notNull().default(""),
+    otherReference: text("other_reference").notNull().default(""),
+    dispatchThrough: text("dispatch_through").notNull().default(""),
+    destination: text("destination").notNull().default(""),
+    /** The institute's own reference (the quotation number), printed as the narration. */
+    narration: text("narration").notNull().default(""),
+    /** The customer's purchase order. A row in purchase_orders is made only when number, date and amount are all given. */
+    poNumber: text("po_number").notNull().default(""),
+    poDate: date("po_date"),
+    poAmount: money("po_amount"),
+    poFileId: uuid("po_file_id").references(() => files.id, { onDelete: "set null" }),
+    purchaseOrderId: uuid("purchase_order_id").references(() => purchaseOrders.id, { onDelete: "set null" }),
+    poHistory: jsonb("po_history").$type<PoHistoryJson[]>().notNull().default(sql`'[]'::jsonb`),
+    subtotal: money("subtotal").notNull().default("0"),
+    discountTotal: money("discount_total").notNull().default("0"),
+    taxableTotal: money("taxable_total").notNull().default("0"),
+    cgst: money("cgst").notNull().default("0"),
+    sgst: money("sgst").notNull().default("0"),
+    igst: money("igst").notNull().default("0"),
+    roundOff: money("round_off").notNull().default("0"),
+    grandTotal: money("grand_total").notNull().default("0"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    confirmedBy: uuid("confirmed_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("sales_orders_number_uq").on(t.number),
+    index("sales_orders_quotation_idx").on(t.quotationId),
+    index("sales_orders_company_idx").on(t.companyId),
+    check("sales_orders_status_ck", sql`${t.status} IN ('DRAFT', 'CONFIRMED', 'CANCELLED')`),
+    check("sales_orders_tax_mode_ck", sql`${t.taxMode} IN ('CGST_SGST', 'IGST')`),
+  ],
+);
+
+export const salesOrderLines = pgTable(
+  "sales_order_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    salesOrderId: uuid("sales_order_id").notNull().references(() => salesOrders.id, { onDelete: "cascade" }),
+    lineNo: integer("line_no").notNull(),
+    description: text("description").notNull(),
+    hsnSac: text("hsn_sac").notNull().default(""),
+    /** The date the work is due; starts as the sales order date and can be changed per line. */
+    dueOn: date("due_on").notNull(),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    uom: text("uom").notNull().default(""),
+    unitPrice: money("unit_price").notNull(),
+    discountPct: numeric("discount_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    taxable: money("taxable").notNull(),
+    tax: money("tax").notNull(),
+    total: money("total").notNull(),
+  },
+  (t) => [uniqueIndex("sales_order_lines_order_line_uq").on(t.salesOrderId, t.lineNo)],
+);
+
+/**
+ * Proforma invoices, tax invoices, credit notes and debit notes: one table, told apart by `kind`. A tax invoice is raised (numbered and
+ * locked) in the same step that makes its row in `invoices` (invoice_id). A raised document is never changed or deleted: a change is a
+ * cancel with a reason and a new document (replaces_id), and the old number stays.
+ */
+export const invoiceDocs = pgTable(
+  "invoice_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** TAX, PROFORMA, CREDIT or DEBIT. */
+    kind: text("kind").notNull(),
+    /** Empty while a draft; given when raised. */
+    number: text("number"),
+    /** DRAFT, RAISED or CANCELLED. */
+    status: text("status").notNull().default("DRAFT"),
+    docDate: date("doc_date").notNull(),
+    salesOrderId: uuid("sales_order_id").references(() => salesOrders.id, { onDelete: "set null" }),
+    quotationId: uuid("quotation_id").references(() => quotations.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id),
+    customerId: uuid("customer_id").references(() => customers.id),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    billTo: jsonb("bill_to").$type<InvoicePartyJson>().notNull(),
+    shipTo: jsonb("ship_to").$type<InvoicePartyJson>().notNull(),
+    placeOfSupplyCode: text("place_of_supply_code").notNull().default(""),
+    taxMode: text("tax_mode").notNull().default("CGST_SGST"),
+    /** The buyer has no GST registration: printed as "Unregistered buyer", no IRN. */
+    unregisteredBuyer: boolean("unregistered_buyer").notNull().default(false),
+    kindAttention: text("kind_attention").notNull().default(""),
+    buyerRef: text("buyer_ref").notNull().default(""),
+    buyerRefDate: date("buyer_ref_date"),
+    internalRef: text("internal_ref").notNull().default(""),
+    internalRefDate: date("internal_ref_date"),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deliveryTerms: text("delivery_terms").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    creditDays: integer("credit_days").notNull().default(0),
+    dueDate: date("due_date"),
+    subtotal: money("subtotal").notNull().default("0"),
+    discountTotal: money("discount_total").notNull().default("0"),
+    taxableTotal: money("taxable_total").notNull().default("0"),
+    cgst: money("cgst").notNull().default("0"),
+    sgst: money("sgst").notNull().default("0"),
+    igst: money("igst").notNull().default("0"),
+    roundOff: money("round_off").notNull().default("0"),
+    grandTotal: money("grand_total").notNull().default("0"),
+    /** The older invoices row of a raised tax invoice (payments and follow-ups attach to it). */
+    invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    /** A credit or debit note points at the tax invoice it changes. */
+    refDocId: uuid("ref_doc_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    /** The cancelled document this one replaces. */
+    replacesId: uuid("replaces_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    // E-invoice details, typed in by Accounts after raising (no outside connection yet).
+    irn: text("irn"),
+    ackNo: text("ack_no"),
+    ackAt: timestamp("ack_at", { withTimezone: true }),
+    signedQr: text("signed_qr"),
+    ewayNo: text("eway_no"),
+    ewayAt: timestamp("eway_at", { withTimezone: true }),
+    transportMode: text("transport_mode"),
+    einvoiceBy: uuid("einvoice_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    einvoiceAt: timestamp("einvoice_at", { withTimezone: true }),
+    raisedAt: timestamp("raised_at", { withTimezone: true }),
+    raisedBy: uuid("raised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("invoice_docs_kind_number_uq").on(t.kind, t.number),
+    index("invoice_docs_company_idx").on(t.companyId),
+    index("invoice_docs_sales_order_idx").on(t.salesOrderId),
+    index("invoice_docs_status_idx").on(t.status),
+    index("invoice_docs_ref_idx").on(t.refDocId),
+    check("invoice_docs_kind_ck", sql`${t.kind} IN ('TAX', 'PROFORMA', 'CREDIT', 'DEBIT')`),
+    check("invoice_docs_status_ck", sql`${t.status} IN ('DRAFT', 'RAISED', 'CANCELLED')`),
+    check("invoice_docs_tax_mode_ck", sql`${t.taxMode} IN ('CGST_SGST', 'IGST')`),
+  ],
+);
+
+export const invoiceDocLines = pgTable(
+  "invoice_doc_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    lineNo: integer("line_no").notNull(),
+    /** The sales order line this bills (partial invoices add up against it). */
+    salesOrderLineId: uuid("sales_order_line_id").references(() => salesOrderLines.id, { onDelete: "set null" }),
+    description: text("description").notNull(),
+    hsnSac: text("hsn_sac").notNull().default(""),
+    uom: text("uom").notNull().default(""),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    unitPrice: money("unit_price").notNull(),
+    discountPct: numeric("discount_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    taxable: money("taxable").notNull(),
+    tax: money("tax").notNull(),
+    total: money("total").notNull(),
+  },
+  (t) => [uniqueIndex("invoice_doc_lines_doc_line_uq").on(t.docId, t.lineNo), index("invoice_doc_lines_so_line_idx").on(t.salesOrderLineId)],
+);
+
+/** The emails waiting to go out with an invoice and its test reports. Email is not connected yet: they wait here with a preview and the PDFs to download. */
+export const invoiceOutbox = pgTable(
+  "invoice_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    attachments: jsonb("attachments").$type<OutboxAttachmentJson[]>().notNull().default(sql`'[]'::jsonb`),
+    /** WAITING, SENT or FAILED. */
+    status: text("status").notNull().default("WAITING"),
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("invoice_outbox_status_idx").on(t.status)],
+);
+
+/** Which due-date reminders went out for which invoice and day, so one is never sent twice. kind: BEFORE_DUE or OVERDUE. */
+export const invoiceReminders = pgTable(
+  "invoice_reminders",
+  {
+    id: serial("id").primaryKey(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    sentOn: date("sent_on").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("invoice_reminders_once_uq").on(t.invoiceId, t.kind, t.sentOn), check("invoice_reminders_kind_ck", sql`${t.kind} IN ('BEFORE_DUE', 'OVERDUE')`)],
+);
+
+export type InvoiceSettings = typeof invoiceSettings.$inferSelect;
+export type InvoiceNumberRule = typeof invoiceNumberRules.$inferSelect;
+export type InvoiceTaxCode = typeof invoiceTaxCodes.$inferSelect;
+export type SalesOrder = typeof salesOrders.$inferSelect;
+export type SalesOrderLine = typeof salesOrderLines.$inferSelect;
+export type InvoiceDoc = typeof invoiceDocs.$inferSelect;
+export type InvoiceDocLine = typeof invoiceDocLines.$inferSelect;
+export type InvoiceOutboxRow = typeof invoiceOutbox.$inferSelect;

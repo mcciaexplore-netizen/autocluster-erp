@@ -62,7 +62,7 @@ export async function cancelTicketAction(ticketId: string, why: string) {
 // ---- files ------------------------------------------------------------------------
 
 /** Who may attach each kind of file. */
-const UPLOAD_PERMS: Record<string, Permission | Permission[]> = { PO: "orders.po", INVOICE: "orders.billing", BILL: "inventory.receive", JOB: ["planning.book", "planning.operate"], CRM: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings"] };
+const UPLOAD_PERMS: Record<string, Permission | Permission[]> = { PO: "orders.po", INVOICE: "orders.billing", BILL: "inventory.receive", JOB: ["planning.book", "planning.operate"], CRM: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings"] };
 
 const uploadInput = z.object({
   pathname: z.string().min(1).max(200),

@@ -748,6 +748,170 @@ CREATE TABLE "inv_units" (
 	"is_active" boolean DEFAULT true NOT NULL
 );
 
+CREATE TABLE "invoice_counters" (
+	"key" text PRIMARY KEY NOT NULL,
+	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "invoice_doc_lines" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"doc_id" uuid NOT NULL,
+	"line_no" integer NOT NULL,
+	"sales_order_line_id" uuid,
+	"description" text NOT NULL,
+	"hsn_sac" text DEFAULT '' NOT NULL,
+	"uom" text DEFAULT '' NOT NULL,
+	"qty" numeric(12, 3) NOT NULL,
+	"unit_price" numeric(14, 2) NOT NULL,
+	"discount_pct" numeric(5, 2) DEFAULT '0' NOT NULL,
+	"gst_pct" numeric(5, 2) DEFAULT '0' NOT NULL,
+	"taxable" numeric(14, 2) NOT NULL,
+	"tax" numeric(14, 2) NOT NULL,
+	"total" numeric(14, 2) NOT NULL
+);
+
+CREATE TABLE "invoice_docs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"kind" text NOT NULL,
+	"number" text,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"doc_date" date NOT NULL,
+	"sales_order_id" uuid,
+	"quotation_id" uuid,
+	"project_id" uuid,
+	"company_id" uuid NOT NULL,
+	"customer_id" uuid,
+	"dept_code" text NOT NULL,
+	"bill_to" jsonb NOT NULL,
+	"ship_to" jsonb NOT NULL,
+	"place_of_supply_code" text DEFAULT '' NOT NULL,
+	"tax_mode" text DEFAULT 'CGST_SGST' NOT NULL,
+	"unregistered_buyer" boolean DEFAULT false NOT NULL,
+	"kind_attention" text DEFAULT '' NOT NULL,
+	"buyer_ref" text DEFAULT '' NOT NULL,
+	"buyer_ref_date" date,
+	"internal_ref" text DEFAULT '' NOT NULL,
+	"internal_ref_date" date,
+	"payment_terms" text DEFAULT '' NOT NULL,
+	"delivery_terms" text DEFAULT '' NOT NULL,
+	"notes" text DEFAULT '' NOT NULL,
+	"credit_days" integer DEFAULT 0 NOT NULL,
+	"due_date" date,
+	"subtotal" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"discount_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"taxable_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"cgst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"sgst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"igst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"round_off" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"grand_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"invoice_id" uuid,
+	"ref_doc_id" uuid,
+	"replaces_id" uuid,
+	"irn" text,
+	"ack_no" text,
+	"ack_at" timestamp with time zone,
+	"signed_qr" text,
+	"eway_no" text,
+	"eway_at" timestamp with time zone,
+	"transport_mode" text,
+	"einvoice_by" uuid,
+	"einvoice_at" timestamp with time zone,
+	"raised_at" timestamp with time zone,
+	"raised_by" uuid,
+	"cancel_reason" text,
+	"cancelled_at" timestamp with time zone,
+	"cancel_request_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "invoice_docs_kind_ck" CHECK ("invoice_docs"."kind" IN ('TAX', 'PROFORMA', 'CREDIT', 'DEBIT')),
+	CONSTRAINT "invoice_docs_status_ck" CHECK ("invoice_docs"."status" IN ('DRAFT', 'RAISED', 'CANCELLED')),
+	CONSTRAINT "invoice_docs_tax_mode_ck" CHECK ("invoice_docs"."tax_mode" IN ('CGST_SGST', 'IGST'))
+);
+
+CREATE TABLE "invoice_number_rules" (
+	"kind" text PRIMARY KEY NOT NULL,
+	"prefix" text DEFAULT '' NOT NULL,
+	"pattern" text DEFAULT '' NOT NULL,
+	"scope" text,
+	"reset" text,
+	"start_no" integer DEFAULT 1 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "invoice_number_rules_kind_ck" CHECK ("invoice_number_rules"."kind" IN ('SALES_ORDER', 'TAX_INVOICE', 'PROFORMA', 'CREDIT_NOTE', 'DEBIT_NOTE')),
+	CONSTRAINT "invoice_number_rules_start_ck" CHECK ("invoice_number_rules"."start_no" >= 1)
+);
+
+CREATE TABLE "invoice_outbox" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"doc_id" uuid NOT NULL,
+	"to_email" text NOT NULL,
+	"subject" text NOT NULL,
+	"body" text NOT NULL,
+	"attachments" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"error" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone
+);
+
+CREATE TABLE "invoice_reminders" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"invoice_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"sent_on" date NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "invoice_reminders_kind_ck" CHECK ("invoice_reminders"."kind" IN ('BEFORE_DUE', 'OVERDUE'))
+);
+
+CREATE TABLE "invoice_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"pan" text DEFAULT '' NOT NULL,
+	"bank_account_name" text DEFAULT '' NOT NULL,
+	"bank_name" text DEFAULT '' NOT NULL,
+	"bank_branch" text DEFAULT '' NOT NULL,
+	"bank_account_no" text DEFAULT '' NOT NULL,
+	"bank_ifsc" text DEFAULT '' NOT NULL,
+	"seal_file_id" uuid,
+	"signature_file_id" uuid,
+	"signatory_label" text DEFAULT 'Authorised Signatory' NOT NULL,
+	"footer_line" text DEFAULT '' NOT NULL,
+	"rounding" text DEFAULT 'NONE' NOT NULL,
+	"words_only" boolean DEFAULT true NOT NULL,
+	"show_place_of_supply" boolean DEFAULT true NOT NULL,
+	"show_eway" boolean DEFAULT false NOT NULL,
+	"show_transport" boolean DEFAULT false NOT NULL,
+	"gst_rates" jsonb DEFAULT '[0,5,12,18,28]'::jsonb NOT NULL,
+	"copies" jsonb DEFAULT '["Original for Recipient","Duplicate for Transporter","Triplicate for Supplier"]'::jsonb NOT NULL,
+	"default_payment_terms" text DEFAULT '' NOT NULL,
+	"default_delivery_terms" text DEFAULT '' NOT NULL,
+	"default_notes" text DEFAULT '' NOT NULL,
+	"tax_note" text DEFAULT '' NOT NULL,
+	"declaration_text" text DEFAULT '' NOT NULL,
+	"certificate_text" text DEFAULT '' NOT NULL,
+	"computer_generated_text" text DEFAULT '' NOT NULL,
+	"reminders_on" boolean DEFAULT true NOT NULL,
+	"remind_days_before" integer DEFAULT 3 NOT NULL,
+	"remind_every_days" integer DEFAULT 7 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "invoice_settings_one_row" CHECK ("invoice_settings"."id" = 1),
+	CONSTRAINT "invoice_settings_rounding_ck" CHECK ("invoice_settings"."rounding" IN ('NONE', 'NEAREST', 'UP', 'DOWN'))
+);
+
+CREATE TABLE "invoice_tax_codes" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"dept_code" text DEFAULT '' NOT NULL,
+	"name" text NOT NULL,
+	"code" text DEFAULT '' NOT NULL,
+	"uom" text DEFAULT '' NOT NULL,
+	"gst_rate" numeric(5, 2),
+	"item_no" text DEFAULT '' NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"source" text DEFAULT 'MANUAL' NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "invoices" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"customer_id" uuid NOT NULL,
@@ -1697,6 +1861,70 @@ CREATE TABLE "roles" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "roles_name_unique" UNIQUE("name")
+);
+
+CREATE TABLE "sales_order_lines" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"sales_order_id" uuid NOT NULL,
+	"line_no" integer NOT NULL,
+	"description" text NOT NULL,
+	"hsn_sac" text DEFAULT '' NOT NULL,
+	"due_on" date NOT NULL,
+	"qty" numeric(12, 3) NOT NULL,
+	"uom" text DEFAULT '' NOT NULL,
+	"unit_price" numeric(14, 2) NOT NULL,
+	"discount_pct" numeric(5, 2) DEFAULT '0' NOT NULL,
+	"gst_pct" numeric(5, 2) DEFAULT '0' NOT NULL,
+	"taxable" numeric(14, 2) NOT NULL,
+	"tax" numeric(14, 2) NOT NULL,
+	"total" numeric(14, 2) NOT NULL
+);
+
+CREATE TABLE "sales_orders" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"number" text NOT NULL,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"so_date" date NOT NULL,
+	"quotation_id" uuid NOT NULL,
+	"revision_id" uuid,
+	"project_id" uuid,
+	"company_id" uuid NOT NULL,
+	"dept_code" text NOT NULL,
+	"bill_to" jsonb NOT NULL,
+	"ship_to" jsonb NOT NULL,
+	"place_of_supply_code" text DEFAULT '' NOT NULL,
+	"tax_mode" text DEFAULT 'CGST_SGST' NOT NULL,
+	"kind_attention" text DEFAULT '' NOT NULL,
+	"payment_terms" text DEFAULT '' NOT NULL,
+	"delivery_terms" text DEFAULT '' NOT NULL,
+	"other_reference" text DEFAULT '' NOT NULL,
+	"dispatch_through" text DEFAULT '' NOT NULL,
+	"destination" text DEFAULT '' NOT NULL,
+	"narration" text DEFAULT '' NOT NULL,
+	"po_number" text DEFAULT '' NOT NULL,
+	"po_date" date,
+	"po_amount" numeric(14, 2),
+	"po_file_id" uuid,
+	"purchase_order_id" uuid,
+	"po_history" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"subtotal" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"discount_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"taxable_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"cgst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"sgst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"igst" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"round_off" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"grand_total" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"confirmed_at" timestamp with time zone,
+	"confirmed_by" uuid,
+	"cancel_reason" text,
+	"cancelled_at" timestamp with time zone,
+	"cancel_request_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "sales_orders_status_ck" CHECK ("sales_orders"."status" IN ('DRAFT', 'CONFIRMED', 'CANCELLED')),
+	CONSTRAINT "sales_orders_tax_mode_ck" CHECK ("sales_orders"."tax_mode" IN ('CGST_SGST', 'IGST'))
 );
 
 CREATE TABLE "services" (
@@ -3313,6 +3541,25 @@ ALTER TABLE "inv_service_materials" ADD CONSTRAINT "inv_service_materials_servic
 ALTER TABLE "inv_service_materials" ADD CONSTRAINT "inv_service_materials_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_supplier_id_inv_suppliers_id_fk" FOREIGN KEY ("supplier_id") REFERENCES "public"."inv_suppliers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "invoice_doc_lines" ADD CONSTRAINT "invoice_doc_lines_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "invoice_doc_lines" ADD CONSTRAINT "invoice_doc_lines_sales_order_line_id_sales_order_lines_id_fk" FOREIGN KEY ("sales_order_line_id") REFERENCES "public"."sales_order_lines"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_sales_order_id_sales_orders_id_fk" FOREIGN KEY ("sales_order_id") REFERENCES "public"."sales_orders"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_quotation_id_quotations_id_fk" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_ref_doc_id_invoice_docs_id_fk" FOREIGN KEY ("ref_doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_replaces_id_invoice_docs_id_fk" FOREIGN KEY ("replaces_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_einvoice_by_app_users_id_fk" FOREIGN KEY ("einvoice_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_reminders" ADD CONSTRAINT "invoice_reminders_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_seal_file_id_files_id_fk" FOREIGN KEY ("seal_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_signature_file_id_files_id_fk" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -3455,6 +3702,16 @@ ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_po_file_id_fkey" F
 ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_quotation_id_fkey" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "quote_signoffs" ADD CONSTRAINT "quote_signoffs_signature_file_id_fkey" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "role_permissions" ADD CONSTRAINT "role_permissions_role_id_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."roles"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "sales_order_lines" ADD CONSTRAINT "sales_order_lines_sales_order_id_sales_orders_id_fk" FOREIGN KEY ("sales_order_id") REFERENCES "public"."sales_orders"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_quotation_id_quotations_id_fk" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_revision_id_quote_revisions_id_fk" FOREIGN KEY ("revision_id") REFERENCES "public"."quote_revisions"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_po_file_id_files_id_fk" FOREIGN KEY ("po_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_purchase_order_id_purchase_orders_id_fk" FOREIGN KEY ("purchase_order_id") REFERENCES "public"."purchase_orders"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_confirmed_by_app_users_id_fk" FOREIGN KEY ("confirmed_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "services" ADD CONSTRAINT "services_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "settings" ADD CONSTRAINT "settings_nda_template_file_id_files_id_fk" FOREIGN KEY ("nda_template_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "shared_devices" ADD CONSTRAINT "shared_devices_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
@@ -3648,6 +3905,17 @@ CREATE INDEX "inv_items_name_idx" ON "inv_items" USING btree ("name");
 CREATE INDEX "inv_movements_item_idx" ON "inv_movements" USING btree ("item_id","id");
 CREATE INDEX "inv_movements_document_idx" ON "inv_movements" USING btree ("document_id");
 CREATE INDEX "inv_suppliers_name_idx" ON "inv_suppliers" USING btree ("name");
+CREATE UNIQUE INDEX "invoice_doc_lines_doc_line_uq" ON "invoice_doc_lines" USING btree ("doc_id","line_no");
+CREATE INDEX "invoice_doc_lines_so_line_idx" ON "invoice_doc_lines" USING btree ("sales_order_line_id");
+CREATE UNIQUE INDEX "invoice_docs_kind_number_uq" ON "invoice_docs" USING btree ("kind","number");
+CREATE INDEX "invoice_docs_company_idx" ON "invoice_docs" USING btree ("company_id");
+CREATE INDEX "invoice_docs_sales_order_idx" ON "invoice_docs" USING btree ("sales_order_id");
+CREATE INDEX "invoice_docs_status_idx" ON "invoice_docs" USING btree ("status");
+CREATE INDEX "invoice_docs_ref_idx" ON "invoice_docs" USING btree ("ref_doc_id");
+CREATE INDEX "invoice_outbox_status_idx" ON "invoice_outbox" USING btree ("status");
+CREATE UNIQUE INDEX "invoice_reminders_once_uq" ON "invoice_reminders" USING btree ("invoice_id","kind","sent_on");
+CREATE UNIQUE INDEX "invoice_tax_codes_dept_name_uq" ON "invoice_tax_codes" USING btree ("dept_code","name");
+CREATE INDEX "invoice_tax_codes_code_idx" ON "invoice_tax_codes" USING btree ("code");
 CREATE UNIQUE INDEX "invoices_number_idx" ON "invoices" USING btree ("invoice_number");
 CREATE INDEX "invoices_customer_idx" ON "invoices" USING btree ("customer_id");
 CREATE UNIQUE INDEX "inward_entries_number_uq" ON "inward_entries" USING btree ("number");
@@ -3732,6 +4000,10 @@ CREATE INDEX "quote_rate_contracts_company_idx" ON "quote_rate_contracts" USING 
 CREATE INDEX "quote_rates_company_idx" ON "quote_rates" USING btree ("company_id");
 CREATE INDEX "quote_revisions_quotation_idx" ON "quote_revisions" USING btree ("quotation_id");
 CREATE UNIQUE INDEX "roles_authority_level_uq" ON "roles" USING btree ("authority_level") WHERE "roles"."authority_level" is not null;
+CREATE UNIQUE INDEX "sales_order_lines_order_line_uq" ON "sales_order_lines" USING btree ("sales_order_id","line_no");
+CREATE UNIQUE INDEX "sales_orders_number_uq" ON "sales_orders" USING btree ("number");
+CREATE INDEX "sales_orders_quotation_idx" ON "sales_orders" USING btree ("quotation_id");
+CREATE INDEX "sales_orders_company_idx" ON "sales_orders" USING btree ("company_id");
 CREATE INDEX "services_dept_idx" ON "services" USING btree ("dept_code");
 CREATE INDEX "sign_in_attempts_email_idx" ON "sign_in_attempts" USING btree ("email","created_at");
 CREATE INDEX "sign_in_attempts_ip_idx" ON "sign_in_attempts" USING btree ("ip","created_at");

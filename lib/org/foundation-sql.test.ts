@@ -58,6 +58,15 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "lab.authorise", file: "2026-12-lab-permissions.sql", levels: [4], statement: /'lab\.authorise' FROM "roles" r WHERE .*authority_level = 4/ },
     { permission: "lab.send", file: "2026-12-lab-permissions.sql", levels: [1, 4], statement: /'lab\.send' FROM "roles" r WHERE .*authority_level IN \(1, 4\)/ },
     { permission: "lab.settings", file: "2026-12-lab-permissions.sql", levels: [], statement: /'lab\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
+    // Module 7, Invoicing
+    { permission: "invoicing.view", file: "2026-12-invoicing-permissions.sql", levels: [3, 4, 11, 12, 13], statement: /'invoicing\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(3, 4, 11, 12, 13\)/ },
+    { permission: "invoicing.so", file: "2026-12-invoicing-permissions.sql", levels: [3], statement: /'invoicing\.so' FROM "roles" r WHERE .*authority_level = 3/ },
+    { permission: "invoicing.raise", file: "2026-12-invoicing-permissions.sql", levels: [3, 11], statement: /'invoicing\.raise' FROM "roles" r WHERE .*authority_level IN \(3, 11\)/ },
+    { permission: "invoicing.notes", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.notes' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.einvoice", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.einvoice' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.payments", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.payments' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.cancel", file: "2026-12-invoicing-permissions.sql", levels: [3, 4, 11], statement: /'invoicing\.cancel' FROM "roles" r WHERE .*authority_level IN \(3, 4, 11\)/ },
+    { permission: "invoicing.settings", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.settings' FROM "roles" r WHERE .*authority_level = 11/ },
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 
@@ -104,11 +113,27 @@ describe("db/manual/2026-12-foundation.sql", () => {
     // This file was applied before Issue #31, so it still says "dept_head" where the app now says "hr_admin_head" (rows 18, 20, 21);
     // db/manual/2026-12-org-hr-admin-head.sql moves those three cells.
     const asApplied = (key: string, step: "first" | "final", a: string[]) => (HR_ADMIN_HEAD_ROWS.some((h) => h.key === key && h.step === step) ? a.map((t) => (t === "hr_admin_head" ? "dept_head" : t)) : a);
+    // Row 5 (invoice or sales order cancellation) was seeded for Level 4 only; db/manual/2026-12-invoicing-permissions.sql adds Levels 3 and 11 as askers.
+    const askedAsApplied = (key: string, a: string[]) => (key === "invoice_or_order_cancel" ? a.filter((t) => t !== "level:3" && t !== "level:11") : a);
     for (const r of APPROVAL_RULES) {
       const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;
-      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(r.requestedBy)}, ${arr(asApplied(r.key, "first", r.first))}, ${arr(asApplied(r.key, "final", r.final))}, ${q(r.note)})`);
+      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(askedAsApplied(r.key, r.requestedBy))}, ${arr(asApplied(r.key, "first", r.first))}, ${arr(asApplied(r.key, "final", r.final))}, ${q(r.note)})`);
     }
     expect(sql).toContain(`SELECT r.id, 'org.setup' FROM "roles" r WHERE r.name = 'Admin'`);
+  });
+
+  it("row 5 (cancel an invoice or sales order): Levels 3 and 11 may ask as well as Level 4, moved by the Invoicing permissions file, only where the cell still holds the seeded value", () => {
+    const row = APPROVAL_RULES.find((r) => r.key === "invoice_or_order_cancel")!;
+    expect(row.requestedBy).toEqual(["level:4", "level:3", "level:11"]);
+    expect(row.first).toEqual(["level:11"]); // who approves is as ACDRI wrote it
+    expect(row.final).toEqual(["agm", "md"]);
+    const file = readFileSync("db/manual/2026-12-invoicing-permissions.sql", "utf8").replace(/\r/g, "");
+    const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;
+    expect(file).toContain(`SET "requested_by" = ${arr(row.requestedBy)}`);
+    expect(file).toMatch(new RegExp(`WHERE "key" = 'invoice_or_order_cancel' AND "requested_by" = ${arr(["level:4"]).replace(/[[\]]/g, "\\$&")}`));
+    // Nothing else in that table is touched by the file.
+    expect([...file.matchAll(/UPDATE "([a-z_]+)"/g)].map((m) => m[1])).toEqual(["approval_rules"]);
+    expect(file).not.toMatch(/first_approvers|final_approvers/);
   });
 
   it("is written by hand-run script only: no package script, build command or install step runs scripts/gen-foundation-sql.ts", () => {
