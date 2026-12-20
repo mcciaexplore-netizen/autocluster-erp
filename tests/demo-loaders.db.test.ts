@@ -3,8 +3,6 @@
  *  - applied twice: the second run adds nothing and changes NOT ONE row of any table (a before/after fingerprint of every table);
  *  - a dry run writes nothing (it runs on a read-only session here) and says what it would add;
  *  - it never changes a row it did not make, never overwrites a setting that has a value, never lowers a running number;
- *  - the Quotations demo finds its companies and enquiries by NAME and title: a database loaded under the demo's former company names
- *    and a different enquiry-number prefix (what the shared Preview database has) gets its quotations instead of a "skipped".
  * Runs on the local test database only (tests/db-setup.ts); use your own TEST_DATABASE_URL name when other work shares acdri_test.
  */
 import { sql } from "drizzle-orm";
@@ -174,42 +172,5 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     for (const c of await db.select().from(apr.aprCounters)) expect(c.lastValue).toBeGreaterThan(before.get(c.key) ?? 0 - 1); // went up by the numbers used; never down
     const nos = (await db.select({ n: apr.aprRequests.requestNo }).from(apr.aprRequests)).map((r) => r.n).filter(Boolean) as string[];
     expect(new Set(nos).size).toBe(nos.length); // no number used twice
-  }, 300_000);
-});
-
-describe.skipIf(skip)("the Quotations demo on a database loaded under the demo's former names (what the shared Preview database has)", () => {
-  beforeAll(async () => {
-    delete process.env.BLOB_READ_WRITE_TOKEN;
-    await coreWithUsers();
-  }, 300_000);
-  it("finds the companies by name or former name and the enquiries by title, and adds its quotations instead of skipping", async () => {
-    // The state the shared database is in: the CRM demo loaded earlier, under the former company names and a different enquiry-number prefix, and no
-    // quotations, projects or lab work yet. (Only the first loaders run here; the Quotations demo is what the second, top-up run adds.)
-    const first = new DemoRun(db, quiet, { fresh: true });
-    await ensureFoundation(db);
-    await loadPaymentDeskDemo(db, quiet, first);
-    await loadApprovalsLists(db, quiet, first);
-    await loadCrm3Demo(db, quiet, first);
-    await db.update(s.crmCompanies).set({ name: "Lumen Auto Lights Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Auto Lights Pvt Ltd'`);
-    await db.update(s.crmCompanies).set({ name: "Pune Precision Moulds Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Precision Moulds Pvt Ltd'`);
-    await db.execute(sql`update leads set lead_no = replace(lead_no, 'DMC/EN', 'ACDRI/EN')`);
-    const quotesBefore = await count("quotations");
-    const companiesBefore = await count("crm_companies");
-    const [lightsLead] = await db.select().from(s.leads).where(sql`${s.leads.title} = ${DEMO_LEAD_LIGHTS}`);
-
-    const lines: string[] = [];
-    const run = await loadModuleDemos(db, TEST_DB_URL, (m) => lines.push(m), {});
-    expect(notHrSkips(lines)).toEqual([]);
-    expect(run.stateOf("quotes:quotation:lights")).toBe("added");
-    expect(run.stateOf("quotes:quotation:western")).toBe("added");
-    const invoicingCompanies = (await db.select({ n: s.crmCompanies.name }).from(s.crmCompanies)).filter((c) => c.n === "Demo Invoicing Works Pvt Ltd" || c.n === "Demo Gujarat Fabricators Pvt Ltd").length; // the Invoicing demo's own two, added in the same run
-    expect((await count("crm_companies")) - invoicingCompanies).toBe(companiesBefore); // no second "Demo Auto Lights" next to the former name
-    const invoicingQuotes = (await db.select({ no: s.quotations.quoteNo }).from(s.quotations)).filter((q) => q.no.startsWith("DEMO/INV/")).length; // the Invoicing demo's own, added in the same run
-    expect((await count("quotations")) - invoicingQuotes).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
-    expect((await db.select().from(s.quotations)).some((q) => q.leadId === lightsLead.id)).toBe(true); // on the enquiry found by its title
-    expect(await count("quote_rates")).toBeGreaterThanOrEqual(3);
-    // Applied twice: nothing more.
-    const again = await loadModuleDemos(db, TEST_DB_URL, quiet, {});
-    expect(again.counts.added).toBe(0);
   }, 300_000);
 });

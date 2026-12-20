@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { DEMO_COMPANY_ALIASES, DemoRun, runFor } from "./demo-kit";
+import { DemoRun, runFor } from "./demo-kit";
 import { createCompany, recordNda, saveCertificate, saveContact } from "../db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "../db/crm-m3-defaults";
 import { applyAcdriStages, mapStages, type StageMove } from "../db/crm-stage-setup";
@@ -97,8 +97,7 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void, run?: DemoR
   const nameOf: Record<string, string> = {};
   for (const d of COMPANIES) {
     const key = `crm:company:${d.name}`;
-    // A company made by an earlier version of this loader under its former demo name counts as the same company.
-    let company = [d.name, ...(DEMO_COMPANY_ALIASES[d.name] ?? [])].map((n) => byKey.get(n.toLowerCase())).find(Boolean);
+    let company = byKey.get(d.name.toLowerCase());
     await kit.piece(key, `company ${d.name}`, async () => !!company, async () => {
       company = await createCompany(db, { name: d.name, city: d.city, stateCode: d.stateCode, pincode: d.pincode, addressLine1: d.address, gstRegistered: d.gstin ? true : null, gstin: d.gstin ?? null });
       const typeIds = d.types.map((n) => types.get(n)).filter((x): x is string => !!x);
