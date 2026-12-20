@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "invoice_settings" (
 	"bank_branch" text DEFAULT '' NOT NULL,
 	"bank_account_no" text DEFAULT '' NOT NULL,
 	"bank_ifsc" text DEFAULT '' NOT NULL,
+	"logo_file_id" uuid CONSTRAINT "invoice_settings_logo_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE set null,
 	"seal_file_id" uuid CONSTRAINT "invoice_settings_seal_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE set null,
 	"signature_file_id" uuid CONSTRAINT "invoice_settings_signature_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE set null,
 	"signatory_label" text DEFAULT 'Authorised Signatory' NOT NULL,
@@ -41,9 +42,19 @@ CREATE TABLE IF NOT EXISTS "invoice_settings" (
 	"reminders_on" boolean DEFAULT true NOT NULL,
 	"remind_days_before" integer DEFAULT 3 NOT NULL,
 	"remind_every_days" integer DEFAULT 7 NOT NULL,
+	"fy_start_month" integer DEFAULT 4 NOT NULL,
+	"einvoice_mode" text DEFAULT 'manual' NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "invoice_settings_one_row" CHECK ("invoice_settings"."id" = 1),
-	CONSTRAINT "invoice_settings_rounding_ck" CHECK ("invoice_settings"."rounding" IN ('NONE', 'NEAREST', 'UP', 'DOWN'))
+	CONSTRAINT "invoice_settings_rounding_ck" CHECK ("invoice_settings"."rounding" IN ('NONE', 'NEAREST', 'UP', 'DOWN')),
+	CONSTRAINT "invoice_settings_fy_start_month_ck" CHECK ("invoice_settings"."fy_start_month" BETWEEN 1 AND 12),
+	CONSTRAINT "invoice_settings_einvoice_mode_ck" CHECK ("invoice_settings"."einvoice_mode" IN ('manual'))
+);
+
+CREATE TABLE IF NOT EXISTS "invoice_facility_codes" (
+	"facility_id" uuid PRIMARY KEY NOT NULL CONSTRAINT "invoice_facility_codes_facility_id_quote_facilities_id_fk" REFERENCES "quote_facilities"("id") ON DELETE cascade,
+	"code" text NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "invoice_number_rules" (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkParties, cleanTexts, creditDaysProblem, DOC_LIMIT, docDateProblem, isIsoDay, normalizeLines, parsePct, parseQty, parseRupees, purchaseOrderProblem, textsProblem, type RawLine } from "./docs";
-import { checkEinvoice, dateToIst, istToDate } from "./einvoice";
+import { checkEinvoice, dateToIst, EINVOICE_MODES, einvoiceProviderFor, istToDate, isEinvoiceMode, MANUAL_EINVOICE } from "./einvoice";
 import { emptyParty } from "./types";
 
 const line = (over: Partial<RawLine> = {}): RawLine => ({ description: "Tensile test", hsnSac: "998346", uom: "Hours", qty: "2.5", unitPrice: "1,000.50", discountPct: "10", gstPct: "18", ...over });
@@ -132,6 +132,18 @@ describe("e-invoice details", () => {
     expect(istToDate("2026-12-20T25:00")).toBeNull();
     expect(istToDate("2026-12-20 14:05")).toBeNull();
     expect(dateToIst(null)).toBe("");
+  });
+
+  it("the e-invoice step sits behind one interface: 'manual' is the only mode, and an unknown mode never reaches an outside call", () => {
+    expect(EINVOICE_MODES).toEqual(["manual"]);
+    expect(isEinvoiceMode("manual")).toBe(true);
+    expect(isEinvoiceMode("toString")).toBe(false);
+    expect(isEinvoiceMode("")).toBe(false);
+    expect(einvoiceProviderFor("manual")).toBe(MANUAL_EINVOICE);
+    expect(einvoiceProviderFor("something-else")).toBe(MANUAL_EINVOICE);
+    expect(einvoiceProviderFor(null)).toBe(MANUAL_EINVOICE);
+    expect(MANUAL_EINVOICE.typedByHand).toBe(true);
+    expect(MANUAL_EINVOICE.prepare(empty)).toEqual(checkEinvoice(empty));
   });
 
   it("an empty form clears everything", () => {

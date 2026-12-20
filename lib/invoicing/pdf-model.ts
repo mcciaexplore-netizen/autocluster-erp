@@ -7,7 +7,7 @@
 import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrderLine } from "@/db/schema";
 import { calcDocument, invoiceWords, taxSummary, toPaise, type TaxMode, type TaxSummaryRow } from "./calc";
 import { code128Problem } from "./code128";
-import { EINVOICE_NOT_ENTERED, UNREGISTERED_BUYER, dateToIst } from "./einvoice";
+import { UNREGISTERED_BUYER, dateToIst } from "./einvoice";
 import type { InvoiceParty } from "./types";
 
 export interface PdfOrg {
@@ -52,6 +52,8 @@ export interface PdfTotals {
 
 /** The pictures the loader fetched (data addresses): null when none was uploaded or storage is not set up. */
 export interface PdfPictures {
+  /** The institute logo, printed in the heading. */
+  logo: string | null;
   seal: string | null;
   signature: string | null;
   /** The picture of the signed QR code, made from the signed QR text; null when there is no such text or it cannot be drawn. */
@@ -61,7 +63,8 @@ export interface PdfPictures {
 export type EinvoiceBlock =
   | { state: "NOT_APPLICABLE" }
   | { state: "UNREGISTERED"; text: string }
-  | { state: "NOT_ENTERED"; text: string }
+  /** Registered buyer, nothing typed in yet: nothing is printed (no QR, no ACK lines, no IRN, no barcode). */
+  | { state: "NOT_ENTERED" }
   | { state: "ENTERED"; irn: string; ackNo: string; ackAt: string; qr: string | null; barcodeText: string | null };
 
 export interface InvoicePdfModel {
@@ -162,11 +165,11 @@ export function copiesOf(st: Pick<InvoiceSettings, "copies">): string[] {
   return list.length ? list : [""];
 }
 
-/** The e-invoice block of a tax invoice, from what Accounts typed in. Nothing is made up: an empty one says so. */
+/** The e-invoice block of a tax invoice, from what Accounts typed in. Nothing is made up: until it is typed in, nothing is printed. */
 export function einvoiceBlock(doc: Pick<InvoiceDoc, "kind" | "status" | "unregisteredBuyer" | "irn" | "ackNo" | "ackAt">, qr: string | null): EinvoiceBlock {
   if (doc.kind === "PROFORMA") return { state: "NOT_APPLICABLE" };
   if (doc.unregisteredBuyer) return { state: "UNREGISTERED", text: UNREGISTERED_BUYER };
-  if (!doc.irn) return { state: "NOT_ENTERED", text: EINVOICE_NOT_ENTERED };
+  if (!doc.irn) return { state: "NOT_ENTERED" };
   return { state: "ENTERED", irn: doc.irn, ackNo: doc.ackNo ?? "", ackAt: doc.ackAt ? dateToIst(doc.ackAt).replace("T", " ") : "", qr, barcodeText: code128Problem(doc.irn) ? null : doc.irn };
 }
 
@@ -202,8 +205,9 @@ export function buildInvoiceModel(i: {
     date: doc.docDate,
     dueDate: doc.dueDate,
     creditDays: doc.creditDays,
-    buyerRef: doc.buyerRef,
-    buyerRefDate: doc.buyerRefDate,
+    // The buyer's order is the PO: NA when there is none, and a date is printed only next to a number.
+    buyerRef: doc.buyerRef.trim() || "NA",
+    buyerRefDate: doc.buyerRef.trim() ? doc.buyerRefDate : null,
     internalRef: doc.internalRef,
     internalRefDate: doc.internalRefDate,
     salesOrderNumber: i.salesOrderNumber,

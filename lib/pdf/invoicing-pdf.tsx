@@ -62,9 +62,9 @@ function Party({ title, p }: { title: string; p: InvoiceParty }) {
   );
 }
 
-function OrgHead({ org }: { org: PdfOrg }) {
-  return (
-    <View style={s.orgBox}>
+function OrgHead({ org, logo }: { org: PdfOrg; logo: string | null }) {
+  const text = (
+    <View style={{ flex: 1 }}>
       {org.isoLine ? <Text style={s.small}>{org.isoLine}</Text> : null}
       <Text style={s.orgName}>{org.name}</Text>
       {org.address ? <Text>{org.address}</Text> : null}
@@ -73,6 +73,14 @@ function OrgHead({ org }: { org: PdfOrg }) {
         {[org.gstin ? `GSTIN: ${org.gstin}` : "", org.pan ? `PAN: ${org.pan}` : "", org.cin ? `CIN: ${org.cin}` : "", org.homeStateName ? `State: ${org.homeStateName}` : ""].filter(Boolean).join("   ")}
       </Text>
       <Text style={s.small}>{[org.phone, org.email, org.website].filter(Boolean).join("   ")}</Text>
+    </View>
+  );
+  if (!logo) return <View style={s.orgBox}>{text}</View>;
+  return (
+    <View style={[s.orgBox, { flexDirection: "row", alignItems: "center" }]}>
+      {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+      <Image src={logo} style={{ width: 54, height: 54, objectFit: "contain", marginRight: 8 }} />
+      {text}
     </View>
   );
 }
@@ -234,7 +242,8 @@ function Barcode({ text, maxWidth }: { text: string; maxWidth: number }) {
 }
 
 function Einvoice({ e }: { e: EinvoiceBlock }) {
-  if (e.state === "NOT_APPLICABLE") return null;
+  // Nothing at all while the details are empty: a proforma, or a registered buyer whose IRN has not been typed in yet.
+  if (e.state === "NOT_APPLICABLE" || e.state === "NOT_ENTERED") return null;
   if (e.state !== "ENTERED") {
     return (
       <View style={[s.cell, { marginTop: 6 }]} wrap={false}>
@@ -288,7 +297,7 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
         <Text style={s.title}>{m.title.toUpperCase()}</Text>
         {copy ? <Text style={s.copy}>{copy}</Text> : null}
       </View>
-      <OrgHead org={m.org} />
+      <OrgHead org={m.org} logo={m.pictures.logo} />
       <View style={s.grid2}>
         <Box w="50%">
           <Fact l={m.numberLabel} v={m.number || "(draft)"} />
@@ -299,7 +308,7 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
           <Fact l="Place of supply" v={m.placeOfSupply} />
         </Box>
         <Box w="50%">
-          <Fact l="Buyer's order" v={m.buyerRef ? `${m.buyerRef}${m.buyerRefDate ? ` dated ${formatDate(m.buyerRefDate)}` : ""}` : null} />
+          <Fact l="Buyer's order" v={`${m.buyerRef}${m.buyerRefDate ? ` dated ${formatDate(m.buyerRefDate)}` : ""}`} />
           <Fact l="Our reference" v={m.internalRef ? `${m.internalRef}${m.internalRefDate ? ` dated ${formatDate(m.internalRefDate)}` : ""}` : null} />
           <Fact l="Kind attention" v={m.kindAttention} />
           <Fact l="E-way bill" v={m.ewayLine} />
@@ -380,7 +389,7 @@ export function SalesOrderPdf({ model: m }: { model: SalesOrderPdfModel }) {
         <View style={s.top} fixed>
           <Text style={s.title}>SALES ORDER</Text>
         </View>
-        <OrgHead org={m.org} />
+        <OrgHead org={m.org} logo={m.pictures.logo} />
         <View style={s.grid2}>
           <Box w="50%">
             <Fact l="Sales order no" v={m.number || "(draft)"} />

@@ -1,7 +1,11 @@
 /**
  * The e-invoice details of a tax invoice. ERPOne does not talk to the government's e-invoice system: Accounts gets the IRN there and types
- * it in here after the invoice is raised, together with the acknowledgement and the signed QR text. Nothing is printed as an IRN until it
- * has been typed in; until then the invoice says "E-invoice details: not entered".
+ * it in here after the invoice is raised, together with the acknowledgement and the signed QR text. Nothing is printed until the details
+ * have been typed in (no QR, no ACK lines, no IRN, no barcode); the screen says "E-invoice details: not entered".
+ *
+ * The step sits behind one small interface (EinvoiceProvider). Today there is one implementation, "manual": Accounts types the details.
+ * Connecting a provider later means adding a second one here (one that gets the IRN itself) and choosing it in Settings > Invoicing; the
+ * writers, the screens and the PDFs only ever talk to the interface.
  */
 import { code128Problem } from "./code128";
 
@@ -91,4 +95,32 @@ export function checkEinvoice(i: EinvoiceInput): EinvoiceResult {
 
 /** What the invoice prints about the e-invoice: the details when an IRN was entered, otherwise a plain line. */
 export const EINVOICE_NOT_ENTERED = "E-invoice details: not entered";
+
+// ---- How the details get in --------------------------------------------------------------------------------------------------------
+
+/** One way of getting the e-invoice details into an invoice. */
+export interface EinvoiceProvider {
+  mode: string;
+  /** What Settings > Invoicing calls it. */
+  label: string;
+  /** true: a person types the details in after raising. false (a connected provider): the details are fetched, and the form is not shown. */
+  typedByHand: boolean;
+  /** Turns what was typed (or fetched) into what is stored, or says in plain words what is wrong. */
+  prepare(input: EinvoiceInput): EinvoiceResult;
+}
+
+/** "Manual entry": no outside call. Accounts gets the IRN outside ERPOne and types it in. */
+export const MANUAL_EINVOICE: EinvoiceProvider = {
+  mode: "manual",
+  label: "Manual entry: Accounts types the IRN, acknowledgement number and date (and the QR text) in after raising",
+  typedByHand: true,
+  prepare: (input) => checkEinvoice(input),
+};
+
+export const EINVOICE_PROVIDERS: Record<string, EinvoiceProvider> = { manual: MANUAL_EINVOICE };
+export const EINVOICE_MODES = Object.keys(EINVOICE_PROVIDERS);
+export const isEinvoiceMode = (v: unknown): v is string => typeof v === "string" && Object.prototype.hasOwnProperty.call(EINVOICE_PROVIDERS, v);
+/** The provider for a mode saved in Settings; an unknown mode falls back to manual entry, never to an outside call. */
+export const einvoiceProviderFor = (mode: string | null | undefined): EinvoiceProvider => (isEinvoiceMode(mode) ? EINVOICE_PROVIDERS[mode] : MANUAL_EINVOICE);
+
 export const UNREGISTERED_BUYER = "Unregistered buyer";

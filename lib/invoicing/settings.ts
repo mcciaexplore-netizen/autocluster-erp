@@ -4,6 +4,7 @@
  * browser, the server and the tests.
  */
 import { PAN_REGEX } from "@/lib/india";
+import { isEinvoiceMode } from "./einvoice";
 
 export const LIMIT = {
   pan: 10,
@@ -51,6 +52,7 @@ export interface InvoiceSettingsInput {
   bankBranch: string;
   bankAccountNo: string;
   bankIfsc: string;
+  logoFileId: string | null;
   sealFileId: string | null;
   signatureFileId: string | null;
   signatoryLabel: string;
@@ -72,6 +74,10 @@ export interface InvoiceSettingsInput {
   remindersOn: boolean;
   remindDaysBefore: number;
   remindEveryDays: number;
+  /** The month (1 to 12) the financial year starts in; April (4) unless the institute says otherwise. */
+  fyStartMonth: number;
+  /** How the e-invoice details get in: "manual" (typed in by Accounts) is the only way for now. */
+  einvoiceMode: string;
 }
 
 const tooLong = (v: string, max: number, what: string) => (v.trim().length > max ? `Please keep ${what} under ${max} characters.` : null);
@@ -113,6 +119,8 @@ export function settingsProblem(i: InvoiceSettingsInput): string | null {
   if (i.gstRates.some((r) => Math.abs(r * 100 - Math.round(r * 100)) > 1e-7)) return "A GST rate can have at most two decimal places.";
   if (!Number.isInteger(i.remindDaysBefore) || i.remindDaysBefore < 0 || i.remindDaysBefore > LIMIT.remindDaysBefore) return `Please remind between 0 and ${LIMIT.remindDaysBefore} days before the due date.`;
   if (!Number.isInteger(i.remindEveryDays) || i.remindEveryDays < 1 || i.remindEveryDays > LIMIT.remindEveryDays) return `Please repeat an overdue reminder every 1 to ${LIMIT.remindEveryDays} days.`;
+  if (!Number.isInteger(i.fyStartMonth) || i.fyStartMonth < 1 || i.fyStartMonth > 12) return "Please choose the month the financial year starts in, from the list.";
+  if (!isEinvoiceMode(i.einvoiceMode)) return "Please choose how the e-invoice details are entered, from the list.";
   return null;
 }
 

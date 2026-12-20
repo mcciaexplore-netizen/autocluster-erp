@@ -6,13 +6,13 @@
  * Accounts types the e-invoice details (IRN and the rest) afterwards: this system does not connect to the e-invoice portal.
  * Never calls the older Orders & Billing writers. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { dueDateOf, toRupeeString } from "@/lib/invoicing/calc";
 import { OVERRIDE_HINT, poBalanceProblem } from "@/lib/invoicing/po-balance";
 import { buyerGate } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, creditDaysProblem, docDateProblem, isIsoDay, normalizeLines, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
-import { checkEinvoice, type EinvoiceInput } from "@/lib/invoicing/einvoice";
+import { einvoiceProviderFor, type EinvoiceInput } from "@/lib/invoicing/einvoice";
 import type { Rounding } from "@/lib/invoicing/settings";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
@@ -25,7 +25,7 @@ import { loadHome, personName, priceLines, totalsColumns } from "./invoicing-doc
 import { takeDocNumber } from "./invoicing-numbers";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc } from "./schema";
+import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc } from "./schema";
 
 export const DOC_ENTITY = "invoice_doc";
 export const DOC_CANCEL_SUBJECT = "invoice_doc_cancel";
@@ -72,6 +72,21 @@ const qty3 = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
 
 // ---- Starting a draft -----------------------------------------------------------------------------------------------------------------
 
+/**
+ * The payment terms of a new invoice, in days: the days the customer has been given when the company is already a customer (a customer
+ * made only to hold a quotation has no terms of its own), otherwise the usual days in Settings.
+ */
+export async function creditDaysFor(db: DB | Tx, companyId: string, settingsDays: number): Promise<number> {
+  const [co] = await db.select({ customerId: crmCompanies.customerId }).from(crmCompanies).where(eq(crmCompanies.id, companyId));
+  const [c] = await db
+    .select({ days: customers.creditDays })
+    .from(customers)
+    .where(and(co?.customerId ? or(eq(customers.id, co.customerId), eq(customers.crmCompanyId, companyId)) : eq(customers.crmCompanyId, companyId), eq(customers.status, "ACTIVE"), isNull(customers.deletedAt)))
+    .orderBy(asc(customers.createdAt))
+    .limit(1);
+  return c && Number.isInteger(c.days) && c.days >= 0 ? c.days : settingsDays;
+}
+
 /** What a new invoice starts with: the confirmed sales order's header, and every line with what is still left to bill. */
 export async function formFromSalesOrder(db: DB | Tx, salesOrderId: string, today: string = todayInIndia()): Promise<{ form: InvoiceForm; companyId: string; deptCode: string; quotationId: string; projectId: string | null }> {
   const [so] = await db.select().from(salesOrders).where(eq(salesOrders.id, salesOrderId));
@@ -97,7 +112,7 @@ export async function formFromSalesOrder(db: DB | Tx, salesOrderId: string, toda
       texts: { kindAttention: so.kindAttention, paymentTerms: so.paymentTerms, deliveryTerms: so.deliveryTerms, notes: inv.defaultNotes, buyerRef: so.poNumber, internalRef: so.number ?? "" },
       buyerRefDate: so.poDate,
       internalRefDate: so.soDate,
-      creditDays: home.defaultCreditDays,
+      creditDays: await creditDaysFor(db, so.companyId, home.defaultCreditDays),
       lines: left,
     },
     companyId: so.companyId,
@@ -344,7 +359,7 @@ export async function saveEinvoiceDetails(db: DB, id: string, input: EinvoiceInp
     if (d.kind === "PROFORMA") throw new UserFacingError("E-invoice details belong to a tax invoice, a credit note or a debit note, not to a proforma invoice.");
     if (d.status !== "RAISED") throw new UserFacingError(d.status === "CANCELLED" ? "This invoice was cancelled." : "Please raise the invoice first. The e-invoice details are entered after it is raised.");
     if (d.unregisteredBuyer && (input.irn || input.ackNo || input.signedQr || input.ackAt)) throw new UserFacingError("This invoice is to an unregistered buyer, so it has no IRN. Only the e-way bill and transport details can be entered.");
-    const r = checkEinvoice(input);
+    const r = einvoiceProviderFor((await getInvoiceSettings(tx)).einvoiceMode).prepare(input);
     if (!r.ok) throw new UserFacingError(r.message);
     const v = r.value;
     await tx

@@ -7,7 +7,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { counterKeyOf, financialYearOf, formatDocNumber, isCounterReset, isCounterScope, numberProblem, type InvoiceKind } from "@/lib/invoicing/number";
 import type { DB, Tx } from "./client";
-import { ensureInvoicingDefaults } from "./invoicing-common";
+import { ensureInvoicingDefaults, getInvoiceSettings } from "./invoicing-common";
 import { UserFacingError } from "./quote-writer";
 import { invoiceCounters, invoiceDocs, invoiceNumberRules, invoices, salesOrders } from "./schema";
 
@@ -38,7 +38,7 @@ export async function takeDocNumber(tx: Tx, kind: InvoiceKind, deptCode: string,
   const rule = await getNumberRule(tx, kind);
   const problem = numberProblem(kind, rule);
   if (problem || !rule || !isCounterScope(rule.scope) || !isCounterReset(rule.reset)) throw new UserFacingError(problem ?? "The number is not set up yet.");
-  const fy = financialYearOf(date);
+  const fy = financialYearOf(date, (await getInvoiceSettings(tx)).fyStartMonth);
   const key = counterKeyOf(kind, rule.scope, rule.reset, deptCode, date, fy);
   for (let i = 0; i < 50; i++) {
     const [row] = await tx

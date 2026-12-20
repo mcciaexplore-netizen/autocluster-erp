@@ -7,6 +7,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { ensureInvoicingDefaults, getInvoiceSettings } from "@/db/invoicing-common";
+import { listFacilityCodes, type FacilityCodeRow } from "@/db/invoicing-facility-codes";
 import { listTaxCodes } from "@/db/invoicing-settings-writer";
 import { departments, invoiceNumberRules, invoiceTaxCodes, settings } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
@@ -34,19 +35,22 @@ export interface InvoicingSettingsData {
   rules: { kind: InvoiceKind; label: string; example: string; prefix: string; pattern: string; scope: string; reset: string; startNo: number; notice: string | null }[];
   depts: { code: string; name: string }[];
   taxCodes: { total: number; noRate: number; rows: TaxCodeRowData[] };
+  /** The facilities on the rate card, each with the SAC code Accounts assigned (empty = none yet). */
+  facilities: FacilityCodeRow[];
 }
 
 export async function getInvoicingSettingsPage(): Promise<InvoicingSettingsData> {
   await connection();
   await need("invoicing.settings");
   await ensureInvoicingDefaults(db);
-  const [s, rules, depts, org, first, [counts]] = await Promise.all([
+  const [s, rules, depts, org, first, [counts], facilities] = await Promise.all([
     getInvoiceSettings(db),
     db.select().from(invoiceNumberRules),
     db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name)),
     db.select().from(settings).where(eq(settings.id, 1)),
     listTaxCodes(db, { limit: 50 }),
     db.select({ noRate: sql<number>`count(*) filter (where ${invoiceTaxCodes.gstRate} is null)::int` }).from(invoiceTaxCodes),
+    listFacilityCodes(db),
   ]);
   const o = org[0];
   const institute = {
@@ -71,6 +75,7 @@ export async function getInvoicingSettingsPage(): Promise<InvoicingSettingsData>
       bankBranch: s.bankBranch,
       bankAccountNo: s.bankAccountNo,
       bankIfsc: s.bankIfsc,
+      logoFileId: s.logoFileId,
       sealFileId: s.sealFileId,
       signatureFileId: s.signatureFileId,
       signatoryLabel: s.signatoryLabel,
@@ -92,6 +97,8 @@ export async function getInvoicingSettingsPage(): Promise<InvoicingSettingsData>
       remindersOn: s.remindersOn,
       remindDaysBefore: s.remindDaysBefore,
       remindEveryDays: s.remindEveryDays,
+      fyStartMonth: s.fyStartMonth,
+      einvoiceMode: s.einvoiceMode,
     },
     notice: instituteNotice({ ...institute, pan: s.pan, bankAccountNo: s.bankAccountNo, bankIfsc: s.bankIfsc }),
     rules: INVOICE_KINDS.map((kind) => {
@@ -110,5 +117,6 @@ export async function getInvoicingSettingsPage(): Promise<InvoicingSettingsData>
     }),
     depts,
     taxCodes: { total: first.total, noRate: counts?.noRate ?? 0, rows: first.rows.map((x) => ({ id: x.id, deptCode: x.deptCode, name: x.name, code: x.code, uom: x.uom, gstRate: x.gstRate ?? "", itemNo: x.itemNo, isActive: x.isActive })) },
+    facilities,
   };
 }

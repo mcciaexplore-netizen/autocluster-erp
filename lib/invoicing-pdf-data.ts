@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { db } from "@/db";
 import { getInvoiceSettings } from "@/db/invoicing-common";
 import { getInvoiceDetail, getSalesOrderDetail } from "@/db/invoicing-read";
-import { settings } from "@/db/schema";
+import { settings, type InvoiceSettings } from "@/db/schema";
 import { stateByCode } from "@/lib/india";
 import { buildInvoiceModel, buildSalesOrderModel, type InvoicePdfModel, type PdfOrg, type PdfPictures, type SalesOrderPdfModel } from "@/lib/invoicing/pdf-model";
 import { signatureDataUrl } from "@/lib/quotes/signature";
@@ -39,9 +39,15 @@ export async function qrPicture(text: string | null): Promise<string | null> {
   }
 }
 
-async function pictures(sealFileId: string | null, signatureFileId: string | null, qrText: string | null): Promise<PdfPictures> {
-  const [seal, signature, qr] = await Promise.all([sealFileId ? signatureDataUrl(sealFileId) : null, signatureFileId ? signatureDataUrl(signatureFileId) : null, qrPicture(qrText)]);
-  return { seal, signature, qr };
+/** Only the files named in Settings > Invoicing are read here, on the server, after the route has checked the permission. */
+async function pictures(st: Pick<InvoiceSettings, "logoFileId" | "sealFileId" | "signatureFileId">, qrText: string | null): Promise<PdfPictures> {
+  const [logo, seal, signature, qr] = await Promise.all([
+    st.logoFileId ? signatureDataUrl(st.logoFileId) : null,
+    st.sealFileId ? signatureDataUrl(st.sealFileId) : null,
+    st.signatureFileId ? signatureDataUrl(st.signatureFileId) : null,
+    qrPicture(qrText),
+  ]);
+  return { logo, seal, signature, qr };
 }
 
 /** Everything the invoice PDF prints. The permission check is the caller's (the route). null when the document does not exist. */
@@ -49,7 +55,7 @@ export async function getInvoicePdfModel(id: string): Promise<InvoicePdfModel | 
   const d = await getInvoiceDetail(db, id);
   if (!d) return null;
   const st = await getInvoiceSettings(db);
-  const [org, pics] = await Promise.all([orgOf(st.pan), pictures(st.sealFileId, st.signatureFileId, d.doc.signedQr)]);
+  const [org, pics] = await Promise.all([orgOf(st.pan), pictures(st, d.doc.signedQr)]);
   return buildInvoiceModel({ doc: d.doc, lines: d.lines, org, st, salesOrderNumber: d.salesOrder?.number ?? null, refInvoice: d.ref ? { number: d.ref.number ?? "", date: d.ref.docDate } : null, stateName, pictures: pics });
 }
 
@@ -57,6 +63,6 @@ export async function getSalesOrderPdfModel(id: string): Promise<SalesOrderPdfMo
   const d = await getSalesOrderDetail(db, id);
   if (!d) return null;
   const st = await getInvoiceSettings(db);
-  const [org, pics] = await Promise.all([orgOf(st.pan), pictures(st.sealFileId, st.signatureFileId, null)]);
+  const [org, pics] = await Promise.all([orgOf(st.pan), pictures(st, null)]);
   return buildSalesOrderModel({ so: d.so, lines: d.lines, org, st, quotationNo: d.quotationNo, stateName, pictures: pics });
 }

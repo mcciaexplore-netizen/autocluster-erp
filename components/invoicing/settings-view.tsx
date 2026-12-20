@@ -8,9 +8,10 @@ import { FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { importTaxCodesAction, saveInvoiceSettingsAction, saveNumberRuleAction, saveTaxCodeAction, searchTaxCodesAction, setTaxCodeActiveAction } from "@/lib/actions/invoicing-settings";
+import { importTaxCodesAction, saveFacilityCodeAction, saveInvoiceSettingsAction, saveNumberRuleAction, saveTaxCodeAction, searchTaxCodesAction, setTaxCodeActiveAction } from "@/lib/actions/invoicing-settings";
 import type { BlobEnv } from "@/lib/files";
 import type { InvoicingSettingsData, TaxCodeRowData } from "@/lib/invoicing-data";
+import { EINVOICE_MODES, EINVOICE_PROVIDERS } from "@/lib/invoicing/einvoice";
 import { COUNTER_RESET_OPTIONS, COUNTER_SCOPE_OPTIONS, MAX_START_NO } from "@/lib/invoicing/number";
 import { LIMIT, ROUNDINGS, ROUNDING_LABEL, type InvoiceSettingsInput, type Rounding } from "@/lib/invoicing/settings";
 import { IMPORT_MODES, IMPORT_MODE_LABEL, MAX_TAX_IMPORT_BYTES, TAX_IMPORT_TOO_BIG, type ImportMode, type ImportSummary } from "@/lib/invoicing/tax-codes";
@@ -49,7 +50,7 @@ export function InvoicingSettingsView({ data, uploadEnv }: { data: InvoicingSett
         ))}
       </div>
       {tab === "institute" ? <Institute data={data} s={s} setS={setS} rates={rates} uploadEnv={uploadEnv} /> : null}
-      {tab === "numbers" ? <Numbers data={data} /> : null}
+      {tab === "numbers" ? <Numbers data={data} s={s} setS={setS} rates={rates} /> : null}
       {tab === "printing" ? <Printing data={data} s={s} setS={setS} rates={rates} setRates={setRates} /> : null}
       {tab === "codes" ? <Codes data={data} /> : null}
       {tab === "reminders" ? <Reminders s={s} setS={setS} rates={rates} /> : null}
@@ -146,8 +147,9 @@ function Institute({ data, s, setS, rates, uploadEnv }: { data: InvoicingSetting
         </div>
         <SaveSettings s={s} rates={rates} />
       </Panel>
-      <Panel title="Seal, signature and footer">
+      <Panel title="Logo, seal, signature and footer">
         <div className="grid gap-4 sm:grid-cols-2">
+          <PictureField label="Logo" hint="Printed at the top left of every document, next to the institute name." fileId={s.logoFileId} onChange={(id) => setS({ ...s, logoFileId: id })} uploadEnv={uploadEnv} id="inv-logo" />
           <PictureField label="Seal picture" hint="Printed at the bottom of the invoice." fileId={s.sealFileId} onChange={(id) => setS({ ...s, sealFileId: id })} uploadEnv={uploadEnv} id="inv-seal" />
           <PictureField label="Signature picture" hint="Printed above the signatory line until a digital signature is used." fileId={s.signatureFileId} onChange={(id) => setS({ ...s, signatureFileId: id })} uploadEnv={uploadEnv} id="inv-signature" />
           <Labelled label="Line under the signature">
@@ -209,9 +211,25 @@ function RuleCard({ rule }: { rule: InvoicingSettingsData["rules"][number] }) {
   );
 }
 
-function Numbers({ data }: { data: InvoicingSettingsData }) {
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function Numbers({ data, s, setS, rates }: { data: InvoicingSettingsData; s: InvoiceSettingsInput; setS: SetS; rates: string }) {
   return (
     <>
+      <Panel title="Financial year">
+        <p className="mb-3 text-sm text-muted-foreground">A number that starts again every financial year starts again on the 1st of this month. A year that starts in January is called by the calendar year; any other month, by both years (2026-27).</p>
+        <Labelled label="The financial year starts in">
+          <select className={selectCls} value={s.fyStartMonth} onChange={(e) => setS({ ...s, fyStartMonth: Number(e.target.value) })}>
+            {MONTHS.map((m, i) => (
+              <option key={m} value={i + 1}>
+                {m}
+                {i === 3 ? " (usual in India)" : ""}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+        <SaveSettings s={s} rates={rates} />
+      </Panel>
       <p className="text-sm text-muted-foreground">
         Nothing is numbered until a pattern, how the running number counts and when it starts again are set here. A number is never used twice, even when a document is cancelled. A usual choice is a separate running number for each department that starts again every April, but that is for Accounts to decide.
       </p>
@@ -260,6 +278,21 @@ function Printing({ data, s, setS, rates, setRates }: { data: InvoicingSettingsD
           <Toggle checked={s.showEway} onChange={(v) => setS({ ...s, showEway: v })} title="Print the e-way bill number and date." />
           <Toggle checked={s.showTransport} onChange={(v) => setS({ ...s, showTransport: v })} title="Print the transport mode." />
         </div>
+        <SaveSettings s={s} rates={rates} />
+      </Panel>
+      <Panel title="E-invoice details">
+        <p className="mb-3 text-sm text-muted-foreground">
+          ERPOne does not talk to the e-invoice portal. Until a provider is connected, Accounts gets the IRN there and types it in under the invoice. The QR code, the acknowledgement lines and the IRN barcode print only once they are typed in, and never for a customer without a GSTIN.
+        </p>
+        <Labelled label="How the details are entered">
+          <select className={selectCls} value={s.einvoiceMode} onChange={(e) => setS({ ...s, einvoiceMode: e.target.value })}>
+            {EINVOICE_MODES.map((m) => (
+              <option key={m} value={m}>
+                {EINVOICE_PROVIDERS[m].label}
+              </option>
+            ))}
+          </select>
+        </Labelled>
         <SaveSettings s={s} rates={rates} />
       </Panel>
       <Panel title="Copies">
@@ -415,6 +448,52 @@ function ImportBox() {
   );
 }
 
+function FacilityCodes({ data }: { data: InvoicingSettingsData }) {
+  const { pending, run } = useAct();
+  const [dept, setDept] = useState("");
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const shown = data.facilities.filter((f) => f.isActive && (!dept || f.deptCode === dept));
+  const codeOf = (f: (typeof data.facilities)[number]) => typed[f.id] ?? f.code;
+  return (
+    <Panel title="SAC code of each facility">
+      <p className="mb-3 text-sm text-muted-foreground">
+        A sales order made from a quotation gives each line the code of the facility it used. A facility with no code here takes the code of the quotation. The code must be one from the HSN / SAC list on this tab.
+      </p>
+      <select className={cn(selectCls, "mb-3 sm:max-w-xs")} value={dept} aria-label="Department" onChange={(e) => setDept(e.target.value)}>
+        <option value="">All departments</option>
+        {data.depts.map((d) => (
+          <option key={d.code} value={d.code}>
+            {d.name}
+          </option>
+        ))}
+      </select>
+      {shown.length ? (
+        <ul className="flex flex-col gap-2">
+          {shown.map((f) => (
+            <li key={f.id} className="grid items-center gap-2 sm:grid-cols-[1fr_12rem_auto]">
+              <span className="min-w-0 break-words text-sm">
+                {f.name} <span className="text-muted-foreground">({f.deptCode})</span>
+              </span>
+              <Input value={codeOf(f)} maxLength={20} aria-label={`SAC code of ${f.name}`} placeholder="No code yet" onChange={(e) => setTyped({ ...typed, [f.id]: e.target.value })} />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pending || codeOf(f) === f.code}
+                onClick={() => run(() => saveFacilityCodeAction(f.id, codeOf(f)), "Saved.")}
+              >
+                Save
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No facility on the rate card yet. Facilities are added in Settings &gt; Quotations.</p>
+      )}
+    </Panel>
+  );
+}
+
 function Codes({ data }: { data: InvoicingSettingsData }) {
   const { pending, run } = useAct();
   const [rows, setRows] = useState<TaxCodeRowData[]>(data.taxCodes.rows);
@@ -436,6 +515,7 @@ function Codes({ data }: { data: InvoicingSettingsData }) {
   const deptName = (c: string) => (c ? (data.depts.find((d) => d.code === c)?.name ?? c) : "Any department");
   return (
     <>
+      <FacilityCodes data={data} />
       <Panel
         title="HSN / SAC list"
         action={

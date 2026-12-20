@@ -833,6 +833,12 @@ CREATE TABLE "invoice_docs" (
 	CONSTRAINT "invoice_docs_tax_mode_ck" CHECK ("invoice_docs"."tax_mode" IN ('CGST_SGST', 'IGST'))
 );
 
+CREATE TABLE "invoice_facility_codes" (
+	"facility_id" uuid PRIMARY KEY NOT NULL,
+	"code" text NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "invoice_number_rules" (
 	"kind" text PRIMARY KEY NOT NULL,
 	"prefix" text DEFAULT '' NOT NULL,
@@ -892,6 +898,7 @@ CREATE TABLE "invoice_settings" (
 	"bank_branch" text DEFAULT '' NOT NULL,
 	"bank_account_no" text DEFAULT '' NOT NULL,
 	"bank_ifsc" text DEFAULT '' NOT NULL,
+	"logo_file_id" uuid,
 	"seal_file_id" uuid,
 	"signature_file_id" uuid,
 	"signatory_label" text DEFAULT 'Authorised Signatory' NOT NULL,
@@ -913,9 +920,13 @@ CREATE TABLE "invoice_settings" (
 	"reminders_on" boolean DEFAULT true NOT NULL,
 	"remind_days_before" integer DEFAULT 3 NOT NULL,
 	"remind_every_days" integer DEFAULT 7 NOT NULL,
+	"fy_start_month" integer DEFAULT 4 NOT NULL,
+	"einvoice_mode" text DEFAULT 'manual' NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "invoice_settings_one_row" CHECK ("invoice_settings"."id" = 1),
-	CONSTRAINT "invoice_settings_rounding_ck" CHECK ("invoice_settings"."rounding" IN ('NONE', 'NEAREST', 'UP', 'DOWN'))
+	CONSTRAINT "invoice_settings_rounding_ck" CHECK ("invoice_settings"."rounding" IN ('NONE', 'NEAREST', 'UP', 'DOWN')),
+	CONSTRAINT "invoice_settings_fy_start_month_ck" CHECK ("invoice_settings"."fy_start_month" BETWEEN 1 AND 12),
+	CONSTRAINT "invoice_settings_einvoice_mode_ck" CHECK ("invoice_settings"."einvoice_mode" IN ('manual'))
 );
 
 CREATE TABLE "invoice_tax_codes" (
@@ -3578,11 +3589,13 @@ ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_einvoice_by_app_users_id
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_override_by_app_users_id_fk" FOREIGN KEY ("override_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_facility_codes" ADD CONSTRAINT "invoice_facility_codes_facility_id_quote_facilities_id_fk" FOREIGN KEY ("facility_id") REFERENCES "public"."quote_facilities"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_payment_voids" ADD CONSTRAINT "invoice_payment_voids_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_payment_voids" ADD CONSTRAINT "invoice_payment_voids_voided_by_app_users_id_fk" FOREIGN KEY ("voided_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_reminders" ADD CONSTRAINT "invoice_reminders_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_logo_file_id_files_id_fk" FOREIGN KEY ("logo_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_seal_file_id_files_id_fk" FOREIGN KEY ("seal_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_signature_file_id_files_id_fk" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;

@@ -11,6 +11,15 @@ describe("financial year and fy4", () => {
     expect(financialYearOf("2026-01-15")).toBe("2025-26");
     expect(financialYearOf("2099-12-31")).toBe("2099-00"); // the century turns without a crash
   });
+  it("a different start month moves the boundary: July start, and a January start is the calendar year", () => {
+    expect(financialYearOf("2027-06-30", 7)).toBe("2026-27");
+    expect(financialYearOf("2027-07-01", 7)).toBe("2027-28");
+    expect(financialYearOf("2026-12-20", 7)).toBe("2026-27");
+    expect(financialYearOf("2026-12-31", 1)).toBe("2026");
+    expect(financialYearOf("2027-01-01", 1)).toBe("2027");
+    expect(financialYearOf("2027-03-31", 4)).toBe("2026-27"); // April is still the default
+    expect(fy4("2026")).toBe("2026");
+  });
   it("2026-27 is written 2627", () => {
     expect(fy4("2026-27")).toBe("2627");
     expect(fy4("2025-26")).toBe("2526");

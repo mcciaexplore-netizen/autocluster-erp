@@ -28,6 +28,7 @@ export const BASE_SETTINGS = {
   bankBranch: "Demo Branch",
   bankAccountNo: "000011112222",
   bankIfsc: "ABCD0123456",
+  logoFileId: null,
   sealFileId: null,
   signatureFileId: null,
   signatoryLabel: "Authorised Signatory",
@@ -49,6 +50,8 @@ export const BASE_SETTINGS = {
   remindersOn: true,
   remindDaysBefore: 3,
   remindEveryDays: 7,
+  fyStartMonth: 4,
+  einvoiceMode: "manual",
 };
 
 export type Person = { id: string; teamMemberId: string; name: string };

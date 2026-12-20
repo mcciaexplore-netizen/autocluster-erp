@@ -128,12 +128,12 @@ async function labFilePermissions(db: DB, fileId: string): Promise<("lab.view" |
 }
 
 /**
- * What Invoicing keeps, uploaded with the same drag-and-drop box, and the permission that opens each: the seal and signature pictures are
+ * What Invoicing keeps, uploaded with the same drag-and-drop box, and the permission that opens each: the logo, seal and signature pictures are
  * part of Settings > Invoicing ("invoicing.settings"); a sales order's customer PO follows the sales order pages ("invoicing.view").
  */
 async function invoicingFilePermissions(db: DB, fileId: string): Promise<("invoicing.view" | "invoicing.settings")[]> {
   const [pictures, pos] = await Promise.all([
-    db.select({ id: invoiceSettings.id }).from(invoiceSettings).where(or(eq(invoiceSettings.sealFileId, fileId), eq(invoiceSettings.signatureFileId, fileId))).limit(1),
+    db.select({ id: invoiceSettings.id }).from(invoiceSettings).where(or(eq(invoiceSettings.logoFileId, fileId), eq(invoiceSettings.sealFileId, fileId), eq(invoiceSettings.signatureFileId, fileId))).limit(1),
     db.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)).limit(1),
   ]);
   return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(pos.length ? (["invoicing.view"] as const) : [])];

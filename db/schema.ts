@@ -3420,6 +3420,7 @@ export const invoiceSettings = pgTable(
     bankBranch: text("bank_branch").notNull().default(""),
     bankAccountNo: text("bank_account_no").notNull().default(""),
     bankIfsc: text("bank_ifsc").notNull().default(""),
+    logoFileId: uuid("logo_file_id").references(() => files.id, { onDelete: "set null" }),
     sealFileId: uuid("seal_file_id").references(() => files.id, { onDelete: "set null" }),
     signatureFileId: uuid("signature_file_id").references(() => files.id, { onDelete: "set null" }),
     signatoryLabel: text("signatory_label").notNull().default("Authorised Signatory"),
@@ -3446,13 +3447,26 @@ export const invoiceSettings = pgTable(
     remindersOn: boolean("reminders_on").notNull().default(true),
     remindDaysBefore: integer("remind_days_before").notNull().default(3),
     remindEveryDays: integer("remind_every_days").notNull().default(7),
+    /** The month (1 to 12) the financial year starts in: 4 = April. Document numbers that start again every financial year restart on its 1st. */
+    fyStartMonth: integer("fy_start_month").notNull().default(4),
+    /** How the e-invoice details get into an invoice: "manual" (Accounts types them in) until a provider is connected. */
+    einvoiceMode: text("einvoice_mode").notNull().default("manual"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("invoice_settings_one_row", sql`${t.id} = 1`),
     check("invoice_settings_rounding_ck", sql`${t.rounding} IN ('NONE', 'NEAREST', 'UP', 'DOWN')`),
+    check("invoice_settings_fy_start_month_ck", sql`${t.fyStartMonth} BETWEEN 1 AND 12`),
+    check("invoice_settings_einvoice_mode_ck", sql`${t.einvoiceMode} IN ('manual')`),
   ],
 );
+
+/** The SAC code of each facility on the rate card (Settings > Quotations facilities), set by Accounts in Settings > Invoicing. */
+export const invoiceFacilityCodes = pgTable("invoice_facility_codes", {
+  facilityId: uuid("facility_id").primaryKey().references(() => quoteFacilities.id, { onDelete: "cascade" }),
+  code: text("code").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * How each kind of document is numbered: a pattern, a prefix, how the running number counts (institute-wide or each department), when it

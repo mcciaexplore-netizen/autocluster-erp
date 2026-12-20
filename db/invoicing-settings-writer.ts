@@ -22,6 +22,7 @@ const FIELD_LABEL: Record<keyof InvoiceSettingsInput, string> = {
   bankBranch: "bank branch",
   bankAccountNo: "bank account number",
   bankIfsc: "IFSC code",
+  logoFileId: "logo",
   sealFileId: "seal picture",
   signatureFileId: "signature picture",
   signatoryLabel: "signatory line",
@@ -43,6 +44,8 @@ const FIELD_LABEL: Record<keyof InvoiceSettingsInput, string> = {
   remindersOn: "reminders",
   remindDaysBefore: "days before the due date",
   remindEveryDays: "overdue reminder interval",
+  fyStartMonth: "month the financial year starts",
+  einvoiceMode: "how e-invoice details are entered",
 };
 
 export async function saveInvoiceSettings(db: DB, raw: InvoiceSettingsInput) {
@@ -50,8 +53,8 @@ export async function saveInvoiceSettings(db: DB, raw: InvoiceSettingsInput) {
   const problem = settingsProblem(raw);
   if (problem) throw new UserFacingError(problem);
   const input = cleanSettings(raw);
-  const pictures = await checkInvoiceFiles(db, [input.sealFileId, input.signatureFileId].filter((x): x is string => !!x), "That picture could not be found. Please upload it again.");
-  if (pictures.some((p) => !PICTURE_MIMES.includes(p.mime))) throw new UserFacingError("The seal and the signature must be PNG or JPG pictures.");
+  const pictures = await checkInvoiceFiles(db, [input.logoFileId, input.sealFileId, input.signatureFileId].filter((x): x is string => !!x), "That picture could not be found. Please upload it again.");
+  if (pictures.some((p) => !PICTURE_MIMES.includes(p.mime))) throw new UserFacingError("The logo, the seal and the signature must be PNG or JPG pictures.");
   const before = await getInvoiceSettings(db);
   await db
     .update(invoiceSettings)

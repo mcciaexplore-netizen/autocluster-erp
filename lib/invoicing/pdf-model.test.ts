@@ -8,7 +8,7 @@ const party = (name: string, stateCode = "27"): InvoiceParty => ({ name, address
 const org: PdfOrg = { name: "Demo Institute", address: "1 Demo Road", gstin: "27AAAAA0000A1Z5", phone: "9000100001", email: "accounts@demo.example", pan: "ABCDE1234F", cin: "", isoLine: "", letterhead: "", website: "", registeredOffice: "", homeStateName: "Maharashtra" };
 const st = { copies: ["Original for Recipient", "Duplicate for Transporter"], wordsOnly: true, showPlaceOfSupply: true, showEway: false, showTransport: false, taxNote: "Tax is added on top.", declarationText: "Declaration", certificateText: "", computerGeneratedText: "Computer generated", footerLine: "", signatoryLabel: "Authorised Signatory", bankAccountName: "Demo", bankName: "Demo Bank", bankBranch: "Demo Branch", bankAccountNo: "000011112222", bankIfsc: "ABCD0123456" } as unknown as InvoiceSettings;
 const stateName = (c: string) => (c === "27" ? "Maharashtra" : c === "29" ? "Karnataka" : null);
-const pictures = { seal: null, signature: null, qr: null };
+const pictures = { logo: null, seal: null, signature: null, qr: null };
 
 const line = (no: number, over: Partial<InvoiceDocLine> = {}): InvoiceDocLine => ({ id: `l${no}`, docId: "d", lineNo: no, salesOrderLineId: null, description: `Demo test ${no}`, hsnSac: "998346", uom: "Hours", qty: "10.000", unitPrice: "1000.00", discountPct: "10.00", gstPct: "18.00", taxable: "9000.00", tax: "1620.00", total: "10620.00", ...over });
 const doc = (over: Partial<InvoiceDoc> = {}): InvoiceDoc =>
@@ -30,6 +30,13 @@ describe("the invoice PDF model", () => {
     expect(m.summary).toEqual([{ hsnSac: "998346", gstPct: 18, taxablePaise: 900000, cgstPaise: 81000, sgstPaise: 81000, igstPaise: 0 }]);
     expect(m.lines[0]).toMatchObject({ no: 1, qty: "10", ratePaise: 100000, discountPct: "10", gstPct: "18", taxablePaise: 900000 });
     expect(m.placeOfSupply).toBe("Maharashtra (27)");
+  });
+
+  it("the buyer's order is the PO number and date, or NA when there is none (a date is never printed without a number)", () => {
+    expect(build(doc()).buyerRef).toBe("PO-1");
+    expect(build(doc()).buyerRefDate).toBe("2026-12-01");
+    expect(build(doc({ buyerRef: "", buyerRefDate: null }))).toMatchObject({ buyerRef: "NA", buyerRefDate: null });
+    expect(build(doc({ buyerRef: "  ", buyerRefDate: "2026-12-01" }))).toMatchObject({ buyerRef: "NA", buyerRefDate: null });
   });
 
   it("drops empty copy names; with none left it prints one plain sheet", () => {
@@ -58,8 +65,8 @@ describe("the invoice PDF model", () => {
     expect(on.transportMode).toBe("Road");
   });
 
-  it("the e-invoice block says 'not entered' until an IRN is typed in; an unregistered buyer has none; a proforma has none", () => {
-    expect(einvoiceBlock(doc(), null)).toEqual({ state: "NOT_ENTERED", text: "E-invoice details: not entered" });
+  it("the e-invoice block prints nothing until an IRN is typed in; an unregistered buyer is printed as such; a proforma has none", () => {
+    expect(einvoiceBlock(doc(), null)).toEqual({ state: "NOT_ENTERED" });
     expect(einvoiceBlock(doc({ unregisteredBuyer: true }), null)).toEqual({ state: "UNREGISTERED", text: "Unregistered buyer" });
     expect(einvoiceBlock(doc({ kind: "PROFORMA" }), null)).toEqual({ state: "NOT_APPLICABLE" });
     const irn = "ab12".repeat(16);

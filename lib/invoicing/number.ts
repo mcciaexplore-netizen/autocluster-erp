@@ -56,11 +56,17 @@ export function fy4(fy: string): string {
   return m ? `${m[1].slice(2)}${m[2]}` : fy.replace(/\D/g, "");
 }
 
-/** The financial year (April to March) of a day written YYYY-MM-DD, as "2026-27". Needs no time zone: the day is already India's day. */
-export function financialYearOf(day: string): string {
+/** April: the month an Indian financial year starts in, until Settings > Invoicing says otherwise. */
+export const DEFAULT_FY_START_MONTH = 4;
+
+/**
+ * The financial year of a day written YYYY-MM-DD, as "2026-27" (it starts in `startMonth`, 1 to 12; April by default). A year that starts
+ * in January is the calendar year and is written "2026". Needs no time zone: the day is already India's day.
+ */
+export function financialYearOf(day: string, startMonth: number = DEFAULT_FY_START_MONTH): string {
   const [y, m] = day.split("-").map(Number);
-  const start = m >= 4 ? y : y - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+  const start = m >= startMonth ? y : y - 1;
+  return startMonth === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
 export interface NumberParts {

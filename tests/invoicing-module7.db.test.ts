@@ -52,6 +52,7 @@ const FULL: InvoiceSettingsInput = {
   bankBranch: "Demo Branch",
   bankAccountNo: "000011112222",
   bankIfsc: "ABCD0123456",
+  logoFileId: null,
   sealFileId: null,
   signatureFileId: null,
   signatoryLabel: "Authorised Signatory",
@@ -73,6 +74,8 @@ const FULL: InvoiceSettingsInput = {
   remindersOn: true,
   remindDaysBefore: 3,
   remindEveryDays: 7,
+  fyStartMonth: 4,
+  einvoiceMode: "manual",
 };
 
 describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
@@ -121,6 +124,11 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       expect(st.gstRates).toEqual(DEFAULT_GST_RATES);
       expect([st.showPlaceOfSupply, st.showEway, st.showTransport, st.wordsOnly, st.remindersOn]).toEqual([true, false, false, true, true]);
       expect(st.signatoryLabel).toBe("Authorised Signatory");
+    });
+
+    it("the financial year starts in April and the e-invoice details are typed in by hand, until Accounts changes it", async () => {
+      const st = await getInvoiceSettings(db);
+      expect([st.fyStartMonth, st.einvoiceMode, st.logoFileId]).toEqual([4, "manual", null]);
     });
   });
 
@@ -222,6 +230,28 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       expect(await history("invoice_setting", "invoicing")).toHaveLength(n);
     });
 
+    it("the month the financial year starts in is a setting: a July start restarts the count on 1 July; a January start counts by calendar year", async () => {
+      await saveNumberRule(db, "DEBIT_NOTE", rule("DN/{dept}/{fy}/{seq}", "DEPARTMENT", "YEAR"));
+      await saveInvoiceSettings(db, { ...FULL, fyStartMonth: 7 });
+      try {
+        expect((await take("DEBIT_NOTE", "FYM", "2027-06-30")).number).toBe("DN/FYM/2026-27/1");
+        expect((await take("DEBIT_NOTE", "FYM", "2027-06-30")).number).toBe("DN/FYM/2026-27/2");
+        expect((await take("DEBIT_NOTE", "FYM", "2027-07-01")).number).toBe("DN/FYM/2027-28/1"); // the 1st of the start month: starts again
+        expect((await take("DEBIT_NOTE", "FYM", "2027-03-31")).number).toBe("DN/FYM/2026-27/3"); // March is still last year's count
+        expect((await take("DEBIT_NOTE", "FYN", "2027-07-01")).number).toBe("DN/FYN/2027-28/1");
+        await saveInvoiceSettings(db, { ...FULL, fyStartMonth: 1 });
+        expect((await take("DEBIT_NOTE", "FYM", "2027-12-31")).number).toBe("DN/FYM/2027/1");
+        expect((await take("DEBIT_NOTE", "FYM", "2028-01-01")).number).toBe("DN/FYM/2028/1");
+        await saveInvoiceSettings(db, { ...FULL, fyStartMonth: 4 });
+        expect((await take("DEBIT_NOTE", "FYM", "2027-04-01")).number).toBe("DN/FYM/2027-28/2"); // back to April: the 2027-28 count goes on
+      } finally {
+        await saveInvoiceSettings(db, FULL);
+        await saveNumberRule(db, "DEBIT_NOTE", rule("", "", ""));
+      }
+      const log = (await history("invoice_setting", "invoicing")).map((h) => h.summary).join("|");
+      expect(log).toMatch(/month the financial year starts/);
+    });
+
     it("every field has a length limit, refused in plain words", async () => {
       const over: [keyof InvoiceSettingsInput, number][] = [
         ["bankAccountName", LIMIT.bankField], ["bankName", LIMIT.bankField], ["bankBranch", LIMIT.bankField], ["bankAccountNo", LIMIT.bankAccountNo], ["signatoryLabel", LIMIT.signatoryLabel],
@@ -254,9 +284,11 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       await expect(bad({ signatoryLabel: "  " })).rejects.toThrow(/line printed under the signature/);
       await expect(bad({ remindDaysBefore: -1 })).rejects.toThrow(/before the due date/);
       await expect(bad({ remindEveryDays: 0 })).rejects.toThrow(/every 1 to 90 days/);
+      for (const m of [0, 13, 4.5]) await expect(bad({ fyStartMonth: m })).rejects.toThrow(/month the financial year starts/);
+      await expect(bad({ einvoiceMode: "provider" })).rejects.toThrow(/how the e-invoice details are entered/);
     });
 
-    it("the seal and signature must be PNG or JPG pictures uploaded with the CRM box, and never a company's NDA or certificate", async () => {
+    it("the logo, the seal and the signature must be PNG or JPG pictures uploaded with the CRM box, and never a company's NDA or certificate", async () => {
       const png = await upload("seal.png");
       const pdf = await upload("seal.pdf", "CRM", "application/pdf");
       const po = await upload("po.png", "PO");
@@ -273,6 +305,15 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       expect((await getInvoiceSettings(db)).sealFileId).toBe(png);
       await saveInvoiceSettings(db, FULL); // pictures removed again
       expect((await getInvoiceSettings(db)).sealFileId).toBeNull();
+      // the logo follows the same rule
+      await expect(saveInvoiceSettings(db, { ...FULL, logoFileId: pdf })).rejects.toThrow(/PNG or JPG/);
+      await expect(saveInvoiceSettings(db, { ...FULL, logoFileId: po })).rejects.toThrow(/could not be found/);
+      await expect(saveInvoiceSettings(db, { ...FULL, logoFileId: nda })).rejects.toThrow(/NDA or certificate/);
+      await expect(saveInvoiceSettings(db, { ...FULL, logoFileId: cert })).rejects.toThrow(/NDA or certificate/);
+      await saveInvoiceSettings(db, { ...FULL, logoFileId: png });
+      expect((await getInvoiceSettings(db)).logoFileId).toBe(png);
+      await saveInvoiceSettings(db, FULL);
+      expect((await getInvoiceSettings(db)).logoFileId).toBeNull();
     });
   });
 
@@ -411,9 +452,10 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       current = null;
     });
 
-    it("the seal and signature open for Settings > Invoicing (invoicing.settings) only; nobody else, and a file nothing keeps opens for nobody", async () => {
+    it("the logo, seal and signature open for Settings > Invoicing (invoicing.settings) only; nobody else, and a file nothing keeps opens for nobody", async () => {
       const pic = await upload("seal-access.png");
-      await saveInvoiceSettings(db, { ...FULL, sealFileId: pic });
+      const logo = await upload("logo-access.png");
+      await saveInvoiceSettings(db, { ...FULL, logoFileId: logo, sealFileId: pic });
       const stranger = await upload("kept-by-nothing.png");
       const as = (roleName: string) => {
         const r = DEFAULT_ROLES.find((x) => x.name === roleName)!;
@@ -421,6 +463,7 @@ describe.skipIf(skip)("Invoicing (Module 7, database)", () => {
       };
       for (const r of DEFAULT_ROLES) {
         expect(await mayOpenFile(db, as(r.name), { id: pic, kind: "CRM" }), `${r.name}: the seal`).toBe(r.permissions.includes("invoicing.settings"));
+        expect(await mayOpenFile(db, as(r.name), { id: logo, kind: "CRM" }), `${r.name}: the logo`).toBe(r.permissions.includes("invoicing.settings"));
         expect(await mayOpenFile(db, as(r.name), { id: stranger, kind: "CRM" }), `${r.name}: a file nothing keeps`).toBe(false);
       }
       expect(DEFAULT_ROLES.filter((r) => !r.permissions.includes("invoicing.settings")).length).toBeGreaterThan(0);

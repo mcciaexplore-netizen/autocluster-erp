@@ -8,6 +8,7 @@ const base: InvoiceSettingsInput = {
   bankBranch: "",
   bankAccountNo: "",
   bankIfsc: "",
+  logoFileId: null,
   sealFileId: null,
   signatureFileId: null,
   signatoryLabel: "Authorised Signatory",
@@ -29,6 +30,8 @@ const base: InvoiceSettingsInput = {
   remindersOn: true,
   remindDaysBefore: 3,
   remindEveryDays: 7,
+  fyStartMonth: 4,
+  einvoiceMode: "manual",
 };
 
 describe("settingsProblem", () => {
@@ -77,6 +80,13 @@ describe("settingsProblem", () => {
     expect(settingsProblem({ ...base, remindDaysBefore: 61 })).toMatch(/0 and 60/);
     expect(settingsProblem({ ...base, remindDaysBefore: 1.5 })).toMatch(/0 and 60/);
     expect(settingsProblem({ ...base, remindEveryDays: 91 })).toMatch(/1 to 90/);
+  });
+  it("the financial year starts in a month from 1 to 12; the e-invoice mode must be one that exists", () => {
+    for (const m of [1, 4, 12]) expect(settingsProblem({ ...base, fyStartMonth: m }), String(m)).toBeNull();
+    for (const m of [0, 13, 4.5, Number.NaN]) expect(settingsProblem({ ...base, fyStartMonth: m }), String(m)).toMatch(/month the financial year starts/);
+    expect(settingsProblem({ ...base, einvoiceMode: "manual" })).toBeNull();
+    expect(settingsProblem({ ...base, einvoiceMode: "provider" })).toMatch(/how the e-invoice details are entered/);
+    expect(settingsProblem({ ...base, einvoiceMode: "" })).toMatch(/how the e-invoice details are entered/);
   });
   it("the line under the signature cannot be empty", () => {
     expect(settingsProblem({ ...base, signatoryLabel: " " })).toMatch(/line printed under the signature/);

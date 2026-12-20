@@ -18,6 +18,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { checkInvoiceFiles, getInvoiceSettings, invLog } from "./invoicing-common";
+import { facilityCodesOf, facilityKey } from "./invoicing-facility-codes";
 import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
 import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
@@ -143,7 +144,9 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   const inv = await getInvoiceSettings(db);
   const tickedAndSpecial = Math.min(100, Number(q.memberDiscountPct) + Number(q.specialDiscountPct ?? 0));
   const sac = (q.sacCode ?? "").trim();
-  const gst = q.taxRate ?? home.quoteTaxRate ?? (await rateForCode(db, sac)) ?? home.defaultGstPct;
+  // A line takes the SAC code of the facility it used (Settings > Invoicing); the quotation's own code is the fallback.
+  const facilityCodes = await facilityCodesOf(db, q.deptCode);
+  const gstFor = async (code: string, ofFacility: boolean) => q.taxRate ?? (ofFacility ? ((await rateForCode(db, code)) ?? home.quoteTaxRate) : (home.quoteTaxRate ?? (await rateForCode(db, code)))) ?? home.defaultGstPct;
   const billTo = partyFromCompany(company);
   const [rev] = await db
     .select({ id: quoteRevisions.id, poFileId: quoteRevisions.poFileId })
@@ -158,16 +161,21 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
     .orderBy(desc(quoteRevisions.no))
     .limit(1);
   const [proj] = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.quotationId, quotationId), ne(projects.status, "CANCELLED"))).limit(1);
-  const lines: RawLine[] = items.rows.map((it) => ({
-    description: [it.description, it.facility?.trim()].filter(Boolean).join(" — "),
-    hsnSac: sac,
-    uom: "Hours",
-    qty: String(it.hours ?? it.billable_qty),
-    unitPrice: it.final_rate,
-    discountPct: String(tickedAndSpecial),
-    gstPct: String(gst),
-    dueOn: today,
-  }));
+  const lines: RawLine[] = [];
+  for (const it of items.rows) {
+    const ofFacility = facilityCodes.get(facilityKey(it.facility));
+    const code = ofFacility ?? sac;
+    lines.push({
+      description: [it.description, it.facility?.trim()].filter(Boolean).join(" — "),
+      hsnSac: code,
+      uom: "Hours",
+      qty: String(it.hours ?? it.billable_qty),
+      unitPrice: it.final_rate,
+      discountPct: String(tickedAndSpecial),
+      gstPct: String(await gstFor(code, !!ofFacility)),
+      dueOn: today,
+    });
+  }
   return {
     form: {
       soDate: today,

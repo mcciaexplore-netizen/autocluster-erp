@@ -3,6 +3,7 @@
 /** Settings > Invoicing: PAN and bank details, pictures, printed texts, GST and rounding, copies, reminders, document numbers, the HSN / SAC list. */
 import { z } from "zod";
 import { db } from "@/db";
+import { saveFacilityCode } from "@/db/invoicing-facility-codes";
 import { importTaxCodes, listTaxCodes, saveInvoiceSettings, saveNumberRule, saveTaxCode, setTaxCodeActive } from "@/db/invoicing-settings-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
@@ -19,6 +20,7 @@ const settingsSchema = z.object({
   bankBranch: text(400),
   bankAccountNo: text(200),
   bankIfsc: text(40),
+  logoFileId: uuid.nullable(),
   sealFileId: uuid.nullable(),
   signatureFileId: uuid.nullable(),
   signatoryLabel: text(400),
@@ -40,6 +42,8 @@ const settingsSchema = z.object({
   remindersOn: z.boolean(),
   remindDaysBefore: z.number().int(),
   remindEveryDays: z.number().int(),
+  fyStartMonth: z.number().int(),
+  einvoiceMode: text(20),
 });
 
 export async function saveInvoiceSettingsAction(input: unknown) {
@@ -62,6 +66,14 @@ const taxCode = z.object({ id: z.number().int().optional(), deptCode: text(20), 
 export async function saveTaxCodeAction(input: unknown) {
   return runAction("invoicing.settings", async () => {
     await saveTaxCode(db, taxCode.parse(input));
+    return {};
+  }, OPTS);
+}
+
+/** The SAC code of one facility on the rate card; an empty code takes the assignment away. */
+export async function saveFacilityCodeAction(facilityId: string, code: string) {
+  return runAction("invoicing.settings", async () => {
+    await saveFacilityCode(db, uuid.parse(facilityId), text(40).parse(code));
     return {};
   }, OPTS);
 }

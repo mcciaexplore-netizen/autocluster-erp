@@ -73,6 +73,7 @@ const BASE_SETTINGS = {
   bankBranch: "Demo Branch",
   bankAccountNo: "000011112222",
   bankIfsc: "ABCD0123456",
+  logoFileId: null,
   sealFileId: null,
   signatureFileId: null,
   signatoryLabel: "Authorised Signatory",
@@ -94,6 +95,8 @@ const BASE_SETTINGS = {
   remindersOn: true,
   remindDaysBefore: 3,
   remindEveryDays: 7,
+  fyStartMonth: 4,
+  einvoiceMode: "manual",
 };
 
 describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (database)", () => {
@@ -935,12 +938,12 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       return (await PDFDocument.load(buf)).getPageCount();
     };
 
-    it("a raised tax invoice prints every copy, the tax summary and 'E-invoice details: not entered' until the IRN is typed in", async () => {
+    it("a raised tax invoice prints every copy and the tax summary, and nothing of the e-invoice details until the IRN is typed in", async () => {
       const o = await confirmedOrder();
       const d = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       const r = await raiseInvoiceDoc(db, d.id, rita.id);
       const m = (await getInvoicePdfModel(d.id))!;
-      expect(m).toMatchObject({ title: "Tax Invoice", mark: null, number: r.number, taxMode: "CGST_SGST", einvoice: { state: "NOT_ENTERED", text: "E-invoice details: not entered" } });
+      expect(m).toMatchObject({ title: "Tax Invoice", mark: null, number: r.number, taxMode: "CGST_SGST", einvoice: { state: "NOT_ENTERED" } });
       expect(m.copies).toEqual(["Original for Recipient", "Duplicate for Transporter", "Triplicate for Supplier"]);
       expect(m.totals).toMatchObject({ taxablePaise: 1440180, cgstPaise: 129616, sgstPaise: 129616, igstPaise: 0, grandPaise: 1699412 });
       expect(m.words).toBe("Rupees Sixteen Thousand Nine Hundred Ninety-Four and Twelve Paise Only");
