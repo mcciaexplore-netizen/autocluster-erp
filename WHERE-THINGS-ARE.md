@@ -20,10 +20,11 @@ Last checked: 19 December 2026. Update this file whenever any of it changes.
    - Vedshri doesn't run lint, typecheck, the tests, the build or the page check: Pratham runs them all.
    - **After every push to `preview`, Vedshri checks that the Vercel build went green:** the tick next to her commit on GitHub (a red cross means it failed), or Vercel's email. If it's red, she fixes it before anything else. Until it's green, the Preview link keeps showing the last version that built, so Pratham can't test her new work.
    - She still writes tests for each new feature, and adds every new permission to the permission matrix test (`tests/permission-matrix.db.test.ts`).
-3. **Pratham** tests `preview` at its fixed link, https://erpone-git-preview-mccias-projects.vercel.app:
-   - he runs the full checks on his own computer (see "Running the full checks on a new computer" below);
-   - he tests by hand on the link, and reports bugs as GitHub Issues (labels `bug`, `erp`; `blocker` if it stops release; `retest` once a fix is pushed).
-4. When everything on `preview` passes, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app.
+3. **Pratham** tests `preview` at its fixed link, https://erpone-git-preview-mccias-projects.vercel.app, and reports bugs as GitHub Issues (labels `bug`, `erp`; `blocker` if it stops release; `retest` once a fix is pushed). His rhythm, one **round** at a time:
+   - **During a round, retesting a fixed Issue** (labelled `retest`) needs only the quick checks: lint, typecheck, the tests for that area, and a hand test of what changed (see "Retesting one fixed Issue" below). If it passes, he closes the Issue; if not, he takes off `retest` and comments what still fails.
+   - **Once per round, just before merging:** the full checks, including the page check (about 3 hours in all). He starts them **in the morning** and tests by hand on the Preview link while they run.
+   - Also before merging: the GitHub "Docker and S3 check" on `preview` must pass. It runs by itself only on `main`, so start it by hand: GitHub → Actions → "Docker and S3 check" → Run workflow → branch `preview`. It builds the AWS image and sets up a fresh empty database (`npm run setup:fresh`). A run started by hand never sends anything to AWS.
+4. When the round's full checks and the Docker and S3 check pass and no `blocker` Issue is open, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app. The merge starts the Docker and S3 check on `main` by itself (see "Put X live").
 5. **Pratik** checks the test ERP and says what goes live on AWS ("put X live").
 
 Nothing touches AWS until Pratik says "put X live". Claude watches, plans and reviews; it doesn't run the long checks.
@@ -93,7 +94,20 @@ Get the branch first: `git checkout preview && git pull`. If `npm install` repor
 
 - Each check must end with no errors (lint warnings are fine). Copy the last lines of any failure into the GitHub Issue.
 - The tests build their own database (`acdri_test`). If Postgres isn't running, they print "database tests will be skipped" and only half the tests run. That doesn't count as a pass: start Postgres (`brew services start postgresql@16`) and run them again.
-- Don't run two checks at the same time. Two page checks at once time out.
+- Don't run two checks at the same time. Two page checks at once time out. Testing by hand in the browser while the checks run is fine.
+
+### Retesting one fixed Issue (during a round)
+
+No page check and no build: those wait for the full checks before the merge.
+
+```zsh
+git checkout preview && git pull
+npm run lint
+npx next typegen && npm run typecheck
+npx vitest run crm        # only the test files whose name has "crm" in it
+```
+
+Use the word for the Issue's area instead of `crm`: `quote` (Quotations), `org` (Organisation, levels, approvals), `attendance`, `project` (Projects), `payadv` (Payment Desk), `hr` (HR). Several words work: `npx vitest run crm permission`. If the fix adds or changes a permission, add `permission`. If it adds a `db/manual` file, refresh the local database first (step 4's last two lines above). Then test by hand on the Preview link what the Issue describes, as the role it names. About 10 minutes in all.
 
 ### How long the page check takes
 
@@ -106,7 +120,7 @@ Since Modules 2 to 5 arrived, the page check opens 208 pages, once for each of *
 | The 3 shared-device states (nobody signed in, PIN session, Admin signed in) | 8-9 minutes each, about 25 minutes |
 | **All 17** | **about 2½ hours** |
 
-- Run it last, when nothing else is running on the Mac, and plan for 2½ hours. If the Mac is busy (browser tests, another build) it is slower: about 14 minutes per state.
+- Run it last of the checks, once per round (above). Testing by hand in the browser meanwhile is fine and makes it only a little slower: plan about 3 hours. Another check or build at the same time makes it much slower, about 14 minutes per state.
 - To split it over two sittings, check some states only: `PAGES_STATES="signed out,Admin,Manager,Sales,Accounts,Planner" npm run test:pages`, then the rest another time. The names are parts of the state names in the table, separated by commas.
 - If it was stopped, a dev server can be left running. The next page check then says "Another dev server is running here". Stop the old one first: `pkill -f "next dev -p 3107"`.
 - The typecheck and build need more memory than Node gives by default since Module 5. From `fd5e2f0` (on `preview`) the npm scripts add it themselves (`--max-old-space-size=8192`), so the commands in the table work as they are. On an older branch that runs out of memory, put `NODE_OPTIONS=--max-old-space-size=8192` in front of the command.
@@ -121,6 +135,7 @@ When Pratik says "put X live":
 3. Apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
 4. Install `main`: `sudo /opt/erpone/install-version.sh <the 40-character commit of main>`. It prints the version it replaced as `Was:`. GitHub builds each version of `main` for AWS by itself (Actions → "Docker and S3 check").
+   - **Only a commit whose "Docker and S3 check" on `main` passed can go live.** That check builds the image, sets up a fresh empty database with `npm run setup:fresh`, then runs the app against it. Only when it passes does it put the image on AWS (Amazon ECR, Mumbai), so a commit that failed has nothing to install. Check the green tick on the commit before step 1.
 5. Switch on only the modules Pratik names (Settings → Modules). A new module arrives switched off on AWS by itself.
 6. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
 
