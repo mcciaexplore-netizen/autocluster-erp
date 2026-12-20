@@ -859,6 +859,22 @@ CREATE TABLE "invoice_outbox" (
 	"sent_at" timestamp with time zone
 );
 
+CREATE TABLE "invoice_payment_voids" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"payment_id" uuid NOT NULL,
+	"doc_id" uuid NOT NULL,
+	"amount" numeric(14, 2) NOT NULL,
+	"tds_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"paid_on" date NOT NULL,
+	"mode" text NOT NULL,
+	"reference" text,
+	"notes" text,
+	"recorded_at" timestamp with time zone NOT NULL,
+	"reason" text NOT NULL,
+	"voided_by" uuid,
+	"voided_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "invoice_reminders" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"invoice_id" uuid NOT NULL,
@@ -3564,6 +3580,8 @@ ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_override_by_app_users_id
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_payment_voids" ADD CONSTRAINT "invoice_payment_voids_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "invoice_payment_voids" ADD CONSTRAINT "invoice_payment_voids_voided_by_app_users_id_fk" FOREIGN KEY ("voided_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_reminders" ADD CONSTRAINT "invoice_reminders_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_seal_file_id_files_id_fk" FOREIGN KEY ("seal_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_settings" ADD CONSTRAINT "invoice_settings_signature_file_id_files_id_fk" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
@@ -3921,6 +3939,7 @@ CREATE INDEX "invoice_docs_sales_order_idx" ON "invoice_docs" USING btree ("sale
 CREATE INDEX "invoice_docs_status_idx" ON "invoice_docs" USING btree ("status");
 CREATE INDEX "invoice_docs_ref_idx" ON "invoice_docs" USING btree ("ref_doc_id");
 CREATE INDEX "invoice_outbox_status_idx" ON "invoice_outbox" USING btree ("status");
+CREATE INDEX "invoice_payment_voids_doc_idx" ON "invoice_payment_voids" USING btree ("doc_id");
 CREATE UNIQUE INDEX "invoice_reminders_once_uq" ON "invoice_reminders" USING btree ("invoice_id","kind","sent_on");
 CREATE UNIQUE INDEX "invoice_tax_codes_dept_name_uq" ON "invoice_tax_codes" USING btree ("dept_code","name");
 CREATE INDEX "invoice_tax_codes_code_idx" ON "invoice_tax_codes" USING btree ("code");

@@ -18,7 +18,7 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { and, eq } from "drizzle-orm";
 import { createElement } from "react";
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook, which History reads
 import { createCompany, setCompanyGst } from "@/db/crm-company-writer";
@@ -33,6 +33,7 @@ import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseS
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { ensureCustomerForCompany } from "@/db/quote-acdri-writer";
 import { getInvoicePdfModel, getSalesOrderPdfModel } from "@/lib/invoicing-pdf-data";
+import { renderInvoicePdf } from "@/lib/pdf/invoice-render";
 import { InvoicePdf, SalesOrderPdf } from "@/lib/pdf/invoicing-pdf";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
@@ -949,6 +950,48 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(m.bank.accountNo).toBe("000011112222");
       expect(m.placeOfSupply).toBe("Maharashtra (27)");
       expect(await pages(createElement(InvoicePdf, { model: m }))).toBeGreaterThanOrEqual(3);
+    });
+
+    /** The text drawn on a page by the page-number stamp (Helvetica, hex strings in the content streams). */
+    const stamped = (page: PDFPage): string[] => {
+      const contents = page.node.Contents();
+      const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
+      const out: string[] = [];
+      for (const r of refs) {
+        const stream = page.doc.context.lookup(r);
+        if (!(stream instanceof PDFRawStream)) continue;
+        const text = Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
+        for (const m of text.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out.push(Buffer.from(m[1], "hex").toString("latin1"));
+      }
+      return out;
+    };
+
+    it("each copy numbers itself: 'Page 1 of 1' on every sheet, never a count across the copies; a copy that runs over says 1 of 2 and 2 of 2 on its own", async () => {
+      const o = await confirmedOrder();
+      const d = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      const r = await raiseInvoiceDoc(db, d.id, rita.id);
+      const m = (await getInvoicePdfModel(d.id))!;
+      const doc = await PDFDocument.load(await renderInvoicePdf(m));
+      expect(doc.getPageCount()).toBe(3);
+      for (const page of doc.getPages()) {
+        const t = stamped(page);
+        expect(t).toHaveLength(1);
+        expect(t[0]).toContain(`${r.number} \xb7 Page 1 of 1`);
+        expect(t[0]).not.toContain("of 3");
+      }
+      // a long invoice: every copy takes two pages and numbers itself 1 of 2, 2 of 2
+      const long = { ...m, lines: Array.from({ length: 40 }, () => ({ ...m.lines[0] })) };
+      const longDoc = await PDFDocument.load(await renderInvoicePdf(long));
+      const per = longDoc.getPageCount() / 3;
+      expect(Number.isInteger(per) && per >= 2).toBe(true);
+      const labels = longDoc.getPages().map((p) => stamped(p)[0].replace(`${r.number} \xb7 `, ""));
+      for (let c = 0; c < 3; c++) expect(labels.slice(c * per, (c + 1) * per)).toEqual(Array.from({ length: per }, (_, i) => `Page ${i + 1} of ${per}`));
+      // a draft is one sheet
+      const o2 = await confirmedOrder();
+      const draft = await startInvoiceDraft(db, o2.id, "TAX", rita.id);
+      const one = await PDFDocument.load(await renderInvoicePdf((await getInvoicePdfModel(draft.id))!));
+      expect(one.getPageCount()).toBe(1);
+      expect(stamped(one.getPage(0))[0]).toContain("Draft \xb7 Page 1 of 1");
     });
 
     it("once the e-invoice details are typed in, the IRN is printed with its barcode and the signed QR as a picture; the e-way bill shows only when the setting says so", async () => {

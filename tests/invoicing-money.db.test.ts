@@ -21,12 +21,12 @@ import { discardNoteDraft, notesTotals, raiseNote, saveNoteDraft, startNoteDraft
 import { getInvoiceDetail } from "@/db/invoicing-read";
 import { cleanOverride } from "@/db/invoicing-po";
 import { defaultRecipient, getOutboxDetail, issuedReportsFor, listOutbox, markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
-import { figuresOf, listDues, recordReceipt, removeReceipt, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
+import { figuresOf, listCredits, listDues, recordReceipt, removeReceipt, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { saveInvoiceSettings } from "@/db/invoicing-settings-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
 import { getInvoicePdfModel } from "@/lib/invoicing-pdf-data";
-import { ageing } from "@/lib/invoicing/dues";
+import { ageing, creditsOf } from "@/lib/invoicing/dues";
 import { addDays } from "@/lib/tickets";
 import { BASE_SETTINGS, makeKit, today } from "./invoicing-fixtures";
 import { testDb } from "./helpers";
@@ -249,6 +249,56 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       expect(h).toContain("UTR 77");
       expect(h).toContain("Reason: Entered against the wrong invoice");
       await expect(askCancelInvoice(db, inv.id, rita().id, "The customer asked for a change")).resolves.toBeTruthy();
+    });
+
+    it("a removed payment is kept as a voided copy with why, who and when; balances, dues, ageing and TDS leave it out; the invoice page lists it apart", async () => {
+      const inv = await kit.raisedInvoice({ daysAgo: 40, creditDays: 30 }); // 10 days late
+      await pay(inv.id, { amount: "2500", tds: "100", reference: "UTR 88", notes: "Part payment" });
+      await pay(inv.id, { amount: "1000", reference: "UTR 89" });
+      const rows = await db.select().from(s.payments).where(eq(s.payments.invoiceId, inv.invoiceId));
+      const wrong = rows.find((r) => r.reference === "UTR 88")!;
+      expect((await figuresOf(db, await getDoc(inv.id)))).toMatchObject({ receivedPaise: 350_000, tdsPaise: 10_000, balancePaise: GRAND - 360_000 });
+      await removeReceipt(db, wrong.id, "Entered against the wrong invoice", fiona().id);
+      // the payments row is gone, so nothing counts it
+      expect(await db.select().from(s.payments).where(eq(s.payments.id, wrong.id))).toHaveLength(0);
+      expect(await figuresOf(db, await getDoc(inv.id))).toMatchObject({ receivedPaise: 100_000, tdsPaise: 0, balancePaise: GRAND - 100_000 });
+      const dues = await listDues(db, { companyId: (await getDoc(inv.id)).companyId });
+      expect(dues.find((d) => d.docId === inv.id)).toMatchObject({ balancePaise: GRAND - 100_000, receivedPaise: 100_000, tdsPaise: 0 });
+      expect(ageing(dues.filter((d) => d.docId === inv.id), today).totals.D0_30).toBe(GRAND - 100_000);
+      // a full copy of the row is kept, with the reason, who and when
+      const voids = await db.select().from(s.invoicePaymentVoids).where(eq(s.invoicePaymentVoids.docId, inv.id));
+      expect(voids).toHaveLength(1);
+      expect(voids[0]).toMatchObject({ paymentId: wrong.id, amount: "2500.00", tdsAmount: "100.00", paidOn: wrong.paidOn, mode: wrong.mode, reference: "UTR 88", notes: "Part payment", reason: "Entered against the wrong invoice", voidedBy: fiona().id });
+      expect(voids[0].recordedAt.getTime()).toBe(wrong.createdAt.getTime());
+      expect(voids[0].voidedAt).toBeInstanceOf(Date);
+      // the invoice page lists it apart, with who took it out
+      const detail = (await getInvoiceDetail(db, inv.id))!;
+      expect(detail.payments).toHaveLength(1);
+      expect(detail.voids).toHaveLength(1);
+      expect(detail.voids[0]).toMatchObject({ amount: "2500.00", reason: "Entered against the wrong invoice", by: "Fiona Finance" });
+      // taking out a payment that is already gone changes nothing more
+      await expect(removeReceipt(db, wrong.id, "Entered against the wrong invoice", fiona().id)).rejects.toThrow(/could not be found/);
+      expect(await db.select().from(s.invoicePaymentVoids).where(eq(s.invoicePaymentVoids.docId, inv.id))).toHaveLength(1);
+      // with only voided payments left the invoice can be cancelled again
+      await removeReceipt(db, rows.find((r) => r.reference === "UTR 89")!.id, "Entered twice by mistake", fiona().id);
+      await expect(askCancelInvoice(db, inv.id, rita().id, "The customer asked for a change")).resolves.toBeTruthy();
+    });
+
+    it("a customer who paid and then got a credit note is in credit: listed as a credit, not as a negative balance in dues or ageing", async () => {
+      const company = await (await import("@/db/crm-company-writer")).createCompany(db, { name: "Demo Credit Works", addressLine1: "Plot 9", city: "Pune", stateCode: "27", gstRegistered: true, gstin: "27AAAAA0000A1Z5" });
+      const inv = await kit.raisedInvoice({ company });
+      await pay(inv.id, { amount: "16994.12" }); // paid in full
+      const cn = await startNoteDraft(db, inv.id, "CREDIT", fiona().id);
+      await saveNoteDraft(db, cn.id, await formOf(cn.id, { reason: "Part of the test was not done", qty0: "2" }), fiona().id);
+      await raiseNote(db, cn.id, fiona().id);
+      const f = await figuresOf(db, await getDoc(inv.id));
+      expect(f.balancePaise).toBeLessThan(0);
+      expect((await listDues(db, { companyId: company.id })).map((d) => d.docId)).not.toContain(inv.id);
+      const credits = await listCredits(db, { companyId: company.id });
+      expect(credits).toHaveLength(1);
+      expect(credits[0]).toMatchObject({ docId: inv.id, company: company.name, balancePaise: f.balancePaise });
+      expect(creditsOf(credits)).toMatchObject({ totalPaise: -f.balancePaise, companies: [{ company: company.name, invoices: 1, creditPaise: -f.balancePaise }] });
+      expect(ageing(await listDues(db, { companyId: company.id }), today).totalPaise).toBe(0);
     });
 
     it("the invoice page shows the payments and what is left", async () => {

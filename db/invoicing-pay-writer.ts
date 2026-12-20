@@ -17,7 +17,7 @@ import { personName } from "./invoicing-doc-common";
 import { notesTotals } from "./invoicing-note-writer";
 import { sendNotices } from "./notice-writer";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, invoiceDocs, invoiceReminders, payments, type InvoiceDoc } from "./schema";
+import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
 
 type Conn = DB | Tx;
 
@@ -74,6 +74,20 @@ export async function removeReceipt(db: DB, paymentId: string, reason: string, u
     const d = await lockDoc(tx, doc.id);
     const [again] = await tx.delete(payments).where(eq(payments.id, paymentId)).returning({ id: payments.id });
     if (!again) throw new UserFacingError("This payment has already been removed.");
+    // The row is gone from payments, so balances, ageing and TDS no longer count it; a full copy is kept here with why, who and when.
+    await tx.insert(invoicePaymentVoids).values({
+      paymentId: p.id,
+      docId: d.id,
+      amount: p.amount,
+      tdsAmount: p.tdsAmount,
+      paidOn: p.paidOn,
+      mode: p.mode,
+      reference: p.reference,
+      notes: p.notes,
+      recordedAt: p.createdAt,
+      reason: why.reason,
+      voidedBy: userId,
+    });
     const mode = RECEIPT_MODES[p.mode as ReceiptMode] ?? p.mode;
     await invLog(tx, { type: DOC_ENTITY, id: d.id }, "payment removed", withReason(`${await personName(tx, userId)} removed the payment of ${formatINR(toPaise(p.amount))}${toPaise(p.tdsAmount) ? ` and TDS ${formatINR(toPaise(p.tdsAmount))}` : ""} received on ${p.paidOn} by ${mode}${p.reference ? `, ref. ${p.reference}` : ""} from ${d.number}.`, why.reason));
   });
@@ -95,6 +109,16 @@ export interface DueDetail extends DueRow {
 
 /** Every raised tax invoice with what is owed on it (nothing owed: left out). The oldest due date first. */
 export async function listDues(db: Conn, opts: { companyId?: string } = {}): Promise<DueDetail[]> {
+  return (await balanceRows(db, opts)).filter((r) => r.balancePaise > 0);
+}
+
+/** The raised tax invoices the customer has paid MORE on than is now due (a credit note came after the payment): the balance is below nothing. */
+export async function listCredits(db: Conn, opts: { companyId?: string } = {}): Promise<DueDetail[]> {
+  return (await balanceRows(db, opts)).filter((r) => r.balancePaise < 0);
+}
+
+/** Every raised tax invoice whose balance is not exactly nothing, the oldest due date first. */
+async function balanceRows(db: Conn, opts: { companyId?: string }): Promise<DueDetail[]> {
   const rows = await db
     .select({
       docId: invoiceDocs.id,
@@ -120,7 +144,7 @@ export async function listDues(db: Conn, opts: { companyId?: string } = {}): Pro
   for (const r of rows) {
     const f = { grandPaise: toPaise(r.grand), debitPaise: toPaise(r.debit), creditPaise: toPaise(r.credit), receivedPaise: toPaise(r.received), tdsPaise: toPaise(r.tds) };
     const balancePaise = balanceOf(f);
-    if (balancePaise <= 0) continue;
+    if (balancePaise === 0) continue;
     out.push({ docId: r.docId, invoiceId: r.invoiceId!, companyId: r.companyId, company: r.company, number: r.number ?? "", dueDate: r.dueDate ?? r.docDate, docDate: r.docDate, deptCode: r.deptCode, raisedBy: r.raisedBy, balancePaise, ...f });
   }
   return out;
@@ -129,6 +153,28 @@ export async function listDues(db: Conn, opts: { companyId?: string } = {}): Pro
 export async function paymentsOf(db: Conn, invoiceId: string | null) {
   if (!invoiceId) return [];
   return db.select().from(payments).where(eq(payments.invoiceId, invoiceId)).orderBy(desc(payments.paidOn), desc(payments.createdAt));
+}
+
+/** Payments that were taken out as wrong: the copy, why, who and when. They are not counted anywhere. */
+export async function voidsOf(db: Conn, docId: string) {
+  return db
+    .select({
+      id: invoicePaymentVoids.id,
+      amount: invoicePaymentVoids.amount,
+      tdsAmount: invoicePaymentVoids.tdsAmount,
+      paidOn: invoicePaymentVoids.paidOn,
+      mode: invoicePaymentVoids.mode,
+      reference: invoicePaymentVoids.reference,
+      notes: invoicePaymentVoids.notes,
+      recordedAt: invoicePaymentVoids.recordedAt,
+      reason: invoicePaymentVoids.reason,
+      voidedAt: invoicePaymentVoids.voidedAt,
+      by: appUsers.fullName,
+    })
+    .from(invoicePaymentVoids)
+    .leftJoin(appUsers, eq(appUsers.id, invoicePaymentVoids.voidedBy))
+    .where(eq(invoicePaymentVoids.docId, docId))
+    .orderBy(desc(invoicePaymentVoids.voidedAt));
 }
 
 // ---- Reminders ------------------------------------------------------------------------------------------------------------------------

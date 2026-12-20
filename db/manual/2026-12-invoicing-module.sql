@@ -265,6 +265,24 @@ CREATE TABLE IF NOT EXISTS "invoice_outbox" (
 
 CREATE INDEX IF NOT EXISTS "invoice_outbox_status_idx" ON "invoice_outbox" USING btree ("status");
 
+CREATE TABLE IF NOT EXISTS "invoice_payment_voids" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"payment_id" uuid NOT NULL,
+	"doc_id" uuid NOT NULL CONSTRAINT "invoice_payment_voids_doc_id_invoice_docs_id_fk" REFERENCES "invoice_docs"("id") ON DELETE cascade,
+	"amount" numeric(14, 2) NOT NULL,
+	"tds_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"paid_on" date NOT NULL,
+	"mode" text NOT NULL,
+	"reference" text,
+	"notes" text,
+	"recorded_at" timestamp with time zone NOT NULL,
+	"reason" text NOT NULL,
+	"voided_by" uuid CONSTRAINT "invoice_payment_voids_voided_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE set null,
+	"voided_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "invoice_payment_voids_doc_idx" ON "invoice_payment_voids" USING btree ("doc_id");
+
 CREATE TABLE IF NOT EXISTS "invoice_reminders" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"invoice_id" uuid NOT NULL CONSTRAINT "invoice_reminders_invoice_id_invoices_id_fk" REFERENCES "invoices"("id") ON DELETE cascade,

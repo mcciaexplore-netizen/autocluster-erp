@@ -7,7 +7,7 @@ import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizz
 import type { DB, Tx } from "./client";
 import { billedQtyByLine } from "./invoicing-doc-writer";
 import { defaultRecipient, issuedReportsFor, listOutbox, type OutboxRow } from "./invoicing-outbox-writer";
-import { figuresOf, paymentsOf, type Figures } from "./invoicing-pay-writer";
+import { figuresOf, paymentsOf, voidsOf, type Figures } from "./invoicing-pay-writer";
 import { crmCompanies, flowRequests, invoiceDocLines, invoiceDocs, projects, purchaseOrders, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine, type Payment, type SalesOrder, type SalesOrderLine } from "./schema";
 
 export interface PoPosition {
@@ -205,6 +205,8 @@ export interface InvoiceDetail {
   /** A raised tax invoice: what was invoiced, adjusted by notes, received, and what is still owed. */
   figures: Figures | null;
   payments: Payment[];
+  /** Payments taken out as wrong: kept for the record, never counted. */
+  voids: Awaited<ReturnType<typeof voidsOf>>;
   outbox: OutboxRow[];
   /** The issued test reports of the same project, which can go with the invoice by email. */
   reports: { id: string; number: string }[];
@@ -249,6 +251,7 @@ export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<Invoice
     notes,
     figures: doc.kind === "TAX" && doc.status === "RAISED" ? await figuresOf(db, doc) : null,
     payments: await paymentsOf(db, doc.invoiceId),
+    voids: await voidsOf(db, id),
     outbox: await listOutbox(db, { docId: id }),
     reports: doc.status === "RAISED" ? await issuedReportsFor(db, doc.projectId) : [],
     recipient: doc.status === "RAISED" ? await defaultRecipient(db, doc.companyId) : "",

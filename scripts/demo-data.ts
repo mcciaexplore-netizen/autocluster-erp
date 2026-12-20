@@ -65,7 +65,7 @@ export async function wipe(db: DB | Tx) {
   // Quotations (Module 4).
   await db.execute(sql`TRUNCATE flow_requests, flow_steps, quote_facilities, quote_dept_settings, quote_discount_kinds, quote_signoffs, quote_revisions, quote_negotiations, quote_rates, quote_rate_contracts, company_issues, trf_forms, trf_outbox, projects, project_steps, project_events, inward_entries, inward_items, project_plans, project_plan_entries, project_plan_notes, project_challans, project_challan_items, project_deliveries, project_counters, project_columns, project_settings, vendors RESTART IDENTITY CASCADE`);
   // Invoicing (Module 7): the documents go with the quotations above; the settings, numbering and counters do not, so they are named here.
-  await db.execute(sql`TRUNCATE sales_orders, invoice_docs, invoice_doc_lines, invoice_outbox, invoice_reminders, invoice_counters, invoice_number_rules, invoice_settings, invoice_tax_codes RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE sales_orders, invoice_docs, invoice_doc_lines, invoice_outbox, invoice_payment_voids, invoice_reminders, invoice_counters, invoice_number_rules, invoice_settings, invoice_tax_codes RESTART IDENTITY CASCADE`);
 }
 
 type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";

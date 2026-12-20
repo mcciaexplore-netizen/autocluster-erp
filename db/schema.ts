@@ -3715,6 +3715,32 @@ export const invoiceOutbox = pgTable(
   (t) => [index("invoice_outbox_status_idx").on(t.status)],
 );
 
+/**
+ * A payment received that was taken out because it was entered wrongly: a full copy of the row as it was, with why, who and when. The row
+ * itself is deleted from payments, so balances, ageing and TDS never count it; this keeps the record (it is never changed or deleted).
+ */
+export const invoicePaymentVoids = pgTable(
+  "invoice_payment_voids",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The id the payments row had. */
+    paymentId: uuid("payment_id").notNull(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    amount: money("amount").notNull(),
+    tdsAmount: money("tds_amount").notNull().default("0"),
+    paidOn: date("paid_on").notNull(),
+    mode: text("mode").notNull(),
+    reference: text("reference"),
+    notes: text("notes"),
+    /** When the payment was first entered. */
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    reason: text("reason").notNull(),
+    voidedBy: uuid("voided_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    voidedAt: timestamp("voided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invoice_payment_voids_doc_idx").on(t.docId)],
+);
+
 /** Which due-date reminders went out for which invoice and day, so one is never sent twice. kind: BEFORE_DUE or OVERDUE. */
 export const invoiceReminders = pgTable(
   "invoice_reminders",

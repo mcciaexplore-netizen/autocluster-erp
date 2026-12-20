@@ -10,7 +10,8 @@ const linkCls = "font-medium text-primary underline-offset-2 hover:underline wra
 
 /** What customers owe: the total by age, each customer's total by age, and every invoice with something still to be paid. */
 export function DuesView({ data }: { data: DuesPageData }) {
-  const { ageing: a, rows, today } = data;
+  const { ageing: a, rows, today, credits } = data;
+  const creditOf = (companyId: string) => credits.companies.find((c) => c.companyId === companyId)?.creditPaise ?? 0;
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -34,6 +35,11 @@ export function DuesView({ data }: { data: DuesPageData }) {
           <Box key={b.key} label={b.label} value={rupees(a.totals[b.key])} />
         ))}
       </div>
+      {credits.totalPaise > 0 ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <Box label="In credit (customers have paid more than is due)" value={rupees(credits.totalPaise)} />
+        </div>
+      ) : null}
 
       {a.companies.length ? (
         <>
@@ -50,7 +56,8 @@ export function DuesView({ data }: { data: DuesPageData }) {
                         {b.label}
                       </th>
                     ))}
-                    <th className="py-2 text-right">Total</th>
+                    <th className="py-2 pr-2 text-right">Total</th>
+                    <th className="py-2 text-right">In credit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -67,7 +74,8 @@ export function DuesView({ data }: { data: DuesPageData }) {
                           {c.buckets[b.key] ? rupees(c.buckets[b.key]) : ""}
                         </td>
                       ))}
-                      <td className="py-2 text-right font-semibold tabular-nums">{rupees(c.totalPaise)}</td>
+                      <td className="py-2 pr-2 text-right font-semibold tabular-nums">{rupees(c.totalPaise)}</td>
+                      <td className="py-2 text-right tabular-nums">{creditOf(c.companyId) ? rupees(creditOf(c.companyId)) : ""}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -113,6 +121,37 @@ export function DuesView({ data }: { data: DuesPageData }) {
       ) : (
         <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Nothing is waiting to be paid.</p>
       )}
+
+      {credits.companies.length ? (
+        <section className="overflow-x-auto rounded-2xl border bg-card p-3">
+          <h2 className="mb-1 text-base font-semibold">Customers in credit</h2>
+          <p className="mb-2 text-sm text-muted-foreground">
+            The customer paid, and a credit note came after. This money is theirs: refund it or set it against another invoice. It is never counted as a negative amount in the age columns above.
+          </p>
+          <table className="w-full min-w-[32rem] text-left text-sm">
+            <thead className="text-xs text-muted-foreground uppercase">
+              <tr>
+                <th className="py-2 pr-2">Invoice</th>
+                <th className="py-2 pr-2">Customer</th>
+                <th className="py-2 text-right">In credit</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {data.creditRows.map((r) => (
+                <tr key={r.docId} className="align-top">
+                  <td className="py-2 pr-2">
+                    <Link href={`/invoicing/invoices/${r.docId}`} className={linkCls}>
+                      {r.number}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-2 wrap-anywhere">{r.company}</td>
+                  <td className="py-2 text-right font-semibold tabular-nums">{rupees(-r.balancePaise)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageing, balanceOf, bucketOf, daysOverdue, reminderKind, reminderText, type DueRow, type ReminderLog } from "./dues";
+import { ageing, balanceOf, bucketOf, creditsOf, daysOverdue, reminderKind, reminderText, type DueRow, type ReminderLog } from "./dues";
 
 const rules = { remindersOn: true, remindDaysBefore: 3, remindEveryDays: 7 };
 const none: ReminderLog = { BEFORE_DUE: null, OVERDUE: null };
@@ -36,6 +36,26 @@ describe("what is owed", () => {
     expect(a.companies[1].buckets).toEqual({ NOT_DUE: 100_00, D0_30: 200_00, D31_60: 0, D61_90: 0, OVER_90: 0 });
     expect(a.totals).toEqual({ NOT_DUE: 100_00, D0_30: 200_00, D31_60: 0, D61_90: 0, OVER_90: 900_00 });
     expect(a.totalPaise).toBe(1200_00);
+  });
+
+  it("a customer in credit is shown as a credit, never as a negative amount in an age column or in the total", () => {
+    const rows: DueRow[] = [
+      { docId: "1", companyId: "a", company: "Demo A", number: "I1", dueDate: "2026-12-10", balancePaise: 200_00 },
+      { docId: "2", companyId: "a", company: "Demo A", number: "I2", dueDate: "2026-11-01", balancePaise: -50_00 }, // paid more than is due
+      { docId: "3", companyId: "c", company: "Demo C", number: "I3", dueDate: "2026-09-01", balancePaise: -75_00 },
+      { docId: "4", companyId: "c", company: "Demo C", number: "I4", dueDate: "2026-09-02", balancePaise: -25_00 },
+    ];
+    const a = ageing(rows, "2026-12-20");
+    expect(a.companies.map((c) => c.company)).toEqual(["Demo A"]); // Demo C owes nothing: it is not in the age columns at all
+    for (const v of [...Object.values(a.totals), a.totalPaise, ...a.companies.flatMap((c) => [c.totalPaise, ...Object.values(c.buckets)])]) expect(v).toBeGreaterThanOrEqual(0);
+    expect(a.totalPaise).toBe(200_00); // the credit is not set off against what others owe
+    const c = creditsOf(rows);
+    expect(c.companies).toEqual([
+      { companyId: "c", company: "Demo C", invoices: 2, creditPaise: 100_00 },
+      { companyId: "a", company: "Demo A", invoices: 1, creditPaise: 50_00 },
+    ]);
+    expect(c.totalPaise).toBe(150_00);
+    expect(creditsOf([{ docId: "1", companyId: "a", company: "Demo A", number: "I1", dueDate: "2026-12-10", balancePaise: 0 }])).toEqual({ companies: [], totalPaise: 0 });
   });
 });
 

@@ -98,6 +98,25 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
         <p className="mt-1 text-sm text-muted-foreground">No payment has been recorded yet.</p>
       )}
 
+      {d.voids.length ? (
+        <>
+          <h3 className="mt-4 text-sm font-semibold">Payments taken out as wrong</h3>
+          <p className="text-xs text-muted-foreground">Kept for the record. They are not counted in what was received, in what is still to be paid or in the ageing.</p>
+          <ul className="mt-1 flex flex-col gap-2 text-sm">
+            {d.voids.map((v) => (
+              <li key={v.id} className="min-w-0 rounded-lg border border-dashed px-3 py-2 wrap-anywhere">
+                <span className="font-medium tabular-nums">{rs(v.amount)}</span>
+                {Number(v.tdsAmount) ? <> and TDS <span className="tabular-nums">{rs(v.tdsAmount)}</span></> : null} received on {formatDate(v.paidOn)} by {RECEIPT_MODES[v.mode as keyof typeof RECEIPT_MODES] ?? v.mode}
+                {v.reference ? `, ref. ${v.reference}` : ""}
+                <span className="block text-xs text-muted-foreground">
+                  Taken out by {v.by ?? "someone"} on {formatDate(v.voidedAt)}. Reason: {v.reason}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
       {can.payment && left > 0 ? (
         <form
           className="mt-4 flex flex-col gap-3 rounded-xl border bg-muted/30 p-3"

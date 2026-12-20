@@ -5,7 +5,8 @@
  *   balance = the tax invoice + the debit notes on it - the credit notes on it - what was received (cash and TDS)
  *
  * Ageing is counted from the DUE date (the invoice date plus the credit days): an invoice not yet due is its own column; "0-30" is due
- * today up to 30 days late; and so on. A balance of nothing (or less) is not owed and is left out.
+ * today up to 30 days late; and so on. A balance of nothing is not owed and is left out. A balance BELOW nothing (the customer paid, then a
+ * credit note came) is not owed either: it is shown as a credit the customer has with us, never as a negative amount in an age column.
  */
 export const AGE_BUCKETS = [
   { key: "NOT_DUE", label: "Not yet due" },
@@ -72,6 +73,29 @@ export function ageing(rows: readonly DueRow[], today: string): { companies: Com
     totalPaise += r.balancePaise;
   }
   return { companies: [...by.values()].sort((a, b) => b.totalPaise - a.totalPaise || a.company.localeCompare(b.company)), totals, totalPaise };
+}
+
+export interface CompanyCredit {
+  companyId: string;
+  company: string;
+  invoices: number;
+  /** What the customer has paid beyond what is due on these invoices (a positive amount). */
+  creditPaise: number;
+}
+
+/** What each customer is in credit for (rows below nothing only), the biggest first. Never mixed into the age columns. */
+export function creditsOf(rows: readonly DueRow[]): { companies: CompanyCredit[]; totalPaise: number } {
+  const by = new Map<string, CompanyCredit>();
+  let totalPaise = 0;
+  for (const r of rows) {
+    if (r.balancePaise >= 0) continue;
+    const c = by.get(r.companyId) ?? { companyId: r.companyId, company: r.company, invoices: 0, creditPaise: 0 };
+    c.invoices += 1;
+    c.creditPaise += -r.balancePaise;
+    by.set(r.companyId, c);
+    totalPaise += -r.balancePaise;
+  }
+  return { companies: [...by.values()].sort((a, b) => b.creditPaise - a.creditPaise || a.company.localeCompare(b.company)), totalPaise };
 }
 
 export interface ReminderRules {

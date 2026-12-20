@@ -6,7 +6,7 @@ import "server-only";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { getInvoiceSettings } from "@/db/invoicing-common";
-import { listDues, type DueDetail } from "@/db/invoicing-pay-writer";
+import { listCredits, listDues, type DueDetail } from "@/db/invoicing-pay-writer";
 import { listOutbox, type OutboxRow } from "@/db/invoicing-outbox-writer";
 import { numberNotice } from "@/db/invoicing-numbers";
 import {
@@ -26,7 +26,7 @@ import {
 import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need, signedInUser } from "@/lib/auth/guard";
-import { ageing } from "@/lib/invoicing/dues";
+import { ageing, creditsOf } from "@/lib/invoicing/dues";
 import { instituteNotice, type Rounding } from "@/lib/invoicing/settings";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
@@ -324,6 +324,9 @@ export interface DuesPageData {
   company: { id: string; name: string } | null;
   ageing: ReturnType<typeof ageing>;
   rows: DueDetail[];
+  /** Customers who have paid more than is due on an invoice: shown as a credit, never as a negative age column. */
+  credits: ReturnType<typeof creditsOf>;
+  creditRows: DueDetail[];
   remindersOn: boolean;
 }
 
@@ -335,10 +338,10 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   const me = await need("invoicing.view");
   const wanted = one(sp.company);
   const companyId = wanted && UUID_RE.test(wanted) ? wanted : undefined;
-  const [rows, st] = await Promise.all([listDues(db, { companyId }), getInvoiceSettings(db)]);
+  const [rows, creditRows, st] = await Promise.all([listDues(db, { companyId }), listCredits(db, { companyId }), getInvoiceSettings(db)]);
   const today = todayInIndia();
-  const first = rows[0];
-  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, remindersOn: st.remindersOn };
+  const first = rows[0] ?? creditRows[0];
+  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn };
 }
 
 // ---- The outbox -----------------------------------------------------------------------------------------------------------------------
