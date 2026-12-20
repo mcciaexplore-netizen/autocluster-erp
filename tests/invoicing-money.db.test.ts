@@ -19,6 +19,7 @@ import "@/db/flow-hooks";
 import { askCancelInvoice, raiseInvoiceDoc, saveEinvoiceDetails, startInvoiceDraft } from "@/db/invoicing-doc-writer";
 import { discardNoteDraft, notesTotals, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { getInvoiceDetail } from "@/db/invoicing-read";
+import { cleanOverride } from "@/db/invoicing-po";
 import { defaultRecipient, getOutboxDetail, issuedReportsFor, listOutbox, markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
 import { figuresOf, listDues, recordReceipt, removeReceipt, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { saveInvoiceSettings } from "@/db/invoicing-settings-writer";
@@ -122,6 +123,27 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       await raiseNote(db, b.id, fiona().id);
       const f = await figuresOf(db, await getDoc(inv.id));
       expect(f).toMatchObject({ grandPaise: GRAND, debitPaise: GRAND, creditPaise: 2 * GRAND, balancePaise: 0 });
+    });
+
+    it("a credit note above the limit is raised only by someone with invoicing.override, with a reason that is kept on the note and in History", async () => {
+      const inv = await kit.raisedInvoice();
+      const a = await startNoteDraft(db, inv.id, "CREDIT", fiona().id);
+      await saveNoteDraft(db, a.id, await formOf(a.id, { reason: "Test cancelled", qty0: "10" }), fiona().id);
+      await raiseNote(db, a.id, fiona().id); // the whole invoice credited
+      const b = await startNoteDraft(db, inv.id, "CREDIT", fiona().id);
+      await saveNoteDraft(db, b.id, await formOf(b.id, { reason: "Goodwill to the customer" }), fiona().id);
+      await expect(raiseNote(db, b.id, fiona().id)).rejects.toThrow(/Only .*0\.00 can still be credited\. Only someone who may go past the limit \(invoicing\.override, Finance\), with a reason/);
+      expect(await getDoc(b.id)).toMatchObject({ status: "DRAFT", number: null, overrideReason: null });
+      const why = "The customer was promised this credit by the director";
+      const r = await raiseNote(db, b.id, fiona().id, undefined, cleanOverride(why));
+      const nb = await getDoc(b.id);
+      expect(nb).toMatchObject({ status: "RAISED", number: r.number, overrideReason: why, overrideBy: fiona().id });
+      expect(nb.overrideAt).toBeInstanceOf(Date);
+      const h = await history(b.id);
+      expect(h.at(-1)).toContain(why);
+      expect(h.join("|")).toContain("for more than the invoice");
+      // the first note, raised within the limit, carries no override
+      expect((await getDoc(a.id)).overrideReason).toBeNull();
     });
 
     it("cannot be dated before the invoice; an invoice with a raised note cannot be cancelled (put right with a note the other way)", async () => {

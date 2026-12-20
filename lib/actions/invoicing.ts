@@ -17,10 +17,11 @@ import { markInvoicingStep } from "@/db/invoicing-step-writer";
 import { listTaxCodes } from "@/db/invoicing-settings-writer";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder } from "@/db/invoicing-so-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
-import { needDept } from "@/lib/invoicing-access";
+import { needDept, overrideFrom } from "@/lib/invoicing-access";
 
 const OPTS = { module: "invoicing" } as const;
 const text = (max = 6000) => z.string().max(max);
+const overrideText = z.string().max(1000).optional();
 
 const party = z.object({
   name: text(1000),
@@ -104,11 +105,11 @@ export async function saveSalesOrderAction(id: string, form: unknown) {
   }, OPTS);
 }
 
-export async function confirmSalesOrderAction(id: string) {
+export async function confirmSalesOrderAction(id: string, overrideReason?: string) {
   return runAction("invoicing.so", async (me) => {
     const sid = uuid.parse(id);
     needDept(me, "invoicing.so", await deptOfSalesOrder(db, sid));
-    return confirmSalesOrder(db, sid, me.id);
+    return confirmSalesOrder(db, sid, me.id, overrideFrom(me, overrideText.parse(overrideReason)));
   }, OPTS);
 }
 
@@ -169,11 +170,11 @@ export async function saveInvoiceAction(id: string, form: unknown) {
 }
 
 /** Raises a draft: the number, the older invoices row and the lock, in one step. */
-export async function raiseInvoiceAction(id: string) {
+export async function raiseInvoiceAction(id: string, overrideReason?: string) {
   return runAction("invoicing.raise", async (me) => {
     const did = uuid.parse(id);
     needDept(me, "invoicing.raise", await deptOfDoc(db, did));
-    return raiseInvoiceDoc(db, did, me.id);
+    return raiseInvoiceDoc(db, did, me.id, undefined, overrideFrom(me, overrideText.parse(overrideReason)));
   }, OPTS);
 }
 
@@ -236,8 +237,8 @@ export async function saveNoteAction(id: string, form: unknown) {
 }
 
 /** Raises a note: the number and the lock. */
-export async function raiseNoteAction(id: string) {
-  return runAction("invoicing.notes", async (me) => raiseNote(db, uuid.parse(id), me.id), OPTS);
+export async function raiseNoteAction(id: string, overrideReason?: string) {
+  return runAction("invoicing.notes", async (me) => raiseNote(db, uuid.parse(id), me.id, undefined, overrideFrom(me, overrideText.parse(overrideReason))), OPTS);
 }
 
 export async function discardNoteAction(id: string) {

@@ -55,6 +55,7 @@ export const PERMISSIONS = {
   "invoicing.payments": { area: "Invoicing", label: "Record payments received, follow up dues and send reminders (Finance)" },
   "invoicing.cancel": { area: "Invoicing", label: "Ask to cancel a sales order or an invoice (needs approval)", scoped: true },
   "invoicing.settings": { area: "Invoicing", label: "Set up Invoicing: institute details, numbers, GST, tax codes, texts, copies, reminders (Settings > Invoicing)" },
+  "invoicing.override": { area: "Invoicing", label: "Go past a purchase order balance or a credit note limit, with a reason (Finance)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -186,7 +187,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -198,7 +199,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
   },
   {
     name: "Planner",

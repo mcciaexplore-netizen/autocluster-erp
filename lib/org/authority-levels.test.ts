@@ -106,7 +106,7 @@ describe("ACDRI's 13 authority levels", () => {
     const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
     const inv = (n: number) => has(n).filter((p) => p.startsWith("invoicing."));
     expect(inv(3)).toEqual(["invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.cancel"]);
-    expect(inv(11)).toEqual(["invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings"]);
+    expect(inv(11)).toEqual(["invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override"]);
     expect(inv(4)).toEqual(["invoicing.view", "invoicing.cancel"]); // the HOD sees their department's documents and may ask to cancel one
     for (const n of [12, 13]) expect(inv(n), `level ${n}`).toEqual(["invoicing.view"]); // Management only looks
     for (const n of [1, 2, 5, 6, 7, 8, 9, 10]) expect(inv(n), `level ${n}`).toEqual([]);
@@ -114,6 +114,8 @@ describe("ACDRI's 13 authority levels", () => {
     for (const p of ["invoicing.einvoice", "invoicing.payments", "invoicing.notes"]) {
       expect(levelRoles.filter((r) => r.permissions.includes(p as never)).map((r) => r.authorityLevel), p).toEqual([11]);
     }
+    // Going past a PO balance or a credit note limit is Finance's alone (Admin holds every permission).
+    expect(levelRoles.filter((r) => r.permissions.includes("invoicing.override")).map((r) => r.authorityLevel)).toEqual([11]);
     // The HOD's rights are limited to their own departments; Level 3 and Finance work across departments.
     expect(levelRoles.find((r) => r.authorityLevel === 4)!.scopeOwnDepartments).toBe(true);
     for (const n of [3, 11]) expect(levelRoles.find((r) => r.authorityLevel === n)!.scopeOwnDepartments).toBe(false);

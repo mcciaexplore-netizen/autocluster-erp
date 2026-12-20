@@ -7,13 +7,16 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { toRupeeString } from "@/lib/invoicing/calc";
 import { buyerGate } from "@/lib/invoicing/parties";
+import { OVERRIDE_HINT } from "@/lib/invoicing/po-balance";
 import { creditProblem, reasonProblem } from "@/lib/invoicing/receipts";
+import { withReason } from "@/lib/reason";
 import { toPaise } from "@/lib/pricing";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { DOC_ENTITY, discardInvoiceDraft, headerColumns, lineRows, lockDoc, price, checkForm, type InvoiceForm } from "./invoicing-doc-writer";
 import { invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
+import { overrideColumns, type Override } from "./invoicing-po";
 import { takeDocNumber } from "./invoicing-numbers";
 import { UserFacingError } from "./quote-writer";
 import { invoiceDocLines, invoiceDocs } from "./schema";
@@ -91,8 +94,11 @@ export async function discardNoteDraft(db: DB, id: string, userId: string): Prom
   await discardInvoiceDraft(db, id, userId);
 }
 
-/** Raises a note: checks it (the reason, the buyer, the HSN/SAC codes, a credit not above what the invoice came to), numbers it and locks it. */
-export async function raiseNote(db: DB, id: string, userId: string, today: string = todayInIndia()): Promise<{ number: string }> {
+/**
+ * Raises a note: checks it (the reason, the buyer, the HSN/SAC codes, a credit not above what the invoice came to), numbers it and locks it.
+ * A credit note above that limit is raised only by someone with invoicing.override, who says why (kept on the note and in History).
+ */
+export async function raiseNote(db: DB, id: string, userId: string, today: string = todayInIndia(), override: Override | null = null): Promise<{ number: string }> {
   return db.transaction(async (tx) => {
     const d = await draftNote(tx, id);
     const kind = d.kind as NoteKind;
@@ -120,18 +126,23 @@ export async function raiseNote(db: DB, id: string, userId: string, today: strin
     const missing = c.lines.findIndex((l) => !l.hsnSac);
     if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A ${WORD[kind]} needs it on every line.`);
     const priced = await price(tx, c);
+    let overridden: Override | null = null;
     if (kind === "CREDIT") {
       const so = await notesTotals(tx, ref.id);
       const bad = creditProblem({ invoicePaise: toPaise(ref.grandTotal), debitsPaise: so.debitsPaise, creditsRaisedPaise: so.creditsPaise, thisPaise: priced.totals.grandPaise });
-      if (bad) throw new UserFacingError(bad);
+      if (bad) {
+        if (!override) throw new UserFacingError(`${bad} ${OVERRIDE_HINT}`);
+        overridden = override;
+      }
     }
     const taken = await takeDocNumber(tx, NUMBER_KIND[kind], d.deptCode, c.docDate);
-    await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), number: taken.number, status: "RAISED", unregisteredBuyer: gate.unregistered, dueDate: null, raisedAt: new Date(), raisedBy: userId }).where(eq(invoiceDocs.id, id));
+    await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), number: taken.number, status: "RAISED", unregisteredBuyer: gate.unregistered, dueDate: null, raisedAt: new Date(), raisedBy: userId, ...(overridden ? overrideColumns(overridden, userId) : {}) }).where(eq(invoiceDocs.id, id));
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
     const who = await personName(tx, userId);
     await invLog(tx, { type: DOC_ENTITY, id }, "raised", `${who} raised ${WORD[kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)} against ${ref.number}. Reason: ${c.texts.notes}`);
     await invLog(tx, { type: DOC_ENTITY, id: ref.id }, "note raised", `${who} raised ${WORD[kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)} against this invoice. Reason: ${c.texts.notes}`);
+    if (overridden) await invLog(tx, { type: DOC_ENTITY, id }, "past the invoice", withReason(`${who} raised credit note ${taken.number} for more than the invoice ${ref.number} came to (override).`, overridden.reason));
     return { number: taken.number };
   });
 }

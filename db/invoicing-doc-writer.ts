@@ -9,6 +9,7 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { dueDateOf, toRupeeString } from "@/lib/invoicing/calc";
+import { OVERRIDE_HINT, poBalanceProblem } from "@/lib/invoicing/po-balance";
 import { buyerGate } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, creditDaysProblem, docDateProblem, isIsoDay, normalizeLines, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
 import { checkEinvoice, type EinvoiceInput } from "@/lib/invoicing/einvoice";
@@ -17,8 +18,9 @@ import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
-import { raiseFlow } from "./flow-writer";
+import { raiseCancelRequest } from "./invoicing-approval";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
+import { lockPurchaseOrder, overrideColumns, raisedOnPoPaise, type Override } from "./invoicing-po";
 import { loadHome, personName, priceLines, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
@@ -258,7 +260,7 @@ export async function discardInvoiceDraft(db: DB, id: string, userId: string): P
  * is made in the same transaction, so a tax invoice never exists without it. A buyer registered for GST must have a valid GST number; an
  * unregistered buyer is allowed (printed as such, no IRN). Every line needs its HSN/SAC code, and nothing can be billed twice over.
  */
-export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today: string = todayInIndia()): Promise<{ number: string; invoiceId: string | null }> {
+export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today: string = todayInIndia(), override: Override | null = null): Promise<{ number: string; invoiceId: string | null }> {
   return db.transaction(async (tx) => {
     const d = await lockDoc(tx, id);
     if (d.status !== "DRAFT") throw new UserFacingError(d.status === "RAISED" ? "This document is already raised." : "This document was cancelled.");
@@ -284,8 +286,10 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
       const missing = c.lines.findIndex((l) => !l.hsnSac);
       if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A tax invoice needs it on every line.`);
     }
+    let poId: string | null = null;
     if (d.salesOrderId) {
-      const [so] = await tx.select({ status: salesOrders.status }).from(salesOrders).where(eq(salesOrders.id, d.salesOrderId));
+      const [so] = await tx.select({ status: salesOrders.status, purchaseOrderId: salesOrders.purchaseOrderId }).from(salesOrders).where(eq(salesOrders.id, d.salesOrderId));
+      poId = so?.purchaseOrderId ?? null;
       if (!so || so.status !== "CONFIRMED") throw new UserFacingError("The sales order of this document is not confirmed any more, so it cannot be raised.");
       if (d.kind === "TAX") {
         const soLines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, d.salesOrderId));
@@ -300,6 +304,16 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
       }
     }
     const priced = await price(tx, c);
+    // An invoice cannot be for more than what is left on its PO, unless someone with invoicing.override says why.
+    let overridden: Override | null = null;
+    if (d.kind === "TAX" && poId) {
+      const po = await lockPurchaseOrder(tx, poId);
+      const problem = poBalanceProblem({ poNumber: po.poNumber, poAmountPaise: po.poAmountPaise, raisedPaise: await raisedOnPoPaise(tx, po.id), thisPaise: priced.totals.grandPaise });
+      if (problem) {
+        if (!override) throw new UserFacingError(`${problem} ${OVERRIDE_HINT}`);
+        overridden = override;
+      }
+    }
     const taken = await takeDocNumber(tx, d.kind === "TAX" ? "TAX_INVOICE" : "PROFORMA", d.deptCode, c.docDate);
     const due = dueDateOf(c.docDate, c.creditDays);
     let invoiceId: string | null = null;
@@ -312,10 +326,11 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
         .returning({ id: invoices.id });
       invoiceId = inv.id;
     }
-    await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), number: taken.number, status: "RAISED", unregisteredBuyer: unregistered, customerId, invoiceId, dueDate: d.kind === "TAX" ? due : null, raisedAt: new Date(), raisedBy: userId }).where(eq(invoiceDocs.id, id));
+    await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), number: taken.number, status: "RAISED", unregisteredBuyer: unregistered, customerId, invoiceId, dueDate: d.kind === "TAX" ? due : null, raisedAt: new Date(), raisedBy: userId, ...(overridden ? overrideColumns(overridden, userId) : {}) }).where(eq(invoiceDocs.id, id));
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
     await invLog(tx, { type: DOC_ENTITY, id }, "raised", `${await personName(tx, userId)} raised ${KIND_WORDS[d.kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)}.`);
+    if (overridden) await invLog(tx, { type: DOC_ENTITY, id }, "past the PO balance", withReason(`${await personName(tx, userId)} raised invoice ${taken.number} for more than what was left on the PO (override).`, overridden.reason));
     return { number: taken.number, invoiceId };
   });
 }
@@ -365,8 +380,7 @@ export async function askCancelInvoice(db: DB, id: string, userId: string, reaso
     const blocker = await cancelBlockers(tx, d);
     if (blocker) throw new UserFacingError(blocker);
     const [c] = await tx.select({ n: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, d.companyId));
-    const req = await raiseFlow(tx, {
-      ruleKey: "invoice_or_order_cancel",
+    const req = await raiseCancelRequest(tx, {
       subjectKind: DOC_CANCEL_SUBJECT,
       subjectId: d.id,
       subjectLabel: `Invoice ${d.number}`,

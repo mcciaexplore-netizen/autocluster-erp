@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveInvoiceAction, saveNoteAction, startReplacementAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
+import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
 import type { InvoicePageData } from "@/lib/invoicing-docs-data";
 import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
@@ -42,6 +43,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   const [texts, setTexts] = useState({ kindAttention: doc.kindAttention, paymentTerms: doc.paymentTerms, deliveryTerms: doc.deliveryTerms, notes: doc.notes, buyerRef: doc.buyerRef, internalRef: doc.internalRef });
   const [buyerRefDate, setBuyerRefDate] = useState(doc.buyerRefDate ?? "");
   const [internalRefDate, setInternalRefDate] = useState(doc.internalRefDate ?? "");
+  const [overrideReason, setOverrideReason] = useState("");
   const [lines, setLines] = useState<RawLine[]>(d.lines.map((l) => ({ salesOrderLineId: l.salesOrderLineId, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })));
 
   const editing = can.edit;
@@ -230,6 +232,17 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             </div>
           </Panel>
 
+          {can.override && (note ? doc.kind === "CREDIT" : tax && d.po) ? (
+            <Panel title={note ? "Going past the invoice amount" : "Going past the PO balance"}>
+              <Labelled
+                label={note ? "Reason (only needed if the credit notes would come to more than the invoice)" : "Reason (only needed if this invoice is more than what is left on the PO)"}
+                hint="Only people who may override can do this. The reason is kept on the document and in History."
+              >
+                <textarea className={textareaCls} rows={2} maxLength={REASON_MAX} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
+              </Labelled>
+            </Panel>
+          ) : null}
+
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={pending} onClick={() => run(() => (note ? saveNoteAction : saveInvoiceAction)(doc.id, form()), "Saved.")}>
               {pending ? "Saving…" : "Save draft"}
@@ -242,7 +255,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                   run<{ number?: string }>(async () => {
                     const saved = await (note ? saveNoteAction : saveInvoiceAction)(doc.id, form());
                     if (!saved.ok) return saved;
-                    return note ? raiseNoteAction(doc.id) : raiseInvoiceAction(doc.id);
+                    return note ? raiseNoteAction(doc.id, overrideReason) : raiseInvoiceAction(doc.id, overrideReason);
                   }, `The ${kindWord.toLowerCase()} is raised and numbered. It is now locked.`)
                 }
               >

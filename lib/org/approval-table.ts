@@ -53,9 +53,7 @@ export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(2, "quote_revision", "Quotation revision or amendment", ["level:2"], ["dept_head"], ["agm", "md"], "Only when rates are below the approved rates or the payment terms change."),
   r(3, "quote_supplementary", "Supplementary quotation", ["level:2"], ["dept_head"], ["agm", "md"], "Same condition as a quotation revision."),
   r(4, "project_cancel", "Project cancellation", ["level:4"], ["agm"], ["md"]),
-  // Row 5 was seeded for Level 4 only; on 20 Dec 2026 Level 3 and Level 11 were added as askers too (db/manual/2026-12-invoicing-permissions.sql
-  // moves the one cell on databases that still hold the seeded value). Who approves is as ACDRI wrote it.
-  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:4", "level:3", "level:11"], ["level:11"], ["agm", "md"]),
+  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:4"], ["level:11"], ["agm", "md"]),
   r(6, "planning_change", "Planning change (priority, schedule)", ["level:6"], ["dept_head"], ["agm"]),
   r(7, "backdated_change", "Change after a test has started, or a backdated change", ["level:6"], ["dept_head"], ["agm"]),
   r(8, "test_report_edit", "Test report edit", ["level:6"], ["dept_head"], ["agm"]),

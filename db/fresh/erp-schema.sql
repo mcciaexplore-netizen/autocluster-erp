@@ -822,6 +822,9 @@ CREATE TABLE "invoice_docs" (
 	"cancel_reason" text,
 	"cancelled_at" timestamp with time zone,
 	"cancel_request_id" uuid,
+	"override_reason" text,
+	"override_by" uuid,
+	"override_at" timestamp with time zone,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -1920,6 +1923,9 @@ CREATE TABLE "sales_orders" (
 	"cancel_reason" text,
 	"cancelled_at" timestamp with time zone,
 	"cancel_request_id" uuid,
+	"override_reason" text,
+	"override_by" uuid,
+	"override_at" timestamp with time zone,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -3554,6 +3560,7 @@ ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_ref_doc_id_invoice_docs_
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_replaces_id_invoice_docs_id_fk" FOREIGN KEY ("replaces_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_einvoice_by_app_users_id_fk" FOREIGN KEY ("einvoice_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_override_by_app_users_id_fk" FOREIGN KEY ("override_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_docs" ADD CONSTRAINT "invoice_docs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoice_outbox" ADD CONSTRAINT "invoice_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -3711,6 +3718,7 @@ ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_dept_code_departments_co
 ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_po_file_id_files_id_fk" FOREIGN KEY ("po_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_purchase_order_id_purchase_orders_id_fk" FOREIGN KEY ("purchase_order_id") REFERENCES "public"."purchase_orders"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_confirmed_by_app_users_id_fk" FOREIGN KEY ("confirmed_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_override_by_app_users_id_fk" FOREIGN KEY ("override_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "sales_orders" ADD CONSTRAINT "sales_orders_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "services" ADD CONSTRAINT "services_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "settings" ADD CONSTRAINT "settings_nda_template_file_id_files_id_fk" FOREIGN KEY ("nda_template_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;

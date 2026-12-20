@@ -185,7 +185,7 @@ export interface StateOption {
 
 export interface SalesOrderPageData {
   d: SalesOrderDetail;
-  can: { edit: boolean; confirm: boolean; discard: boolean; revisePo: boolean; cancel: boolean; raise: boolean };
+  can: { edit: boolean; confirm: boolean; discard: boolean; revisePo: boolean; cancel: boolean; raise: boolean; override: boolean };
   notice: string | null;
   gstRates: number[];
   rounding: Rounding;
@@ -212,6 +212,7 @@ export async function getSalesOrderPage(id: string): Promise<SalesOrderPageData 
       revisePo: (draft || confirmed) && can(me, "invoicing.so", { dept }),
       cancel: confirmed && !d.so.cancelRequestId && can(me, "invoicing.cancel", { dept }),
       raise: confirmed && can(me, "invoicing.raise", { dept }),
+      override: draft && can(me, "invoicing.so", { dept }) && can(me, "invoicing.override"),
     },
     notice: n.salesOrder,
     gstRates: st.gstRates,
@@ -237,6 +238,8 @@ export interface InvoicePageData {
     payment: boolean;
     /** May put an email for this raised document in the outbox. */
     mail: boolean;
+    /** May go past the PO balance (an invoice) or the invoice amount (a credit note), with a reason. */
+    override: boolean;
   };
   /** What the default text of an email for this raised document is made from (the screen adds the chosen test reports). */
   mail: { kind: string; number: string; date: string; amount: string; dueDate: string | null; attention: string; org: string } | null;
@@ -288,6 +291,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
       note: raised && tax && can(me, "invoicing.notes"),
       payment: raised && tax && can(me, "invoicing.payments"),
       mail: raised && mayMail,
+      override: draft && mayDraft && can(me, "invoicing.override"),
     },
     mail: raised
       ? {

@@ -9,11 +9,10 @@
 --   invoicing.payments  payments received, dues, reminders: Admin, Manager, Accounts, Level 11
 --   invoicing.cancel    ask to cancel a sales order or an invoice: Admin, Manager, Accounts, HOD, Levels 3, 4, 11
 --   invoicing.settings  Settings > Invoicing: Admin, Accounts, Level 11
+--   invoicing.override  go past a PO balance or a credit note limit, with a reason: Admin, Level 11
 --
--- ONE existing cell is also changed (an UPDATE, not an addition), as Pratik and Vedshri decided on 20 Dec 2026: row 5 of the approval table
--- (invoice or sales order cancellation) may now be asked for by Level 3 and Level 11 as well as Level 4. Only the "who may ask" cell of
--- that row, and only where it still holds exactly the seeded value: a row somebody has already changed in Settings > Organisation is left
--- alone. Who approves (Level 11, then the AGM and the MD) is not touched.
+-- The approval table is NOT touched. Row 5 (cancel an invoice or sales order) still says "asked by Level 4"; Levels 3 and 11 ask from
+-- Invoicing, which checks invoicing.cancel and the department itself (db/invoicing-doc-writer.ts, db/invoicing-so-writer.ts).
 BEGIN;
 
 INSERT INTO "role_permissions" ("role_id", "permission")
@@ -50,8 +49,8 @@ INSERT INTO "role_permissions" ("role_id", "permission")
 SELECT r.id, 'invoicing.settings' FROM "roles" r WHERE r.name IN ('Admin', 'Accounts') OR r.authority_level = 11
 ON CONFLICT DO NOTHING;
 
-UPDATE "approval_rules"
-   SET "requested_by" = ARRAY['level:4', 'level:3', 'level:11']::text[], "updated_at" = now()
- WHERE "key" = 'invoice_or_order_cancel' AND "requested_by" = ARRAY['level:4']::text[];
+INSERT INTO "role_permissions" ("role_id", "permission")
+SELECT r.id, 'invoicing.override' FROM "roles" r WHERE r.name = 'Admin' OR r.authority_level = 11
+ON CONFLICT DO NOTHING;
 
 COMMIT;

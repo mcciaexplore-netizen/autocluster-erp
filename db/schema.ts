@@ -3549,6 +3549,10 @@ export const salesOrders = pgTable(
     cancelReason: text("cancel_reason"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelRequestId: uuid("cancel_request_id"),
+    /** Confirmed past the PO amount by someone with invoicing.override: why, who and when. */
+    overrideReason: text("override_reason"),
+    overrideBy: uuid("override_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    overrideAt: timestamp("override_at", { withTimezone: true }),
     createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -3650,6 +3654,10 @@ export const invoiceDocs = pgTable(
     cancelReason: text("cancel_reason"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelRequestId: uuid("cancel_request_id"),
+    /** Raised past the PO balance (an invoice) or past the invoice (a credit note) by someone with invoicing.override: why, who and when. */
+    overrideReason: text("override_reason"),
+    overrideBy: uuid("override_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    overrideAt: timestamp("override_at", { withTimezone: true }),
     createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     ...timestamps,
   },

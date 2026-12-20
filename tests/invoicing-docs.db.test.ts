@@ -28,6 +28,7 @@ import { getInvoiceSettings } from "@/db/invoicing-common";
 import { getInvoiceDetail, getSalesOrderDetail, listInvoiceDocs, listSalesOrders, poPositions, waitingQuotations } from "@/db/invoicing-read";
 import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
+import { cleanOverride } from "@/db/invoicing-po";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder, type SalesOrderForm } from "@/db/invoicing-so-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { ensureCustomerForCompany } from "@/db/quote-acdri-writer";
@@ -152,6 +153,15 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
     const { id } = await startSalesOrder(db, q.id, rita.id);
     if (po) await db.update(s.salesOrders).set({ poNumber: po.number, poDate: po.date, poAmount: po.amount }).where(eq(s.salesOrders.id, id));
     const { number } = await confirmSalesOrder(db, id, rita.id);
+    return { id, number, quotationId: q.id };
+  }
+
+  /** A confirmed sales order on a PO, going past the PO amount (override) when the orders on that PO come to more than it. */
+  async function orderOnPo(c: { id: string; name: string }, po: { number: string; date: string; amount: string }, override: { reason: string } | null = null) {
+    const q = await acceptedQuotation(c);
+    const { id } = await startSalesOrder(db, q.id, rita.id);
+    await db.update(s.salesOrders).set({ poNumber: po.number, poDate: po.date, poAmount: po.amount }).where(eq(s.salesOrders.id, id));
+    const { number } = await confirmSalesOrder(db, id, rita.id, override);
     return { id, number, quotationId: q.id };
   }
 
@@ -580,16 +590,18 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
   });
 
   describe("cancelling a raised tax invoice (approval table row 5)", () => {
-    it("Level 3 and Level 11 may ask, nobody else; the reason is needed; nothing changes until it is approved", async () => {
+    it("the approval table is left as ACDRI wrote it (asked by Level 4); Invoicing lets Level 3 and Level 11 ask from its own permission checks; the reason is needed; nothing changes until it is approved", async () => {
       const o = await confirmedOrder();
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       const raised = await raiseInvoiceDoc(db, id, rita.id);
-      expect(await mayAsk(db, "invoice_or_order_cancel", rita.id)).toBe(true);
-      expect(await mayAsk(db, "invoice_or_order_cancel", fiona.id)).toBe(true);
+      // Row 5 is NOT changed: it still says Level 4 asks, Finance approves first, then the AGM or the MD.
+      const [row5] = await db.select().from(s.approvalRules).where(eq(s.approvalRules.key, "invoice_or_order_cancel"));
+      expect(row5).toMatchObject({ requestedBy: ["level:4"], firstApprovers: ["level:11"], finalApprovers: ["agm", "md"] });
       expect(await mayAsk(db, "invoice_or_order_cancel", hod.id)).toBe(true);
-      expect(await mayAsk(db, "invoice_or_order_cancel", agm.id)).toBe(false);
+      expect(await mayAsk(db, "invoice_or_order_cancel", rita.id)).toBe(false);
+      expect(await mayAsk(db, "invoice_or_order_cancel", fiona.id)).toBe(false);
+      // ...yet Level 3 asks from Invoicing (the action has already checked invoicing.cancel and the department), and so do Levels 4 and 11.
       await expect(askCancelInvoice(db, id, rita.id, "no")).rejects.toThrow(/at least 5 letters/);
-      await expect(askCancelInvoice(db, id, agm.id, "Wrong customer name on it")).rejects.toThrow(/does not list you/);
       const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
       expect(await getDoc(id)).toMatchObject({ status: "RAISED", cancelRequestId: requestId });
       expect((await db.select().from(s.invoices).where(eq(s.invoices.id, raised.invoiceId!))).length).toBe(1);
@@ -691,6 +703,125 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const q = await acceptedQuotation();
       const { id } = await startSalesOrder(db, q.id, rita.id);
       await expect(askCancelSalesOrder(db, id, rita.id, "Not needed any more")).rejects.toThrow(/discarded, not cancelled/);
+    });
+  });
+
+  describe("asking to cancel when nobody else could approve", () => {
+    it("a Level 11 asker who is the only Level 11 person gets a plain notice that no other approver exists; nothing is asked, nothing is approved on their own", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      const so = await confirmedOrder();
+      const waiting = async () => (await db.select().from(s.flowRequests).where(eq(s.flowRequests.ruleKey, "invoice_or_order_cancel"))).length;
+      const before = await waiting();
+      // Finn leaves Level 11: Fiona is now the only one.
+      const [level11] = await db.select({ id: s.roles.id }).from(s.roles).where(eq(s.roles.authorityLevel, 11));
+      await db.delete(s.userRoles).where(and(eq(s.userRoles.userId, finn.id), eq(s.userRoles.roleId, level11.id)));
+      try {
+        await expect(askCancelInvoice(db, id, fiona.id, "Wrong customer name on it")).rejects.toThrow(/no other approver exists/);
+        await expect(askCancelSalesOrder(db, so.id, fiona.id, "The customer withdrew the order")).rejects.toThrow(/nobody approves their own request/);
+        expect(await waiting()).toBe(before);
+        expect(await getDoc(id)).toMatchObject({ status: "RAISED", cancelRequestId: null });
+        expect((await getSo(so.id)).cancelRequestId).toBeNull();
+        // Level 3 asking is fine: the other approver is Fiona, who did not ask
+        const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
+        await expect(decideFlow(db, requestId, rita.id, "APPROVE", "Approving my own")).rejects.toThrow(/your own request/);
+        await cancelFlow(db, requestId, rita.id, "Withdrawn");
+      } finally {
+        await giveLevel(finn.id, 11);
+      }
+      // Finn is back: Fiona may ask again, and Finn approves
+      const ok = await askCancelInvoice(db, id, fiona.id, "Wrong customer name on it");
+      await expect(decideFlow(db, ok.requestId, fiona.id, "APPROVE", "Approving my own")).rejects.toThrow(/your own request/);
+      await cancelFlow(db, ok.requestId, fiona.id, "Withdrawn");
+    });
+  });
+
+  describe("the PO limits (invoicing.override)", () => {
+    const REASON = "The customer confirmed the extra work by email";
+    it("an invoice cannot be for more than what is left on its PO: refused in plain words, the draft and the number stay as they were", async () => {
+      const c = await createCompany(db, { name: "Demo Limit Works", addressLine1: "Plot 11", city: "Pune", stateCode: "27", gstRegistered: true, gstin: BUYER_GSTIN });
+      const o = await orderOnPo(c, { number: "PO/LIM/1", date: today, amount: "20000.00" }); // the order is 16,994.12
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      // the customer's PO is lowered after the order was confirmed (a revised PO): only 10,000.00 is left
+      await db.update(s.purchaseOrders).set({ poAmount: "10000.00" }).where(eq(s.purchaseOrders.id, (await getSo(o.id)).purchaseOrderId!));
+      const nextBefore = (await db.select().from(s.invoiceCounters)).map((r) => `${r.key}:${r.lastSeq}`).sort();
+      await expect(raiseInvoiceDoc(db, id, rita.id)).rejects.toThrow(/more than what is left on PO PO\/LIM\/1: ₹10,000\.00 of ₹10,000\.00/);
+      await expect(raiseInvoiceDoc(db, id, rita.id)).rejects.toThrow(/invoicing\.override/);
+      expect(await getDoc(id)).toMatchObject({ status: "DRAFT", number: null, overrideReason: null });
+      expect((await db.select().from(s.invoiceCounters)).map((r) => `${r.key}:${r.lastSeq}`).sort()).toEqual(nextBefore);
+      // a reason that is too short is refused before anything else
+      expect(() => cleanOverride("no")).toThrow(/at least 5 letters/);
+      expect(cleanOverride("")).toBeNull();
+      // with the override and a reason it is raised, and the reason, who and when are kept
+      const raised = await raiseInvoiceDoc(db, id, fiona.id, undefined, cleanOverride(REASON));
+      const d = await getDoc(id);
+      expect(d).toMatchObject({ status: "RAISED", number: raised.number, overrideReason: REASON, overrideBy: fiona.id });
+      expect(d.overrideAt).toBeInstanceOf(Date);
+      const h = await history("invoice_doc", id);
+      expect(h.map((x) => x.action)).toEqual(["created", "raised", "past the PO balance"]);
+      expect(h.at(-1)!.summary).toContain(REASON);
+      // what is left on the PO shows as over, not hidden
+      expect((await poPositions(db, { purchaseOrderId: (await getSo(o.id)).purchaseOrderId! }))[0]).toMatchObject({ invoiced: "16994.12", balance: "-6994.12" });
+    });
+
+    it("the PO balance counts only raised tax invoices: a draft, a proforma and a cancelled invoice leave the room as it was; an invoice that just fits is raised without an override", async () => {
+      const c = await createCompany(db, { name: "Demo Fit Works", addressLine1: "Plot 12", city: "Pune", stateCode: "27", gstRegistered: true, gstin: BUYER_GSTIN });
+      const o = await orderOnPo(c, { number: "PO/FIT/1", date: today, amount: "16994.12" }); // exactly the order
+      const proforma = await startInvoiceDraft(db, o.id, "PROFORMA", rita.id);
+      await raiseInvoiceDoc(db, proforma.id, rita.id);
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      expect((await getDoc(id)).overrideReason).toBeNull();
+      // cancelled: the room is back
+      const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
+      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer name is wrong");
+      await decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel");
+      const again = await startReplacementDraft(db, id, rita.id);
+      await raiseInvoiceDoc(db, again.id, rita.id);
+      expect((await getDoc(again.id)).overrideReason).toBeNull();
+    });
+
+    it("confirming a sales order cannot take the orders on one PO above the PO amount unless someone with the override says why", async () => {
+      const c = await createCompany(db, { name: "Demo Two Orders Works", addressLine1: "Plot 13", city: "Pune", stateCode: "27", gstRegistered: true, gstin: BUYER_GSTIN });
+      const po = { number: "PO/TWO/1", date: today, amount: "20000.00" };
+      const first = await orderOnPo(c, po); // 16,994.12 of 20,000.00
+      const q = await acceptedQuotation(c);
+      const second = await startSalesOrder(db, q.id, rita.id);
+      await db.update(s.salesOrders).set({ poNumber: po.number, poDate: po.date, poAmount: po.amount }).where(eq(s.salesOrders.id, second.id));
+      await expect(confirmSalesOrder(db, second.id, rita.id)).rejects.toThrow(/would take the orders on PO PO\/TWO\/1 to ₹33,988\.24, more than the PO amount of ₹20,000\.00/);
+      expect(await getSo(second.id)).toMatchObject({ status: "DRAFT", number: null, purchaseOrderId: null });
+      const done = await confirmSalesOrder(db, second.id, fiona.id, cleanOverride(REASON));
+      const so2 = await getSo(second.id);
+      expect(so2).toMatchObject({ status: "CONFIRMED", number: done.number, overrideReason: REASON, overrideBy: fiona.id });
+      expect((await getSo(first.id)).overrideReason).toBeNull();
+      expect((await history("sales_order", second.id)).map((x) => x.action)).toContain("past the PO amount");
+      // a cancelled order no longer counts against the PO
+      await db.update(s.salesOrders).set({ status: "CANCELLED" }).where(eq(s.salesOrders.id, second.id));
+      const third = await orderOnPo(c, po, cleanOverride(REASON));
+      expect((await getSo(third.id)).overrideReason).toBe(REASON); // 16,994.12 + 16,994.12 again
+    });
+
+    it("two invoices raised at the same moment cannot both fit in what is left on the PO", async () => {
+      const c = await createCompany(db, { name: "Demo Race Works", addressLine1: "Plot 14", city: "Pune", stateCode: "27", gstRegistered: true, gstin: BUYER_GSTIN });
+      const po = { number: "PO/RACE/1", date: today, amount: "20000.00" };
+      const a = await orderOnPo(c, po);
+      const b = await orderOnPo(c, po, cleanOverride(REASON)); // the second order was allowed past the PO amount; its invoice is another matter
+      const da = await startInvoiceDraft(db, a.id, "TAX", rita.id);
+      const dbb = await startInvoiceDraft(db, b.id, "TAX", rita.id);
+      const results = await Promise.allSettled([raiseInvoiceDoc(db, da.id, rita.id), raiseInvoiceDoc(db, dbb.id, rita.id)]);
+      expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
+      const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      expect(String(lost.reason)).toMatch(/more than what is left on PO PO\/RACE\/1/);
+      const raisedCount = [await getDoc(da.id), await getDoc(dbb.id)].filter((d) => d.status === "RAISED").length;
+      expect(raisedCount).toBe(1);
+    });
+
+    it("an order with no PO row (number only, or no PO at all) has no limit to go past", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      expect((await getDoc(id)).overrideReason).toBeNull();
     });
   });
 

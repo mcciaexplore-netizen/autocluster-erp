@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildGrants, can } from "@/lib/auth/can";
 import { isScoped } from "@/lib/auth/permissions";
+import { overrideFrom } from "@/lib/invoicing-access";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 
 const level = (no: number) => AUTHORITY_LEVELS.find((l) => l.no === no)!;
@@ -9,7 +10,7 @@ const who = (no: number, depts: string[] | "all") => ({ grants: buildGrants([{ s
 describe("who may do what in Invoicing", () => {
   it("making a sales order, raising an invoice and cancelling are rights for a department; viewing is not", () => {
     for (const p of ["invoicing.so", "invoicing.raise", "invoicing.cancel"] as const) expect(isScoped(p), p).toBe(true);
-    for (const p of ["invoicing.view", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.settings"] as const) expect(isScoped(p), p).toBe(false);
+    for (const p of ["invoicing.view", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.settings", "invoicing.override"] as const) expect(isScoped(p), p).toBe(false);
   });
 
   it("Level 3 (ERP / Sales Order) makes sales orders and raises invoices for every department", () => {
@@ -21,6 +22,7 @@ describe("who may do what in Invoicing", () => {
     expect(can(rita, "invoicing.einvoice")).toBe(false);
     expect(can(rita, "invoicing.payments")).toBe(false);
     expect(can(rita, "invoicing.settings")).toBe(false);
+    expect(can(rita, "invoicing.override")).toBe(false); // Level 3 cannot go past a PO balance
   });
 
   it("a head of department may ask to cancel in their own department only, and cannot make or raise anything", () => {
@@ -34,8 +36,21 @@ describe("who may do what in Invoicing", () => {
 
   it("Finance (Level 11) raises, types in the e-invoice details, records payments and sets Invoicing up, but does not make sales orders", () => {
     const fiona = who(11, ["ENV"]);
-    for (const p of ["invoicing.raise", "invoicing.einvoice", "invoicing.notes", "invoicing.payments", "invoicing.settings", "invoicing.cancel"] as const) expect(can(fiona, p, isScoped(p) ? { dept: "PPF" } : undefined), p).toBe(true);
+    for (const p of ["invoicing.raise", "invoicing.einvoice", "invoicing.notes", "invoicing.payments", "invoicing.settings", "invoicing.cancel", "invoicing.override"] as const) expect(can(fiona, p, isScoped(p) ? { dept: "PPF" } : undefined), p).toBe(true);
     expect(can(fiona, "invoicing.so")).toBe(false);
+  });
+
+  it("going past a limit needs invoicing.override and a reason: Finance may, Level 3 and the head of department are refused in plain words", () => {
+    const fiona = who(11, ["ENV"]) as never;
+    const rita = who(3, ["ENV"]) as never;
+    const hema = who(4, ["ENV"]) as never;
+    expect(overrideFrom(fiona, "The customer agreed to the extra work by email")).toEqual({ reason: "The customer agreed to the extra work by email" });
+    expect(overrideFrom(fiona, "")).toBeNull(); // no reason typed: no override asked for
+    expect(overrideFrom(fiona, "   ")).toBeNull();
+    expect(() => overrideFrom(fiona, "no")).toThrow(/at least 5 letters/); // a reason is a real reason
+    expect(() => overrideFrom(rita, "The customer agreed to the extra work by email")).toThrow(/permission/i);
+    expect(() => overrideFrom(hema, "The customer agreed to the extra work by email")).toThrow(/permission/i);
+    expect(overrideFrom(rita, undefined)).toBeNull(); // asking for nothing is allowed for everybody
   });
 
   it("nobody signed in can do nothing", () => {

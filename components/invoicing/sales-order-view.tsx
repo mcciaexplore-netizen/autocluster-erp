@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { askCancelSalesOrderAction, confirmSalesOrderAction, discardSalesOrderAction, reviseSalesOrderPoAction, saveSalesOrderAction, startInvoiceAction } from "@/lib/actions/invoicing";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
+import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
 import type { SalesOrderPageData } from "@/lib/invoicing-docs-data";
 import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
@@ -39,6 +40,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
   const [po, setPo] = useState({ number: so.poNumber, date: so.poDate ?? "", amount: so.poAmount ?? "", fileId: so.poFileId });
   const [lines, setLines] = useState<RawLine[]>(d.lines.map((l) => ({ description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct, dueOn: l.dueOn })));
   const [revising, setRevising] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
 
   const editing = can.edit;
   const ship = sameShip ? billTo : shipTo;
@@ -192,6 +194,14 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
             </div>
           </Panel>
 
+          {can.override && po.number.trim() && po.amount.trim() ? (
+            <Panel title="Going past the PO amount">
+              <Labelled label="Reason (only needed if the orders on this PO come to more than the PO amount)" hint="Only people who may override can do this. The reason is kept on the order and in History.">
+                <textarea className={textareaCls} rows={2} maxLength={REASON_MAX} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
+              </Labelled>
+            </Panel>
+          ) : null}
+
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={pending} onClick={() => run(() => saveSalesOrderAction(so.id, form()), "Saved.")}>
               {pending ? "Saving…" : "Save draft"}
@@ -204,7 +214,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
                 onClick={() =>
                   run<{ number?: string }>(async () => {
                     const saved = await saveSalesOrderAction(so.id, form());
-                    return saved.ok ? confirmSalesOrderAction(so.id) : saved;
+                    return saved.ok ? confirmSalesOrderAction(so.id, overrideReason) : saved;
                   }, "The sales order is confirmed and numbered.")
                 }
               >

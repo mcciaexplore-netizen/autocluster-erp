@@ -72,7 +72,7 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(11, "Finance", "Accounts", "Sees sales orders; all invoices, credit and debit notes, e-invoice, GST, vendor registration, vendor payments and payments received.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view",
       "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view",
-      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings"]),
+      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override"]),
   level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, SEE_EVERYTHING),
   level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, SEE_EVERYTHING),
 ];

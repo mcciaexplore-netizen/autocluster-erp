@@ -8,6 +8,7 @@
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { toRupeeString, toPaise } from "@/lib/invoicing/calc";
+import { OVERRIDE_HINT, poOrdersProblem } from "@/lib/invoicing/po-balance";
 import { partyFromCompany } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, docDateProblem, normalizeLines, purchaseOrderProblem, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
 import type { Rounding } from "@/lib/invoicing/settings";
@@ -15,10 +16,11 @@ import type { InvoiceParty, PoHistoryEntry } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
-import { raiseFlow } from "./flow-writer";
+import { raiseCancelRequest } from "./invoicing-approval";
 import { checkInvoiceFiles, getInvoiceSettings, invLog } from "./invoicing-common";
 import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
+import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
@@ -299,7 +301,7 @@ export async function reviseSalesOrderPo(db: DB, id: string, po: { number: strin
 // ---- Confirming -----------------------------------------------------------------------------------------------------------------------
 
 /** Gives the order its number and locks it. If the PO number, date and amount are all known, the PO is recorded for the customer too. */
-export async function confirmSalesOrder(db: DB, id: string, userId: string): Promise<{ number: string }> {
+export async function confirmSalesOrder(db: DB, id: string, userId: string, override: Override | null = null): Promise<{ number: string }> {
   return db.transaction(async (tx) => {
     const so = await lockSo(tx, id);
     if (so.status !== "DRAFT") throw new UserFacingError(so.status === "CONFIRMED" ? "This sales order is already confirmed." : "This sales order was cancelled.");
@@ -315,8 +317,19 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string): Pro
       const customerId = await ensureCustomerForCompany(tx, so.companyId);
       purchaseOrderId = await linkPurchaseOrder(tx, customerId, { number: taken.number }, { number: so.poNumber, date: so.poDate!, amountPaise: po.amountPaise!, fileId: so.poFileId });
     }
-    await tx.update(salesOrders).set({ number: taken.number, status: "CONFIRMED", confirmedAt: new Date(), confirmedBy: userId, purchaseOrderId, updatedAt: new Date() }).where(eq(salesOrders.id, id));
+    // The orders on one PO cannot come to more than the PO amount, unless someone with invoicing.override says why.
+    let overridden: Override | null = null;
+    if (purchaseOrderId) {
+      const locked = await lockPurchaseOrder(tx, purchaseOrderId);
+      const problem = poOrdersProblem({ poNumber: locked.poNumber, poAmountPaise: locked.poAmountPaise, othersPaise: await otherOrdersOnPoPaise(tx, locked.id, id), thisPaise: toPaise(so.grandTotal) });
+      if (problem) {
+        if (!override) throw new UserFacingError(`${problem} ${OVERRIDE_HINT}`);
+        overridden = override;
+      }
+    }
+    await tx.update(salesOrders).set({ number: taken.number, status: "CONFIRMED", confirmedAt: new Date(), confirmedBy: userId, purchaseOrderId, updatedAt: new Date(), ...(overridden ? overrideColumns(overridden, userId) : {}) }).where(eq(salesOrders.id, id));
     await invLog(tx, { type: SO_ENTITY, id }, "confirmed", `${await personName(tx, userId)} confirmed sales order ${taken.number}.`);
+    if (overridden) await invLog(tx, { type: SO_ENTITY, id }, "past the PO amount", withReason(`${await personName(tx, userId)} confirmed sales order ${taken.number} although the orders on the PO come to more than the PO amount (override).`, overridden.reason));
     return { number: taken.number };
   });
 }
@@ -340,8 +353,7 @@ export async function askCancelSalesOrder(db: DB, id: string, userId: string, re
     const docs = await raisedDocsOf(tx, id);
     if (docs.length) throw new UserFacingError(docsMessage(docs));
     const [c] = await tx.select({ n: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, so.companyId));
-    const req = await raiseFlow(tx, {
-      ruleKey: "invoice_or_order_cancel",
+    const req = await raiseCancelRequest(tx, {
       subjectKind: SO_CANCEL_SUBJECT,
       subjectId: so.id,
       subjectLabel: `Sales order ${so.number}`,
