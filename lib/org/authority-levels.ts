@@ -43,7 +43,7 @@ const level = (no: number, name: string, works: string, summary: string, scopeOw
 /** Level 12 (AGM) and 13 (MD) see everything and change nothing; what they approve is set by the approval table. */
 const SEE_EVERYTHING: Permission[] = [
   "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view",
-  "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view", "invoicing.view",
+  "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view", "invoicing.view", "purchase.view",
 ];
 
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
@@ -56,23 +56,23 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(4, "HOD", "Own department", "Head of department: feasibility, follows won enquiries, deadlines, purchase and stock requests, planning, machine schedule, utilisation and report approval.", true,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", "planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines",
       "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", "projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run",
-      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel"]),
+      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request"]),
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review"]),
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "purchase.view"]),
   level(6, "Execution Team", "Own department", "Sees the plan and schedule, runs the project, records output, quality checks and utilisation, and the cost of materials used.", true,
     ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare"]),
   level(7, "Material Planning", "Store", "Material planning and management: inward and outward dispatch.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "projects.view", "projects.steps", "projects.material", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "projects.view", "projects.steps", "projects.material", "lab.view", "purchase.view"]),
   level(8, "Store", "Store", "Goods received (GRN) and inventory management.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", "projects.view", "projects.steps", "projects.material", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", "projects.view", "projects.steps", "projects.material", "lab.view", "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import"]),
   level(9, "Purchase", "Purchase", "All purchase management, outsourced work and its quality check, and vendor management.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", "projects.view", "projects.steps", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", "projects.view", "projects.steps", "lab.view", "purchase.view", "purchase.vendors", "purchase.quotes", "purchase.po", "purchase.emergency"]),
   level(10, "Admin", "Admin", "Hall bookings, purchase and maintenance requests, AMCs, rate contracts and urgent buying or service requests.", false,
-    ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view"]),
+    ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", "purchase.view", "purchase.request"]),
   level(11, "Finance", "Accounts", "Sees sales orders; all invoices, credit and debit notes, e-invoice, GST, vendor registration, vendor payments and payments received.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view",
       "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view",
-      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override"]),
+      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view"]),
   level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, SEE_EVERYTHING),
   level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, SEE_EVERYTHING),
 ];

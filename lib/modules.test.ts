@@ -15,7 +15,7 @@ describe("module switches", () => {
     expect(withoutOffModules(g, [])).toBe(g);
   });
   it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals and HR", () => {
-    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "invoicing", "lab", "orders", "organisation", "planning", "projects", "quotations", "ratecard"]); // Events and Attendance; Lab work arrives switched off arrive off until they are switched on
+    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "invoicing", "lab", "orders", "organisation", "planning", "projects", "purchase", "quotations", "ratecard"]); // Events and Attendance; Lab work arrives switched off arrive off until they are switched on
   });
   it("public website calls map to their module", () => {
     expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/uploads/sign", "/gst/27ABC", "/ping"].map(modulesOfPublicPath)).toEqual([["venues"], ["venues"], ["venues"], ["openings"], ["crm"], ["crm", "openings"], [], []]);
@@ -24,8 +24,8 @@ describe("module switches", () => {
 
 describe("Quotations and Organisation go live together (issue #30)", () => {
   const without = (...off: ModuleKey[]) => MODULE_KEYS.filter((k) => !off.includes(k));
-  it("Quotations needs Organisation, Lab work needs Projects, Invoicing needs Quotations, and nothing else needs anything", () => {
-    expect(MODULE_NEEDS).toEqual({ quotations: "organisation", lab: "projects", invoicing: "quotations" });
+  it("Quotations needs Organisation, Lab work needs Projects, Invoicing needs Quotations, Purchase needs Organisation, and nothing else needs anything", () => {
+    expect(MODULE_NEEDS).toEqual({ quotations: "organisation", lab: "projects", invoicing: "quotations", purchase: "organisation" });
   });
   it("refuses Quotations on while Organisation is off, in plain words", () => {
     const p = moduleDependencyProblem(without("organisation"), without("quotations", "organisation"));
@@ -39,13 +39,13 @@ describe("Quotations and Organisation go live together (issue #30)", () => {
   });
   it("allows both on, both off, and Organisation on with Quotations off", () => {
     expect(moduleDependencyProblem(MODULE_KEYS, MODULE_KEYS)).toBeNull();
-    expect(moduleDependencyProblem(without("quotations", "organisation", "invoicing"), MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations", "organisation", "invoicing", "purchase"), MODULE_KEYS)).toBeNull();
     expect(moduleDependencyProblem(without("quotations", "invoicing"), MODULE_KEYS)).toBeNull();
-    expect(moduleDependencyProblem(without("quotations", "invoicing"), without("quotations", "organisation", "invoicing"))).toBeNull();
+    expect(moduleDependencyProblem(without("quotations", "invoicing"), without("quotations", "organisation", "invoicing", "purchase"))).toBeNull();
   });
   it("allows both switched on in one save, when both were off (Pratham's catch on #30)", () => {
-    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation"))).toBeNull();
-    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation", "audio"))).toBeNull();
+    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation", "purchase"))).toBeNull();
+    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation", "purchase", "audio"))).toBeNull();
   });
   it("refuses Lab work on while Projects is off, and Projects off while Lab work is on, in plain words", () => {
     expect(moduleDependencyProblem(without("projects"), without("lab", "projects"))).toMatch(/^Lab work can't be switched on while Projects is off/);
@@ -63,7 +63,7 @@ describe("Quotations and Organisation go live together (issue #30)", () => {
   });
   it("a database that is already in the broken state is only told to fix it, whatever else is changed", () => {
     expect(moduleDependencyProblem(without("organisation", "audio"), without("organisation"))).toMatch(/Quotations can't be switched on while Organisation is off/);
-    expect(moduleDependencyProblem(without("organisation", "quotations", "invoicing"), without("organisation"))).toBeNull();
+    expect(moduleDependencyProblem(without("organisation", "quotations", "invoicing", "purchase"), without("organisation"))).toBeNull();
   });
 });
 

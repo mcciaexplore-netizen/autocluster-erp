@@ -68,6 +68,14 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "invoicing.cancel", file: "2026-12-invoicing-permissions.sql", levels: [3, 4, 11], statement: /'invoicing\.cancel' FROM "roles" r WHERE .*authority_level IN \(3, 4, 11\)/ },
     { permission: "invoicing.settings", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.settings' FROM "roles" r WHERE .*authority_level = 11/ },
     { permission: "invoicing.override", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.override' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "purchase.view", file: "2026-12-purchase-permissions.sql", levels: [4, 5, 7, 8, 9, 10, 11, 12, 13], statement: /'purchase\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(4, 5, 7, 8, 9, 10, 11, 12, 13\)/ },
+    { permission: "purchase.request", file: "2026-12-purchase-permissions.sql", levels: [4, 10], statement: /'purchase\.request' FROM "roles" r WHERE .*authority_level IN \(4, 10\)/ },
+    { permission: "purchase.vendors", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.vendors' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.quotes", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.quotes' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.po", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.po' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.grn", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.grn' FROM "roles" r WHERE .*authority_level = 8/ },
+    { permission: "purchase.emergency", file: "2026-12-purchase-permissions.sql", levels: [8, 9], statement: /'purchase\.emergency' FROM "roles" r WHERE .*authority_level IN \(8, 9\)/ },
+    { permission: "purchase.import", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.import' FROM "roles" r WHERE .*authority_level = 8/ },
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 

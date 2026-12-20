@@ -56,6 +56,17 @@ export const PERMISSIONS = {
   "invoicing.cancel": { area: "Invoicing", label: "Ask to cancel a sales order or an invoice (needs approval)", scoped: true },
   "invoicing.settings": { area: "Invoicing", label: "Set up Invoicing: institute details, numbers, GST, tax codes, texts, copies, reminders (Settings > Invoicing)" },
   "invoicing.override": { area: "Invoicing", label: "Go past a purchase order balance or a credit note limit, with a reason (Finance)" },
+
+  // Purchase (Module 8): vendors, purchase requests, vendor quotations and the PCS, purchase orders and goods receipts
+  "purchase.view": { area: "Purchase", label: "See vendors, purchase requests, quotations and PCS, purchase orders and goods receipts" },
+  "purchase.request": { area: "Purchase", label: "Make purchase requests and ask for them to be approved, and ask for a change to a purchase order", scoped: true },
+  "purchase.vendors": { area: "Purchase", label: "Register vendors, keep their details, services and agreements, and deactivate them" },
+  "purchase.quotes": { area: "Purchase", label: "Record vendor quotations and make the price comparison statement (PCS)" },
+  "purchase.po": { area: "Purchase", label: "Make purchase orders, ask for them to be approved, and put them in the outbox" },
+  "purchase.grn": { area: "Purchase", label: "Record goods received against a purchase order, accept or reject them, and ask to reverse a receipt" },
+  "purchase.emergency": { area: "Purchase", label: "Record an emergency goods receipt without a purchase order (up to the limit)" },
+  "purchase.import": { area: "Purchase", label: "Import the item master from Excel (Settings > Purchase)" },
+  "purchase.settings": { area: "Purchase", label: "Set up Purchase: number patterns, minimum suppliers, PCS limit, budget guidance, reminders (Settings > Purchase)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -187,7 +198,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -199,7 +210,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
   },
   {
     name: "Planner",
@@ -217,9 +228,9 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", ...MODULE_DOORS],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import", ...MODULE_DOORS],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "invoicing.view", ...MODULE_DOORS, "approvals.view_all"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "invoicing.view", "purchase.view", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
@@ -231,7 +242,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "invoicing.view", "invoicing.cancel", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", ...MODULE_DOORS],
   },
   {
     name: "Venue manager",

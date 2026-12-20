@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -28,6 +28,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
+  { key: "purchase", label: "Purchase", description: "Vendors and their registration, purchase requests, vendor quotations and the price comparison statement, purchase orders and goods receipts.", permissions: ["purchase."] },
   { key: "ratecard", label: "Rate Card", description: "Lab service rates.", permissions: ["ratecard."] },
   { key: "events", label: "Events", description: "Events shown on the main website, and the page written for each.", permissions: ["events."] },
   { key: "venues", label: "Venues", description: "Hall and event bookings, from the website and the desk.", permissions: ["venues."] },
@@ -72,7 +73,7 @@ export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.fil
  * Modules that go live together (decision 5, 19 Dec 2026): the first can't be on without the second. Quotations asks for approvals (a special
  * rate, a discount, a revised quotation) and they are decided in Organisation's My approvals, so with Organisation off nobody could decide them.
  */
-export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation", lab: "projects", invoicing: "quotations" };
+export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation", lab: "projects", invoicing: "quotations", purchase: "organisation" };
 
 /** Why a module needs another, when it is not about approvals. */
 const NEED_WHY: Partial<Record<ModuleKey, string>> = { invoicing: "a sales order is made from an accepted quotation" };

@@ -939,9 +939,11 @@ export const invSuppliers = pgTable(
     address: text("address"),
     notes: text("notes"),
     isActive: boolean("is_active").notNull().default(true),
+    /** Purchase (Module 8): the vendor this supplier is the same company as, filled by matching names. Empty for a supplier with no vendor. */
+    vendorId: uuid("vendor_id").references((): AnyPgColumn => vendors.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index("inv_suppliers_name_idx").on(t.name)],
+  (t) => [index("inv_suppliers_name_idx").on(t.name), index("inv_suppliers_vendor_idx").on(t.vendorId)],
 );
 
 export const invItems = pgTable(

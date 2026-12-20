@@ -53,3 +53,5 @@
 2026-12-lab-permissions.sql
 2026-12-invoicing-module.sql
 2026-12-invoicing-permissions.sql
+2026-12-purchase-module.sql
+2026-12-purchase-permissions.sql
