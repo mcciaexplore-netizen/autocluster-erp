@@ -83,7 +83,7 @@ export function MachineUpkeep({ data }: { data: EquipmentDetailView }) {
               <li key={d.id} className="flex flex-col gap-1 p-3 text-sm">
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">
-                    {stamp(d.startsAt)} to {d.endsAt ? stamp(d.endsAt) : "not ended yet"}
+                    {d.endsAt ? `${stamp(d.startsAt)} to ${stamp(d.endsAt)}` : `From ${stamp(d.startsAt)}, not ended yet`}
                   </span>
                   {d.active ? <Tag tone="soon">Going on now</Tag> : d.planned ? <Tag tone="info">Planned</Tag> : null}
                   <span className="text-muted-foreground">{lasted(d.startsAt, d.endsAt)}</span>
