@@ -36,6 +36,18 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 - **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). All Previews share one test database; the test ERP has its own.
 - **On AWS** the files are applied by hand, only when Pratik says "put X live" (below).
 
+### The shared Preview test database
+
+All Preview links (`preview` and every branch) share one Neon database: project `round-haze-87539605`, branch `preview`. It holds demo data only.
+
+- **Vedshri has its connection string**, so she can load demo data and run one-time fixes there herself. Pratik sends it to her privately. She keeps it in her `.env.local` (as `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), which git ignores, so it is never committed. This is the Preview test database's string only; the test ERP's and live's are not shared.
+- **Demo data:** `npm run db:seed` only works on an **empty** database; on this one it stops and changes nothing. Use the module demo loaders that add only what's missing instead: the ones whose header says "Safe to run again" (`scripts/demo-crm3.ts`, `demo-quotes.ts`, `demo-projects.ts`, `demo-lab.ts`). **Never `npm run db:reset`** here: it wipes everything, including what Pratham is testing. A loader should find its demo companies and enquiries by name. One that looks for enquiry numbers made by a fresh reset (`DMC/EN/…`) finds nothing here and skips.
+- **Database files** (`db/manual`) reach this database only through a green Vercel build of `preview`. A red build applies nothing, so fix the build; don't run the files by hand.
+- **Before any one-time query** on it:
+  1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
+  2. post the query on its GitHub Issue first, with what it changes in plain words.
+- **The test ERP and live never get a query run by hand.** Their changes always come as `db/manual` files (applied by the Vercel build for the test ERP, and at "put X live" for AWS), or through a screen in the app, like the stage mapping in Settings > CRM.
+
 ## Running the full checks on a new computer
 
 For Pratham, on a Mac. It takes about an hour the first time; after that a full run takes about 3 hours, most of it the page check (below).
