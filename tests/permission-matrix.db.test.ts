@@ -76,7 +76,7 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Level 3: ERP / Sales Order": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
   "Level 4: HOD": ["projects.view", ...LAB_FULL, "projects.edit", "projects.steps", "projects.plan", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
   "Level 5: Assistant Manager": ["projects.view", "lab.view", "lab.feasibility", "lab.review", "projects.edit", "projects.steps", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
-  "Level 6: Execution Team": ["projects.view", "lab.view", "lab.feasibility", "lab.prepare", "projects.steps", "projects.run", "orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 6: Execution Team": ["projects.view", "lab.view", "lab.prepare", "projects.steps", "projects.run", "orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
   "Level 7: Material Planning": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL],
   "Level 8: Store": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL],
   "Level 9: Purchase": ["projects.view", "lab.view", "projects.steps", "orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL],
@@ -179,7 +179,7 @@ const NEEDS: Record<string, Need[]> = {
   issueReportAction: p("lab.send"), askReportEditAction: p("lab.prepare"), saveAmendmentAction: p("lab.prepare"), cancelReportAction: p("lab.prepare"),
   recordDisposalAction: p("lab.authorise"), queueReportEmailAction: p("lab.send"),
   endTestAction: p("projects.run"),
-  saveNumberingAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
+  saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
   saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),

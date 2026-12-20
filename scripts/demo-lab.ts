@@ -44,7 +44,9 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
   const kavita = await userId(db, "Kavita Rao");
   const rohan = await userId(db, "Rohan Deshpande");
   const sanjay = await userId(db, "Sanjay More");
-  if (!poStage || !feasStage || !kavita || !rohan || !sanjay) return void log("Lab work demo skipped: the demo users or ACDRI's stages are missing");
+  // Feasibility forms are filled in by Level 2 (Quotation), 4 or 5; the Execution team prepares job cards, sheets and reports.
+  const neha = await userId(db, "Neha Kulkarni");
+  if (!poStage || !feasStage || !kavita || !rohan || !sanjay || !neha) return void log("Lab work demo skipped: the demo users or ACDRI's stages are missing");
   const today = todayInIndia();
   const dir = await loadDirectory(db);
   const head = (d: string) => dir.heads.get(d)?.[0] ?? null;
@@ -112,8 +114,8 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
   });
   const feas = async (leadId: string, dept: string, how: "draft" | "checked" | "approved") => {
     const lead = (await db.select().from(s.leads).where(eq(s.leads.id, leadId)))[0];
-    const { id } = await openFeasibility(db, leadId, rohan, dept);
-    await saveFeasibility(db, id, feasibilityInput(dept, lead.companyName ?? "Demo customer", how === "draft" ? "" : "Feasible"), rohan);
+    const { id } = await openFeasibility(db, leadId, neha, dept);
+    await saveFeasibility(db, id, feasibilityInput(dept, lead.companyName ?? "Demo customer", how === "draft" ? "" : "Feasible"), neha);
     if (how !== "draft") await checkFeasibility(db, id, assistant(dept)!);
     if (how === "approved") await approveFeasibility(db, id, head(dept)!);
     return id;

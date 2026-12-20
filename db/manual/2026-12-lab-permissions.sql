@@ -2,7 +2,7 @@
 -- (a pair already there is left alone). An Admin changes who holds what in Settings > Roles afterwards.
 --   lab.view         see feasibility forms, job cards, data sheets and test reports: Admin, Manager, Sales, Accounts, Planner, Store, Viewer,
 --                    HOD, and Levels 1 to 9 and 11 to 13
---   lab.feasibility  fill in and check feasibility forms: Admin, Manager, HOD, Levels 2, 4, 5, 6
+--   lab.feasibility  fill in and check feasibility forms: Admin, Manager, HOD, Levels 2, 4, 5
 --   lab.prepare      prepare job cards, data sheets and test reports: Admin, Manager, HOD, Levels 4, 6
 --   lab.review       check a feasibility form, job card or data sheet: Admin, Manager, HOD, Levels 4, 5
 --   lab.authorise    approve a feasibility form, job card or data sheet, reopen a job card for rework, issue amendments: Admin, Manager, HOD, Level 4
@@ -17,7 +17,7 @@ WHERE r.name IN ('Admin', 'Manager', 'Sales', 'Accounts', 'Planner', 'Store', 'V
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "role_permissions" ("role_id", "permission")
-SELECT r.id, 'lab.feasibility' FROM "roles" r WHERE r.name IN ('Admin', 'Manager', 'HOD') OR r.authority_level IN (2, 4, 5, 6)
+SELECT r.id, 'lab.feasibility' FROM "roles" r WHERE r.name IN ('Admin', 'Manager', 'HOD') OR r.authority_level IN (2, 4, 5)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "role_permissions" ("role_id", "permission")

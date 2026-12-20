@@ -60,7 +60,7 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review"]),
   level(6, "Execution Team", "Own department", "Sees the plan and schedule, runs the project, records output, quality checks and utilisation, and the cost of materials used.", true,
-    ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.prepare"]),
+    ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare"]),
   level(7, "Material Planning", "Store", "Material planning and management: inward and outward dispatch.", false,
     ["orders.view", "planning.view", "inventory.view", "inventory.receive", "projects.view", "projects.steps", "projects.material", "lab.view"]),
   level(8, "Store", "Store", "Goods received (GRN) and inventory management.", false,

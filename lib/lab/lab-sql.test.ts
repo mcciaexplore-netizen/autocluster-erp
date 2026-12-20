@@ -62,6 +62,13 @@ describe("db/manual/2026-12-lab-module.sql (the structure)", () => {
       expect(code, c).not.toMatch(new RegExp(`"${c}"[^,;\\n]*DEFAULT`));
     }
     expect(code).toMatch(/"sample_retention_months" integer DEFAULT 1 NOT NULL/);
+    // The number pattern comes filled in with placeholders (never a company's short name); the prefix itself stays empty (the Quotations prefix is used).
+    expect(code).toContain(`"report_pattern" text DEFAULT '{prefix}/{dept}/{mm}{yy}/{seq4}' NOT NULL`);
+  });
+
+  it("calibration: the Settings switch is on unless an Admin switches it off, and a report keeps which amendment its calibration reason was recorded for", () => {
+    expect(code).toMatch(/"allow_expired_calibration" boolean DEFAULT true NOT NULL/);
+    expect(code).toMatch(/"calibration_note_for" integer\s*(,|\n)/);
   });
 
   it("no number is ever reused, one job card per project, one report per sample of a job, one feasibility form per enquiry", () => {
@@ -71,8 +78,10 @@ describe("db/manual/2026-12-lab-module.sql (the structure)", () => {
     expect(code).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS "[a-z_]+" ON "lab_feasibility" \("lead_id"\)/);
     expect(code).toMatch(/"lab_counters"[\s\S]*?"key" text PRIMARY KEY/);
     // A report and its job card are never deleted with something else: they are kept (RESTRICT), and a report's versions are kept with it.
-    expect(structure).toMatch(/"lab_reports"[\s\S]*?"card_id" uuid NOT NULL REFERENCES "lab_job_cards"\("id"\) ON DELETE RESTRICT/);
-    expect(structure).toMatch(/"lab_job_cards"[\s\S]*?"project_id" uuid NOT NULL REFERENCES "projects"\("id"\) ON DELETE RESTRICT/);
+    expect(structure).toMatch(/"lab_reports"[\s\S]*?"card_id" uuid NOT NULL CONSTRAINT "lab_reports_card_id_lab_job_cards_id_fk" REFERENCES "lab_job_cards"\("id"\) ON DELETE RESTRICT/);
+    expect(structure).toMatch(/"lab_job_cards"[\s\S]*?"project_id" uuid NOT NULL CONSTRAINT "lab_job_cards_project_id_projects_id_fk" REFERENCES "projects"\("id"\) ON DELETE RESTRICT/);
+    // Every foreign key is named the way drizzle-kit names it (table_column_othertable_othercolumn_fk), so "npm run db:manual-proof" finds no difference (Issue #42's lesson).
+    expect(structure.match(/ REFERENCES "/g)?.length ?? 0).toBe(structure.match(/ CONSTRAINT "[a-z_0-9]+_fk" REFERENCES "/g)?.length ?? -1);
   });
 
   it("the settings row, the three forms and the sign-off lines are what the app gives, and the dropdown lists are seeded with only Yes/No and Feasible/Not feasible", () => {
@@ -136,6 +145,9 @@ describe("db/manual/2026-12-lab-permissions.sql (the grants)", () => {
     expect(holders("lab.prepare")).not.toContain("Level 5: Assistant Manager");
     expect(holders("lab.review")).toEqual(expect.arrayContaining(["Level 5: Assistant Manager", "Level 4: HOD"]));
     expect(holders("lab.review")).not.toContain("Level 6: Execution Team");
+    // Feasibility is filled in by Quotation (2), the HOD (4) and the Assistant Manager (5): not by the Execution team (6).
+    expect(holders("lab.feasibility")).toEqual(expect.arrayContaining(["Level 2: Quotation", "Level 4: HOD", "Level 5: Assistant Manager", "HOD"]));
+    expect(holders("lab.feasibility")).not.toContain("Level 6: Execution Team");
     expect(holders("lab.authorise")).toEqual(expect.arrayContaining(["Level 4: HOD", "HOD"]));
     expect(holders("lab.authorise")).not.toContain("Level 5: Assistant Manager");
     expect(holders("lab.settings")).toEqual(["Admin"]);

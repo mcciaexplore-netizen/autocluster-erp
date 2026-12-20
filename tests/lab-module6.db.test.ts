@@ -13,7 +13,7 @@
  * - every change is in History, with its reason; a switched-off module refuses its actions; every download checks permission first.
  */
 import { readFileSync } from "node:fs";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -26,7 +26,7 @@ import { approveJobCard, checkJobCard, openJobCard, reworkJobCard, saveJobCard, 
 import { linkedDatesOf } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { askReportEdit, cancelReport, createReport, issueReport, queueReportEmail, recordCalibrationReason, recordDisposal, saveAmendment, saveReport, sendDisposalReminders, sendReportForReview } from "@/db/lab-report-writer";
-import { addListValue, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
+import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { approveSheet, checkSheet, createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
@@ -39,6 +39,7 @@ import { hrNotifications } from "@/db/schema-attendance";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { mayOpenFile } from "@/lib/file-access";
 import { DEFAULT_TEMPLATES } from "@/lib/lab/templates";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
@@ -196,6 +197,8 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       for (const d of DEFAULT_TEMPLATES) expect(templates.find((t) => t.code === d.code)!.definition).toEqual(JSON.parse(JSON.stringify(d.definition)));
       expect(templates.find((t) => t.code === "general")!.isGeneral).toBe(true);
       expect(await db.select().from(s.labSettings)).toHaveLength(1);
+      expect((await db.select().from(s.labSettings))[0].reportPattern).toBe("{prefix}/{dept}/{mm}{yy}/{seq4}"); // placeholders, never a company short name typed into the pattern
+      expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true); // "Allow authorising with expired calibration, with a reason": on until an Admin switches it off
     });
 
     it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code", async () => {
@@ -385,6 +388,22 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       const links = await linkedDatesOf(db, proj);
       expect([links.testStart, links.testEnd]).toEqual([today, today]);
       expect(await stepsOf()).toEqual(before); // a hint on the project page, never a tick: the people mark steps 20 and 25 themselves
+    });
+
+    it("the customer PO date is the day the enquiry reached Receipt of PO; without that, the day the confirmation was recorded", async () => {
+      const made = await confirmedProject("Customer PO date check");
+      const po = await stageByKey("receipt_of_po");
+      const poDate = async () => (await linkedDatesOf(db, made.project)).po;
+      // The enquiry reached Receipt of PO five days before the confirmation was recorded.
+      await db.update(s.leadEvents).set({ createdAt: new Date(Date.now() - 5 * 86_400_000) }).where(and(eq(s.leadEvents.leadId, made.lead.id), sql`${s.leadEvents.data}->>'to' = ${po.name}`));
+      expect(await poDate()).toBe(addDays(today, -5));
+      // No stage move on record, and the enquiry is in another stage: the confirmation date.
+      await db.delete(s.leadEvents).where(and(eq(s.leadEvents.leadId, made.lead.id), inArray(s.leadEvents.type, ["STAGE", "REOPENED"])));
+      await db.update(s.leads).set({ stageId: (await stageByKey("po_acceptance")).id }).where(eq(s.leads.id, made.lead.id));
+      expect(await poDate()).toBe(todayInIndia(made.project.confirmedAt!));
+      // No stage move on record, but the enquiry sits in Receipt of PO since a day: that day.
+      await db.update(s.leads).set({ stageId: po.id, stageChangedAt: new Date(Date.now() - 10 * 86_400_000) }).where(eq(s.leads.id, made.lead.id));
+      expect(await poDate()).toBe(addDays(today, -10));
     });
 
     it("Draft -> Checked -> Approved, never checked by the person who prepared it; the head of the department alone reopens it for rework, with a reason", async () => {
@@ -594,6 +613,61 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await history("lab_report", j.reportId)).some((x) => x.action === "calibration reason" && /verified by the lab manager/.test(x.summary))).toBe(true);
     });
 
+    /** An authorised (not issued) report whose change is approved by the HOD and then the AGM: it is open for one amendment. */
+    async function openForAmendment(title: string, first: ReturnType<typeof withMachines>) {
+      const j = await jobWithReport(title);
+      await saveReport(db, j.reportId, first);
+      await authorise(j.reportId);
+      const { requestId } = await askReportEdit(db, j.reportId, exec, "A machine on the set-up changed.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Yes.");
+      await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
+      expect((await reportRow(j.reportId)).status).toBe("AMENDING");
+      return j;
+    }
+
+    it("an amendment through row 8 is checked for calibration again: a machine out of date needs a reason recorded for that amendment, by the person who approved the change", async () => {
+      const worse = withMachines(okMachine, expiredMachine);
+      const j = await openForAmendment("Calibration on an amendment", withMachines(okMachine));
+      await expect(saveAmendment(db, j.reportId, worse, exec)).rejects.toThrow(/Not saved yet: .*Thermal shock chamber \(TS-03\) was due for calibration.*records why the amendment may go ahead/);
+      expect((await reportRow(j.reportId)).status).toBe("AMENDING"); // nothing was saved
+      // The Execution team and the first approver (the HOD) do not record it; the final approver of the change does.
+      await expect(recordCalibrationReason(db, j.reportId, exec, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
+      await expect(recordCalibrationReason(db, j.reportId, hod, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
+      await expect(recordCalibrationReason(db, j.reportId, agm, " ")).rejects.toThrow(/reason/i);
+      await recordCalibrationReason(db, j.reportId, agm, "The chamber's own recorder was verified against a reference on the test day.");
+      expect((await saveAmendment(db, j.reportId, worse, exec)).amendNo).toBe(1);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 1, calibrationNoteBy: "Asha AGM-Lab", calibrationNoteFor: 1 });
+      expect((await history("lab_report", j.reportId)).some((x) => x.action === "calibration reason" && /amendment 1/.test(x.summary))).toBe(true);
+      // The next amendment needs a reason of its own; the first one's does not count. With every machine in date, none is needed and the printed note goes.
+      const { requestId } = await askReportEdit(db, j.reportId, exec, "Another change.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Yes.");
+      await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
+      await expect(saveAmendment(db, j.reportId, worse, exec)).rejects.toThrow(/Not saved yet/);
+      await saveAmendment(db, j.reportId, withMachines(okMachine), exec);
+      expect(await reportRow(j.reportId)).toMatchObject({ amendNo: 2, calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null });
+    });
+
+    it("with the Settings switch off, a report with a machine out of date cannot be authorised or amended at all, and no reason is taken", async () => {
+      await saveCalibrationRule(db, false);
+      try {
+        const j = await jobWithReport("Calibration switch off");
+        await saveReport(db, j.reportId, withMachines(noDateMachine));
+        const { requestId } = await sendReportForReview(db, j.reportId, exec);
+        await decideFlow(db, requestId, asst, "APPROVE", "Checked.");
+        await expect(decideFlow(db, requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised: .*Humidity chamber \(HC-02\) has no calibration due date.*switched off in Settings > Lab work/);
+        await expect(recordCalibrationReason(db, j.reportId, hod, "Verified by hand on the day.")).rejects.toThrow(/switched off in Settings > Lab work/);
+        expect((await reportRow(j.reportId)).status).toBe("IN_REVIEW");
+        // A report whose machines are all in date is not touched by the switch, and its amendment is checked the same way.
+        const k = await openForAmendment("Calibration switch off, amendment", withMachines(okMachine));
+        await expect(saveAmendment(db, k.reportId, withMachines(okMachine, expiredMachine), exec)).rejects.toThrow(/Not saved: .*switched off in Settings > Lab work/);
+        await expect(recordCalibrationReason(db, k.reportId, agm, "The chamber was checked by hand on the day.")).rejects.toThrow(/switched off in Settings > Lab work/);
+        expect((await saveAmendment(db, k.reportId, withMachines(okMachine), exec)).amendNo).toBe(1);
+      } finally {
+        await saveCalibrationRule(db, true);
+      }
+      expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true);
+    });
+
     it("no reason is taken when every machine is fine, and a rejected review clears a reason recorded before", async () => {
       const j = await jobWithReport("Calibration reason not needed");
       await saveReport(db, j.reportId, withMachines(okMachine));
@@ -729,6 +803,59 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       current = userAs("Level 6: Execution Team", everywhere);
       expect(await approveJobCardAction("00000000-0000-4000-8000-000000000000")).toMatchObject({ ok: false }); // preparing is not approving
       current = null;
+    });
+  });
+
+  describe("the files a lab form keeps: the rule for a company's NDA and certificate files (Issue #28) is not changed", () => {
+    const upload = async (name: string, kind = "CRM", mime = "image/png") => (await db.insert(s.files).values({ kind, blobPath: `local/${name}`, fileName: name, size: 10, mime }).returning({ id: s.files.id }))[0].id;
+    const as = (roleName: string) => {
+      const r = DEFAULT_ROLES.find((x) => x.name === roleName)!;
+      return { id: "00000000-0000-4000-8000-0000000000ee", teamMemberId: "t", grants: buildGrants([{ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions as string[] }], { allDepartments: true, departments: [] }) };
+    };
+    const opens = (roleName: string, fileId: string) => mayOpenFile(db, as(roleName), { id: fileId, kind: "CRM" });
+
+    it("a lab form refuses a company's NDA or certificate file, and a file that is not a CRM upload", async () => {
+      const nda = await upload("customer-nda.png");
+      const cert = await upload("msme-certificate.png");
+      const po = await upload("po.png", "PO");
+      await db.insert(s.crmNdas).values({ companyId: company.id, kind: "CUSTOMER", status: "ATTACHED", fileId: nda });
+      await db.insert(s.crmCertificates).values({ companyId: company.id, kind: "MSME", number: "UDYAM-TEST-0001", fileId: cert });
+      const sign = (signatureFileId: string) => saveSignoff(db, { formKey: "job_card", position: 1, label: "Checked by (Test Engineer)", token: "level:5", signatureFileId });
+      await expect(sign(nda)).rejects.toThrow(/NDA or certificate/);
+      await expect(sign(cert)).rejects.toThrow(/NDA or certificate/);
+      await expect(sign(po)).rejects.toThrow(/PNG or JPG/);
+      const j = await jobWithReport("Files a lab form refuses");
+      const photo = (fileId: string) => contentOf({ annex1: { setupPhotos: [{ fileId, caption: "" }] } });
+      await expect(saveReport(db, j.reportId, photo(nda))).rejects.toThrow(/NDA or certificate/);
+      await expect(saveReport(db, j.reportId, photo(cert))).rejects.toThrow(/NDA or certificate/);
+      await expect(saveReport(db, j.reportId, photo(po))).rejects.toThrow(/photo could not be found/);
+      const card = { ...cardInput("Salt spray"), files: [{ fileId: nda, label: "Drawing" }] };
+      await expect(saveJobCard(db, j.cardId, card, exec)).rejects.toThrow(/NDA or certificate/);
+      await expect(saveJobCard(db, j.cardId, { ...card, files: [{ fileId: po, label: "Drawing" }] }, exec)).rejects.toThrow(/could not be found/);
+      await expect(saveFeasibility(db, (await openFeasibility(db, j.leadId, exec)).id, { ...FEAS, rows: [{ ...FEAS.rows[0], drawingFileId: cert }] }, exec)).rejects.toThrow(/NDA or certificate/);
+    });
+
+    it("what a lab form keeps opens for whoever may see Lab work; a company's NDA or certificate stays a company document even if a lab form also holds it", async () => {
+      const j = await jobWithReport("Lab file access");
+      const kept = await upload("job-drawing.png");
+      await saveJobCard(db, j.cardId, { ...cardInput("Salt spray"), files: [{ fileId: kept, label: "Drawing" }] }, exec);
+      const stranger = await upload("not-on-any-lab-form.png");
+      for (const r of DEFAULT_ROLES) {
+        expect(await opens(r.name, kept), `${r.name}: a file a job card keeps`).toBe(r.permissions.includes("lab.view"));
+        expect(await opens(r.name, stranger), `${r.name}: a file nothing keeps`).toBe(false);
+      }
+      expect(DEFAULT_ROLES.filter((r) => !r.permissions.includes("lab.view")).length, "some role must not see Lab work, or this checks nothing").toBeGreaterThan(0);
+      // Put a company's NDA and certificate on a job card by hand (the writer refuses it): nobody gains access by it.
+      const nda = await upload("held-nda.png");
+      const cert = await upload("held-cert.png");
+      await db.insert(s.crmNdas).values({ companyId: company.id, kind: "CUSTOMER", status: "ATTACHED", fileId: nda });
+      await db.insert(s.crmCertificates).values({ companyId: company.id, kind: "MSME", number: "UDYAM-TEST-0002", fileId: cert });
+      const before = new Map<string, boolean>();
+      for (const r of DEFAULT_ROLES) for (const f of [nda, cert]) before.set(`${r.name}:${f}`, await opens(r.name, f));
+      await db.insert(s.labJobCardFiles).values([{ cardId: j.cardId, fileId: nda, label: "x", sortOrder: 8 }, { cardId: j.cardId, fileId: cert, label: "y", sortOrder: 9 }]);
+      for (const r of DEFAULT_ROLES) for (const f of [nda, cert]) expect(await opens(r.name, f), `${r.name}: company document also on a job card`).toBe(before.get(`${r.name}:${f}`));
+      expect(await opens("Viewer", nda), "Viewer may see Lab work, but not a company's NDA").toBe(false);
+      expect(await opens("Admin", nda)).toBe(true);
     });
   });
 

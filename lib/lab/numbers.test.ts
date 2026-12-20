@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_REPORT_PATTERN, formatReportBase, prefixOf, reportCounterKey, reportNumber, reportNumberProblem, reportPatternProblem, sampleLetter, type ReportNumberSettings } from "./numbers";
 
 const empty: ReportNumberSettings = { reportPrefix: null, fallbackPrefix: null, reportPattern: null, reportScope: null, reportReset: null };
-const parts = { prefix: "ACDRI", dept: "ENV", date: "2026-12-19", fy: "2026-27", seq: 7 };
+const parts = { prefix: "PFX", dept: "ENV", date: "2026-12-19", fy: "2026-27", seq: 7 };
 
 describe("test report numbers", () => {
   it("the report number is not set up at the start: nothing is chosen for ACDRI, and the notice says where to choose", () => {
@@ -35,9 +35,9 @@ describe("test report numbers", () => {
   });
 
   it("the default pattern gives ACDRI's style, with {seq4} as a four-digit running number", () => {
-    expect(formatReportBase(DEFAULT_REPORT_PATTERN, parts)).toBe("ACDRI/ENV/1226/0007");
-    expect(formatReportBase("{prefix}/{dept}/{fy}/{seq4}", { ...parts, seq: 1234 })).toBe("ACDRI/ENV/2026-27/1234");
-    expect(formatReportBase("{prefix}/{dept}/{seq3}", { ...parts, seq: 5 })).toBe("ACDRI/ENV/005");
+    expect(formatReportBase(DEFAULT_REPORT_PATTERN, parts)).toBe("PFX/ENV/1226/0007");
+    expect(formatReportBase("{prefix}/{dept}/{fy}/{seq4}", { ...parts, seq: 1234 })).toBe("PFX/ENV/2026-27/1234");
+    expect(formatReportBase("{prefix}/{dept}/{seq3}", { ...parts, seq: 5 })).toBe("PFX/ENV/005");
     expect(formatReportBase("{seq}", { ...parts, seq: 12 })).toBe("12");
   });
 
@@ -59,8 +59,8 @@ describe("test report numbers", () => {
   it("each sample of a job gets its own letter after the same base: A, B, C ... Z, AA", () => {
     expect([1, 2, 3, 26, 27, 28, 52, 53].map(sampleLetter)).toEqual(["A", "B", "C", "Z", "AA", "AB", "AZ", "BA"]);
     expect(sampleLetter(0)).toBe("A");
-    expect(reportNumber("ACDRI/ENV/1226/0007", 1)).toBe("ACDRI/ENV/1226/0007A");
-    expect(reportNumber("ACDRI/ENV/1226/0007", 3)).toBe("ACDRI/ENV/1226/0007C");
+    expect(reportNumber("PFX/ENV/1226/0007", 1)).toBe("PFX/ENV/1226/0007A");
+    expect(reportNumber("PFX/ENV/1226/0007", 3)).toBe("PFX/ENV/1226/0007C");
   });
 
   it("the running number starts again by month or financial year, for the institute or each department, as chosen", () => {

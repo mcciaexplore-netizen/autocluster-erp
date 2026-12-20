@@ -92,7 +92,7 @@ describe("ACDRI's 13 authority levels", () => {
     expect(lab(4)).toEqual(expect.arrayContaining(["lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send"]));
     expect(lab(5)).toEqual(expect.arrayContaining(["lab.view", "lab.feasibility", "lab.review"]));
     expect(lab(5)).not.toEqual(expect.arrayContaining(["lab.authorise"])); // only the head of the department approves
-    expect(lab(6)).toEqual(["lab.view", "lab.feasibility", "lab.prepare"]); // the Execution team fills in forms and prepares, and checks or approves nothing
+    expect(lab(6)).toEqual(["lab.view", "lab.prepare"]); // the Execution team prepares job cards, data sheets and reports; it does not fill in feasibility forms, and checks or approves nothing
     expect(lab(2)).toEqual(["lab.view", "lab.feasibility"]); // Quotation checks feasibility, in-house or outsourced
     expect(lab(1)).toEqual(["lab.view", "lab.send"]); // Customer Support sends the issued report
     for (const n of [12, 13]) expect(lab(n), `level ${n}`).toEqual(["lab.view"]);

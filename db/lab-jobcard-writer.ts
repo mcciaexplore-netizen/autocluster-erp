@@ -9,9 +9,9 @@ import { LIMIT, tooLong } from "@/lib/lab/limits";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB } from "./client";
 import { approveDoc, beginEdit, checkDoc, lockDoc, sendBackDoc, stampPreparer } from "./lab-doc";
-import { CARD_ENTITY, isHeadOf, labLog, nameOf, needReason, recordChange, timeline } from "./lab-common";
+import { CARD_ENTITY, checkLabFiles, isHeadOf, labLog, nameOf, needReason, recordChange, timeline } from "./lab-common";
 import { UserFacingError } from "./quote-writer";
-import { files, labJobCardFiles, labJobCardRows, labJobCards, projects } from "./schema";
+import { labJobCardFiles, labJobCardRows, labJobCards, projects } from "./schema";
 import { reworkLabel } from "@/lib/lab/jobcard";
 
 export interface JobCardInput {
@@ -69,10 +69,7 @@ export async function saveJobCard(db: DB, id: string, raw: JobCardInput, userId:
   const v = clean(raw);
   return db.transaction(async (tx) => {
     const doc = await lockDoc(tx, CARD_ENTITY, id);
-    for (const f of v.files) {
-      const [x] = await tx.select({ id: files.id }).from(files).where(eq(files.id, f.fileId));
-      if (!x) throw new UserFacingError("An uploaded file could not be found. Please upload it again.");
-    }
+    await checkLabFiles(tx, v.files.map((f) => f.fileId), "An uploaded file could not be found. Please upload it again.");
     const edit = await beginEdit(tx, CARD_ENTITY, doc, userId, reason);
     await tx.update(labJobCards).set({ cardDate: v.cardDate, testName: v.testName, materialSpec: v.materialSpec, updatedAt: new Date() }).where(eq(labJobCards.id, id));
     await tx.delete(labJobCardRows).where(eq(labJobCardRows.cardId, id));

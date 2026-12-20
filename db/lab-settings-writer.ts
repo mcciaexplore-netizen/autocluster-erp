@@ -13,9 +13,9 @@ import { cleanDefinition } from "@/lib/lab/sheet";
 import type { TemplateDefinition } from "@/lib/lab/types";
 import type { DB, Tx } from "./client";
 import { ensureLabDefaults, LIST_KEYS, type ListKey } from "./lab-defaults";
-import { getLabSettings, labLog, SETTING_ENTITY } from "./lab-common";
+import { checkLabFiles, getLabSettings, labLog, SETTING_ENTITY } from "./lab-common";
 import { UserFacingError } from "./quote-writer";
-import { departments, files, labForms, labLists, labSignoffs, labSettings, labTemplates, labTests, labUlrPrefixes } from "./schema";
+import { departments, labForms, labLists, labSignoffs, labSettings, labTemplates, labTests, labUlrPrefixes } from "./schema";
 
 const log = (tx: DB | Tx, summary: string) => labLog(tx, { type: SETTING_ENTITY, id: "lab" }, "changed", summary);
 const text = (v: unknown, max: number, what: string): string => {
@@ -61,6 +61,13 @@ export async function saveNumbering(db: DB, input: NumberingInput) {
     .set({ reportPrefix: text(input.reportPrefix, 30, "the prefix") || null, reportPattern: pattern, reportScope: scope, reportReset: reset, sampleRetentionMonths: months, placeOfIssue: text(input.placeOfIssue, 80, "the place of issue") || null, updatedAt: new Date() })
     .where(eq(labSettings.id, 1));
   await log(db, `Changed the test report numbering and retention settings.`);
+}
+
+/** Settings > Lab work > Calibration: may a report (or an amendment) go ahead with an expired calibration when the authoriser records why? */
+export async function saveCalibrationRule(db: DB, allowExpiredCalibration: boolean) {
+  await ensureLabDefaults(db);
+  await db.update(labSettings).set({ allowExpiredCalibration: !!allowExpiredCalibration, updatedAt: new Date() }).where(eq(labSettings.id, 1));
+  await log(db, allowExpiredCalibration ? "Allowed authorising with an expired calibration, with a reason." : "Stopped allowing authorising with an expired calibration.");
 }
 
 // ---- Document control ------------------------------------------------------------------------------------------------------------------
@@ -201,8 +208,8 @@ export async function saveSignoff(db: DB, s: SignoffInput) {
   const token = s.token.trim();
   if (token && !isApproverToken(token)) throw new UserFacingError("Please choose a role from the list.");
   if (s.signatureFileId) {
-    const [f] = await db.select({ mime: files.mime }).from(files).where(eq(files.id, s.signatureFileId));
-    if (!f || !/^image\/(png|jpeg)$/.test(f.mime)) throw new UserFacingError("The signature must be a PNG or JPG picture.");
+    const [f] = await checkLabFiles(db, [s.signatureFileId], "The signature must be a PNG or JPG picture.");
+    if (!/^image\/(png|jpeg)$/.test(f.mime)) throw new UserFacingError("The signature must be a PNG or JPG picture.");
   }
   await ensureLabDefaults(db);
   const r = await db.update(labSignoffs).set({ label, token, signatureFileId: s.signatureFileId }).where(and(eq(labSignoffs.formKey, s.formKey), eq(labSignoffs.position, s.position))).returning({ id: labSignoffs.id });

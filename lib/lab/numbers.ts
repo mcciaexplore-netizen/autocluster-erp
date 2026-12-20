@@ -1,6 +1,6 @@
 /**
  * Test report numbers. One report per sample, so the number is a base shared by the samples of a job with the sample's letter after it:
- * ACDRI/RPL/0926/0727 becomes ACDRI/RPL/0926/0727A, ...B, ...C. The pattern, how the running number counts (institute-wide or each
+ * PFX/RPL/0926/0727 becomes PFX/RPL/0926/0727A, ...B, ...C. The pattern, how the running number counts (institute-wide or each
  * department) and when it starts again (month or financial year) are Settings > Lab work, EMPTY until ACDRI chooses: until then nothing is
  * numbered, and a notice says what is missing. A number is never reused, even when a report is cancelled.
  * Tokens as the quotation number ({prefix} {dept} {mm} {yy} {fy} {seq} {seq3}) plus {seq4}, the running number in four digits.

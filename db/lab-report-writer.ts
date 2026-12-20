@@ -1,5 +1,5 @@
 /**
- * Test reports (ACDRI/LAB/F-11): one report per sample, numbered with a letter per sample (ACDRI/RPL/0926/0727A, B, C).
+ * Test reports (ACDRI/LAB/F-11): one report per sample, numbered with a letter per sample (e.g. PFX/RPL/0926/0727A, B, C).
  *
  *   Draft (Execution team prepares)  ->  Waiting for review (approval row 9: Execution team asks, the Assistant Manager reviews)
  *   ->  Reviewed  ->  Authorised (the HOD authorises)  ->  Issued (released to the customer; only now can the PDF be downloaded).
@@ -23,14 +23,13 @@ import { resolveApprovers } from "@/lib/org/approval-table";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
-import { getLabSettings, labLog, nameOf, needReason, REPORT_ENTITY, timeline } from "./lab-common";
+import { checkLabFiles, getLabSettings, labLog, nameOf, needReason, REPORT_ENTITY, timeline } from "./lab-common";
 import { inwardOf, leadParty, linkedDatesOf } from "./lab-links";
 import { reportNumberNotice, takeReportBase } from "./lab-numbers";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import {
-  files,
   flowRequests,
   flowSteps,
   labJobCards,
@@ -78,6 +77,9 @@ export async function calibrationProblemsOf(tx: DB | Tx, c: ReportContent): Prom
   const live = await refreshEquipment(tx, c.annex1.equipment);
   return calibrationWarnings(live, testDateOf(c), formatDate);
 }
+
+/** Said when Settings > Lab work does not allow authorising with an expired calibration (the switch is off). */
+export const CALIBRATION_NOT_ALLOWED = "Authorising with an expired calibration is switched off in Settings > Lab work. Put the machine's calibration date right first (Settings > Projects, machine list).";
 
 // ---- Making a report ----------------------------------------------------------------------------------------------------------------------
 
@@ -152,8 +154,7 @@ export async function createReport(db: DB, cardId: string, userId: string, sheet
 async function checkPhotos(tx: DB | Tx, c: ReportContent) {
   const ids = [...new Set(photoIdsOf(c))];
   if (!ids.length) return;
-  const rows = await tx.select({ id: files.id, mime: files.mime }).from(files).where(inArray(files.id, ids));
-  if (rows.length !== ids.length) throw new UserFacingError("A photo could not be found. Please upload it again.");
+  const rows = await checkLabFiles(tx, ids, "A photo could not be found. Please upload it again.");
   if (rows.some((f) => !/^image\//.test(f.mime))) throw new UserFacingError("Photos must be pictures (JPG, PNG or similar).");
 }
 
@@ -221,26 +222,43 @@ export async function reportBeforeFinal(tx: Tx, req: FlowRequest) {
   const [r] = await tx.select().from(labReports).where(eq(labReports.id, req.subjectId));
   if (!r) return;
   const problems = await calibrationProblemsOf(tx, r.content);
-  if (problems.length && !r.calibrationNote?.trim()) {
+  if (!problems.length) return;
+  if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(`Not authorised: ${problems.join(" ")} ${CALIBRATION_NOT_ALLOWED}`);
+  if (!r.calibrationNote?.trim()) {
     throw new UserFacingError(`Not authorised yet: ${problems.join(" ")} Record why the report may go ahead first (the box on the report page), then authorise.`);
   }
 }
 
-/** The authoriser records why a report may be authorised although a machine has no valid calibration date. Kept in History and printed as a note. */
+/**
+ * The authoriser records why a report may be authorised although a machine has no valid calibration date. Kept in History and printed as a
+ * note. The same goes for an amendment that row 8 allowed (the person who approved the change finally records it, before the amendment is
+ * saved): each amendment needs a reason of its own. Not possible when Settings > Lab work does not allow an expired calibration.
+ */
 export async function recordCalibrationReason(db: DB, id: string, userId: string, reason: string) {
   const why = needReason(reason);
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
-    if (r.status !== "IN_REVIEW" || !r.reviewRequestId) throw new UserFacingError("This report is not waiting for authorisation.");
-    const [req] = await tx.select().from(flowRequests).where(eq(flowRequests.id, r.reviewRequestId));
+    const amending = r.status === "AMENDING";
+    const requestId = amending ? r.editRequestId : r.status === "IN_REVIEW" ? r.reviewRequestId : null;
+    if (!requestId) throw new UserFacingError("This report is not waiting for authorisation or open for an amendment.");
+    if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(CALIBRATION_NOT_ALLOWED);
+    const [req] = await tx.select().from(flowRequests).where(eq(flowRequests.id, requestId));
     const dir = await loadDirectory(tx);
     const mayDecide = req ? resolveApprovers(req.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(userId) : false;
-    if (!mayDecide) throw new UserFacingError("Only the person who authorises this report records the reason.");
-    const problems = await calibrationProblemsOf(tx, r.content);
-    if (!problems.length) throw new UserFacingError("Every machine on this report has a valid calibration date, so no reason is needed.");
+    if (!mayDecide) throw new UserFacingError(amending ? "Only the person who approved the change records the reason." : "Only the person who authorises this report records the reason.");
+    // An amendment's new content is only known when it is saved, so the check against the machines is made then (saveAmendment).
+    const problems = amending ? [] : await calibrationProblemsOf(tx, r.content);
+    if (!amending && !problems.length) throw new UserFacingError("Every machine on this report has a valid calibration date, so no reason is needed.");
     const by = await nameOf(tx, userId);
-    await tx.update(labReports).set({ calibrationNote: why, calibrationNoteBy: by }).where(eq(labReports.id, id));
-    await labLog(tx, { type: REPORT_ENTITY, id }, "calibration reason", `${by} recorded why test report ${r.number} may go ahead: ${problems.join(" ")}`, why);
+    const forNo = amending ? r.amendNo + 1 : r.amendNo;
+    await tx.update(labReports).set({ calibrationNote: why, calibrationNoteBy: by, calibrationNoteFor: forNo }).where(eq(labReports.id, id));
+    await labLog(
+      tx,
+      { type: REPORT_ENTITY, id },
+      "calibration reason",
+      amending ? `${by} recorded why amendment ${forNo} of test report ${r.number} may go ahead if a machine has no valid calibration date.` : `${by} recorded why test report ${r.number} may go ahead: ${problems.join(" ")}`,
+      why,
+    );
   });
 }
 
@@ -294,7 +312,7 @@ export async function reportRequestEnded(tx: Tx, req: FlowRequest, why: "rejecte
     await labLog(tx, { type: REPORT_ENTITY, id: r.id }, "amendment refused", `The request to change test report ${r.number} was ${why}. The report stays as it is.`, last?.reason);
     return;
   }
-  if (r.status === "IN_REVIEW") await tx.update(labReports).set({ status: "DRAFT", reviewRequestId: null, calibrationNote: null, calibrationNoteBy: null, updatedAt: new Date() }).where(eq(labReports.id, r.id));
+  if (r.status === "IN_REVIEW") await tx.update(labReports).set({ status: "DRAFT", reviewRequestId: null, calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null, updatedAt: new Date() }).where(eq(labReports.id, r.id));
   await labLog(tx, { type: REPORT_ENTITY, id: r.id }, why === "rejected" ? "review rejected" : "review withdrawn", `The review of test report ${r.number} was ${why}. It is a draft again.`, last?.reason);
 }
 
@@ -342,25 +360,39 @@ export async function askReportEdit(db: DB, id: string, userId: string, reason: 
   });
 }
 
-/** Saves the one amendment an approved request allows: a new version (Amendment 1, 2 ...), the earlier ones kept. */
+/**
+ * Saves the one amendment an approved request allows: a new version (Amendment 1, 2 ...), the earlier ones kept. The calibration check is
+ * made again on the amended report (the machines' dates as they are now, the test date of the amended report): a machine with no valid
+ * calibration date needs a reason recorded for this amendment first, or cannot go ahead at all when Settings > Lab work does not allow it.
+ */
 export async function saveAmendment(db: DB, id: string, raw: unknown, userId: string) {
-  let content: ReportContent;
+  let typed: ReportContent;
   try {
-    content = cleanReportContent(raw);
+    typed = cleanReportContent(raw);
   } catch (e) {
     return asContentError(e);
   }
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
     if (r.status !== "AMENDING") throw new UserFacingError("This report is not open for an amendment. Ask for one first (Test report edit).");
-    await checkPhotos(tx, content);
-    const [req] = r.editRequestId ? await tx.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
+    await checkPhotos(tx, typed);
+    const content: ReportContent = { ...typed, annex1: { ...typed.annex1, equipment: await refreshEquipment(tx, typed.annex1.equipment) } };
     const no = r.amendNo + 1;
+    const problems = await calibrationProblemsOf(tx, content);
+    if (problems.length) {
+      if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(`Not saved: ${problems.join(" ")} ${CALIBRATION_NOT_ALLOWED}`);
+      if (!r.calibrationNote?.trim() || r.calibrationNoteFor !== no) {
+        throw new UserFacingError(`Not saved yet: ${problems.join(" ")} The person who approved the change records why the amendment may go ahead first (the box on the report page), then save the amendment again.`);
+      }
+    }
+    const [req] = r.editRequestId ? await tx.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
     const by = await nameOf(tx, userId);
     await tx.insert(labReportVersions).values({ reportId: id, amendNo: no, content, reason: req?.reason ?? "", byName: by });
+    // The note on the printed report belongs to the report as it stands: an amendment with every machine in date carries none.
+    const note = problems.length ? {} : { calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null };
     await tx
       .update(labReports)
-      .set({ content, amendNo: no, status: r.issuedAt ? "ISSUED" : "AUTHORISED", editRequestId: null, updatedAt: new Date() })
+      .set({ content, amendNo: no, status: r.issuedAt ? "ISSUED" : "AUTHORISED", editRequestId: null, updatedAt: new Date(), ...note })
       .where(eq(labReports.id, id));
     await labLog(tx, { type: REPORT_ENTITY, id }, "amended", `${by} saved amendment ${no} of test report ${r.number}. The earlier version is kept.`, req?.reason);
     return { amendNo: no };

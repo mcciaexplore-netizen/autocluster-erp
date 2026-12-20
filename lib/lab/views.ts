@@ -209,6 +209,10 @@ export interface ReportView {
   calibrationProblems: string[];
   calibrationNote: string | null;
   calibrationNoteBy: string | null;
+  /** The amendment number the reason was recorded for (an amendment needs a reason of its own). */
+  calibrationNoteFor: number | null;
+  /** Settings > Lab work: may a report go ahead with an expired calibration when the authoriser records why? */
+  allowExpiredCalibration: boolean;
   org: OrgHeader;
   control: ControlDetails;
   versions: VersionView[];

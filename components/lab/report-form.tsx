@@ -47,6 +47,8 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const warnings = calibrationWarnings(c.annex1.equipment, testDate, formatDate);
   const status = data.shownStatus as ReportStatus;
   const flow = data.flow;
+  // An amendment needs a calibration reason of its own: the one recorded for the first authorisation does not count for it.
+  const noteHere = !!data.calibrationNote && (status !== "AMENDING" || data.calibrationNoteFor === data.amendNo + 1);
 
   const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. The earlier version is kept.") : run(() => saveReportAction(data.id, c), "Saved."));
 
@@ -106,7 +108,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           {flow.kind === "REVIEW" ? "Waiting for review and authorisation." : "A request to change this report is waiting."} <strong>{flow.waitingFor}</strong>
         </Notice>
       ) : null}
-      {warnings.length && !data.calibrationNote && (status === "DRAFT" || status === "IN_REVIEW" || status === "REVIEWED") ? (
+      {warnings.length && !noteHere && (status === "DRAFT" || status === "IN_REVIEW" || status === "REVIEWED" || status === "AMENDING") ? (
         <Notice tone="warn">
           <strong>Calibration:</strong>
           <ul className="mt-1 list-disc pl-5">
@@ -114,18 +116,40 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
               <li key={w}>{w}</li>
             ))}
           </ul>
-          <p className="mt-1">The report can go for review, but the authoriser has to record a reason before authorising it.</p>
+          {!data.allowExpiredCalibration ? (
+            <p className="mt-1">
+              Authorising with an expired calibration is switched off (Settings &gt; Lab work). {status === "AMENDING" ? "The amendment cannot be saved" : "The report cannot be authorised"} until the machine&apos;s calibration date is put right (Settings &gt; Projects, machine list).
+            </p>
+          ) : status === "AMENDING" ? (
+            <p className="mt-1">The amendment can only be saved after the person who approved the change records why it may go ahead (a box on this page).</p>
+          ) : (
+            <p className="mt-1">The report can go for review, but the authoriser has to record a reason before authorising it.</p>
+          )}
         </Notice>
       ) : null}
-      {data.calibrationNote ? (
+      {noteHere ? (
         <Notice>
           <strong>Calibration reason recorded by {data.calibrationNoteBy}:</strong> {data.calibrationNote}
         </Notice>
       ) : null}
       {data.can.calibrationReason ? (
         <Notice tone="warn">
-          You authorise this report, and a machine on it has no valid calibration date.{" "}
-          <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => ask("Why may this report go ahead?", "A machine has no valid calibration due date. This reason is kept in History and printed as a note on the annexure.", "Record the reason", (r) => recordCalibrationReasonAction(data.id, r), "The reason is recorded. You can authorise now.")}>
+          {status === "AMENDING" ? "You approved the change to this report. If a machine on the amended report has no valid calibration date, record why it may go ahead (needed before the amendment can be saved)." : "You authorise this report, and a machine on it has no valid calibration date."}{" "}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={() =>
+              ask(
+                status === "AMENDING" ? "Why may this amendment go ahead?" : "Why may this report go ahead?",
+                "A machine has no valid calibration due date. This reason is kept in History and printed as a note on the annexure.",
+                "Record the reason",
+                (r) => recordCalibrationReasonAction(data.id, r),
+                status === "AMENDING" ? "The reason is recorded. The amendment can be saved now." : "The reason is recorded. You can authorise now.",
+              )
+            }
+          >
             Record the reason
           </Button>
         </Notice>

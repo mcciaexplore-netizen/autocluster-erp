@@ -8,11 +8,11 @@ import { LIMIT, tooLong } from "@/lib/lab/limits";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB } from "./client";
 import { approveDoc, beginEdit, checkDoc, lockDoc, sendBackDoc, stampPreparer } from "./lab-doc";
-import { FEAS_ENTITY, labLog, nameOf } from "./lab-common";
+import { checkLabFiles, FEAS_ENTITY, labLog, nameOf } from "./lab-common";
 import { ensureLabDefaults } from "./lab-defaults";
 import { leadParty } from "./lab-links";
 import { UserFacingError } from "./quote-writer";
-import { crmLeadItems, departments, files, labFeasibility, labFeasibilityRows, labLists, projects } from "./schema";
+import { crmLeadItems, departments, labFeasibility, labFeasibilityRows, labLists, projects } from "./schema";
 
 export interface FeasibilityRowInput {
   scopeOfWork: string;
@@ -113,11 +113,7 @@ export async function saveFeasibility(db: DB, id: string, raw: FeasibilityInput,
   const v = clean(raw, lists);
   return db.transaction(async (tx) => {
     const doc = await lockDoc(tx, FEAS_ENTITY, id);
-    for (const r of v.rows) {
-      if (!r.drawingFileId) continue;
-      const [f] = await tx.select({ id: files.id }).from(files).where(eq(files.id, r.drawingFileId));
-      if (!f) throw new UserFacingError("A drawing could not be found. Please upload it again.");
-    }
+    await checkLabFiles(tx, v.rows.map((r) => r.drawingFileId).filter((x): x is string => !!x), "A drawing could not be found. Please upload it again.");
     if (v.deptCode) {
       const [d] = await tx.select().from(departments).where(eq(departments.code, v.deptCode));
       if (!d) throw new UserFacingError("This department could not be found.");

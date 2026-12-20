@@ -3,7 +3,7 @@
 /** Settings > Lab work: numbering, document-control details, lists, ULR prefixes, tests, data sheet templates and sign-off lines. */
 import { z } from "zod";
 import { db } from "@/db";
-import { addListValue, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
+import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 
 const OPTS = { module: "lab" } as const;
@@ -15,6 +15,13 @@ export async function saveNumberingAction(input: unknown) {
       .object({ reportPrefix: z.string().max(30), reportPattern: z.string().max(80), reportScope: z.string().max(20), reportReset: z.string().max(20), sampleRetentionMonths: z.number().int().min(0).max(60), placeOfIssue: z.string().max(80) })
       .parse(input);
     await saveNumbering(db, v);
+    return {};
+  }, OPTS);
+}
+
+export async function saveCalibrationRuleAction(allowExpiredCalibration: boolean) {
+  return runAction("lab.settings", async () => {
+    await saveCalibrationRule(db, z.boolean().parse(allowExpiredCalibration));
     return {};
   }, OPTS);
 }

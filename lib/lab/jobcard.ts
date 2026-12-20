@@ -36,7 +36,7 @@ export const SOURCE_NOTE: Record<RowSource, string> = {
   manual: "typed here",
   feasibility: "from the feasibility form",
   quotation: "from the quotation",
-  po: "from the customer's PO",
+  po: "from the Receipt of PO stage, else the confirmation date",
   materialIn: "from Material in (Projects)",
   testStart: "from \"Start test\" (Projects)",
   witness: "from the TRF answer",

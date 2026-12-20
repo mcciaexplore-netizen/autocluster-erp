@@ -3032,6 +3032,8 @@ export const labSettings = pgTable("lab_settings", {
   sampleRetentionMonths: integer("sample_retention_months").notNull().default(1),
   /** "Place of issue" on a test report; empty until typed. */
   placeOfIssue: text("place_of_issue"),
+  /** May a report (or an amendment) be authorised although a machine has no valid calibration date, when the authoriser records why? On unless switched off. */
+  allowExpiredCalibration: boolean("allow_expired_calibration").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -3328,6 +3330,8 @@ export const labReports = pgTable(
     /** Why the report may be authorised although equipment has no valid calibration date (recorded by the authoriser). */
     calibrationNote: text("calibration_note"),
     calibrationNoteBy: text("calibration_note_by"),
+    /** The amendment number the reason was recorded for (0 = the first authorisation), so an amendment needs its own reason. */
+    calibrationNoteFor: integer("calibration_note_for"),
     reviewedBy: uuid("reviewed_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     reviewedByName: text("reviewed_by_name"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),

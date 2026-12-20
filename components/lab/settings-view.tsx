@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import {
   addListValueAction,
   saveFormControlAction,
+  saveCalibrationRuleAction,
   saveNumberingAction,
   saveLabSignoffAction,
   saveTemplateAction,
@@ -66,6 +67,7 @@ function Numbers({ data }: { data: LabSettingsData }) {
   const n = data.numbering;
   const [v, setV] = useState({ reportPrefix: n.reportPrefix, reportPattern: n.reportPattern, reportScope: n.reportScope, reportReset: n.reportReset, sampleRetentionMonths: String(n.sampleRetentionMonths), placeOfIssue: n.placeOfIssue });
   const [ulr, setUlr] = useState<Record<string, string>>(data.ulr);
+  const [allowExpired, setAllowExpired] = useState(data.allowExpiredCalibration);
   return (
     <>
       <Panel title="Test report numbers">
@@ -108,6 +110,20 @@ function Numbers({ data }: { data: LabSettingsData }) {
           </Labelled>
         </div>
         <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberingAction({ ...v, sampleRetentionMonths: Number(v.sampleRetentionMonths) }), "Saved.")}>
+          {pending ? "Saving…" : "Save"}
+        </Button>
+      </Panel>
+      <Panel title="Calibration">
+        <p className="mb-3 text-sm text-muted-foreground">
+          Each machine&apos;s calibration due date is kept in Settings &gt; Projects. When a machine on a report has no valid calibration date on the day of the test, the report cannot be authorised (and an amendment cannot be saved) until the person who authorises it records why it may go ahead.
+        </p>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={allowExpired} onChange={(e) => setAllowExpired(e.target.checked)} />
+          <span>
+            <strong>Allow authorising with expired calibration, with a reason.</strong> Switch this off to stop it altogether: a report with a machine out of calibration then cannot be authorised or amended at all until the date is put right.
+          </span>
+        </label>
+        <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveCalibrationRuleAction(allowExpired), "Saved.")}>
           {pending ? "Saving…" : "Save"}
         </Button>
       </Panel>

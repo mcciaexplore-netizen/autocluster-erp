@@ -12,7 +12,7 @@ BEGIN;
 
 -- "End test" (Projects, Module 5): when the testing ended and who said so. The job card's testing end date follows it.
 ALTER TABLE "project_plans" ADD COLUMN IF NOT EXISTS "ended_at" timestamp with time zone;
-ALTER TABLE "project_plans" ADD COLUMN IF NOT EXISTS "ended_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL;
+ALTER TABLE "project_plans" ADD COLUMN IF NOT EXISTS "ended_by" uuid CONSTRAINT "project_plans_ended_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL;
 ALTER TABLE "project_plans" ADD COLUMN IF NOT EXISTS "ended_by_name" text;
 
 CREATE TABLE IF NOT EXISTS "lab_settings" (
@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS "lab_settings" (
 	"report_reset" text,
 	"sample_retention_months" integer DEFAULT 1 NOT NULL,
 	"place_of_issue" text,
+	"allow_expired_calibration" boolean DEFAULT true NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -55,7 +56,7 @@ CREATE TABLE IF NOT EXISTS "lab_templates" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"code" text,
 	"name" text NOT NULL,
-	"dept_code" text REFERENCES "departments"("code"),
+	"dept_code" text CONSTRAINT "lab_templates_dept_code_departments_code_fk" REFERENCES "departments"("code"),
 	"is_general" boolean DEFAULT false NOT NULL,
 	"form_no" text,
 	"issue_no" text,
@@ -73,17 +74,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS "lab_templates_code_uq" ON "lab_templates" ("c
 
 CREATE TABLE IF NOT EXISTS "lab_tests" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"dept_code" text NOT NULL REFERENCES "departments"("code"),
+	"dept_code" text NOT NULL CONSTRAINT "lab_tests_dept_code_departments_code_fk" REFERENCES "departments"("code"),
 	"name" text NOT NULL,
 	"standard" text,
-	"template_id" uuid REFERENCES "lab_templates"("id") ON DELETE SET NULL,
+	"template_id" uuid CONSTRAINT "lab_tests_template_id_lab_templates_id_fk" REFERENCES "lab_templates"("id") ON DELETE SET NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "lab_tests_dept_name_uq" ON "lab_tests" ("dept_code", "name");
 
 CREATE TABLE IF NOT EXISTS "lab_ulr_prefixes" (
-	"dept_code" text PRIMARY KEY NOT NULL REFERENCES "departments"("code"),
+	"dept_code" text PRIMARY KEY NOT NULL CONSTRAINT "lab_ulr_prefixes_dept_code_departments_code_fk" REFERENCES "departments"("code"),
 	"prefix" text DEFAULT '' NOT NULL
 );
 
@@ -93,7 +94,7 @@ CREATE TABLE IF NOT EXISTS "lab_signoffs" (
 	"position" smallint NOT NULL,
 	"label" text NOT NULL,
 	"token" text DEFAULT '' NOT NULL,
-	"signature_file_id" uuid REFERENCES "files"("id") ON DELETE SET NULL
+	"signature_file_id" uuid CONSTRAINT "lab_signoffs_signature_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE SET NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "lab_signoffs_form_pos_uq" ON "lab_signoffs" ("form_key", "position");
 
@@ -104,7 +105,7 @@ CREATE TABLE IF NOT EXISTS "lab_changes" (
 	"kind" text NOT NULL,
 	"no" integer NOT NULL,
 	"reason" text NOT NULL,
-	"by_user_id" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"by_user_id" uuid CONSTRAINT "lab_changes_by_user_id_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"by_name" text DEFAULT '' NOT NULL,
 	"at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -112,9 +113,9 @@ CREATE INDEX IF NOT EXISTS "lab_changes_entity_idx" ON "lab_changes" ("entity_ki
 
 CREATE TABLE IF NOT EXISTS "lab_feasibility" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"lead_id" uuid NOT NULL REFERENCES "leads"("id") ON DELETE RESTRICT,
+	"lead_id" uuid NOT NULL CONSTRAINT "lab_feasibility_lead_id_leads_id_fk" REFERENCES "leads"("id") ON DELETE RESTRICT,
 	"form_date" date NOT NULL,
-	"dept_code" text REFERENCES "departments"("code"),
+	"dept_code" text CONSTRAINT "lab_feasibility_dept_code_departments_code_fk" REFERENCES "departments"("code"),
 	"customer_name" text DEFAULT '' NOT NULL,
 	"customer_address" text DEFAULT '' NOT NULL,
 	"contact_person" text DEFAULT '' NOT NULL,
@@ -125,12 +126,12 @@ CREATE TABLE IF NOT EXISTS "lab_feasibility" (
 	"decision" text DEFAULT '' NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"amend_no" integer DEFAULT 0 NOT NULL,
-	"prepared_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"prepared_by" uuid CONSTRAINT "lab_feasibility_prepared_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"prepared_by_name" text DEFAULT '' NOT NULL,
-	"checked_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"checked_by" uuid CONSTRAINT "lab_feasibility_checked_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"checked_by_name" text,
 	"checked_at" timestamp with time zone,
-	"approved_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"approved_by" uuid CONSTRAINT "lab_feasibility_approved_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"approved_by_name" text,
 	"approved_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -141,7 +142,7 @@ CREATE INDEX IF NOT EXISTS "lab_feasibility_status_idx" ON "lab_feasibility" ("s
 
 CREATE TABLE IF NOT EXISTS "lab_feasibility_rows" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"form_id" uuid NOT NULL REFERENCES "lab_feasibility"("id") ON DELETE CASCADE,
+	"form_id" uuid NOT NULL CONSTRAINT "lab_feasibility_rows_form_id_lab_feasibility_id_fk" REFERENCES "lab_feasibility"("id") ON DELETE CASCADE,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"scope_of_work" text DEFAULT '' NOT NULL,
 	"technical_requirement" text DEFAULT '' NOT NULL,
@@ -149,13 +150,13 @@ CREATE TABLE IF NOT EXISTS "lab_feasibility_rows" (
 	"capability_details" text DEFAULT '' NOT NULL,
 	"capability_specification" text DEFAULT '' NOT NULL,
 	"special_requirements" text DEFAULT '' NOT NULL,
-	"drawing_file_id" uuid REFERENCES "files"("id") ON DELETE SET NULL
+	"drawing_file_id" uuid CONSTRAINT "lab_feasibility_rows_drawing_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS "lab_feasibility_rows_form_idx" ON "lab_feasibility_rows" ("form_id");
 
 CREATE TABLE IF NOT EXISTS "lab_job_cards" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE RESTRICT,
+	"project_id" uuid NOT NULL CONSTRAINT "lab_job_cards_project_id_projects_id_fk" REFERENCES "projects"("id") ON DELETE RESTRICT,
 	"card_date" date NOT NULL,
 	"test_name" text DEFAULT '' NOT NULL,
 	"material_spec" jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -164,12 +165,12 @@ CREATE TABLE IF NOT EXISTS "lab_job_cards" (
 	"amend_no" integer DEFAULT 0 NOT NULL,
 	"rework_no" integer DEFAULT 0 NOT NULL,
 	"rework_remarks" text,
-	"prepared_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"prepared_by" uuid CONSTRAINT "lab_job_cards_prepared_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"prepared_by_name" text DEFAULT '' NOT NULL,
-	"checked_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"checked_by" uuid CONSTRAINT "lab_job_cards_checked_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"checked_by_name" text,
 	"checked_at" timestamp with time zone,
-	"approved_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"approved_by" uuid CONSTRAINT "lab_job_cards_approved_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"approved_by_name" text,
 	"approved_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -180,7 +181,7 @@ CREATE INDEX IF NOT EXISTS "lab_job_cards_status_idx" ON "lab_job_cards" ("statu
 
 CREATE TABLE IF NOT EXISTS "lab_job_card_rows" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"card_id" uuid NOT NULL REFERENCES "lab_job_cards"("id") ON DELETE CASCADE,
+	"card_id" uuid NOT NULL CONSTRAINT "lab_job_card_rows_card_id_lab_job_cards_id_fk" REFERENCES "lab_job_cards"("id") ON DELETE CASCADE,
 	"row_key" text NOT NULL,
 	"yes" boolean,
 	"remark" text DEFAULT '' NOT NULL,
@@ -190,8 +191,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "lab_job_card_rows_uq" ON "lab_job_card_rows" 
 
 CREATE TABLE IF NOT EXISTS "lab_job_card_files" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"card_id" uuid NOT NULL REFERENCES "lab_job_cards"("id") ON DELETE CASCADE,
-	"file_id" uuid NOT NULL REFERENCES "files"("id") ON DELETE RESTRICT,
+	"card_id" uuid NOT NULL CONSTRAINT "lab_job_card_files_card_id_lab_job_cards_id_fk" REFERENCES "lab_job_cards"("id") ON DELETE CASCADE,
+	"file_id" uuid NOT NULL CONSTRAINT "lab_job_card_files_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE RESTRICT,
 	"label" text DEFAULT '' NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL
 );
@@ -199,19 +200,19 @@ CREATE INDEX IF NOT EXISTS "lab_job_card_files_card_idx" ON "lab_job_card_files"
 
 CREATE TABLE IF NOT EXISTS "lab_sheets" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"card_id" uuid NOT NULL REFERENCES "lab_job_cards"("id") ON DELETE RESTRICT,
-	"template_id" uuid NOT NULL REFERENCES "lab_templates"("id") ON DELETE RESTRICT,
+	"card_id" uuid NOT NULL CONSTRAINT "lab_sheets_card_id_lab_job_cards_id_fk" REFERENCES "lab_job_cards"("id") ON DELETE RESTRICT,
+	"template_id" uuid NOT NULL CONSTRAINT "lab_sheets_template_id_lab_templates_id_fk" REFERENCES "lab_templates"("id") ON DELETE RESTRICT,
 	"test_name" text NOT NULL,
 	"header_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"test_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"amend_no" integer DEFAULT 0 NOT NULL,
-	"tested_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"tested_by" uuid CONSTRAINT "lab_sheets_tested_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"tested_by_name" text DEFAULT '' NOT NULL,
-	"checked_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"checked_by" uuid CONSTRAINT "lab_sheets_checked_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"checked_by_name" text,
 	"checked_at" timestamp with time zone,
-	"approved_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"approved_by" uuid CONSTRAINT "lab_sheets_approved_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"approved_by_name" text,
 	"approved_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -222,7 +223,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "lab_sheets_card_test_uq" ON "lab_sheets" ("ca
 
 CREATE TABLE IF NOT EXISTS "lab_sheet_rows" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"sheet_id" uuid NOT NULL REFERENCES "lab_sheets"("id") ON DELETE CASCADE,
+	"sheet_id" uuid NOT NULL CONSTRAINT "lab_sheet_rows_sheet_id_lab_sheets_id_fk" REFERENCES "lab_sheets"("id") ON DELETE CASCADE,
 	"table_key" text NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"values" jsonb DEFAULT '{}'::jsonb NOT NULL
@@ -231,9 +232,9 @@ CREATE INDEX IF NOT EXISTS "lab_sheet_rows_sheet_idx" ON "lab_sheet_rows" ("shee
 
 CREATE TABLE IF NOT EXISTS "lab_reports" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"card_id" uuid NOT NULL REFERENCES "lab_job_cards"("id") ON DELETE RESTRICT,
-	"dept_code" text REFERENCES "departments"("code"),
-	"sheet_id" uuid REFERENCES "lab_sheets"("id") ON DELETE SET NULL,
+	"card_id" uuid NOT NULL CONSTRAINT "lab_reports_card_id_lab_job_cards_id_fk" REFERENCES "lab_job_cards"("id") ON DELETE RESTRICT,
+	"dept_code" text CONSTRAINT "lab_reports_dept_code_departments_code_fk" REFERENCES "departments"("code"),
+	"sheet_id" uuid CONSTRAINT "lab_reports_sheet_id_lab_sheets_id_fk" REFERENCES "lab_sheets"("id") ON DELETE SET NULL,
 	"number" text NOT NULL,
 	"report_base" text NOT NULL,
 	"sample_no" integer NOT NULL,
@@ -243,20 +244,21 @@ CREATE TABLE IF NOT EXISTS "lab_reports" (
 	"inward_no" text,
 	"inward_on" date,
 	"outward_on" date,
-	"tested_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"tested_by" uuid CONSTRAINT "lab_reports_tested_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"tested_by_name" text DEFAULT '' NOT NULL,
 	"review_request_id" uuid,
 	"edit_request_id" uuid,
 	"calibration_note" text,
 	"calibration_note_by" text,
-	"reviewed_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"calibration_note_for" integer,
+	"reviewed_by" uuid CONSTRAINT "lab_reports_reviewed_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"reviewed_by_name" text,
 	"reviewed_at" timestamp with time zone,
-	"authorised_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"authorised_by" uuid CONSTRAINT "lab_reports_authorised_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"authorised_by_name" text,
 	"authorised_at" timestamp with time zone,
 	"issued_at" timestamp with time zone,
-	"issued_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"issued_by" uuid CONSTRAINT "lab_reports_issued_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"issued_by_name" text,
 	"cancel_reason" text,
 	"cancelled_at" timestamp with time zone,
@@ -264,7 +266,7 @@ CREATE TABLE IF NOT EXISTS "lab_reports" (
 	"disposed_by_name" text,
 	"disposal_note" text,
 	"reminded_at" timestamp with time zone,
-	"created_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"created_by" uuid CONSTRAINT "lab_reports_created_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -274,7 +276,7 @@ CREATE INDEX IF NOT EXISTS "lab_reports_status_idx" ON "lab_reports" ("status");
 
 CREATE TABLE IF NOT EXISTS "lab_report_versions" (
 	"id" serial PRIMARY KEY NOT NULL,
-	"report_id" uuid NOT NULL REFERENCES "lab_reports"("id") ON DELETE CASCADE,
+	"report_id" uuid NOT NULL CONSTRAINT "lab_report_versions_report_id_lab_reports_id_fk" REFERENCES "lab_reports"("id") ON DELETE CASCADE,
 	"amend_no" integer NOT NULL,
 	"content" jsonb NOT NULL,
 	"reason" text DEFAULT '' NOT NULL,
@@ -285,13 +287,13 @@ CREATE INDEX IF NOT EXISTS "lab_report_versions_report_idx" ON "lab_report_versi
 
 CREATE TABLE IF NOT EXISTS "lab_outbox" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"report_id" uuid NOT NULL REFERENCES "lab_reports"("id") ON DELETE CASCADE,
+	"report_id" uuid NOT NULL CONSTRAINT "lab_outbox_report_id_lab_reports_id_fk" REFERENCES "lab_reports"("id") ON DELETE CASCADE,
 	"to_email" text NOT NULL,
 	"subject" text NOT NULL,
 	"body" text NOT NULL,
 	"status" text DEFAULT 'WAITING' NOT NULL,
 	"error" text,
-	"created_by" uuid REFERENCES "app_users"("id") ON DELETE SET NULL,
+	"created_by" uuid CONSTRAINT "lab_outbox_created_by_app_users_id_fk" REFERENCES "app_users"("id") ON DELETE SET NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"sent_at" timestamp with time zone
 );

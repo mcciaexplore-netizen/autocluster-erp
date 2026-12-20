@@ -3,13 +3,13 @@
  * document steps every lab form follows: Draft, Checked, Approved, with a reason for every change after the first check.
  * Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { cleanReason, withReason } from "@/lib/reason";
 import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, labChanges, labSettings, projectEvents, type LabSettings } from "./schema";
+import { appUsers, crmCertificates, crmNdas, files, labChanges, labSettings, projectEvents, type LabSettings } from "./schema";
 
 export const LAB_AREA = "Lab work";
 export const FEAS_ENTITY = "lab_feasibility";
@@ -30,6 +30,22 @@ export async function nameOf(db: DB | Tx, userId: string | null): Promise<string
   if (!userId) return "System";
   const [u] = await db.select({ n: appUsers.fullName }).from(appUsers).where(eq(appUsers.id, userId));
   return u?.n ?? "Someone";
+}
+
+/**
+ * A file a lab form keeps (a feasibility drawing, a job card file, a report photo, a signature picture) must be one uploaded with the
+ * CRM drag-and-drop box, and never a company's NDA or certificate file: those have their own, narrower rule for who may open them
+ * (lib/file-access.ts, Issue #28), and a lab form must not be a way round it. The same rule Quotations follows for its files.
+ */
+export async function checkLabFiles(db: DB | Tx, ids: string[], notFound: string): Promise<{ id: string; mime: string }[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const rows = await db.select({ id: files.id, kind: files.kind, mime: files.mime }).from(files).where(inArray(files.id, unique));
+  if (rows.length !== unique.length || rows.some((f) => f.kind !== "CRM")) throw new UserFacingError(notFound);
+  const [cert] = await db.select({ id: crmCertificates.id }).from(crmCertificates).where(inArray(crmCertificates.fileId, unique)).limit(1);
+  const [nda] = await db.select({ id: crmNdas.id }).from(crmNdas).where(inArray(crmNdas.fileId, unique)).limit(1);
+  if (cert || nda) throw new UserFacingError("A company's NDA or certificate file cannot be used here. Please upload the file again.");
+  return rows.map((f) => ({ id: f.id, mime: f.mime }));
 }
 
 export async function getLabSettings(db: DB | Tx): Promise<LabSettings> {

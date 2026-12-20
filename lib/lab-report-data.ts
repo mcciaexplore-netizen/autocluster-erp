@@ -90,6 +90,10 @@ export async function getReportPage(id: string, version?: string | null): Promis
   );
   const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
   const reqFinal = wait ? resolveApprovers(wait.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
+  const allowExpired = (await getLabSettings(db)).allowExpiredCalibration;
+  // While the report is open for an amendment, the person who approved the change (row 8, final step) records the calibration reason, if the amendment needs one.
+  const [editReq] = r.status === "AMENDING" && r.editRequestId ? await db.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
+  const amendFinal = editReq ? resolveApprovers(editReq.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
   return {
     id,
     cardId: r.cardId,
@@ -112,6 +116,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
     calibrationProblems: problems,
     calibrationNote: r.calibrationNote,
     calibrationNoteBy: r.calibrationNoteBy,
+    calibrationNoteFor: r.calibrationNoteFor,
+    allowExpiredCalibration: allowExpired,
     org,
     control,
     versions: versions.map((v) => ({ amendNo: v.amendNo, reason: v.reason, byName: v.byName, at: v.at.toISOString() })),
@@ -137,7 +143,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
       cancel: r.status === "DRAFT" && mayPrepare,
       dispose: can(me, "lab.authorise", { dept: r.deptCode }) && !r.disposedAt && (r.status === "AUTHORISED" || r.status === "ISSUED"),
       pdf: r.status === "ISSUED",
-      calibrationReason: r.status === "IN_REVIEW" && reqFinal && problems.length > 0,
+      // Row 9: the authoriser, when a machine has no valid date. Row 8: the person who approved the change finally, while the report is open for the amendment.
+      calibrationReason: allowExpired && ((r.status === "IN_REVIEW" && reqFinal && problems.length > 0) || (r.status === "AMENDING" && amendFinal)),
       withdraw: !!wait && wait.requestedBy === me.id,
     },
   };
@@ -224,6 +231,7 @@ export async function getLabPanel(projectId: string): Promise<LabPanel | null> {
 // ---- Settings > Lab work ----------------------------------------------------------------------------------------------------------------------------
 
 export interface LabSettingsData {
+  allowExpiredCalibration: boolean;
   numbering: { reportPrefix: string; fallbackPrefix: string; reportPattern: string; reportScope: string; reportReset: string; sampleRetentionMonths: number; placeOfIssue: string; notice: string | null };
   forms: { formKey: string; title: string; formNo: string; issueNo: string; issueDate: string; amendNo: string; amendDate: string }[];
   lists: { id: number; listKey: string; value: string; isActive: boolean }[];
@@ -253,6 +261,7 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
   const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const d = (x: string | null) => x ?? "";
   return {
+    allowExpiredCalibration: s.allowExpiredCalibration,
     numbering: {
       reportPrefix: d(s.reportPrefix),
       fallbackPrefix: q?.p ?? "",
