@@ -110,14 +110,14 @@ export function BoardView({ data }: { data: BoardData }) {
       ) : !data.cards.length ? (
         <EmptyState icon={FolderKanban} title="No projects yet" description="A project opens when a customer confirms an enquiry with a PO, an email or an advance." />
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-3" role="list" aria-label="Project board columns">
+        <div data-board-scroll className="flex w-full max-w-full min-w-0 gap-4 overflow-x-auto overscroll-x-contain pb-3" role="list" aria-label="Project board columns">
           {data.columns.map((col) => {
             const cards = byColumn(col.key);
             return (
               <section key={col.key} role="listitem" aria-label={col.name} className="flex w-72 shrink-0 flex-col gap-3 rounded-2xl border bg-secondary/40 p-3">
-                <h2 className="flex items-center justify-between px-1 font-semibold text-primary">
-                  {col.name}
-                  <span className="rounded-full bg-card px-2.5 py-0.5 text-sm font-medium text-muted-foreground">{cards.length}</span>
+                <h2 className="flex items-start justify-between gap-2 px-1 font-semibold text-primary [overflow-wrap:anywhere]" title={col.name}>
+                  <span className="min-w-0">{col.name}</span>
+                  <span className="shrink-0 rounded-full bg-card px-2.5 py-0.5 text-sm font-medium text-muted-foreground">{cards.length}</span>
                 </h2>
                 {cards.length ? cards.map((c) => <Card key={c.id} c={c} />) : <p className="rounded-xl border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">Nothing here</p>}
               </section>
