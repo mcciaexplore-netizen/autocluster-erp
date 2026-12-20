@@ -226,10 +226,11 @@ describe("the sales order layout", () => {
     expect(find(r, "Sales order no").x).toBeGreaterThan(r.width / 2 - 10);
   });
 
-  it("has Qty then UOM as separate columns, a TOTAL row with the total quantity, and dates as dd-mm-yyyy", () => {
+  it("has Qty then UOM as separate columns, no TOTAL row (the sample has none), and dates as dd-mm-yyyy", () => {
     expect(find(r, "Qty").x).toBeLessThan(find(r, "UOM").x);
-    const total = find(r, "TOTAL");
-    expect(r.runs.some((x) => x.text.trim() === "20" && Math.abs(x.y - total.y) < 1)).toBe(true);
+    expect(r.runs.some((x) => x.text.trim() === "TOTAL")).toBe(false);
+    // the table ends at the last line: nothing but the Amount (in words) block and the totals grid follows it
+    expect(r.runs.some((x) => x.text.trim() === "20")).toBe(false);
     const text = r.runs.map((x) => x.text).join("\n");
     expect(text).toContain("20-12-2026");
     expect(text).toContain("30-12-2026");

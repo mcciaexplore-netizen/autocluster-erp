@@ -134,7 +134,6 @@ export interface SalesOrderPdfModel {
   narration: string;
   taxMode: TaxMode;
   lines: PdfLine[];
-  totalQty: string | null;
   totals: PdfTotals;
   words: string;
   paymentTerms: string;
@@ -299,7 +298,6 @@ export function buildSalesOrderModel(i: {
     narration: so.narration,
     taxMode: so.taxMode as TaxMode,
     lines: i.lines.map((l) => ({ no: l.lineNo, description: l.description, hsnSac: l.hsnSac, qty: qtyText(l.qty), uom: l.uom, ratePaise: toPaise(l.unitPrice), discountPct: String(Number(l.discountPct)), gstPct: String(Number(l.gstPct)), taxablePaise: toPaise(l.taxable), dueOn: l.dueOn })),
-    totalQty: totalQtyOf(i.lines.map((l) => ({ qty: l.qty, uom: l.uom }))),
     totals,
     words: invoiceWords(totals.grandPaise, only(st)),
     paymentTerms: so.paymentTerms,

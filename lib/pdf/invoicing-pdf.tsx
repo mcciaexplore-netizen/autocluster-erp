@@ -197,8 +197,8 @@ function Cell({ col, last, children, head }: { col: Col; last: boolean; children
   );
 }
 
-/** The lines, then the TOTAL row with the total quantity. No filler rows: the table is as long as the lines are. */
-function LinesTable({ cols, lines, totalQty, totalUnder }: { cols: Col[]; lines: PdfLine[]; totalQty: string | null; totalUnder: string }) {
+/** The lines, then (when `total` is given) the TOTAL row with the total quantity. No filler rows: the table is as long as the lines are. */
+function LinesTable({ cols, lines, total }: { cols: Col[]; lines: PdfLine[]; total?: { qty: string | null; under: string } }) {
   const last = cols.length - 1;
   return (
     <View>
@@ -218,13 +218,15 @@ function LinesTable({ cols, lines, totalQty, totalUnder }: { cols: Col[]; lines:
           ))}
         </View>
       ))}
-      <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
-        {cols.map((c, i) => (
-          <View key={c.head} style={[{ width: c.w, paddingVertical: 3, paddingHorizontal: 3 }, i === last ? {} : s.vr]}>
-            <Text style={[s.td, s.bold, c.align === "right" ? s.right : {}]}>{c.head === totalUnder ? "TOTAL" : c.head === "Qty" ? (totalQty ?? "") : ""}</Text>
-          </View>
-        ))}
-      </View>
+      {total ? (
+        <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
+          {cols.map((c, i) => (
+            <View key={c.head} style={[{ width: c.w, paddingVertical: 3, paddingHorizontal: 3 }, i === last ? {} : s.vr]}>
+              <Text style={[s.td, s.bold, c.align === "right" ? s.right : {}]}>{c.head === total.under ? "TOTAL" : c.head === "Qty" ? (total.qty ?? "") : ""}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -396,7 +398,7 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
           m.kindAttention ? <Fields key="kind" items={[{ label: "Kind attention", value: m.kindAttention }]} /> : null,
         ]}
       />
-      <LinesTable cols={COLS_INVOICE} lines={m.lines} totalQty={m.totalQty} totalUnder="UOM" />
+      <LinesTable cols={COLS_INVOICE} lines={m.lines} total={{ qty: m.totalQty, under: "UOM" }} />
       <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
         <View style={[s.vr, { width: "58%", padding: 5 }]}>
           {m.declaration ? (
@@ -479,7 +481,7 @@ export function SalesOrderPdf({ model: m }: { model: SalesOrderPdfModel }) {
             <Fields key="n" items={[{ label: "Narration", value: m.narration }]} />,
           ]}
         />
-        <LinesTable cols={COLS_ORDER} lines={m.lines} totalQty={m.totalQty} totalUnder="Due on" />
+        <LinesTable cols={COLS_ORDER} lines={m.lines} />
         <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
           <View style={[s.vr, { width: "58%", padding: 5 }]}>
             {m.taxNote ? <Text style={{ marginBottom: 4 }}>{m.taxNote}</Text> : null}

@@ -109,7 +109,6 @@ describe("the sales order PDF model", () => {
     const m = buildSalesOrderModel({ so, lines: [sl], org, st, quotationNo: "DEMO/QT/0001", stateName, pictures });
     expect(m).toMatchObject({ number: "SOD202600001", mark: null, poNumber: "PO-1", poAmountPaise: 2000000, quotationNo: "DEMO/QT/0001" });
     expect(m.lines[0].dueOn).toBe("2026-12-30");
-    expect(m.totalQty).toBe("10");
     expect(m.totals.grandPaise).toBe(1062000);
   });
 
