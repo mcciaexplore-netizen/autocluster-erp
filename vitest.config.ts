@@ -9,7 +9,8 @@ export default defineConfig({
     // Database test files share one test database, so test files run one at a time.
     fileParallelism: false,
     projects: [
-      { extends: true, test: { name: "unit", include: ["lib/**/*.test.ts"] } },
+      // tests/unit holds the plain tests (no database) that belong to tests/ because they use its helpers: nothing outside tests/ may import from tests/ (Issue #55).
+      { extends: true, test: { name: "unit", include: ["lib/**/*.test.ts", "tests/unit/**/*.test.ts"] } },
       {
         extends: true,
         test: {
