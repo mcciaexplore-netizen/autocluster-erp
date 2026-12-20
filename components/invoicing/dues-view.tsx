@@ -8,6 +8,8 @@ import { rupees } from "./format";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 
+const lateText = (late: number) => (late > 0 ? `${late} ${late === 1 ? "day" : "days"} late` : late === 0 ? "Due today" : "Not yet due");
+
 /** What customers owe: the total by age, each customer's total by age, and every invoice with something still to be paid. */
 export function DuesView({ data }: { data: DuesPageData }) {
   const { ageing: a, rows, today, credits } = data;
@@ -46,7 +48,36 @@ export function DuesView({ data }: { data: DuesPageData }) {
           {data.company ? null : (
             <section className="overflow-x-auto rounded-2xl border bg-card p-3">
               <h2 className="mb-2 text-base font-semibold">By customer</h2>
-              <table className="w-full min-w-[44rem] text-left text-sm">
+              <ul className="flex flex-col divide-y text-sm md:hidden">
+                {a.companies.map((c) => (
+                  <li key={c.companyId} className="flex flex-col gap-1 py-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <Link href={`/invoicing/dues?company=${c.companyId}`} className={linkCls}>
+                        {c.company}
+                      </Link>
+                      <span className="font-semibold tabular-nums">{rupees(c.totalPaise)}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {c.invoices} {c.invoices === 1 ? "invoice" : "invoices"}
+                    </p>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                      {AGE_BUCKETS.filter((b) => c.buckets[b.key]).map((b) => (
+                        <div key={b.key}>
+                          <dt className="text-muted-foreground">{b.label}</dt>
+                          <dd className="font-medium tabular-nums">{rupees(c.buckets[b.key])}</dd>
+                        </div>
+                      ))}
+                      {creditOf(c.companyId) ? (
+                        <div>
+                          <dt className="text-muted-foreground">In credit</dt>
+                          <dd className="font-medium tabular-nums">{rupees(creditOf(c.companyId))}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+              <table className="hidden w-full min-w-[44rem] text-left text-sm md:table">
                 <thead className="text-xs text-muted-foreground uppercase">
                   <tr>
                     <th className="py-2 pr-2">Customer</th>
@@ -85,7 +116,23 @@ export function DuesView({ data }: { data: DuesPageData }) {
 
           <section className="overflow-x-auto rounded-2xl border bg-card p-3">
             <h2 className="mb-2 text-base font-semibold">Invoices to be paid</h2>
-            <table className="w-full min-w-[40rem] text-left text-sm">
+            <ul className="flex flex-col divide-y text-sm md:hidden">
+              {rows.map((r) => (
+                <li key={r.docId} className="flex flex-col gap-1 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <Link href={`/invoicing/invoices/${r.docId}`} className={linkCls}>
+                      {r.number}
+                    </Link>
+                    <span className="font-semibold tabular-nums">{rupees(r.balancePaise)}</span>
+                  </div>
+                  <p className="wrap-anywhere">{r.company}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Due {formatDate(r.dueDate)} · {lateText(daysOverdue(r.dueDate, today))} · invoice total {rupees(r.grandPaise)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table className="hidden w-full min-w-[40rem] text-left text-sm md:table">
               <thead className="text-xs text-muted-foreground uppercase">
                 <tr>
                   <th className="py-2 pr-2">Invoice</th>
@@ -128,7 +175,20 @@ export function DuesView({ data }: { data: DuesPageData }) {
           <p className="mb-2 text-sm text-muted-foreground">
             The customer paid, and a credit note came after. This money is theirs: refund it or set it against another invoice. It is never counted as a negative amount in the age columns above.
           </p>
-          <table className="w-full min-w-[32rem] text-left text-sm">
+          <ul className="flex flex-col divide-y text-sm md:hidden">
+            {data.creditRows.map((r) => (
+              <li key={r.docId} className="flex flex-col gap-1 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <Link href={`/invoicing/invoices/${r.docId}`} className={linkCls}>
+                    {r.number}
+                  </Link>
+                  <span className="font-semibold tabular-nums">{rupees(-r.balancePaise)}</span>
+                </div>
+                <p className="wrap-anywhere">{r.company}</p>
+              </li>
+            ))}
+          </ul>
+          <table className="hidden w-full min-w-[32rem] text-left text-sm md:table">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-2">Invoice</th>

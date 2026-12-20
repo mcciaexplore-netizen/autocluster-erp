@@ -67,7 +67,33 @@ export function InvoicingHome({ data }: { data: InvoicingHomeData }) {
       <Section title="Purchase orders with something left to invoice" count={data.openPos.length} hint="The PO amount less the raised tax invoices (cancelled ones do not count).">
         {data.openPos.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-left text-sm">
+            <ul className="flex flex-col divide-y text-sm md:hidden">
+              {data.openPos.map((p) => (
+                <li key={p.purchaseOrderId} className="flex flex-col gap-1 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span>
+                      {p.poNumber} <span className="text-muted-foreground">{formatDate(p.poDate)}</span>
+                    </span>
+                    <span className="font-medium tabular-nums">{rs(p.balance)} left</span>
+                  </div>
+                  <p className="wrap-anywhere">{p.company}</p>
+                  <p className="text-xs text-muted-foreground">
+                    PO amount {rs(p.poAmount)} · invoiced {rs(p.invoiced)}
+                  </p>
+                  <p className="text-xs">
+                    {p.orders.map((o, i) => (
+                      <span key={o.id}>
+                        {i ? ", " : ""}
+                        <Link href={`/invoicing/sales-orders/${o.id}`} className={linkCls}>
+                          {o.number ?? "draft"}
+                        </Link>
+                      </span>
+                    ))}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table className="hidden w-full min-w-[40rem] text-left text-sm md:table">
               <thead className="text-xs text-muted-foreground uppercase">
                 <tr>
                   <th className="py-2 pr-2">PO</th>
