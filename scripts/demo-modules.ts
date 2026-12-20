@@ -8,6 +8,7 @@ import { ensureFoundation } from "../db/org-writer";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadHrDemo } from "./demo-hr";
+import { loadLabDemo } from "./demo-lab";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 import { loadProjectsDemo } from "./demo-projects";
 import { loadQuotesDemo } from "./demo-quotes";
@@ -25,4 +26,6 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadQuotesDemo(db, log);
   // Projects (Module 5): made-up projects at every column of the Project board, in-house and outsourced. After the Quotations demo.
   await loadProjectsDemo(db, log);
+  // Lab work (Module 6): job cards, data sheets and test reports in every state. After the Projects demo.
+  await loadLabDemo(db, log);
 }

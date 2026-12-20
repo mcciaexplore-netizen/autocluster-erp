@@ -8,7 +8,7 @@ import "@/db/flow-hooks";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { addPlanNote, askPlanChange, changePlanDirect, startTest, type PlanTarget } from "@/db/project-plan-writer";
+import { addPlanNote, askPlanChange, changePlanDirect, endTest, startTest, type PlanTarget } from "@/db/project-plan-writer";
 import { projectPlans } from "@/db/schema";
 import { UserFacingError } from "@/db/quote-writer";
 import { can } from "@/lib/auth/can";
@@ -67,6 +67,15 @@ export async function startTestAction(t: unknown) {
     const tg = target.parse(t) as PlanTarget;
     await inDept(me, "projects.run", tg);
     return startTest(db, tg, me.id);
+  });
+}
+
+/** End test: stamps the day the testing ended (the job card's testing end date). */
+export async function endTestAction(t: unknown) {
+  return runAction("projects.run", async (me) => {
+    const tg = target.parse(t) as PlanTarget;
+    await inDept(me, "projects.run", tg);
+    return endTest(db, tg, me.id);
   });
 }
 

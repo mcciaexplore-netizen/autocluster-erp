@@ -1,13 +1,13 @@
 "use client";
 
-import { CalendarRange, Lock, MessageSquarePlus, Play, Plus, ShieldAlert } from "lucide-react";
+import { CalendarRange, CircleStop, Lock, MessageSquarePlus, Play, Plus, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useConfirm } from "@/components/common/confirm";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addPlanNoteAction, askPlanChangeAction, changePlanAction, startTestAction } from "@/lib/actions/project-plans";
+import { addPlanNoteAction, askPlanChangeAction, changePlanAction, endTestAction, startTestAction } from "@/lib/actions/project-plans";
 import { formatDate } from "@/lib/format";
 import { REASON_MAX } from "@/lib/reason";
 import type { PlanEntryRow, PlanSection, ProjectPage } from "@/lib/projects-data";
@@ -69,6 +69,10 @@ function Section({ s, projectId }: { s: PlanSection; projectId: string }) {
     const ok = await confirm({ title: `Start the test in ${s.deptCode}?`, description: "This records today's date and time and locks the plan. After that, a change is a special issue that needs approval.", confirmLabel: "Start test" });
     if (ok) run(() => startTestAction(target), "The test has started. The plan is locked.");
   };
+  const endIt = async () => {
+    const ok = await confirm({ title: `End the test in ${s.deptCode}?`, description: "This records today as the day the testing ended. The job card shows it as the testing end date. It cannot be undone.", confirmLabel: "End test" });
+    if (ok) run(() => endTestAction(target), "The test has ended.");
+  };
   const verb = draft?.op === "ADD" ? "Add an activity" : draft?.op === "MOVE" ? "Move this activity" : "Remove this activity";
 
   return (
@@ -84,6 +88,11 @@ function Section({ s, projectId }: { s: PlanSection; projectId: string }) {
               <Lock className="mr-1 size-3 shrink-0" aria-hidden /> Test started {s.startedAt ? stamp(s.startedAt) : ""} by {s.startedByName ?? "someone"}: plan locked
             </Tag>
           ) : null}
+          {s.endedAt ? (
+            <Tag tone="closed" className="h-auto max-w-full rounded-xl py-1 text-left whitespace-normal wrap-anywhere">
+              <CircleStop className="mr-1 size-3 shrink-0" aria-hidden /> Test ended {stamp(s.endedAt)} by {s.endedByName ?? "someone"}
+            </Tag>
+          ) : null}
           {s.planId ? <HistoryButton kind="project_plan" id={s.planId} name={`Plan of ${s.deptCode}`} /> : null}
           {editing ? (
             <Button type="button" size="sm" onClick={() => setDraft(blank("ADD"))}>
@@ -93,6 +102,11 @@ function Section({ s, projectId }: { s: PlanSection; projectId: string }) {
           {asking ? (
             <Button type="button" size="sm" variant="outline" onClick={() => setDraft(blank("ADD"))}>
               <Plus className="size-4" aria-hidden /> {s.locked ? "Ask to add (special issue)" : "Ask to add"}
+            </Button>
+          ) : null}
+          {s.mayEnd ? (
+            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={endIt}>
+              <CircleStop className="size-4" aria-hidden /> End test
             </Button>
           ) : null}
           {s.mayStart ? (

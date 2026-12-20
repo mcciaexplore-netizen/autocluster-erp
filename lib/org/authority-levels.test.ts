@@ -85,4 +85,20 @@ describe("ACDRI's 13 authority levels", () => {
     for (const n of [12, 13]) expect(has(n).filter((p) => p.startsWith("projects.")), `level ${n}`).toEqual(["projects.view"]);
     expect(has(10).filter((p) => p.startsWith("projects."))).toEqual([]); // Admin (level 10) has no project work in ACDRI's list
   });
+
+  it("Lab work (Module 6): the Execution team prepares, the Assistant Manager checks, the HOD approves, Management only looks, and only the Admin role sets Lab work up", () => {
+    const has = (n: number) => levelRoles.find((r) => r.authorityLevel === n)!.permissions;
+    const lab = (n: number) => has(n).filter((p) => p.startsWith("lab."));
+    expect(lab(4)).toEqual(expect.arrayContaining(["lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send"]));
+    expect(lab(5)).toEqual(expect.arrayContaining(["lab.view", "lab.feasibility", "lab.review"]));
+    expect(lab(5)).not.toEqual(expect.arrayContaining(["lab.authorise"])); // only the head of the department approves
+    expect(lab(6)).toEqual(["lab.view", "lab.feasibility", "lab.prepare"]); // the Execution team fills in forms and prepares, and checks or approves nothing
+    expect(lab(2)).toEqual(["lab.view", "lab.feasibility"]); // Quotation checks feasibility, in-house or outsourced
+    expect(lab(1)).toEqual(["lab.view", "lab.send"]); // Customer Support sends the issued report
+    for (const n of [12, 13]) expect(lab(n), `level ${n}`).toEqual(["lab.view"]);
+    expect(lab(10)).toEqual([]);
+    for (const r of levelRoles) expect(r.permissions, `${r.name}: Settings > Lab work is for the Admin`).not.toContain("lab.settings");
+    // Nobody holds the check and approve rights of a department without being limited to it, except Admin and Manager.
+    for (const r of levelRoles.filter((x) => x.permissions.some((p) => p === "lab.review" || p === "lab.authorise"))) expect(r.scopeOwnDepartments, r.name).toBe(true);
+  });
 });

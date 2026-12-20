@@ -34,8 +34,8 @@ export const DEMO_USERS: DemoUser[] = [
   { name: "Vikram Shah", roles: ["Accounts", "Level 11: Finance"], depts: "all", tryAs: "Accounts" },
   { name: "Meera Iyer", roles: ["Planner", "Store", "Level 4: HOD"], depts: ["RPT", "PPF", "MET"], tryAs: "Planner" },
   { name: "Amit Patil", roles: ["Operator", "Level 6: Execution Team"], depts: ["PPF", "MET"] },
-  { name: "Rohan Deshpande", roles: ["Operator", "Level 6: Execution Team"], depts: ["RPT"], tryAs: "Operator" },
-  { name: "Priya Shah", roles: ["Operator", "Level 5: Assistant Manager"], depts: ["ENV", "RPL"] },
+  { name: "Rohan Deshpande", roles: ["Operator", "Level 6: Execution Team"], depts: ["RPT", "ENV", "RPL"], tryAs: "Operator" },
+  { name: "Priya Shah", roles: ["Operator", "Level 5: Assistant Manager"], depts: ["ENV", "RPL"], tryAs: "Assistant Manager" },
   { name: "Sanjay More", roles: ["Store", "Level 7: Material Planning", "Level 8: Store"], depts: "all", tryAs: "Store" },
   { name: "Board Member", roles: ["Viewer", "Level 13: MD"], depts: "all", tryAs: "Viewer" },
   // The website's roles (website enquiries now; venues and training in later phases).

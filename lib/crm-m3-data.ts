@@ -45,6 +45,8 @@ import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
+import { feasibilityOfLead } from "@/lib/lab-data";
+import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { todayInIndia } from "@/lib/tickets";
 
@@ -412,6 +414,8 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
     projectLink: projectLink ?? null,
+    /** Lab work (Module 6): the feasibility form of this enquiry; null when the module is off or the person may not see it. */
+    lab: (await moduleOn("lab")) && can(me, "lab.view") ? { feasibility: await feasibilityOfLead(leadId), mayOpen: can(me, "lab.feasibility") } : null,
     stageAsks: cleanAsks(stageRow[0]?.asks),
     /** MSME / MCCIA certificates this enquiry's customer types depend on that are missing, expired or about to expire. */
     certificateAlerts: certificateChecks(types.map((t) => t.name), certs, todayInIndia(), alertDays).filter((x) => x.state !== "valid"),

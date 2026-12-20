@@ -20,6 +20,8 @@ import { appUsers, approvalRules, departments, flowRequests, flowSteps, type Flo
 // ---- Hooks: what a module does with the answer -----------------------------------------------------------------------------
 
 export interface FlowHook {
+  /** Runs just before the final approval is recorded; a UserFacingError it throws refuses the approval (and nothing is saved). */
+  beforeFinalApproval?(tx: Tx, req: FlowRequest): Promise<void>;
   /** Runs in the same transaction as the final approval. */
   onApproved?(tx: Tx, req: FlowRequest): Promise<void>;
   onRejected?(tx: Tx, req: FlowRequest): Promise<void>;
@@ -170,6 +172,7 @@ export async function decideFlow(db: DB | Tx, id: string, userId: string, action
     let next: { status: FlowStatus; stage: FlowStage };
     if (action === "REJECT") next = { status: "REJECTED", stage: locked.stage as FlowStage };
     else next = afterApproval(stateOf(locked), [...steps, step], dir);
+    if (action === "APPROVE" && next.status === "APPROVED") await hooks().get(locked.subjectKind)?.beforeFinalApproval?.(tx, locked);
     const done = next.status !== "WAITING";
     const [req] = await tx
       .update(flowRequests)
@@ -246,6 +249,24 @@ export async function loadFlowFor(db: DB, userId: string, opts: { limit?: number
     });
   }
   return rows;
+}
+
+/** One request for a page that shows it (a test report): where it stands, who it waits for, and whether this person may decide it now. */
+export async function flowLineFor(db: DB, requestId: string, userId: string): Promise<{ status: string; stage: string; waitingFor: string; mine: boolean; reason: string } | null> {
+  const [r] = await db.select().from(flowRequests).where(eq(flowRequests.id, requestId));
+  if (!r) return null;
+  const dir = await loadDirectory(db);
+  const steps = await db.select().from(flowSteps).where(eq(flowSteps.requestId, requestId)).orderBy(asc(flowSteps.id));
+  const st = stateOf(r);
+  const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
+  const who = deciders(st, steps, dir).map((id) => names.get(id) ?? "someone");
+  return {
+    status: r.status,
+    stage: r.stage,
+    waitingFor: r.status !== "WAITING" ? "" : `${FLOW_STAGE_LABEL[r.stage as FlowStage]}: ${who.length ? who.join(", ") : "nobody can decide it now"}`,
+    mine: r.status === "WAITING" && mayDecide(st, steps, userId, dir).ok,
+    reason: r.reason,
+  };
 }
 
 /** The actions a person may ask for (the table's "asked by" matches them). */

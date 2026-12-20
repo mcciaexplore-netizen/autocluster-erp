@@ -9,6 +9,7 @@
  *   company_flag    an escalation of a suspicious customer (row 23): approved = the red flag is set
  *   project_cancel  cancelling a project (row 4): approved = the project is cancelled
  *   plan_change     a change to a department's plan (rows 6 and 7): approved = the change is made
+ *   lab_report      a test report: row 9 (final review) authorises it, row 8 (edit after authorisation) opens it for one amendment
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -16,6 +17,7 @@ import { withReason } from "@/lib/reason";
 import { applyRevision } from "./quote-acdri-writer";
 import { applyProjectCancel, cancelRefused } from "./project-writer";
 import { applyApprovedPlanChange, planRequestEnded } from "./project-plan-writer";
+import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEnded } from "./lab-report-writer";
 import { registerFlowHook } from "./flow-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
 
@@ -69,4 +71,11 @@ registerFlowHook("plan_change", {
   onApproved: async (tx, r) => applyApprovedPlanChange(tx, r),
   onRejected: async (tx, r) => planRequestEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => planRequestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(REPORT_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => reportBeforeFinal(tx, r),
+  onApproved: async (tx, r) => applyReportApproved(tx, r),
+  onRejected: async (tx, r) => reportRequestEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => reportRequestEnded(tx, r, "withdrawn"),
 });

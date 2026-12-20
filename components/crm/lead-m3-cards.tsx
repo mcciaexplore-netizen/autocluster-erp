@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Download, FileText, FolderKanban, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardCheck, Download, FileText, FolderKanban, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -11,6 +11,7 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction } from "@/lib/actions/crm";
 import { buildTrfAction, markTrfAction } from "@/lib/actions/trf";
+import { openFeasibilityAction } from "@/lib/actions/lab-feasibility";
 import { openProjectAction } from "@/lib/actions/projects";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -428,6 +429,44 @@ export function TrfCard({ leadId, m3, onChanged }: { leadId: string; m3: M3; onC
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+/** Lab work (Module 6): the feasibility form of this enquiry (CRM stage 4, Feasibility Check). Opens the form, or links to the one that exists. */
+export function FeasibilityCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  if (!m3.lab) return null;
+  const f = m3.lab.feasibility;
+  const open = () =>
+    start(async () => {
+      const r = await openFeasibilityAction(leadId);
+      if (!r.ok) return void toast.error(r.message);
+      router.push(`/lab/feasibility/${r.data.id}`);
+    });
+  return (
+    <Card title="Feasibility form" icon={ClipboardCheck}>
+      {f ? (
+        <p className="text-sm">
+          <Link href={`/lab/feasibility/${f.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+            Open the feasibility form
+          </Link>{" "}
+          <span className="text-muted-foreground">
+            ({f.status === "APPROVED" ? "approved" : f.status === "CHECKED" ? "checked" : "draft"}
+            {f.decision ? `, ${f.decision}` : ""})
+          </span>
+        </p>
+      ) : m3.lab.mayOpen ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>Can the lab do this work? Record it in the feasibility form.</span>
+          <Button type="button" size="sm" disabled={pending} onClick={open}>
+            {pending ? "Opening…" : "Open the feasibility form"}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No feasibility form yet.</p>
+      )}
     </Card>
   );
 }

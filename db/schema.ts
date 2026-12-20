@@ -2862,6 +2862,10 @@ export const projectPlans = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
     startedBy: uuid("started_by"),
     startedByName: text("started_by_name"),
+    /** "End test" (Module 6): when the testing ended, and who said so. The job card's testing end date follows it. */
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedBy: uuid("ended_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    endedByName: text("ended_by_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t): PgTableExtraConfigValue[] => [
@@ -3004,3 +3008,389 @@ export type InwardEntry = typeof inwardEntries.$inferSelect;
 export type ProjectPlan = typeof projectPlans.$inferSelect;
 export type ProjectPlanEntry = typeof projectPlanEntries.$inferSelect;
 export type ProjectChallan = typeof projectChallans.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 6: Lab work (feasibility forms, job cards, raw data sheets, test reports)
+// ---------------------------------------------------------------------------
+type LabTemplateDefinition = import("../lib/lab/types").TemplateDefinition;
+type LabFieldValues = import("../lib/lab/types").FieldValues;
+type LabSheetRowValues = import("../lib/lab/types").SheetRowValues;
+type LabReportContent = import("../lib/lab/types").ReportContent;
+type LabMaterialSpecField = import("../lib/lab/types").MaterialSpecField;
+
+/** Settings > Lab work: one row. Report numbers, sample retention. Every choice ACDRI has not made yet is empty. */
+export const labSettings = pgTable("lab_settings", {
+  id: smallint("id").primaryKey().default(1),
+  /** The {prefix} of a report number; empty means the Quotations number prefix is used. */
+  reportPrefix: text("report_prefix"),
+  /** The report number without its sample letter, e.g. {prefix}/{dept}/{mm}{yy}/{seq4}. The letter of the sample is added after it. */
+  reportPattern: text("report_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq4}"),
+  /** INSTITUTE or DEPARTMENT, and YEAR or MONTH: empty until ACDRI chooses; a report is not numbered until both are set. */
+  reportScope: text("report_scope"),
+  reportReset: text("report_reset"),
+  /** Samples are kept this many months after the report date. */
+  sampleRetentionMonths: integer("sample_retention_months").notNull().default(1),
+  /** "Place of issue" on a test report; empty until typed. */
+  placeOfIssue: text("place_of_issue"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Running numbers of the reports: never go backwards, so a number is never used twice. */
+export const labCounters = pgTable("lab_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** Document-control details of a form: form number, issue number and date, amend number and date (all typed in Settings, empty until then). */
+export const labForms = pgTable("lab_forms", {
+  /** feasibility, job_card or report. (A data sheet template keeps its own, in lab_templates.) */
+  formKey: text("form_key").primaryKey(),
+  title: text("title").notNull(),
+  formNo: text("form_no"),
+  issueNo: text("issue_no"),
+  issueDate: date("issue_date"),
+  amendNo: text("amend_no"),
+  amendDate: date("amend_date"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The dropdown lists of the forms (Settings > Lab work): capability_available, feasibility_decision. */
+export const labLists = pgTable(
+  "lab_lists",
+  {
+    id: serial("id").primaryKey(),
+    listKey: text("list_key").notNull(),
+    value: text("value").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [uniqueIndex("lab_lists_key_value_uq").on(t.listKey, t.value)],
+);
+
+/** A raw data sheet template: header fields, test-specific fields and the tables, as set up in Settings > Lab work. */
+export const labTemplates = pgTable(
+  "lab_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** A fixed name for the two that come with the app (salt_spray, general); null for one an admin makes. */
+    code: text("code"),
+    name: text("name").notNull(),
+    deptCode: text("dept_code").references(() => departments.code),
+    isGeneral: boolean("is_general").notNull().default(false),
+    formNo: text("form_no"),
+    issueNo: text("issue_no"),
+    issueDate: date("issue_date"),
+    amendNo: text("amend_no"),
+    amendDate: date("amend_date"),
+    definition: jsonb("definition").$type<LabTemplateDefinition>().notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_templates_name_uq").on(t.name), uniqueIndex("lab_templates_code_uq").on(t.code)],
+);
+
+/** The tests a department does, with their standards (Settings > Lab work). A test may point to the template of its data sheet. */
+export const labTests = pgTable(
+  "lab_tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    name: text("name").notNull(),
+    standard: text("standard"),
+    templateId: uuid("template_id").references((): AnyPgColumn => labTemplates.id, { onDelete: "set null" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [uniqueIndex("lab_tests_dept_name_uq").on(t.deptCode, t.name)],
+);
+
+/** The ULR number prefix of each lab (the accreditation text). The number itself is typed on the report: no rule is known yet. */
+export const labUlrPrefixes = pgTable("lab_ulr_prefixes", {
+  deptCode: text("dept_code").primaryKey().references(() => departments.code),
+  prefix: text("prefix").notNull().default(""),
+});
+
+/** The sign-off lines of each form (Checked by, Approved by...): the label shown, the role it follows (an approval-table token) and a signature picture. */
+export const labSignoffs = pgTable(
+  "lab_signoffs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    formKey: text("form_key").notNull(),
+    position: smallint("position").notNull(),
+    label: text("label").notNull(),
+    /** An approval-table token: level:5, dept_head, dept_assistant... Empty means nobody is named for the line. */
+    token: text("token").notNull().default(""),
+    signatureFileId: uuid("signature_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("lab_signoffs_form_pos_uq").on(t.formKey, t.position)],
+);
+
+/** What happened to a feasibility form, job card or data sheet after it was checked: an amendment (A1, A2...) or a rework, each with its reason. */
+export const labChanges = pgTable(
+  "lab_changes",
+  {
+    id: serial("id").primaryKey(),
+    /** lab_feasibility, lab_job_card or lab_sheet. */
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    /** AMENDMENT or REWORK. */
+    kind: text("kind").notNull(),
+    no: integer("no").notNull(),
+    reason: text("reason").notNull(),
+    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lab_changes_entity_idx").on(t.entityKind, t.entityId)],
+);
+
+// ---- A. Feasibility form (CRM stage 4) ------------------------------------------------------------------------------------
+
+export const labFeasibility = pgTable(
+  "lab_feasibility",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references((): AnyPgColumn => leads.id, { onDelete: "restrict" }),
+    formDate: date("form_date").notNull(),
+    deptCode: text("dept_code").references(() => departments.code),
+    customerName: text("customer_name").notNull().default(""),
+    customerAddress: text("customer_address").notNull().default(""),
+    contactPerson: text("contact_person").notNull().default(""),
+    contactNumber: text("contact_number").notNull().default(""),
+    email: text("email").notNull().default(""),
+    technicalRequirement: text("technical_requirement").notNull().default(""),
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** A value of the feasibility_decision list; empty until decided. */
+    decision: text("decision").notNull().default(""),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    preparedBy: uuid("prepared_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    preparedByName: text("prepared_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_feasibility_lead_uq").on(t.leadId), index("lab_feasibility_status_idx").on(t.status)],
+);
+
+export const labFeasibilityRows = pgTable(
+  "lab_feasibility_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    formId: uuid("form_id").notNull().references(() => labFeasibility.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    scopeOfWork: text("scope_of_work").notNull().default(""),
+    technicalRequirement: text("technical_requirement").notNull().default(""),
+    /** A value of the capability_available list. */
+    capabilityAvailable: text("capability_available").notNull().default(""),
+    capabilityDetails: text("capability_details").notNull().default(""),
+    capabilitySpecification: text("capability_specification").notNull().default(""),
+    specialRequirements: text("special_requirements").notNull().default(""),
+    /** The drawing (any file the upload box takes, STEP, IGES and STL included). */
+    drawingFileId: uuid("drawing_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  },
+  (t) => [index("lab_feasibility_rows_form_idx").on(t.formId)],
+);
+
+// ---- B. Job card (Contract Review / Job Card) -----------------------------------------------------------------------------
+
+export const labJobCards = pgTable(
+  "lab_job_cards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "restrict" }),
+    cardDate: date("card_date").notNull(),
+    testName: text("test_name").notNull().default(""),
+    /** The extra material specification of a specialised test: typed fields (the uploads are in lab_job_card_files). */
+    materialSpec: jsonb("material_spec").$type<LabMaterialSpecField[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The running number part shared by the reports of this job (the letters A, B, C... are added per sample). */
+    reportBase: text("report_base"),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    reworkNo: integer("rework_no").notNull().default(0),
+    /** The remarks of the latest rework. */
+    reworkRemarks: text("rework_remarks"),
+    preparedBy: uuid("prepared_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    preparedByName: text("prepared_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_job_cards_project_uq").on(t.projectId), index("lab_job_cards_status_idx").on(t.status)],
+);
+
+/** One row of the pre- or post-contract review: the tick, the remark, and a date typed by hand where nothing is linked. */
+export const labJobCardRows = pgTable(
+  "lab_job_card_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "cascade" }),
+    /** testing_requirement_date, feasibility_check, ... (lib/lab/jobcard.ts). */
+    rowKey: text("row_key").notNull(),
+    /** null: not set by hand (a linked date then ticks it). */
+    yes: boolean("yes"),
+    remark: text("remark").notNull().default(""),
+    manualDate: date("manual_date"),
+  },
+  (t) => [uniqueIndex("lab_job_card_rows_uq").on(t.cardId, t.rowKey)],
+);
+
+export const labJobCardFiles = pgTable(
+  "lab_job_card_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").notNull().references((): AnyPgColumn => files.id, { onDelete: "restrict" }),
+    label: text("label").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("lab_job_card_files_card_idx").on(t.cardId)],
+);
+
+// ---- C. Raw data sheets -------------------------------------------------------------------------------------------------------
+
+export const labSheets = pgTable(
+  "lab_sheets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "restrict" }),
+    templateId: uuid("template_id").notNull().references((): AnyPgColumn => labTemplates.id, { onDelete: "restrict" }),
+    testName: text("test_name").notNull(),
+    /** The template's header fields, and its test-specific fields, by field key. Equipment: a JSON list of facility ids. */
+    headerValues: jsonb("header_values").$type<LabFieldValues>().notNull().default(sql`'{}'::jsonb`),
+    testValues: jsonb("test_values").$type<LabFieldValues>().notNull().default(sql`'{}'::jsonb`),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    testedBy: uuid("tested_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    testedByName: text("tested_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("lab_sheets_card_idx").on(t.cardId), uniqueIndex("lab_sheets_card_test_uq").on(t.cardId, t.testName)],
+);
+
+export const labSheetRows = pgTable(
+  "lab_sheet_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sheetId: uuid("sheet_id").notNull().references(() => labSheets.id, { onDelete: "cascade" }),
+    tableKey: text("table_key").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    values: jsonb("values").$type<LabSheetRowValues>().notNull().default(sql`'{}'::jsonb`),
+  },
+  (t) => [index("lab_sheet_rows_sheet_idx").on(t.sheetId, t.tableKey)],
+);
+
+// ---- D. Test reports ---------------------------------------------------------------------------------------------------------
+
+export const labReports = pgTable(
+  "lab_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "restrict" }),
+    deptCode: text("dept_code").references(() => departments.code),
+    /** The data sheet the report was made from (optional). */
+    sheetId: uuid("sheet_id").references((): AnyPgColumn => labSheets.id, { onDelete: "set null" }),
+    /** The full number: base plus the sample letter. Never reused, even when a draft is cancelled. */
+    number: text("number").notNull(),
+    reportBase: text("report_base").notNull(),
+    sampleNo: integer("sample_no").notNull(),
+    /** DRAFT, IN_REVIEW, AUTHORISED, ISSUED, AMENDING or CANCELLED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    content: jsonb("content").$type<LabReportContent>().notNull(),
+    /** From Projects, kept when the report is issued so a later change does not rewrite an issued report. */
+    inwardNo: text("inward_no"),
+    inwardOn: date("inward_on"),
+    outwardOn: date("outward_on"),
+    testedBy: uuid("tested_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    testedByName: text("tested_by_name").notNull().default(""),
+    /** The approval requests: row 9 (review and authorise) and row 8 (an edit after authorisation). */
+    reviewRequestId: uuid("review_request_id"),
+    editRequestId: uuid("edit_request_id"),
+    /** Why the report may be authorised although equipment has no valid calibration date (recorded by the authoriser). */
+    calibrationNote: text("calibration_note"),
+    calibrationNoteBy: text("calibration_note_by"),
+    reviewedBy: uuid("reviewed_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    reviewedByName: text("reviewed_by_name"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    authorisedBy: uuid("authorised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    authorisedByName: text("authorised_by_name"),
+    authorisedAt: timestamp("authorised_at", { withTimezone: true }),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    issuedBy: uuid("issued_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    issuedByName: text("issued_by_name"),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** The sample is kept until the retention date; then somebody records that it was disposed of. */
+    disposedAt: timestamp("disposed_at", { withTimezone: true }),
+    disposedByName: text("disposed_by_name"),
+    disposalNote: text("disposal_note"),
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status)],
+);
+
+/** Every version of a report that was authorised, kept for good: "Amendment 1, 2..." shows on the report. */
+export const labReportVersions = pgTable(
+  "lab_report_versions",
+  {
+    id: serial("id").primaryKey(),
+    reportId: uuid("report_id").notNull().references(() => labReports.id, { onDelete: "cascade" }),
+    /** 0 for the report as first authorised, 1 for the one after the first amendment... */
+    amendNo: integer("amend_no").notNull(),
+    content: jsonb("content").$type<LabReportContent>().notNull(),
+    reason: text("reason").notNull().default(""),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lab_report_versions_report_idx").on(t.reportId)],
+);
+
+/** The emails waiting to go out with a test report. Email is not connected yet: they wait here with a preview and the PDF to download. */
+export const labOutbox = pgTable(
+  "lab_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reportId: uuid("report_id").notNull().references(() => labReports.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    /** WAITING, SENT or FAILED. */
+    status: text("status").notNull().default("WAITING"),
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("lab_outbox_status_idx").on(t.status)],
+);
+
+export type LabSettings = typeof labSettings.$inferSelect;
+export type LabForm = typeof labForms.$inferSelect;
+export type LabTemplate = typeof labTemplates.$inferSelect;
+export type LabTest = typeof labTests.$inferSelect;
+export type LabFeasibility = typeof labFeasibility.$inferSelect;
+export type LabFeasibilityRow = typeof labFeasibilityRows.$inferSelect;
+export type LabJobCard = typeof labJobCards.$inferSelect;
+export type LabSheet = typeof labSheets.$inferSelect;
+export type LabReport = typeof labReports.$inferSelect;

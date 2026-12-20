@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { Building2, FileCheck2, FlaskConical, GraduationCap, LayoutDashboard, Rocket, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
+import { Building2, FileCheck2, GraduationCap, LayoutDashboard, Rocket, ShoppingCart, Wrench, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -19,30 +19,15 @@ export interface ComingSoonModule {
   sketch: SketchKind;
 }
 
-const ORDERS = { label: "Orders & Billing", href: "/orders" };
 const PLANNING = { label: "Planning", href: "/planning" };
 const INVENTORY = { label: "Inventory", href: "/inventory" };
 const CRM = { label: "CRM", href: "/crm" };
 const CUSTOMERS = { label: "Customers", href: "/customers" };
+const LAB = { label: "Lab work", href: "/lab" };
 /** Another coming-soon module, by its slug. */
 const soon = (slug: string, label: string) => ({ label, href: `/soon/${slug}` });
 
 export const COMING_SOON: ComingSoonModule[] = [
-  {
-    slug: "test-reports",
-    name: "Test Reports",
-    icon: FlaskConical,
-    summary: "Log every sample and issue NABL-ready test reports.",
-    bullets: [
-      "Register samples on arrival with a label and QR code",
-      "Record results against the test standard (ASTM, ISO)",
-      "Review and approve before release",
-      "PDF report with a QR code customers can verify",
-      "Track samples returned or disposed of",
-    ],
-    worksWith: [ORDERS, PLANNING],
-    sketch: "register",
-  },
   {
     slug: "maintenance",
     name: "Maintenance & Calibration",
@@ -95,7 +80,7 @@ export const COMING_SOON: ComingSoonModule[] = [
     icon: FileCheck2,
     summary: "Audit-ready, always.",
     bullets: ["SOPs and forms with version control", "Who read and approved each document", "Audit checklists and findings", "Ready for NABL / ISO 17025 audits"],
-    worksWith: [soon("test-reports", "Test Reports"), soon("maintenance", "Maintenance & Calibration")],
+    worksWith: [LAB, soon("maintenance", "Maintenance & Calibration")],
     sketch: "documents",
   },
   {

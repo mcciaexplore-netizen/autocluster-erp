@@ -33,6 +33,11 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   project_challan: { perms: ["projects.view"], label: "Challan" },
   inward_entry: { perms: ["projects.view"], label: "Inward entry" },
   project_delivery: { perms: ["projects.view"], label: "Delivery" },
+  // Lab work (Module 6).
+  lab_feasibility: { perms: ["lab.view"], label: "Feasibility form" },
+  lab_job_card: { perms: ["lab.view"], label: "Job card" },
+  lab_sheet: { perms: ["lab.view"], label: "Data sheet" },
+  lab_report: { perms: ["lab.view"], label: "Test report" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

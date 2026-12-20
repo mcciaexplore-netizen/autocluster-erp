@@ -199,6 +199,20 @@ export async function startTest(db: DB, target: PlanTarget, userId: string) {
   });
 }
 
+/** End test (Lab work, Module 6): says the testing is finished. It stamps the day, which the job card shows as the testing end date. */
+export async function endTest(db: DB, target: PlanTarget, userId: string) {
+  return db.transaction(async (tx) => {
+    const plan = await resolvePlan(tx, target);
+    await liveProject(tx, plan.projectId);
+    if (!plan.startedAt) throw new UserFacingError("The test has not started yet. Press \"Start test\" first.");
+    if (plan.endedAt) throw new UserFacingError("The test has already ended.");
+    const by = await doerOf(tx, userId);
+    await tx.update(projectPlans).set({ endedAt: new Date(), endedBy: userId, endedByName: by.name }).where(eq(projectPlans.id, plan.id));
+    await recordEvent(tx, plan.projectId, { kind: "TEST", summary: `Test ended in ${plan.deptCode}.`, by, entity: { type: PLAN_ENTITY, id: plan.id }, data: { planId: plan.id } });
+    return { planId: plan.id };
+  });
+}
+
 // ---- Planning negotiation notes ---------------------------------------------------------------------------------------------------
 
 export async function addPlanNote(db: DB, projectId: string, input: { heldOn: string; note: string; emailId?: string | null }, userId: string) {

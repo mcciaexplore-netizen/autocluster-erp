@@ -6,6 +6,7 @@ import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Labelled, Panel } from "@/components/quotations/ui";
+import { ProjectLabPanel } from "@/components/lab/project-lab-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askCancelProjectAction, holdProjectAction, markStepDoneAction, moveStepBackAction, resumeProjectAction, setOutsourcedAction, setPromiseDateAction } from "@/lib/actions/projects";
@@ -55,6 +56,7 @@ export function ProjectView({ data }: { data: ProjectPage }) {
         <Timeline data={data} />
       </div>
       <ProjectPlanPanel data={data} />
+      {data.lab ? <ProjectLabPanel lab={data.lab} projectId={data.project.id} /> : null}
       <ProjectMaterialPanel data={data} />
     </div>
   );

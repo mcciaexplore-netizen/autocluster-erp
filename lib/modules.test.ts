@@ -22,8 +22,8 @@ describe("module switches", () => {
 
 describe("Quotations and Organisation go live together (issue #30)", () => {
   const without = (...off: ModuleKey[]) => MODULE_KEYS.filter((k) => !off.includes(k));
-  it("Quotations needs Organisation, and nothing else needs anything", () => {
-    expect(MODULE_NEEDS).toEqual({ quotations: "organisation" });
+  it("Quotations needs Organisation, Lab work needs Projects, and nothing else needs anything", () => {
+    expect(MODULE_NEEDS).toEqual({ quotations: "organisation", lab: "projects" });
   });
   it("refuses Quotations on while Organisation is off, in plain words", () => {
     const p = moduleDependencyProblem(without("organisation"), without("quotations", "organisation"));
@@ -40,6 +40,11 @@ describe("Quotations and Organisation go live together (issue #30)", () => {
     expect(moduleDependencyProblem(without("quotations", "organisation"), MODULE_KEYS)).toBeNull();
     expect(moduleDependencyProblem(without("quotations"), MODULE_KEYS)).toBeNull();
     expect(moduleDependencyProblem(without("quotations"), without("quotations", "organisation"))).toBeNull();
+  });
+  it("refuses Lab work on while Projects is off, and Projects off while Lab work is on, in plain words", () => {
+    expect(moduleDependencyProblem(without("projects"), without("lab", "projects"))).toMatch(/^Lab work can't be switched on while Projects is off/);
+    expect(moduleDependencyProblem(without("projects"), MODULE_KEYS)).toMatch(/^Projects can't be switched off while Lab work is on/);
+    expect(moduleDependencyProblem(without("lab", "projects"), MODULE_KEYS)).toBeNull();
   });
   it("every ready-made set respects it", () => {
     for (const p of PRESETS) expect(moduleDependencyProblem(p.on, MODULE_KEYS), p.key).toBeNull();

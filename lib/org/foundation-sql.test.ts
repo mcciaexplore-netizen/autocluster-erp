@@ -50,6 +50,14 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "projects.plan", file: "2026-12-projects-permissions.sql", levels: [4], statement: /'projects\.plan' FROM "roles" r WHERE .*authority_level = 4/ },
     { permission: "projects.run", file: "2026-12-projects-permissions.sql", levels: [4, 5, 6], statement: /'projects\.run' FROM "roles" r WHERE .*authority_level IN \(4, 5, 6\)/ },
     { permission: "projects.material", file: "2026-12-projects-permissions.sql", levels: [7, 8], statement: /'projects\.material' FROM "roles" r WHERE .*authority_level IN \(7, 8\)/ },
+    // Module 6, Lab work
+    { permission: "lab.view", file: "2026-12-lab-permissions.sql", levels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13], statement: /'lab\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13\)/ },
+    { permission: "lab.feasibility", file: "2026-12-lab-permissions.sql", levels: [2, 4, 5, 6], statement: /'lab\.feasibility' FROM "roles" r WHERE .*authority_level IN \(2, 4, 5, 6\)/ },
+    { permission: "lab.prepare", file: "2026-12-lab-permissions.sql", levels: [4, 6], statement: /'lab\.prepare' FROM "roles" r WHERE .*authority_level IN \(4, 6\)/ },
+    { permission: "lab.review", file: "2026-12-lab-permissions.sql", levels: [4, 5], statement: /'lab\.review' FROM "roles" r WHERE .*authority_level IN \(4, 5\)/ },
+    { permission: "lab.authorise", file: "2026-12-lab-permissions.sql", levels: [4], statement: /'lab\.authorise' FROM "roles" r WHERE .*authority_level = 4/ },
+    { permission: "lab.send", file: "2026-12-lab-permissions.sql", levels: [1, 4], statement: /'lab\.send' FROM "roles" r WHERE .*authority_level IN \(1, 4\)/ },
+    { permission: "lab.settings", file: "2026-12-lab-permissions.sql", levels: [], statement: /'lab\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 

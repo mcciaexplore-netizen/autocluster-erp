@@ -57,7 +57,7 @@ import { CATEGORY_LABELS, formatINRShort } from "@/lib/pricing";
 import { STAGE_INFO } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { PriorityStars, StagePill } from "./lead-bits";
-import { CertificateNotice, EmailsCard, EnquiryFacts, FilesCard, NdaCard, ProjectCard, TrfCard } from "./lead-m3-cards";
+import { CertificateNotice, EmailsCard, EnquiryFacts, FeasibilityCard, FilesCard, NdaCard, ProjectCard, TrfCard } from "./lead-m3-cards";
 import { useLeadMove } from "./use-lead-move";
 
 type StageLite = { id: string; name: string; color: string; type: "OPEN" | "WON" | "LOST" };
@@ -451,6 +451,7 @@ export function LeadDetailView({
       <NdaCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <FilesCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <EmailsCard m3={detail.m3} onChanged={onChanged} />
+      <FeasibilityCard leadId={l.id} m3={detail.m3} />
       <TrfCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <ProjectCard leadId={l.id} m3={detail.m3} />
 

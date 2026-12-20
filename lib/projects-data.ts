@@ -37,6 +37,8 @@ import {
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
+import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, peopleOfStep, stepsFor, type StageLike } from "@/lib/projects/board";
 import { daysLate, returnedByItem } from "@/lib/projects/challan";
@@ -210,6 +212,10 @@ export interface PlanSection {
   locked: boolean;
   startedAt: string | null;
   startedByName: string | null;
+  /** Lab work: the day the testing was ended with "End test". */
+  endedAt: string | null;
+  endedByName: string | null;
+  mayEnd: boolean;
   entries: PlanEntryRow[];
   facilities: { id: string; name: string; machineCode: string | null; calibrationDueOn: string | null }[];
   /** The viewer is the head of this department and the plan is open: they change it directly. */
@@ -277,6 +283,8 @@ export interface ProjectPage {
   /** The customer feedback link and whether the report and invoice have been shared (their own steps; Modules 6 and 7 fill them in). */
   feedbackLink: string | null;
   shared: { report: boolean | null; invoice: boolean | null };
+  /** Lab work (Module 6): the job card, data sheets and reports of this project; null when the module is off or the person may not see it. */
+  lab: LabPanel | null;
   today: string;
   can: { edit: boolean; steps: boolean; askCancel: boolean; material: boolean };
 }
@@ -350,6 +358,9 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
       locked,
       startedAt: iso(plan?.startedAt),
       startedByName: plan?.startedByName ?? null,
+      endedAt: iso(plan?.endedAt),
+      endedByName: plan?.endedByName ?? null,
+      mayEnd: open && locked && !plan?.endedAt && can(me, "projects.run", { dept: code }),
       entries: entries.map((e) => ({ id: e.id, facilityId: e.facilityId, facilityName: e.facilityName, activity: e.activity, planDate: e.planDate, startsAt: e.startsAt?.slice(0, 5) ?? null, endsAt: e.endsAt?.slice(0, 5) ?? null, note: e.note })),
       facilities: allFacilities.filter((f) => f.deptCode === code).map((f) => ({ id: f.id, name: f.name, machineCode: f.machineCode, calibrationDueOn: f.calibrationDueOn })),
       mayEdit: open && isHead && can(me, "projects.plan", { dept: code }) && !locked,
@@ -444,6 +455,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     cancelRequest: cancelReq ? { id: cancelReq.id, summary: cancelReq.summary } : null,
     feedbackLink: pset.feedbackLink,
     shared: { report: flag("report_to_customer"), invoice: flag("invoice") },
+    lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
     today,
     can: { edit: can(me, "projects.edit"), steps: mayStep, askCancel, material: can(me, "projects.material") },
   };

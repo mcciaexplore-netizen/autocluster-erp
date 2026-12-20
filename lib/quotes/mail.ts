@@ -17,7 +17,8 @@ export interface OutgoingMail {
   to: string;
   subject: string;
   body: string;
-  attachment?: { name: string; bytes: Uint8Array };
+  /** The file that goes with the email; a Word file unless the content type says otherwise (a test report is a PDF). */
+  attachment?: { name: string; bytes: Uint8Array; contentType?: string };
 }
 
 type Fetch = typeof fetch;
@@ -47,7 +48,7 @@ export async function sendMail(mail: OutgoingMail, env: Env = process.env, f: Fe
             {
               "@odata.type": "#microsoft.graph.fileAttachment",
               name: mail.attachment.name,
-              contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              contentType: mail.attachment.contentType ?? "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
               contentBytes: Buffer.from(mail.attachment.bytes).toString("base64"),
             },
           ],
