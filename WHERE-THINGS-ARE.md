@@ -37,7 +37,7 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 
 ## Running the full checks on a new computer
 
-For Pratham, on a Mac. It takes about an hour the first time; after that each full run takes about 35-40 minutes.
+For Pratham, on a Mac. It takes about an hour the first time; after that a full run takes about 3 hours, most of it the page check (below).
 
 ### Once: install and set up
 
@@ -88,12 +88,28 @@ Get the branch first: `git checkout preview && git pull`. If `npm install` repor
 | 3 | Tests | `npx vitest run` | 3-4 minutes |
 | 4 | HR Studio tests | `npm run test:hrstudio` | 1 minute |
 | 5 | Build | `npm run build` | 3-5 minutes |
-| 6 | Page check | `npm run test:pages` | 25-30 minutes |
+| 6 | Page check | `npm run test:pages` | about 2½ hours (see below) |
 | 7 | Database files (only when the branch adds a `db/manual` file) | `npm run db:manual-proof` | 2-3 minutes |
 
 - Each check must end with no errors (lint warnings are fine). Copy the last lines of any failure into the GitHub Issue.
 - The tests build their own database (`acdri_test`). If Postgres isn't running, they print "database tests will be skipped" and only half the tests run. That doesn't count as a pass: start Postgres (`brew services start postgresql@16`) and run them again.
 - Don't run two checks at the same time. Two page checks at once time out.
+
+### How long the page check takes
+
+Since Modules 2 to 5 arrived, the page check opens 208 pages, once for each of **17 states**, and takes **about 8-9 minutes per state** on a Mac that isn't busy with anything else (20 Dec 2026, Pratik's Mac). Each state prints a line, e.g. `Sales (Neha Kulkarni): 208 pages opened`, when it's done.
+
+| States | About |
+|---|---|
+| Signed out | 9 minutes (includes starting the server) |
+| Each of the 13 demo roles: Admin, Manager, Sales, Accounts, Planner, Operator, Store, Viewer, Marketing, HOD, Venue manager, Training coordinator, HR | 8-9 minutes each, about 1 hour 50 minutes in all |
+| The 3 shared-device states (nobody signed in, PIN session, Admin signed in) | 8-9 minutes each, about 25 minutes |
+| **All 17** | **about 2½ hours** |
+
+- Run it last, when nothing else is running on the Mac, and plan for 2½ hours. If the Mac is busy (browser tests, another build) it is slower: about 14 minutes per state.
+- To split it over two sittings, check some states only: `PAGES_STATES="signed out,Admin,Manager,Sales,Accounts,Planner" npm run test:pages`, then the rest another time. The names are parts of the state names in the table, separated by commas.
+- If it was stopped, a dev server can be left running. The next page check then says "Another dev server is running here". Stop the old one first: `pkill -f "next dev -p 3107"`.
+- The typecheck and build need more memory than Node gives by default since Module 5. From `fd5e2f0` (on `preview`) the npm scripts add it themselves (`--max-old-space-size=8192`), so the commands in the table work as they are. On an older branch that runs out of memory, put `NODE_OPTIONS=--max-old-space-size=8192` in front of the command.
 - `tests/floor.db.test.ts` fails about once in 64 runs for no real reason. If it's the only failure, run the tests again.
 
 ## "Put X live" (AWS)
