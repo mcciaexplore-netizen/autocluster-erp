@@ -14,6 +14,8 @@
  *   purchase_vendor a vendor's registration or a change of its services (row 16): approved = the vendor may be sent orders
  *   purchase_request a purchase request (row 12): approved = Purchase may ask vendors for quotations
  *   purchase_pcs     a price comparison statement (row 13): approved = an order may be made to the chosen supplier
+ *   purchase_order   a purchase order (row 14): approved = the order may be sent to the vendor; its request is then Converted
+ *   purchase_order_amendment  a change to an approved order (row 15): approved = the change is applied and the old version kept
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -25,7 +27,8 @@ import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEn
 import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
 import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
-import { PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { ORDER_SUBJECT, PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { AMENDMENT_SUBJECT, amendmentEnded, applyAmendmentApproved, applyOrderApproved, beforeOrderApproved, orderEnded } from "./purchase-order-writer";
 import { applyPcsApproved, pcsEnded } from "./purchase-pcs-writer";
 import { applyRequestApproved, requestEnded } from "./purchase-request-writer";
 import { applyVendorApproved, vendorRequestEnded } from "./purchase-vendor-writer";
@@ -132,4 +135,17 @@ registerFlowHook(PCS_SUBJECT, {
   onApproved: async (tx, r) => applyPcsApproved(tx, r),
   onRejected: async (tx, r) => pcsEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => pcsEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(ORDER_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => beforeOrderApproved(tx, r),
+  onApproved: async (tx, r) => applyOrderApproved(tx, r),
+  onRejected: async (tx, r) => orderEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => orderEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(AMENDMENT_SUBJECT, {
+  onApproved: async (tx, r) => applyAmendmentApproved(tx, r),
+  onRejected: async (tx, r) => amendmentEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => amendmentEnded(tx, r, "withdrawn"),
 });

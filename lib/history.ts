@@ -47,6 +47,7 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   // A request's history is also limited to the requests the person may see: see lib/actions/history.ts.
   pur_request: { perms: ["purchase.view"], label: "Purchase request" },
   pur_pcs: { perms: ["purchase.view"], label: "PCS" },
+  pur_order: { perms: ["purchase.view"], label: "Purchase order" },
   pur_setting: { perms: ["purchase.settings"], label: "Purchase setting" },
 };
 

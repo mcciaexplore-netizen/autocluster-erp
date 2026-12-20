@@ -349,6 +349,13 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
         <p className={`${NOTE} mb-4 border-emerald-300 bg-emerald-50 text-emerald-950`}>
           Approved{data.pcs?.decidedAt ? ` on ${formatDate(data.pcs.decidedAt)}` : ""}
           {chosen ? `. The chosen supplier is ${chosen.vendorName}` : ""}. A purchase order can now be made.
+          {data.can.order && r.status === "APPROVED" ? (
+            <Button asChild variant="outline" size="sm" className="mt-3 flex w-fit">
+              <Link href={`/purchase/orders/new?request=${r.id}`}>
+                <Plus aria-hidden /> Make an order
+              </Link>
+            </Button>
+          ) : null}
         </p>
       ) : null}
       {r.status === "CONVERTED" ? <p className={`${NOTE} mb-4 bg-secondary/50`}>An order was made from this request, so its quotations and PCS are closed.</p> : null}

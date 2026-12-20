@@ -198,7 +198,7 @@ export interface PcsPageView {
   answer: { action: string; reason: string; by: string; at: string } | null;
   /** A plain notice when the PCS cannot be numbered yet (Settings > Purchase), else null. */
   numberNotice: string | null;
-  can: { quote: boolean; edit: boolean; ask: boolean; askNote: string | null };
+  can: { quote: boolean; edit: boolean; ask: boolean; askNote: string | null; /** May make a purchase order from it. */ order: boolean };
 }
 
 /** Everything the printed PCS shows. */
@@ -220,5 +220,139 @@ export interface PcsSheet {
   /** Who approved each step, when approved. */
   headApproval: { name: string; at: string } | null;
   agmApproval: { name: string; at: string } | null;
+  org: import("@/lib/quotes/sheet").SheetOrg;
+}
+
+// ---- Purchase orders ---------------------------------------------------------------------------------------------------------------------
+
+export interface OrderListRow {
+  id: string;
+  poNo: string;
+  version: number;
+  vendorName: string;
+  deptName: string;
+  status: string;
+  totalPaise: number;
+  deliveryDate: string | null;
+  requestNo: string | null;
+}
+
+/** An approved request no order has been made from yet. */
+export interface ReadyRequestRow {
+  requestId: string;
+  requestNo: string;
+  title: string;
+  deptName: string;
+  estimatedPaise: number;
+  pcsNo: string | null;
+  pcsStatus: string | null;
+}
+
+export interface OrderListView {
+  rows: OrderListRow[];
+  ready: ReadyRequestRow[];
+  truncated: boolean;
+  can: { create: boolean };
+}
+
+export interface OrderLineView {
+  id: string;
+  lineNo: number;
+  itemId: string | null;
+  description: string;
+  quantity: string;
+  unit: string;
+  rate: string;
+  taxPct: string;
+  deliveryDate: string | null;
+  /** Accepted into stock so far. */
+  acceptedQty: string;
+}
+
+export interface OrderVersionView {
+  version: number;
+  reason: string;
+  changedByName: string;
+  createdAt: string;
+  snapshot: import("./orders").OrderSnapshot;
+}
+
+export interface AmendmentView {
+  id: string;
+  status: string;
+  reason: string;
+  askedByName: string;
+  createdAt: string;
+  decidedAt: string | null;
+  /** What it changes (listed while it waits). */
+  changes: string[];
+  waitingLine: string | null;
+  requestId: string | null;
+}
+
+export interface OutboxRow {
+  id: string;
+  toEmail: string;
+  subject: string;
+  body: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface OrderPageView {
+  /** "new" while the order is being made from a request. */
+  id: string;
+  poNo: string | null;
+  version: number;
+  status: string;
+  request: { id: string; requestNo: string; title: string; deptName: string; estimatedPaise: number } | null;
+  pcs: { id: string; pcsNo: string; status: string } | null;
+  vendor: { id: string; name: string; address: string | null; phone: string | null; email: string | null } | null;
+  values: import("./orders").OrderInput;
+  /** The lines as saved (with what is received), in order. */
+  lines: OrderLineView[];
+  totals: { netPaise: number; taxPaise: number; totalPaise: number };
+  /** Approved, active vendors (and this order's own vendor). */
+  vendors: { id: string; name: string }[];
+  items: RequestItemChoice[];
+  versions: OrderVersionView[];
+  amendments: AmendmentView[];
+  outbox: OutboxRow[];
+  mailConnected: boolean;
+  defaultMail: { toEmail: string; subject: string; body: string };
+  waiting: { line: string; requestId: string } | null;
+  answer: { action: string; reason: string; by: string; at: string } | null;
+  closedReason: string | null;
+  closedAt: string | null;
+  approvedAt: string | null;
+  createdByName: string | null;
+  /** The PCS rule and the vendor, in plain words, when the order cannot go on yet. */
+  notices: string[];
+  /** The amount above which a PCS is needed (Settings > Purchase), when one is set. */
+  pcsAbovePaise: number | null;
+  can: { edit: boolean; ask: boolean; cancel: boolean; close: boolean; amend: boolean; amendNote: string | null; email: boolean };
+}
+
+/** Everything the printed purchase order shows. */
+export interface OrderSheet {
+  id: string;
+  poNo: string;
+  version: number;
+  status: string;
+  /** ISO time the order was made. */
+  createdAt: string;
+  deptName: string;
+  requestNo: string | null;
+  pcsNo: string | null;
+  vendor: { name: string; address: string | null; phone: string | null; email: string | null; gstin: string | null; contactPerson: string | null };
+  deliveryDate: string | null;
+  paymentTerms: string;
+  deliveryTerms: string;
+  notes: string;
+  lines: { lineNo: number; description: string; quantity: string; unit: string; rate: string; taxPct: string; deliveryDate: string | null; netPaise: number; taxPaise: number; totalPaise: number }[];
+  totals: { netPaise: number; taxPaise: number; totalPaise: number };
+  preparedBy: string;
+  firstApproval: { name: string; at: string } | null;
+  finalApproval: { name: string; at: string } | null;
   org: import("@/lib/quotes/sheet").SheetOrg;
 }

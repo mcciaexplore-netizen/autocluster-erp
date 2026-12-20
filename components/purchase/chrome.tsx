@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCan } from "@/components/auth/permissions-provider";
 import { Tag } from "@/components/projects/ui";
 import type { Permission } from "@/lib/auth/permissions";
+import { isOrderStatus, ORDER_STATUS_LABEL, type OrderStatus } from "@/lib/purchase/orders";
 import { REQUEST_STATUS_LABEL, URGENCY_LABEL, isRequestStatus, isUrgency, type RequestStatus } from "@/lib/purchase/requests";
 import { VENDOR_STATE_LABEL, type VendorState } from "@/lib/purchase/vendors";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/purchase/requests", label: "Requests", perm: "purchase.view" },
   { href: "/purchase/quotations", label: "Quotations and PCS", perm: "purchase.view" },
+  { href: "/purchase/orders", label: "Purchase orders", perm: "purchase.view" },
   { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
 ];
 
@@ -60,4 +62,10 @@ export function RequestStateTag({ status }: { status: string }) {
 /** Only an urgent request is marked: Normal is the usual case and needs no tag. */
 export function UrgencyTag({ urgency }: { urgency: string }) {
   return isUrgency(urgency) && urgency === "URGENT" ? <Tag tone="late">{URGENCY_LABEL.URGENT}</Tag> : null;
+}
+
+const ORDER_TONE: Record<OrderStatus, "plain" | "info" | "ok" | "late" | "soon" | "closed" | "cancelled"> = { DRAFT: "plain", ASKED: "soon", APPROVED: "ok", REJECTED: "late", CLOSED: "closed", CANCELLED: "cancelled" };
+
+export function OrderStateTag({ status }: { status: string }) {
+  return isOrderStatus(status) ? <Tag tone={ORDER_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Tag> : <Tag>{status}</Tag>;
 }

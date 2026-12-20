@@ -8,21 +8,27 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor, mayAsk } from "@/db/flow-writer";
 import { numberNotice } from "@/db/purchase-numbers";
+import { acceptedByLine, openAmendment, openOrderFlow } from "@/db/purchase-order-writer";
 import { openPcsFlow } from "@/db/purchase-pcs-writer";
 import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purNumberSeries, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { purBands, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
+import { lineAmounts, orderEditable, orderTotals, describeChanges, pcsRule, type OrderSnapshot } from "@/lib/purchase/orders";
 import { landedCost, lowestIds, otherCommercial } from "@/lib/purchase/pcs";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
 import { sheetOrg } from "@/lib/quotes-data";
 import { emptyVendorInput, type VendorState, type VendorStatus } from "@/lib/purchase/vendors";
-import type { PcsListView, PcsPageView, PcsSheet, PurchaseSettingsView, QuoteView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
+import { addDaysIso } from "@/lib/format";
+import { formatINR } from "@/lib/pricing";
+import { mailConnected } from "@/lib/quotes/mail";
+import { todayInIndia } from "@/lib/tickets";
+import type { OrderListView, OrderPageView, OrderSheet, PcsListView, PcsPageView, PcsSheet, PurchaseSettingsView, QuoteView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -296,6 +302,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
       edit: editable,
       ask: editable && !!pcs && pcs.status === "DRAFT" && askRight,
       askNote: editable && !!pcs && pcs.status === "DRAFT" && !askRight ? "The approval table lets Purchase send a PCS for approval." : null,
+      order: can(me, "purchase.po"),
     },
   };
 }
@@ -346,6 +353,237 @@ export async function getPcsSheet(pcsId: string): Promise<PcsSheet | null> {
     remark: p.remark, fewerReason: p.fewerReason, notLowestReason: p.notLowestReason,
     outsourced: out ? { customerName: p.customerName, projectCostPaise: p.projectCostPaise, vendorCostPaise: p.vendorCostPaise, acdriCostPaise: p.acdriCostPaise } : null,
     preparedBy: p.createdByName, headApproval: approved("FIRST"), agmApproval: approved("FINAL"), org,
+  };
+}
+
+// ---- Purchase orders ---------------------------------------------------------------------------------------------------------------------
+
+const orderVisible = (scope: ReturnType<typeof requestScopeOf>): SQL | undefined =>
+  !scope || scope.all ? undefined : scope.depts.length ? or(inArray(purOrders.deptCode, scope.depts), eq(purOrders.createdBy, scope.userId)) : eq(purOrders.createdBy, scope.userId);
+
+export async function getOrderList(): Promise<OrderListView> {
+  await connection();
+  const me = await need("purchase.view");
+  const scope = requestScopeOf(me);
+  const canCreate = can(me, "purchase.po");
+  const [rows, ready] = await Promise.all([
+    db
+      .select({ o: purOrders, vendorName: vendors.name, deptName: departments.name, requestNo: purRequests.requestNo })
+      .from(purOrders)
+      .innerJoin(vendors, eq(vendors.id, purOrders.vendorId))
+      .innerJoin(departments, eq(departments.code, purOrders.deptCode))
+      .leftJoin(purRequests, eq(purRequests.id, purOrders.requestId))
+      .where(orderVisible(scope))
+      .orderBy(desc(purOrders.createdAt))
+      .limit(REQUEST_LIST_CAP + 1),
+    canCreate
+      ? db
+          .select({ r: purRequests, deptName: departments.name, pcsNo: purPcs.pcsNo, pcsStatus: purPcs.status })
+          .from(purRequests)
+          .innerJoin(departments, eq(departments.code, purRequests.deptCode))
+          .leftJoin(purPcs, eq(purPcs.requestId, purRequests.id))
+          .where(and(eq(purRequests.status, "APPROVED"), sql`not exists (select 1 from ${purOrders} where ${purOrders.requestId} = ${purRequests.id} and ${purOrders.status} <> 'CANCELLED')`))
+          .orderBy(asc(purRequests.requiredBy), asc(purRequests.createdAt))
+          .limit(100)
+      : Promise.resolve([]),
+  ]);
+  return {
+    can: { create: canCreate },
+    truncated: rows.length > REQUEST_LIST_CAP,
+    rows: rows.slice(0, REQUEST_LIST_CAP).map(({ o, vendorName, deptName, requestNo }) => ({ id: o.id, poNo: o.poNo, version: o.version, vendorName, deptName, status: o.status, totalPaise: o.totalPaise, deliveryDate: o.deliveryDate, requestNo })),
+    ready: ready.map(({ r, deptName, pcsNo, pcsStatus }) => ({ requestId: r.id, requestNo: r.requestNo, title: r.title, deptName, estimatedPaise: r.estimatedPaise, pcsNo, pcsStatus })),
+  };
+}
+
+/**
+ * One order to read or edit. Id "new" gives the form for an order made from the request in `requestId`. Null when there is no such order
+ * (or request), it is not this person's to see, or they may not make orders.
+ */
+export async function getOrderPage(id: string, requestId?: string | null): Promise<OrderPageView | null> {
+  await connection();
+  const me = await need("purchase.view");
+  const scope = requestScopeOf(me);
+  const mayPo = can(me, "purchase.po");
+  const [settingsRow, itemRows] = await Promise.all([
+    db.select().from(purSettings).where(eq(purSettings.id, 1)),
+    db.select({ id: invItems.id, code: invItems.code, name: invItems.name, unit: invUnits.name, qty: invItems.qtyOnHand }).from(invItems).innerJoin(invUnits, eq(invUnits.id, invItems.unitId)).where(eq(invItems.isActive, true)).orderBy(asc(invItems.name)),
+  ]);
+  const pcsAbovePaise = settingsRow[0]?.pcsRequiredAbovePaise ?? null;
+  const items = itemRows.map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, qty: String(i.qty) }));
+  const vendorRows = await db
+    .select({ id: vendors.id, name: vendors.name })
+    .from(vendors)
+    .innerJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id))
+    .where(and(eq(vendors.isActive, true), eq(purVendorProfiles.status, "APPROVED")))
+    .orderBy(asc(vendors.name));
+  const empty = { versions: [], amendments: [], outbox: [], mailConnected: mailConnected(), defaultMail: { toEmail: "", subject: "", body: "" }, waiting: null, answer: null, closedReason: null, closedAt: null, approvedAt: null, createdByName: null, lines: [] };
+
+  if (id === "new") {
+    if (!mayPo || !isUuid(requestId)) return null;
+    const [row] = await db.select({ r: purRequests, deptName: departments.name }).from(purRequests).innerJoin(departments, eq(departments.code, purRequests.deptCode)).where(eq(purRequests.id, requestId));
+    if (!row || !mayViewRequest(scope, row.r) || (row.r.status !== "APPROVED" && row.r.status !== "CONVERTED")) return null;
+    const [lines, pcsRows] = await Promise.all([db.select().from(purRequestLines).where(eq(purRequestLines.requestId, requestId)).orderBy(asc(purRequestLines.lineNo)), db.select().from(purPcs).where(eq(purPcs.requestId, requestId))]);
+    const pcs = pcsRows[0] ?? null;
+    const chosen = pcs?.chosenQuoteId ? (await db.select().from(purQuotes).where(eq(purQuotes.id, pcs.chosenQuoteId)))[0] : undefined;
+    const [prof] = chosen ? await db.select().from(purVendorProfiles).where(eq(purVendorProfiles.vendorId, chosen.vendorId)) : [];
+    const approvedPcs = pcs?.status === "APPROVED";
+    const notices: string[] = [];
+    if (pcs && !approvedPcs) notices.push("This request has a PCS that is not approved yet. Finish and approve the PCS first (Quotations and PCS).");
+    if (pcsAbovePaise != null && !approvedPcs) notices.push(`An order above ${formatINR(pcsAbovePaise)} needs an approved PCS. The order can be saved as a draft, but it cannot be sent for approval without one.`);
+    const poNotice = await numberNotice(db, "PO");
+    if (poNotice) notices.push(poNotice);
+    return {
+      ...empty,
+      id: "new", poNo: null, version: 1, status: "DRAFT",
+      request: { id: row.r.id, requestNo: row.r.requestNo, title: row.r.title, deptName: row.deptName, estimatedPaise: row.r.estimatedPaise },
+      pcs: pcs ? { id: pcs.id, pcsNo: pcs.pcsNo, status: pcs.status } : null,
+      vendor: null,
+      values: {
+        vendorId: approvedPcs && chosen ? chosen.vendorId : "",
+        deliveryDate: chosen?.leadWeeks != null ? addDaysIso(todayInIndia(), Math.round(Number(chosen.leadWeeks) * 7)) : "",
+        paymentTerms: chosen?.paymentDays != null ? `${chosen.paymentDays} days` : (prof?.termsPayment ?? ""),
+        deliveryTerms: prof?.termsDelivery ?? "",
+        notes: "",
+        lines: lines.map((l) => ({ id: null, itemId: l.itemId, description: l.description, quantity: String(Number(l.quantity)), unit: l.unit, rate: "", taxPct: "", deliveryDate: "" })),
+      },
+      totals: { netPaise: 0, taxPaise: 0, totalPaise: 0 },
+      vendors: vendorRows, items, pcsAbovePaise, notices,
+      can: { edit: true, ask: false, cancel: false, close: false, amend: false, amendNote: null, email: false },
+    };
+  }
+
+  if (!isUuid(id)) return null;
+  const [row] = await db
+    .select({ o: purOrders, deptName: departments.name, vendorName: vendors.name, address: vendors.address, phone: vendors.phone, email: vendors.email })
+    .from(purOrders)
+    .innerJoin(departments, eq(departments.code, purOrders.deptCode))
+    .innerJoin(vendors, eq(vendors.id, purOrders.vendorId))
+    .where(eq(purOrders.id, id));
+  if (!row || !mayViewRequest(scope, { deptCode: row.o.deptCode, requestedBy: row.o.createdBy })) return null;
+  const o = row.o;
+  const [lines, versions, amendments, outbox, open, answer, req, pcs, accepted] = await Promise.all([
+    db.select().from(purOrderLines).where(eq(purOrderLines.orderId, id)).orderBy(asc(purOrderLines.lineNo)),
+    db.select().from(purOrderVersions).where(eq(purOrderVersions.orderId, id)).orderBy(desc(purOrderVersions.version)),
+    db.select().from(purOrderAmendments).where(eq(purOrderAmendments.orderId, id)).orderBy(desc(purOrderAmendments.createdAt)),
+    db.select().from(purOutbox).where(eq(purOutbox.orderId, id)).orderBy(desc(purOutbox.createdAt)),
+    openOrderFlow(db, id),
+    lastOrderAnswer(id),
+    o.requestId ? db.select({ r: purRequests, deptName: departments.name }).from(purRequests).innerJoin(departments, eq(departments.code, purRequests.deptCode)).where(eq(purRequests.id, o.requestId)) : Promise.resolve([]),
+    o.pcsId ? db.select().from(purPcs).where(eq(purPcs.id, o.pcsId)) : Promise.resolve([]),
+    acceptedByLine(db, id),
+  ]);
+  const waitingLine = open ? await flowLineFor(db, open.id, me.id) : null;
+  const am = await openAmendment(db, id);
+  const amFlow = am?.flowRequestId ? await flowLineFor(db, am.flowRequestId, me.id) : null;
+  const current: OrderSnapshot = {
+    vendorId: o.vendorId, deliveryDate: o.deliveryDate, paymentTerms: o.paymentTerms, deliveryTerms: o.deliveryTerms, notes: o.notes, totalPaise: o.totalPaise,
+    lines: lines.map((l) => ({ id: l.id, lineNo: l.lineNo, itemId: l.itemId, description: l.description, quantity: String(l.quantity), unit: l.unit, rate: String(l.rate), taxPct: String(l.taxPct), deliveryDate: l.deliveryDate })),
+  };
+  const editable = mayPo && orderEditable(o.status);
+  const vendorOk = vendorRows.some((v) => v.id === o.vendorId);
+  const askRight = mayPo && o.status === "DRAFT";
+  const canAmendDept = can(me, "purchase.request", { dept: o.deptCode });
+  const askAmendRight = canAmendDept && (await mayAsk(db, "po_amendment", me.id));
+  const notices: string[] = [];
+  if (o.status === "DRAFT" || o.status === "REJECTED") {
+    if (!vendorOk) notices.push(`${row.vendorName} is not an approved, active vendor, so this order cannot be sent for approval. Choose another vendor, or get the registration approved first.`);
+    const rule = pcsRule(o.totalPaise, pcsAbovePaise, pcs[0]?.status === "APPROVED", formatINR);
+    if (rule) notices.push(rule);
+  }
+  const status = o.status;
+  return {
+    id, poNo: o.poNo, version: o.version, status,
+    request: req[0] ? { id: req[0].r.id, requestNo: req[0].r.requestNo, title: req[0].r.title, deptName: req[0].deptName, estimatedPaise: req[0].r.estimatedPaise } : null,
+    pcs: pcs[0] ? { id: pcs[0].id, pcsNo: pcs[0].pcsNo, status: pcs[0].status } : null,
+    vendor: { id: o.vendorId, name: row.vendorName, address: row.address, phone: row.phone, email: row.email },
+    values: {
+      vendorId: o.vendorId, deliveryDate: o.deliveryDate ?? "", paymentTerms: o.paymentTerms, deliveryTerms: o.deliveryTerms, notes: o.notes,
+      lines: lines.map((l) => ({ id: l.id, itemId: l.itemId, description: l.description, quantity: String(Number(l.quantity)), unit: l.unit, rate: String(Number(l.rate)), taxPct: String(Number(l.taxPct)), deliveryDate: l.deliveryDate ?? "" })),
+    },
+    lines: lines.map((l) => ({ id: l.id, lineNo: l.lineNo, itemId: l.itemId, description: l.description, quantity: String(l.quantity), unit: l.unit, rate: String(l.rate), taxPct: String(l.taxPct), deliveryDate: l.deliveryDate, acceptedQty: (accepted.get(l.id) ?? 0).toString() })),
+    totals: orderTotals(lines.map((l) => ({ quantity: String(l.quantity), rate: String(l.rate), taxPct: String(l.taxPct) }))),
+    vendors: vendorOk ? vendorRows : [...vendorRows, { id: o.vendorId, name: row.vendorName }],
+    items,
+    versions: versions.map((v) => ({ version: v.version, reason: v.reason, changedByName: v.changedByName, createdAt: v.createdAt.toISOString(), snapshot: v.snapshot as OrderSnapshot })),
+    amendments: amendments.map((a) => ({
+      id: a.id, status: a.status, reason: a.reason, askedByName: a.askedByName, createdAt: a.createdAt.toISOString(), decidedAt: iso(a.decidedAt),
+      changes: a.status === "ASKED" ? describeChanges(current, a.proposal as OrderSnapshot, formatINR) : [], waitingLine: a.status === "ASKED" ? (amFlow?.waitingFor ?? null) : null, requestId: a.status === "ASKED" ? a.flowRequestId : null,
+    })),
+    outbox: outbox.map((m) => ({ id: m.id, toEmail: m.toEmail, subject: m.subject, body: m.body, status: m.status, createdAt: m.createdAt.toISOString() })),
+    mailConnected: mailConnected(),
+    defaultMail: {
+      toEmail: row.email ?? "",
+      subject: `Purchase order ${o.poNo}`,
+      body: `Dear ${row.vendorName},\n\nPlease find our purchase order ${o.poNo} attached. Please confirm that you have received it and the delivery date.\n\nThank you.`,
+    },
+    waiting: open && waitingLine ? { line: waitingLine.waitingFor, requestId: open.id } : null,
+    answer: answer ? { action: answer.action, reason: answer.reason, by: answer.by, at: answer.at.toISOString() } : null,
+    closedReason: o.closedReason, closedAt: iso(o.closedAt), approvedAt: iso(o.approvedAt), createdByName: o.createdByName || null,
+    notices, pcsAbovePaise,
+    can: {
+      edit: editable,
+      ask: askRight && vendorOk,
+      cancel: editable,
+      close: mayPo && status === "APPROVED" && !am,
+      amend: status === "APPROVED" && !am && askAmendRight,
+      amendNote: status === "APPROVED" && !am && mayPo && !askAmendRight ? "The approval table lets the head of the department ask for a change to an approved order." : null,
+      email: mayPo && (status === "APPROVED" || status === "CLOSED"),
+    },
+  };
+}
+
+async function lastOrderAnswer(orderId: string) {
+  const [f] = await db.select({ id: flowRequests.id }).from(flowRequests).where(and(eq(flowRequests.subjectKind, "purchase_order"), eq(flowRequests.subjectId, orderId))).orderBy(desc(flowRequests.requestedAt)).limit(1);
+  if (!f) return null;
+  const [s] = await db
+    .select({ action: flowSteps.action, reason: flowSteps.reason, by: appUsers.fullName, at: flowSteps.at })
+    .from(flowSteps)
+    .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+    .where(and(eq(flowSteps.requestId, f.id), inArray(flowSteps.action, ["APPROVE", "REJECT", "CANCEL"])))
+    .orderBy(desc(flowSteps.id))
+    .limit(1);
+  return s ?? null;
+}
+
+/** What the printed purchase order shows. Null when there is no such order or it is not this person's to see. */
+export async function getOrderSheet(id: string): Promise<OrderSheet | null> {
+  await connection();
+  const me = await need("purchase.view");
+  if (!isUuid(id)) return null;
+  const [row] = await db
+    .select({ o: purOrders, deptName: departments.name, vendor: vendors, prof: purVendorProfiles, requestNo: purRequests.requestNo, pcsNo: purPcs.pcsNo })
+    .from(purOrders)
+    .innerJoin(departments, eq(departments.code, purOrders.deptCode))
+    .innerJoin(vendors, eq(vendors.id, purOrders.vendorId))
+    .leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id))
+    .leftJoin(purRequests, eq(purRequests.id, purOrders.requestId))
+    .leftJoin(purPcs, eq(purPcs.id, purOrders.pcsId))
+    .where(eq(purOrders.id, id));
+  if (!row || !mayViewRequest(requestScopeOf(me), { deptCode: row.o.deptCode, requestedBy: row.o.createdBy })) return null;
+  const o = row.o;
+  const [lines, org, steps] = await Promise.all([
+    db.select().from(purOrderLines).where(eq(purOrderLines.orderId, id)).orderBy(asc(purOrderLines.lineNo)),
+    sheetOrg(),
+    o.flowRequestId
+      ? db
+          .select({ stage: flowSteps.stage, by: appUsers.fullName, at: flowSteps.at })
+          .from(flowSteps)
+          .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+          .where(and(eq(flowSteps.requestId, o.flowRequestId), eq(flowSteps.action, "APPROVE")))
+          .orderBy(asc(flowSteps.id))
+      : Promise.resolve([]),
+  ]);
+  const approved = (stage: string) => {
+    const s = o.approvedAt ? steps.find((x) => x.stage === stage) : undefined;
+    return s ? { name: s.by, at: s.at.toISOString() } : null;
+  };
+  const rows = lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: String(Number(l.quantity)), unit: l.unit, rate: String(Number(l.rate)), taxPct: String(Number(l.taxPct)), deliveryDate: l.deliveryDate, ...lineAmounts({ quantity: String(l.quantity), rate: String(l.rate), taxPct: String(l.taxPct) }) }));
+  return {
+    id, poNo: o.poNo, version: o.version, status: o.status, createdAt: o.createdAt.toISOString(), deptName: row.deptName, requestNo: row.requestNo, pcsNo: row.pcsNo,
+    vendor: { name: row.vendor.name, address: row.vendor.address, phone: row.vendor.phone, email: row.vendor.email, gstin: row.prof?.gstin ?? null, contactPerson: row.prof?.contactPerson ?? null },
+    deliveryDate: o.deliveryDate, paymentTerms: o.paymentTerms, deliveryTerms: o.deliveryTerms, notes: o.notes, lines: rows,
+    totals: orderTotals(lines.map((l) => ({ quantity: String(l.quantity), rate: String(l.rate), taxPct: String(l.taxPct) }))),
+    preparedBy: o.createdByName, firstApproval: approved("FIRST"), finalApproval: approved("FINAL"), org,
   };
 }
 
