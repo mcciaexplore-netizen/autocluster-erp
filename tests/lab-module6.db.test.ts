@@ -88,7 +88,7 @@ const stageByKey = async (key: string) => (await db.select().from(s.crmStages).w
 
 /** A new enquiry of ENV, confirmed by a PO: the project opens by itself. */
 async function confirmedProject(title: string) {
-  const lead = await createLead(db, { title, companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000002", email: "asha@lab-test.example", deptCodes: ["ENV"] });
+  const lead = await createLead(db, { title, companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000100002", email: "asha@lab-test.example", deptCodes: ["ENV"] });
   const po = await stageByKey("receipt_of_po");
   await moveLead(db, lead.id, po.id, { confirmation: { kind: "PO", note: "PO 4500123 dated 2 Dec" } });
   const [p] = await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id));
@@ -105,7 +105,7 @@ const FEAS: FeasibilityInput = {
   customerName: "Lab Test Works Pvt Ltd",
   customerAddress: "Plot 9, Demo Estate, Pune 411019",
   contactPerson: "Asha Demo",
-  contactNumber: "9000000002",
+  contactNumber: "9000100002",
   email: "asha@lab-test.example",
   technicalRequirement: "Salt spray test, 96 hours",
   isOutsourced: false,
