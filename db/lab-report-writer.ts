@@ -288,7 +288,7 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
       content,
       reviewedBy: reviewer?.userId ?? null,
       reviewedByName: reviewer ? await nameOf(tx, reviewer.userId) : null,
-      reviewedAt: reviewer?.createdAt ?? now,
+      reviewedAt: reviewer?.at ?? now,
       authorisedBy: a.last?.userId ?? null,
       authorisedByName: a.last ? await nameOf(tx, a.last.userId) : null,
       authorisedAt: now,

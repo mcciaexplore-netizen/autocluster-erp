@@ -551,6 +551,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
       const r = await reportRow(j.reportId);
       expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Anita Asst-Lab" });
+      // "Reviewed at" is when the Assistant Manager approved, not the time the HOD authorised it.
+      const [firstStep] = await db.select().from(s.flowSteps).where(and(eq(s.flowSteps.requestId, requestId), eq(s.flowSteps.stage, "FIRST"), eq(s.flowSteps.action, "APPROVE")));
+      expect(r.reviewedAt?.getTime()).toBe(firstStep.at.getTime());
       await expect(issueReport(db, j.reportId, support)).resolves.toMatchObject({ number: j.number });
       const issued = await reportRow(j.reportId);
       expect(issued.status).toBe("ISSUED");
