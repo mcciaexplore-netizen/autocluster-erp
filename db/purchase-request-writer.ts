@@ -27,7 +27,7 @@ export async function adminMayAskUrgent(db: DB | Tx, userId: string, urgency: st
   return whoIs(userId, await loadDirectory(db)).levels.includes(ADMIN_LEVEL);
 }
 
-async function lockRequest(tx: Tx, id: string): Promise<PurRequest> {
+export async function lockRequest(tx: Tx, id: string): Promise<PurRequest> {
   const [r] = await tx.select().from(purRequests).where(eq(purRequests.id, id)).for("update");
   if (!r) throw new UserFacingError(NOT_FOUND);
   return r;

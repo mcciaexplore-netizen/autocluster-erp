@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 /** The Purchase tabs, in the order of the work: a request, its quotations, the order, the receipt, and the vendors. */
 const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/purchase/requests", label: "Requests", perm: "purchase.view" },
+  { href: "/purchase/quotations", label: "Quotations and PCS", perm: "purchase.view" },
   { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
 ];
 

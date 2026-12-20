@@ -13,6 +13,7 @@
  *   sales_order_cancel / invoice_doc_cancel   cancelling a confirmed sales order or a raised tax invoice (row 5): approved = it is cancelled
  *   purchase_vendor a vendor's registration or a change of its services (row 16): approved = the vendor may be sent orders
  *   purchase_request a purchase request (row 12): approved = Purchase may ask vendors for quotations
+ *   purchase_pcs     a price comparison statement (row 13): approved = an order may be made to the chosen supplier
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -24,7 +25,8 @@ import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEn
 import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
 import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
-import { REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { applyPcsApproved, pcsEnded } from "./purchase-pcs-writer";
 import { applyRequestApproved, requestEnded } from "./purchase-request-writer";
 import { applyVendorApproved, vendorRequestEnded } from "./purchase-vendor-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
@@ -124,4 +126,10 @@ registerFlowHook(REQUEST_SUBJECT, {
   onApproved: async (tx, r) => applyRequestApproved(tx, r),
   onRejected: async (tx, r) => requestEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => requestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(PCS_SUBJECT, {
+  onApproved: async (tx, r) => applyPcsApproved(tx, r),
+  onRejected: async (tx, r) => pcsEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => pcsEnded(tx, r, "withdrawn"),
 });

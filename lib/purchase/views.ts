@@ -135,3 +135,90 @@ export interface PurchaseSettingsValues {
   emergencyLimit: number;
   bands: { id: string; from: string; to: string; method: string; signatories: string }[];
 }
+
+// ---- Quotations and the PCS ------------------------------------------------------------------------------------------------------------------
+
+export interface PcsListRow {
+  requestId: string;
+  requestNo: string;
+  title: string;
+  deptName: string;
+  /** The request's own status. */
+  status: string;
+  estimatedPaise: number;
+  quoteCount: number;
+  pcsNo: string | null;
+  pcsStatus: string | null;
+}
+
+export interface PcsListView {
+  rows: PcsListRow[];
+  truncated: boolean;
+}
+
+export interface QuoteView {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  vendorState: import("./vendors").VendorState;
+  vendorActive: boolean;
+  basePaise: number;
+  paymentDays: number | null;
+  warrantyMonths: number | null;
+  freightPaise: number;
+  taxPaise: number;
+  packingPaise: number;
+  leadWeeks: string | null;
+  remark: string;
+  file: { id: string; name: string } | null;
+}
+
+export interface PcsPageView {
+  request: {
+    id: string;
+    requestNo: string;
+    title: string;
+    deptName: string;
+    status: string;
+    urgency: string;
+    estimatedPaise: number;
+    requiredBy: string | null;
+    reason: string;
+    lines: { description: string; quantity: string; unit: string }[];
+    linked: { label: string; href: string } | null;
+  };
+  quotes: QuoteView[];
+  /** Vendors a quotation can be recorded for (active ones). */
+  vendors: { id: string; name: string; state: import("./vendors").VendorState }[];
+  pcs: { id: string; pcsNo: string; status: string; values: import("./pcs").PcsInput; createdByName: string; decidedAt: string | null } | null;
+  minSuppliers: number;
+  /** Above this estimated amount an order needs an approved PCS. Null when no amount is set. */
+  pcsAbovePaise: number | null;
+  waiting: { line: string; requestId: string } | null;
+  answer: { action: string; reason: string; by: string; at: string } | null;
+  /** A plain notice when the PCS cannot be numbered yet (Settings > Purchase), else null. */
+  numberNotice: string | null;
+  can: { quote: boolean; edit: boolean; ask: boolean; askNote: string | null };
+}
+
+/** Everything the printed PCS shows. */
+export interface PcsSheet {
+  id: string;
+  pcsNo: string;
+  status: string;
+  /** ISO time the statement was started. */
+  createdAt: string;
+  requestNo: string;
+  title: string;
+  totalParts: number;
+  quotes: { vendorName: string; basePaise: number; paymentDays: number | null; warrantyMonths: number | null; otherPaise: number; landedPaise: number; leadWeeks: string | null; chosen: boolean; lowest: boolean }[];
+  remark: string;
+  fewerReason: string | null;
+  notLowestReason: string | null;
+  outsourced: { customerName: string | null; projectCostPaise: number | null; vendorCostPaise: number | null; acdriCostPaise: number | null } | null;
+  preparedBy: string;
+  /** Who approved each step, when approved. */
+  headApproval: { name: string; at: string } | null;
+  agmApproval: { name: string; at: string } | null;
+  org: import("@/lib/quotes/sheet").SheetOrg;
+}

@@ -6,7 +6,7 @@
  */
 import { eq } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { purRequestFiles, purRequests, purVendorProfiles } from "@/db/schema-purchase";
+import { purQuotes, purRequestFiles, purRequests, purVendorProfiles } from "@/db/schema-purchase";
 import { can, type Grants } from "@/lib/auth/can";
 import { mayViewRequest, requestScopeOf } from "./access";
 
@@ -19,11 +19,19 @@ export async function mayOpenPurchaseFile(db: DB, me: Me, fileId: string): Promi
     used = true;
     if (can(me, "purchase.vendors")) return true;
   }
-  const asked = await db
-    .select({ deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy })
-    .from(purRequestFiles)
-    .innerJoin(purRequests, eq(purRequests.id, purRequestFiles.requestId))
-    .where(eq(purRequestFiles.fileId, fileId));
+  const asked = [
+    ...(await db
+      .select({ deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy })
+      .from(purRequestFiles)
+      .innerJoin(purRequests, eq(purRequests.id, purRequestFiles.requestId))
+      .where(eq(purRequestFiles.fileId, fileId))),
+    // A vendor's quotation file follows its request (the head of department who approves the PCS needs to open it).
+    ...(await db
+      .select({ deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy })
+      .from(purQuotes)
+      .innerJoin(purRequests, eq(purRequests.id, purQuotes.requestId))
+      .where(eq(purQuotes.fileId, fileId))),
+  ];
   if (asked.length) {
     used = true;
     const scope = requestScopeOf(me);

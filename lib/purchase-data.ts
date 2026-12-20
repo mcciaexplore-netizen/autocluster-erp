@@ -3,23 +3,26 @@
  * every loader refuses), then each loader reads one screen's data and what this person may do with it.
  */
 import "server-only";
-import { asc, desc, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor, mayAsk } from "@/db/flow-writer";
 import { numberNotice } from "@/db/purchase-numbers";
+import { openPcsFlow } from "@/db/purchase-pcs-writer";
 import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
-import { departments, files, invCategories, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purNumberSeries, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
+import { purBands, purNumberSeries, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
+import { landedCost, lowestIds, otherCommercial } from "@/lib/purchase/pcs";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
+import { sheetOrg } from "@/lib/quotes-data";
 import { emptyVendorInput, type VendorState, type VendorStatus } from "@/lib/purchase/vendors";
-import type { PurchaseSettingsView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
+import type { PcsListView, PcsPageView, PcsSheet, PurchaseSettingsView, QuoteView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -205,6 +208,144 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
       ask: editable && r.status === "DRAFT" && askRight,
       askNote: editable && r.status === "DRAFT" && !askRight ? "The approval table lets the head of department send a purchase request. Admin can send an urgent one." : null,
     },
+  };
+}
+
+// ---- Quotations and the PCS ---------------------------------------------------------------------------------------------------------------
+
+/** Requests Purchase works on: the approved ones (and those an order was made from), with how far their quotations and PCS are. */
+export async function getPcsList(): Promise<PcsListView> {
+  await connection();
+  const me = await need("purchase.view");
+  const scope = requestScopeOf(me);
+  const visible: SQL | undefined = !scope || scope.all ? undefined : scope.depts.length ? or(inArray(purRequests.deptCode, scope.depts), eq(purRequests.requestedBy, scope.userId)) : eq(purRequests.requestedBy, scope.userId);
+  const rows = await db
+    .select({ r: purRequests, deptName: departments.name, pcsNo: purPcs.pcsNo, pcsStatus: purPcs.status, quotes: sql<number>`(select count(*)::int from ${purQuotes} where ${purQuotes.requestId} = ${purRequests.id})` })
+    .from(purRequests)
+    .innerJoin(departments, eq(departments.code, purRequests.deptCode))
+    .leftJoin(purPcs, eq(purPcs.requestId, purRequests.id))
+    .where(and(inArray(purRequests.status, ["APPROVED", "CONVERTED"]), visible))
+    .orderBy(desc(purRequests.decidedAt), desc(purRequests.createdAt))
+    .limit(REQUEST_LIST_CAP + 1);
+  return {
+    truncated: rows.length > REQUEST_LIST_CAP,
+    rows: rows.slice(0, REQUEST_LIST_CAP).map(({ r, deptName, pcsNo, pcsStatus, quotes }) => ({
+      requestId: r.id, requestNo: r.requestNo, title: r.title, deptName, status: r.status, estimatedPaise: r.estimatedPaise, quoteCount: quotes, pcsNo, pcsStatus,
+    })),
+  };
+}
+
+/** One request's quotations and PCS. Null when there is no such request, it is not this person's to see, or it is not approved yet. */
+export async function getPcsPage(requestId: string): Promise<PcsPageView | null> {
+  await connection();
+  const me = await need("purchase.view");
+  if (!isUuid(requestId)) return null;
+  const [row] = await db.select({ r: purRequests, deptName: departments.name }).from(purRequests).innerJoin(departments, eq(departments.code, purRequests.deptCode)).where(eq(purRequests.id, requestId));
+  if (!row || !mayViewRequest(requestScopeOf(me), row.r)) return null;
+  const r = row.r;
+  if (r.status !== "APPROVED" && r.status !== "CONVERTED") return null;
+  const [lines, quoteRows, pcsRow, vendorRows, proj, lead, settingsRow] = await Promise.all([
+    db.select().from(purRequestLines).where(eq(purRequestLines.requestId, requestId)).orderBy(asc(purRequestLines.lineNo)),
+    db
+      .select({ q: purQuotes, vendorName: vendors.name, vendorActive: vendors.isActive, vendorState: purVendorProfiles.status, fileName: files.fileName })
+      .from(purQuotes)
+      .innerJoin(vendors, eq(vendors.id, purQuotes.vendorId))
+      .leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id))
+      .leftJoin(files, eq(files.id, purQuotes.fileId))
+      .where(eq(purQuotes.requestId, requestId))
+      .orderBy(asc(purQuotes.createdAt)),
+    db.select().from(purPcs).where(eq(purPcs.requestId, requestId)),
+    db.select({ id: vendors.id, name: vendors.name, state: purVendorProfiles.status }).from(vendors).leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id)).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)),
+    r.projectId ? db.select({ id: projects.id, ref: projects.ref }).from(projects).where(eq(projects.id, r.projectId)) : Promise.resolve([]),
+    r.leadId ? db.select({ id: leads.id, leadNo: leads.leadNo }).from(leads).where(eq(leads.id, r.leadId)) : Promise.resolve([]),
+    db.select().from(purSettings).where(eq(purSettings.id, 1)),
+  ]);
+  const pcs = pcsRow[0] ?? null;
+  const [open, answer] = pcs ? await Promise.all([openPcsFlow(db, pcs.id), lastPcsAnswer(pcs.id)]) : [null, null];
+  const line = open ? await flowLineFor(db, open.id, me.id) : null;
+  const canQuote = can(me, "purchase.quotes");
+  const editable = canQuote && r.status === "APPROVED" && (!pcs || pcs.status === "DRAFT" || pcs.status === "REJECTED");
+  const askRight = canQuote && (await mayAsk(db, "pcs", me.id));
+  const money = (p: number | null) => (p == null ? "" : String(p / 100));
+  const quotes: QuoteView[] = quoteRows.map(({ q, vendorName, vendorActive, vendorState, fileName }) => ({
+    id: q.id, vendorId: q.vendorId, vendorName, vendorState: (vendorState as VendorStatus | null) ?? "NONE", vendorActive, basePaise: q.basePaise, paymentDays: q.paymentDays,
+    warrantyMonths: q.warrantyMonths, freightPaise: q.freightPaise, taxPaise: q.taxPaise, packingPaise: q.packingPaise, leadWeeks: q.leadWeeks, remark: q.remark,
+    file: q.fileId && fileName ? { id: q.fileId, name: fileName } : null,
+  }));
+  return {
+    request: {
+      id: r.id, requestNo: r.requestNo, title: r.title, deptName: row.deptName, status: r.status, urgency: r.urgency, estimatedPaise: r.estimatedPaise, requiredBy: r.requiredBy,
+      reason: r.reason, lines: lines.map((l) => ({ description: l.description, quantity: String(l.quantity), unit: l.unit })),
+      linked: proj[0] ? { label: `Project ${proj[0].ref}`, href: `/projects/${proj[0].id}` } : lead[0] ? { label: `Enquiry ${lead[0].leadNo}`, href: `/crm/leads/${lead[0].id}` } : null,
+    },
+    quotes,
+    vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, state: (v.state as VendorStatus | null) ?? "NONE" })),
+    pcs: pcs
+      ? {
+          id: pcs.id, pcsNo: pcs.pcsNo, status: pcs.status, createdByName: pcs.createdByName, decidedAt: iso(pcs.decidedAt),
+          values: { chosenQuoteId: pcs.chosenQuoteId, fewerReason: pcs.fewerReason ?? "", notLowestReason: pcs.notLowestReason ?? "", customerName: pcs.customerName ?? "", projectCost: money(pcs.projectCostPaise), vendorCost: money(pcs.vendorCostPaise), acdriCost: money(pcs.acdriCostPaise), remark: pcs.remark },
+        }
+      : null,
+    minSuppliers: settingsRow[0]?.minSuppliers ?? 3,
+    pcsAbovePaise: settingsRow[0]?.pcsRequiredAbovePaise ?? null,
+    waiting: open && line ? { line: line.waitingFor, requestId: open.id } : null,
+    answer: answer ? { action: answer.action, reason: answer.reason, by: answer.by, at: answer.at.toISOString() } : null,
+    numberNotice: pcs ? null : await numberNotice(db, "PCS"),
+    can: {
+      quote: canQuote,
+      edit: editable,
+      ask: editable && !!pcs && pcs.status === "DRAFT" && askRight,
+      askNote: editable && !!pcs && pcs.status === "DRAFT" && !askRight ? "The approval table lets Purchase send a PCS for approval." : null,
+    },
+  };
+}
+
+async function lastPcsAnswer(pcsId: string) {
+  const [f] = await db.select({ id: flowRequests.id }).from(flowRequests).where(and(eq(flowRequests.subjectKind, "purchase_pcs"), eq(flowRequests.subjectId, pcsId))).orderBy(desc(flowRequests.requestedAt)).limit(1);
+  if (!f) return null;
+  const [s] = await db
+    .select({ action: flowSteps.action, reason: flowSteps.reason, by: appUsers.fullName, at: flowSteps.at })
+    .from(flowSteps)
+    .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+    .where(and(eq(flowSteps.requestId, f.id), inArray(flowSteps.action, ["APPROVE", "REJECT", "CANCEL"])))
+    .orderBy(desc(flowSteps.id))
+    .limit(1);
+  return s ?? null;
+}
+
+/** What the printed PCS shows. Null when there is no such statement or it is not this person's to see. */
+export async function getPcsSheet(pcsId: string): Promise<PcsSheet | null> {
+  await connection();
+  const me = await need("purchase.view");
+  if (!isUuid(pcsId)) return null;
+  const [row] = await db.select({ p: purPcs, r: purRequests }).from(purPcs).innerJoin(purRequests, eq(purRequests.id, purPcs.requestId)).where(eq(purPcs.id, pcsId));
+  if (!row || !mayViewRequest(requestScopeOf(me), row.r)) return null;
+  const { p, r } = row;
+  const [quotes, lines, org, steps] = await Promise.all([
+    db.select({ q: purQuotes, vendorName: vendors.name }).from(purQuotes).innerJoin(vendors, eq(vendors.id, purQuotes.vendorId)).where(eq(purQuotes.requestId, r.id)).orderBy(asc(purQuotes.createdAt)),
+    db.select({ n: purRequestLines.lineNo }).from(purRequestLines).where(eq(purRequestLines.requestId, r.id)),
+    sheetOrg(),
+    p.flowRequestId
+      ? db
+          .select({ stage: flowSteps.stage, action: flowSteps.action, by: appUsers.fullName, at: flowSteps.at })
+          .from(flowSteps)
+          .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+          .where(and(eq(flowSteps.requestId, p.flowRequestId), eq(flowSteps.action, "APPROVE")))
+          .orderBy(asc(flowSteps.id))
+      : Promise.resolve([]),
+  ]);
+  const low = new Set(lowestIds(quotes.map(({ q }) => q)));
+  const approved = (stage: string) => {
+    const s = p.status === "APPROVED" ? steps.find((x) => x.stage === stage) : undefined;
+    return s ? { name: s.by, at: s.at.toISOString() } : null;
+  };
+  const out = p.customerName || p.projectCostPaise != null || p.vendorCostPaise != null || p.acdriCostPaise != null;
+  return {
+    id: p.id, pcsNo: p.pcsNo, status: p.status, createdAt: p.createdAt.toISOString(), requestNo: r.requestNo, title: r.title, totalParts: lines.length,
+    quotes: quotes.map(({ q, vendorName }) => ({ vendorName, basePaise: q.basePaise, paymentDays: q.paymentDays, warrantyMonths: q.warrantyMonths, otherPaise: otherCommercial(q), landedPaise: landedCost(q), leadWeeks: q.leadWeeks, chosen: q.id === p.chosenQuoteId, lowest: low.has(q.id) })),
+    remark: p.remark, fewerReason: p.fewerReason, notLowestReason: p.notLowestReason,
+    outsourced: out ? { customerName: p.customerName, projectCostPaise: p.projectCostPaise, vendorCostPaise: p.vendorCostPaise, acdriCostPaise: p.acdriCostPaise } : null,
+    preparedBy: p.createdByName, headApproval: approved("FIRST"), agmApproval: approved("FINAL"), org,
   };
 }
 
