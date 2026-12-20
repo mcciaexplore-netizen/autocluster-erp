@@ -99,6 +99,10 @@ export interface EquipmentDetailView {
   calibrations: CalibrationRow[];
   history: HistoryRow[];
   openRequests: number;
+  requests: RequestRow[];
+  downtime: DowntimeRow[];
+  pm: PmRow[];
+  nowLocal: string;
   idPattern: string;
   depts: DeptOption[];
   facilities: FacilityOption[];
@@ -168,4 +172,110 @@ export interface ImportPreviewRow {
   equipmentId: string;
   dept: string;
   calibration: string;
+}
+
+// ---- Requests, downtime and preventive tasks -------------------------------------------------------------------------------------------------
+
+export interface PersonOption {
+  id: string;
+  name: string;
+}
+
+/** One line of the request list. */
+export interface RequestRow {
+  id: string;
+  requestNo: string;
+  machineId: string;
+  equipmentId: string;
+  machineName: string;
+  deptCode: string;
+  deptName: string;
+  kind: string;
+  urgency: string;
+  status: string;
+  problem: string;
+  noticedAt: string;
+  machineDown: boolean;
+  raisedByName: string;
+  assignedToName: string | null;
+  fixedAt: string | null;
+}
+
+export interface RequestListView {
+  rows: RequestRow[];
+  depts: DeptOption[];
+  /** A machine the list was opened for (?machine=), if any. */
+  machine: { id: string; equipmentId: string; name: string } | null;
+  counts: { open: number; inProgress: number; done: number; cancelled: number };
+  /** The older closed requests are not all listed: how many were left out. */
+  leftOut: number;
+  can: { raise: boolean };
+}
+
+export interface DowntimeRow {
+  id: string;
+  startsAt: string;
+  endsAt: string | null;
+  reason: string;
+  requestId: string | null;
+  requestNo: string | null;
+  by: string;
+  endedBy: string | null;
+  /** Going on now (started and not ended). */
+  active: boolean;
+  /** Planned: starts later. */
+  planned: boolean;
+}
+
+export interface PmRow {
+  id: string;
+  title: string;
+  everyN: number;
+  unit: string;
+  nextDueOn: string;
+  lastDoneOn: string | null;
+  isActive: boolean;
+  /** The open request this task made, if one is still open. */
+  openRequestId: string | null;
+}
+
+export interface RequestDetailView {
+  request: {
+    id: string;
+    requestNo: string;
+    kind: string;
+    urgency: string;
+    status: string;
+    problem: string;
+    noticedAt: string;
+    machineDown: boolean;
+    raisedByName: string;
+    assignedToId: string | null;
+    assignedToName: string | null;
+    assignedAt: string | null;
+    actionTaken: string;
+    partsUsed: string;
+    vendorId: string | null;
+    vendorName: string;
+    fixedAt: string | null;
+    closedByName: string | null;
+    cancelReason: string | null;
+    createdAt: string;
+    pmTitle: string | null;
+  };
+  machine: { id: string; equipmentId: string; name: string; deptCode: string; deptName: string; status: string };
+  downtime: DowntimeRow[];
+  history: HistoryRow[];
+  people: PersonOption[];
+  vendors: VendorOption[];
+  /** The date and time now, as the India date-and-time boxes read it. */
+  nowLocal: string;
+  can: { manage: boolean; cancel: boolean };
+}
+
+export interface NewRequestView {
+  /** The machines this person may raise a request for (their departments), not the retired ones. */
+  machines: { id: string; equipmentId: string; name: string; deptCode: string; deptName: string; status: string }[];
+  preselect: string | null;
+  nowLocal: string;
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Tag } from "@/components/projects/ui";
 import { CAL_TONE, type CalStatus } from "@/lib/maintenance/calibration";
-import { EQUIPMENT_STATUS_LABEL, EQUIPMENT_STATUS_TONE, type EquipmentStatus } from "@/lib/maintenance/states";
+import { EQUIPMENT_STATUS_LABEL, EQUIPMENT_STATUS_TONE, REQUEST_KIND_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, URGENCY_LABEL, type EquipmentStatus, type RequestKind, type RequestStatus, type Urgency } from "@/lib/maintenance/states";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -49,6 +49,13 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "warn"; ch
 }
 
 export const StatusTag = ({ status }: { status: EquipmentStatus }) => <Tag tone={EQUIPMENT_STATUS_TONE[status]}>{EQUIPMENT_STATUS_LABEL[status]}</Tag>;
+export const RequestStatusTag = ({ status }: { status: string }) => (
+  <Tag tone={REQUEST_STATUS_TONE[status as RequestStatus] ?? "plain"}>{REQUEST_STATUS_LABEL[status as RequestStatus] ?? status}</Tag>
+);
+/** Shows Urgent and Low; a normal request needs no tag. */
+export const UrgencyTag = ({ urgency }: { urgency: string }) => (urgency === "URGENT" ? <Tag tone="late">{URGENCY_LABEL.URGENT}</Tag> : urgency === "LOW" ? <Tag tone="plain">{URGENCY_LABEL.LOW}</Tag> : null);
+export const kindLabel = (k: string) => REQUEST_KIND_LABEL[k as RequestKind] ?? k;
+export const urgencyLabel = (u: string) => URGENCY_LABEL[u as Urgency] ?? u;
 export const CalTag = ({ cal }: { cal: CalStatus }) => <Tag tone={CAL_TONE[cal.state]}>{cal.label}</Tag>;
 
 /** A label with its value, for the facts of a record. An empty value shows a dash. */

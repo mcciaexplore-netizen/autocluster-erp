@@ -213,13 +213,21 @@ export async function endDowntime(db: DB, userId: string, id: string, endsAt: st
     const [d] = await tx.select().from(mntDowntime).where(eq(mntDowntime.id, id)).for("update");
     if (!d) throw new UserFacingError("This period could not be found.");
     if (d.endsAt && d.endsAt <= now) throw new UserFacingError("This period has already ended.");
-    const end = endsAt ? new Date(endsAt) : now;
+    // A period that has not started yet is cancelled by giving it no length (it ends where it starts).
+    const planned = d.startsAt > now && !endsAt;
+    const end = endsAt ? new Date(endsAt) : planned ? d.startsAt : now;
     if (Number.isNaN(end.getTime())) throw new UserFacingError("Please choose the end date and time.");
     if (end < d.startsAt) throw new UserFacingError("The end cannot be before the start.");
     const by = await nameOf(tx, userId);
     await tx.update(mntDowntime).set({ endsAt: end, endedByName: by }).where(eq(mntDowntime.id, id));
     const [m] = await tx.select({ equipmentId: mntEquipment.equipmentId }).from(mntEquipment).where(eq(mntEquipment.id, d.equipmentId));
-    await mntLog(tx, { kind: "equipment", id: d.equipmentId }, "downtime ended", `Machine ${m?.equipmentId ?? ""}: the maintenance period that began ${d.startsAt.toISOString()} ended ${end.toISOString()}.`, userId);
+    await mntLog(
+      tx,
+      { kind: "equipment", id: d.equipmentId },
+      planned ? "downtime cancelled" : "downtime ended",
+      planned ? `Machine ${m?.equipmentId ?? ""}: the maintenance period planned for ${d.startsAt.toISOString()} was cancelled.` : `Machine ${m?.equipmentId ?? ""}: the maintenance period that began ${d.startsAt.toISOString()} ended ${end.toISOString()}.`,
+      userId,
+    );
     await applyStatus(tx, d.equipmentId, userId, now);
   });
 }

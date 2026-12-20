@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/format";
 import type { EquipmentDetailView } from "@/lib/maintenance/views";
 import { RecordCalibrationDialog, SetDueDialog } from "./calibration-forms";
 import { EquipmentForm, toInput, type EquipmentValues } from "./equipment-form";
+import { MachineUpkeep } from "./machine-upkeep";
 import { CalTag, Fact, Section, StatusTag } from "./ui";
 
 const fileLink = "inline-flex items-center gap-1.5 font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
@@ -192,6 +193,8 @@ export function EquipmentDetail({ data, openCalibration = false }: { data: Equip
           <p className="text-sm text-muted-foreground">No calibration has been recorded yet.</p>
         )}
       </Section>
+
+      <MachineUpkeep data={data} />
 
       <Section title="History" hint="Everything that was done to this machine, who did it and when.">
         {data.history.length ? (

@@ -210,6 +210,10 @@ const NEEDS: Record<string, Need[]> = {
   // Calibration, and Settings > Maintenance
   recordCalibrationAction: p("maintenance.calibration"), voidCalibrationAction: p("maintenance.calibration"), setManualDueAction: p("maintenance.calibration"),
   saveMaintenanceSettingsAction: p("maintenance.settings"),
+  // Requests, downtime and preventive tasks: the HOD and Assistant Manager raise (own departments); Purchase / Store / Maintenance work them; the person who raised one may cancel it
+  raiseRequestAction: p("maintenance.request"), cancelRequestAction: p("maintenance.manage", "maintenance.request"),
+  assignRequestAction: p("maintenance.manage"), saveRequestActionAction: p("maintenance.manage"), completeRequestAction: p("maintenance.manage"),
+  startDowntimeAction: p("maintenance.manage"), endDowntimeAction: p("maintenance.manage"), savePmScheduleAction: p("maintenance.manage"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),

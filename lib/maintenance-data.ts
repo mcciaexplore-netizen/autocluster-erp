@@ -3,12 +3,14 @@
  * loader refuses), then each loader reads what that screen needs and what this person may do with it. Dates are India time (IST).
  */
 import "server-only";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { getMntSettings } from "@/db/maintenance-common";
+import { PSM_DEPT } from "@/db/maintenance-notices";
 import { MNT_SETTINGS_ENTITY } from "@/db/maintenance-settings-writer";
-import { departments, files, mntCalibrations, mntEquipment, mntHistory, mntRequests, quoteFacilities, vendors } from "@/db/schema";
+import { loadDirectory } from "@/db/org-writer";
+import { appUsers, departments, files, mntCalibrations, mntDowntime, mntEquipment, mntHistory, mntPmSchedules, mntRequests, quoteFacilities, vendors } from "@/db/schema";
 import { blobEnv } from "@/lib/blob";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -16,9 +18,10 @@ import { CAL_ORDER, calibrationStatus } from "@/lib/maintenance/calibration";
 import { LIMIT } from "@/lib/maintenance/limits";
 import { nextEquipmentId } from "@/lib/maintenance/equipment-id";
 import type { ImportContext } from "@/lib/maintenance/import";
-import { isEquipmentStatus } from "@/lib/maintenance/states";
+import { istLocal } from "@/lib/maintenance/ist";
+import { isEquipmentStatus, isOpenRequest } from "@/lib/maintenance/states";
 import { deptsFor } from "@/lib/maintenance/access";
-import type { CalibrationRow, DeptOption, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, VendorOption } from "@/lib/maintenance/views";
+import type { CalibrationRow, DeptOption, DowntimeRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
 import { todayInIndia } from "@/lib/tickets";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -98,13 +101,16 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
   const m = row.m;
   const s = await getMntSettings(db);
   const today = todayInIndia();
-  const [cals, hist, depts, facilities, open, vendorList] = await Promise.all([
+  const [cals, hist, depts, facilities, open, vendorList, requests, downtime, pm] = await Promise.all([
     db.select().from(mntCalibrations).where(eq(mntCalibrations.equipmentId, id)).orderBy(desc(mntCalibrations.calibratedOn), desc(mntCalibrations.createdAt)),
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "equipment"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
     deptOptions(),
     facilityOptions(id),
     db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(and(eq(mntRequests.equipmentId, id), inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]))),
     vendorOptions(),
+    requestRows(eq(mntRequests.equipmentId, id), 10),
+    downtimeRows(id),
+    pmRows(id),
   ]);
   const fileIds = [m.photoFileId, ...cals.map((c) => c.certificateFileId)].filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
@@ -156,6 +162,10 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
     calibrations,
     history,
     openRequests: open[0]?.n ?? 0,
+    requests,
+    downtime,
+    pm,
+    nowLocal: istLocal(new Date()),
     idPattern: s.equipmentIdPattern,
     // Only the departments this person may put a machine in (and the one it is in now).
     depts: depts.filter((d) => d.code === m.deptCode || deptsFor(me, "maintenance.equipment", depts.map((x) => x.code)).includes(d.code)),
@@ -277,4 +287,188 @@ export async function getMaintenanceSettingsPage(): Promise<MaintenanceSettingsV
     nextId: nextEquipmentId(s.equipmentIdPattern, machines.map((m) => m.id)),
     history: hist.map((h) => ({ id: h.id, action: h.action, detail: h.detail, reason: h.reason, by: h.byName, at: iso(h.at) })),
   };
+}
+
+// ---- Requests, downtime and preventive tasks -------------------------------------------------------------------------------------------------
+
+const URGENCY_RANK: Record<string, number> = { URGENT: 0, NORMAL: 1, LOW: 2 };
+
+/** Requests with their machine and department, newest problem first within the limit. */
+async function requestRows(where: SQL | undefined, limit: number): Promise<RequestRow[]> {
+  const rows = await db
+    .select({ r: mntRequests, code: mntEquipment.equipmentId, machineName: mntEquipment.name, deptName: departments.name })
+    .from(mntRequests)
+    .innerJoin(mntEquipment, eq(mntEquipment.id, mntRequests.equipmentId))
+    .innerJoin(departments, eq(departments.code, mntRequests.deptCode))
+    .where(where)
+    .orderBy(desc(mntRequests.noticedAt), desc(mntRequests.createdAt))
+    .limit(limit);
+  return rows.map(({ r, code, machineName, deptName }) => ({
+    id: r.id,
+    requestNo: r.requestNo,
+    machineId: r.equipmentId,
+    equipmentId: code,
+    machineName,
+    deptCode: r.deptCode,
+    deptName,
+    kind: r.kind,
+    urgency: r.urgency,
+    status: r.status,
+    problem: r.problem,
+    noticedAt: iso(r.noticedAt),
+    machineDown: r.machineDown,
+    raisedByName: r.raisedByName,
+    assignedToName: r.assignedToName,
+    fixedAt: r.fixedAt ? iso(r.fixedAt) : null,
+  }));
+}
+
+/** A machine's maintenance periods, the ones going on or planned first. */
+async function downtimeRows(equipmentId: string, now: Date = new Date()): Promise<DowntimeRow[]> {
+  const rows = await db
+    .select({ d: mntDowntime, requestNo: mntRequests.requestNo })
+    .from(mntDowntime)
+    .leftJoin(mntRequests, eq(mntRequests.id, mntDowntime.requestId))
+    .where(eq(mntDowntime.equipmentId, equipmentId))
+    .orderBy(desc(mntDowntime.startsAt))
+    .limit(50);
+  return rows.map(({ d, requestNo }) => {
+    const started = d.startsAt <= now;
+    return {
+      id: d.id,
+      startsAt: iso(d.startsAt),
+      endsAt: d.endsAt ? iso(d.endsAt) : null,
+      reason: d.reason,
+      requestId: d.requestId,
+      requestNo,
+      by: d.createdByName,
+      endedBy: d.endedByName,
+      active: started && (!d.endsAt || d.endsAt > now),
+      planned: !started,
+    };
+  });
+}
+
+async function pmRows(equipmentId: string): Promise<PmRow[]> {
+  const [tasks, open] = await Promise.all([
+    db.select().from(mntPmSchedules).where(eq(mntPmSchedules.equipmentId, equipmentId)).orderBy(asc(mntPmSchedules.nextDueOn), asc(mntPmSchedules.title)),
+    db.select({ id: mntRequests.id, pm: mntRequests.pmScheduleId }).from(mntRequests).where(and(eq(mntRequests.equipmentId, equipmentId), inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), sql`${mntRequests.pmScheduleId} is not null`)),
+  ]);
+  const openBy = new Map(open.map((o) => [o.pm, o.id]));
+  return tasks.map((t) => ({ id: t.id, title: t.title, everyN: t.everyN, unit: t.unit, nextDueOn: t.nextDueOn, lastDoneOn: t.lastDoneOn, isActive: t.isActive, openRequestId: openBy.get(t.id) ?? null }));
+}
+
+/** The people a request can be given to: the Purchase / Store / Maintenance department (its head, assistant managers and members). */
+async function maintenancePeople(): Promise<PersonOption[]> {
+  const dir = await loadDirectory(db);
+  const ids = [...new Set([...(dir.heads.get(PSM_DEPT) ?? []), ...(dir.assistants.get(PSM_DEPT) ?? []), ...(dir.members.get(PSM_DEPT) ?? [])])];
+  if (!ids.length) return [];
+  const rows = await db.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers).where(inArray(appUsers.id, ids)).orderBy(asc(appUsers.fullName));
+  return rows;
+}
+
+const CLOSED_SHOWN = 300;
+
+/**
+ * Every request: the open ones first (urgent first, oldest first), then the closed ones, newest first. Anyone who may see Maintenance sees
+ * the requests (a breakdown is not a secret from the next department); raising one is limited to the person's own departments.
+ */
+export async function getRequestList(machine?: string | null): Promise<RequestListView> {
+  const me = await need("maintenance.view");
+  const [open, closed, closedTotal, depts] = await Promise.all([
+    requestRows(inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), 1000),
+    requestRows(inArray(mntRequests.status, ["DONE", "CANCELLED"]), CLOSED_SHOWN),
+    db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(inArray(mntRequests.status, ["DONE", "CANCELLED"])),
+    deptOptions(),
+  ]);
+  const rows = [...open, ...closed].sort((a, b) => {
+    const oa = isOpenRequest(a.status);
+    if (oa !== isOpenRequest(b.status)) return oa ? -1 : 1;
+    if (oa) return (URGENCY_RANK[a.urgency] ?? 1) - (URGENCY_RANK[b.urgency] ?? 1) || a.noticedAt.localeCompare(b.noticedAt);
+    return b.noticedAt.localeCompare(a.noticedAt);
+  });
+  let focus: RequestListView["machine"] = null;
+  if (isUuid(machine)) {
+    const [m] = await db.select({ id: mntEquipment.id, equipmentId: mntEquipment.equipmentId, name: mntEquipment.name }).from(mntEquipment).where(eq(mntEquipment.id, machine));
+    focus = m ?? null;
+  }
+  const n = (st: string) => rows.filter((r) => r.status === st).length;
+  return {
+    rows,
+    depts,
+    machine: focus,
+    counts: { open: n("OPEN"), inProgress: n("IN_PROGRESS"), done: n("DONE"), cancelled: n("CANCELLED") },
+    leftOut: Math.max(0, (closedTotal[0]?.n ?? 0) - closed.length),
+    can: { raise: deptsFor(me, "maintenance.request", depts.map((d) => d.code)).length > 0 },
+  };
+}
+
+/** One request with its machine, the downtime it opened and its History; the people and vendors only for those who may work on it. */
+export async function getRequestDetail(id: string): Promise<RequestDetailView> {
+  const me = await need("maintenance.view");
+  if (!isUuid(id)) notFound();
+  const [row] = await db
+    .select({ r: mntRequests, m: mntEquipment, deptName: departments.name, pmTitle: mntPmSchedules.title })
+    .from(mntRequests)
+    .innerJoin(mntEquipment, eq(mntEquipment.id, mntRequests.equipmentId))
+    .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
+    .leftJoin(mntPmSchedules, eq(mntPmSchedules.id, mntRequests.pmScheduleId))
+    .where(eq(mntRequests.id, id));
+  if (!row) notFound();
+  const { r, m } = row;
+  const manage = can(me, "maintenance.manage");
+  const [hist, downtime, people, vendorList] = await Promise.all([
+    db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "request"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
+    downtimeRows(m.id).then((all) => all.filter((d) => d.requestId === id)),
+    manage ? maintenancePeople() : Promise.resolve([] as PersonOption[]),
+    manage ? vendorOptions() : Promise.resolve([] as VendorOption[]),
+  ]);
+  const mine = r.raisedBy === me.id && can(me, "maintenance.request", { dept: r.deptCode });
+  return {
+    request: {
+      id: r.id,
+      requestNo: r.requestNo,
+      kind: r.kind,
+      urgency: r.urgency,
+      status: r.status,
+      problem: r.problem,
+      noticedAt: iso(r.noticedAt),
+      machineDown: r.machineDown,
+      raisedByName: r.raisedByName,
+      assignedToId: r.assignedTo,
+      assignedToName: r.assignedToName,
+      assignedAt: r.assignedAt ? iso(r.assignedAt) : null,
+      actionTaken: r.actionTaken,
+      partsUsed: r.partsUsed,
+      vendorId: r.vendorId,
+      vendorName: r.vendorName,
+      fixedAt: r.fixedAt ? iso(r.fixedAt) : null,
+      closedByName: r.closedByName,
+      cancelReason: r.cancelReason,
+      createdAt: iso(r.createdAt),
+      pmTitle: row.pmTitle,
+    },
+    machine: { id: m.id, equipmentId: m.equipmentId, name: m.name, deptCode: m.deptCode, deptName: row.deptName, status: m.status },
+    downtime,
+    history: hist.map((h) => ({ id: h.id, action: h.action, detail: h.detail, reason: h.reason, by: h.byName, at: iso(h.at) })),
+    people,
+    vendors: vendorList,
+    nowLocal: istLocal(new Date()),
+    can: { manage, cancel: isOpenRequest(r.status) && (manage || mine) },
+  };
+}
+
+/** The "raise a request" form: only the machines of the departments this person may raise requests for. */
+export async function getNewRequest(preselect?: string | null): Promise<NewRequestView> {
+  const me = await need("maintenance.request");
+  const depts = await deptOptions();
+  const allowed = new Set(deptsFor(me, "maintenance.request", depts.map((d) => d.code)));
+  const rows = await db
+    .select({ id: mntEquipment.id, equipmentId: mntEquipment.equipmentId, name: mntEquipment.name, deptCode: mntEquipment.deptCode, deptName: departments.name, status: mntEquipment.status })
+    .from(mntEquipment)
+    .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
+    .where(ne(mntEquipment.status, "RETIRED"))
+    .orderBy(asc(mntEquipment.equipmentId));
+  const machines = rows.filter((m) => allowed.has(m.deptCode));
+  return { machines, preselect: preselect && machines.some((m) => m.id === preselect) ? preselect : null, nowLocal: istLocal(new Date()) };
 }
