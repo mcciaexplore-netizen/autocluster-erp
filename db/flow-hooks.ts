@@ -27,7 +27,8 @@ import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEn
 import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
 import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
-import { ORDER_SUBJECT, PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { GRN_REVERSAL_SUBJECT, GRN_SUBJECT, ORDER_SUBJECT, PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { applyGrnApproved, applyReversalApproved, beforeGrnApproved, grnEnded, reversalEnded } from "./purchase-grn-writer";
 import { AMENDMENT_SUBJECT, amendmentEnded, applyAmendmentApproved, applyOrderApproved, beforeOrderApproved, orderEnded } from "./purchase-order-writer";
 import { applyPcsApproved, pcsEnded } from "./purchase-pcs-writer";
 import { applyRequestApproved, requestEnded } from "./purchase-request-writer";
@@ -148,4 +149,18 @@ registerFlowHook(AMENDMENT_SUBJECT, {
   onApproved: async (tx, r) => applyAmendmentApproved(tx, r),
   onRejected: async (tx, r) => amendmentEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => amendmentEnded(tx, r, "withdrawn"),
+});
+
+// An emergency goods receipt (row 11) goes into stock when it is approved; reversing an accepted receipt (row 10) takes the goods out again.
+registerFlowHook(GRN_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => beforeGrnApproved(tx, r),
+  onApproved: async (tx, r) => applyGrnApproved(tx, r),
+  onRejected: async (tx, r) => grnEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => grnEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(GRN_REVERSAL_SUBJECT, {
+  onApproved: async (tx, r) => applyReversalApproved(tx, r),
+  onRejected: async (tx, r) => reversalEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => reversalEnded(tx, r, "withdrawn"),
 });

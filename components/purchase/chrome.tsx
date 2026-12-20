@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCan } from "@/components/auth/permissions-provider";
 import { Tag } from "@/components/projects/ui";
 import type { Permission } from "@/lib/auth/permissions";
+import { GRN_STATUS_LABEL, INSPECTION_LABEL, isGrnStatus, isInspectionResult, type GrnStatus } from "@/lib/purchase/grn";
 import { isOrderStatus, ORDER_STATUS_LABEL, type OrderStatus } from "@/lib/purchase/orders";
 import { REQUEST_STATUS_LABEL, URGENCY_LABEL, isRequestStatus, isUrgency, type RequestStatus } from "@/lib/purchase/requests";
 import { VENDOR_STATE_LABEL, type VendorState } from "@/lib/purchase/vendors";
@@ -15,6 +16,7 @@ const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/purchase/requests", label: "Requests", perm: "purchase.view" },
   { href: "/purchase/quotations", label: "Quotations and PCS", perm: "purchase.view" },
   { href: "/purchase/orders", label: "Purchase orders", perm: "purchase.view" },
+  { href: "/purchase/grn", label: "Goods receipt", perm: "purchase.view" },
   { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
 ];
 
@@ -69,3 +71,14 @@ const ORDER_TONE: Record<OrderStatus, "plain" | "info" | "ok" | "late" | "soon" 
 export function OrderStateTag({ status }: { status: string }) {
   return isOrderStatus(status) ? <Tag tone={ORDER_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Tag> : <Tag>{status}</Tag>;
 }
+
+const GRN_TONE: Record<GrnStatus, "plain" | "info" | "ok" | "late" | "soon" | "closed" | "cancelled"> = { DRAFT: "plain", ASKED: "soon", ACCEPTED: "ok", REJECTED: "late", REVERSAL_ASKED: "soon", REVERSED: "closed", CANCELLED: "cancelled" };
+
+export function GrnStateTag({ status }: { status: string }) {
+  return isGrnStatus(status) ? <Tag tone={GRN_TONE[status]}>{GRN_STATUS_LABEL[status]}</Tag> : <Tag>{status}</Tag>;
+}
+
+export function InspectionTag({ result }: { result: string }) {
+  return isInspectionResult(result) ? <Tag tone={result === "PASSED" ? "ok" : result === "FAILED" ? "late" : result === "PARTLY" ? "soon" : "plain"}>{INSPECTION_LABEL[result]}</Tag> : <Tag>{result}</Tag>;
+}
+

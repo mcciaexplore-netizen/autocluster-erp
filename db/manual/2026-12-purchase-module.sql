@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS "pur_grns" (
 	"grn_no" text NOT NULL,
 	"order_id" uuid CONSTRAINT "pur_grns_order_id_pur_orders_id_fk" REFERENCES "pur_orders"("id") ON DELETE RESTRICT,
 	"vendor_id" uuid NOT NULL CONSTRAINT "pur_grns_vendor_id_vendors_id_fk" REFERENCES "vendors"("id") ON DELETE RESTRICT,
+	"dept_code" text NOT NULL CONSTRAINT "pur_grns_dept_code_departments_code_fk" REFERENCES "departments"("code") ON DELETE RESTRICT,
 	"emergency" boolean DEFAULT false NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"received_on" date NOT NULL,
@@ -311,13 +312,14 @@ CREATE TABLE IF NOT EXISTS "pur_grns" (
 	"accepted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "pur_grns_status_ck" CHECK ("pur_grns"."status" in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED')),
+	CONSTRAINT "pur_grns_status_ck" CHECK ("pur_grns"."status" in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED', 'CANCELLED')),
 	CONSTRAINT "pur_grns_inspection_ck" CHECK ("pur_grns"."inspection_result" in ('NOT_DONE', 'PASSED', 'PARTLY', 'FAILED')),
 	CONSTRAINT "pur_grns_total_ck" CHECK ("pur_grns"."total_paise" >= 0)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "pur_grns_no_uq" ON "pur_grns" USING btree ("grn_no");
 CREATE INDEX IF NOT EXISTS "pur_grns_order_idx" ON "pur_grns" USING btree ("order_id");
 CREATE INDEX IF NOT EXISTS "pur_grns_status_idx" ON "pur_grns" USING btree ("status");
+CREATE INDEX IF NOT EXISTS "pur_grns_dept_idx" ON "pur_grns" USING btree ("dept_code");
 
 CREATE TABLE IF NOT EXISTS "pur_grn_lines" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

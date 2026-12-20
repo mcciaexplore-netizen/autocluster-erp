@@ -25,6 +25,8 @@ export const REQUEST_SUBJECT = "purchase_request";
 export const PCS_SUBJECT = "purchase_pcs";
 export const ORDER_SUBJECT = "purchase_order";
 export const GRN_SUBJECT = "purchase_grn";
+/** Reversing an accepted receipt is a stock adjustment: approval row 10. */
+export const GRN_REVERSAL_SUBJECT = "purchase_grn_reversal";
 
 /** One thing that happened: in the Activity log, where the History pop-up of that record finds it. */
 export async function purLog(tx: DB | Tx, entity: { type: string; id: string }, action: string, summary: string, reason?: string | null) {

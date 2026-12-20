@@ -48,6 +48,7 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   pur_request: { perms: ["purchase.view"], label: "Purchase request" },
   pur_pcs: { perms: ["purchase.view"], label: "PCS" },
   pur_order: { perms: ["purchase.view"], label: "Purchase order" },
+  pur_grn: { perms: ["purchase.view"], label: "Goods receipt" },
   pur_setting: { perms: ["purchase.settings"], label: "Purchase setting" },
 };
 

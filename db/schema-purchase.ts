@@ -408,8 +408,10 @@ export const purGrns = pgTable(
     /** Empty for an emergency receipt (no purchase order). */
     orderId: uuid("order_id").references(() => purOrders.id, { onDelete: "restrict" }),
     vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    /** The department the goods are for: the order's, or chosen for an emergency receipt. Its head gives the first approval (rows 10 and 11). */
+    deptCode: text("dept_code").notNull().references(() => departments.code, { onDelete: "restrict" }),
     emergency: boolean("emergency").notNull().default(false),
-    /** DRAFT, ASKED (an emergency receipt waiting for row 11), ACCEPTED, REJECTED, REVERSAL_ASKED or REVERSED. */
+    /** DRAFT, ASKED (an emergency receipt waiting for row 11), ACCEPTED, REJECTED (not approved), REVERSAL_ASKED, REVERSED or CANCELLED (a draft nobody needs). */
     status: text("status").notNull().default("DRAFT"),
     receivedOn: date("received_on").notNull(),
     challanNo: text("challan_no"),
@@ -440,7 +442,8 @@ export const purGrns = pgTable(
     uniqueIndex("pur_grns_no_uq").on(t.grnNo),
     index("pur_grns_order_idx").on(t.orderId),
     index("pur_grns_status_idx").on(t.status),
-    check("pur_grns_status_ck", sql`${t.status} in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED')`),
+    index("pur_grns_dept_idx").on(t.deptCode),
+    check("pur_grns_status_ck", sql`${t.status} in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED', 'CANCELLED')`),
     check("pur_grns_inspection_ck", sql`${t.inspectionResult} in ('NOT_DONE', 'PASSED', 'PARTLY', 'FAILED')`),
     check("pur_grns_total_ck", sql`${t.totalPaise} >= 0`),
   ],

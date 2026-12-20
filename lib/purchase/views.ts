@@ -356,3 +356,90 @@ export interface OrderSheet {
   finalApproval: { name: string; at: string } | null;
   org: import("@/lib/quotes/sheet").SheetOrg;
 }
+
+// ---- Goods receipt -----------------------------------------------------------------------------------------------------------------------
+
+export interface GrnListRow {
+  id: string;
+  grnNo: string;
+  status: string;
+  emergency: boolean;
+  vendorName: string;
+  deptName: string;
+  receivedOn: string;
+  poNo: string | null;
+  totalPaise: number;
+  inspectionResult: string;
+}
+
+/** An approved order that still has goods to come, to receive against. */
+export interface OpenOrderRow {
+  orderId: string;
+  poNo: string;
+  vendorName: string;
+  deptName: string;
+  deliveryDate: string | null;
+  /** How many of the order's lines still have something to come. */
+  linesOpen: number;
+  linesTotal: number;
+}
+
+export interface GrnListView {
+  rows: GrnListRow[];
+  open: OpenOrderRow[];
+  truncated: boolean;
+  can: { receive: boolean; emergency: boolean };
+}
+
+export interface GrnLineView {
+  orderLineId: string | null;
+  itemId: string | null;
+  description: string;
+  unit: string;
+  /** On an order: what was ordered and what is already accepted. */
+  ordered: string | null;
+  alreadyAccepted: string | null;
+  remaining: string | null;
+  receivedQty: string;
+  acceptedQty: string;
+  rejectedQty: string;
+  rate: string;
+  batchNo: string;
+  expiryDate: string;
+  /** The item is kept by batch, so a batch number and an expiry date are needed to accept. */
+  trackBatches: boolean;
+}
+
+export interface GrnPageView {
+  /** "new" while the receipt is being started. */
+  id: string;
+  grnNo: string | null;
+  status: string;
+  emergency: boolean;
+  order: { id: string; poNo: string; status: string } | null;
+  vendor: { id: string; name: string } | null;
+  deptName: string;
+  values: Omit<import("./grn").GrnInput, "lines">;
+  lines: GrnLineView[];
+  /** Active vendors and the departments (an emergency receipt chooses its own). */
+  vendors: { id: string; name: string }[];
+  departments: { code: string; name: string }[];
+  items: (RequestItemChoice & { trackBatches: boolean })[];
+  challanFile: { id: string; name: string } | null;
+  inspectionFile: { id: string; name: string } | null;
+  /** The Inventory record made when the receipt was accepted, and the adjustment made when it was reversed. */
+  stockRecord: string | null;
+  reversalRecord: string | null;
+  reversalReason: string | null;
+  waiting: { line: string; requestId: string } | null;
+  answer: { action: string; reason: string; by: string; at: string } | null;
+  receivedByName: string | null;
+  acceptedAt: string | null;
+  totalPaise: number;
+  /** The emergency limit in whole paise (Settings > Purchase). */
+  limitPaise: number;
+  notices: string[];
+  today: string;
+  can: { edit: boolean; accept: boolean; ask: boolean; cancel: boolean; reverse: boolean; reverseNote: string | null };
+}
+

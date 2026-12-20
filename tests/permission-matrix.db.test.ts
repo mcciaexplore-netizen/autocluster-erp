@@ -139,7 +139,7 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["lab.view"], args: ["lab_sheet", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_report", "00000000-0000-4000-8000-000000000000"] },
     // Purchase: a vendor's history
     { any: ["purchase.view"], args: ["pur_vendor", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_request", "00000000-0000-4000-8000-000000000000"] },
-    { any: ["purchase.view"], args: ["pur_pcs", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_order", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.settings"], args: ["pur_setting", "limits"] },
+    { any: ["purchase.view"], args: ["pur_pcs", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_order", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_grn", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.settings"], args: ["pur_setting", "limits"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
@@ -210,7 +210,7 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["inventory.receive"], args: [{ kind: "BILL" }] },
     { any: ["planning.book", "planning.operate"], args: [{ kind: "JOB" }] },
     // Enquiry files, the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box, and what Purchase keeps (a vendor agreement, request and quotation files, inspection reports).
-    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn"],
+    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "purchase.emergency"],
 args: [{ kind: "CRM" }] },
   ],
   // Planning
@@ -237,6 +237,8 @@ args: [{ kind: "CRM" }] },
   saveQuoteAction: p("purchase.quotes"), removeQuoteAction: p("purchase.quotes"), savePcsAction: p("purchase.quotes"), askPcsAction: p("purchase.quotes"),
   createOrderAction: p("purchase.po"), saveOrderAction: p("purchase.po"), askOrderAction: p("purchase.po"), cancelOrderAction: p("purchase.po"), closeOrderAction: p("purchase.po"),
   queueOrderEmailAction: p("purchase.po"), askAmendmentAction: p("purchase.request"),
+  createGrnAction: p("purchase.grn", "purchase.emergency"), saveGrnAction: p("purchase.grn", "purchase.emergency"), cancelGrnAction: p("purchase.grn", "purchase.emergency"),
+  acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),
   savePurchaseNumberAction: p("purchase.settings"), savePurchaseLimitsAction: p("purchase.settings"), savePurchaseEmergencyLimitAction: p("purchase.settings"), savePurchaseBandsAction: p("purchase.settings"),
   // Auto-refresh
   changedSinceAction: [{ any: ["crm.view"], args: ["crm", null] }, { any: ["orders.view"], args: ["orders", null] }, { any: ["inventory.view"], args: ["inventory", null] }],

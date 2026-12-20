@@ -4,9 +4,9 @@
  * the file (the caller then goes on with its own rules), otherwise whether this person may open it. A request's files follow the request:
  * whoever may see the request may open them. Called from lib/file-access.ts.
  */
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { purQuotes, purRequestFiles, purRequests, purVendorProfiles } from "@/db/schema-purchase";
+import { purGrns, purQuotes, purRequestFiles, purRequests, purVendorProfiles } from "@/db/schema-purchase";
 import { can, type Grants } from "@/lib/auth/can";
 import { mayViewRequest, requestScopeOf } from "./access";
 
@@ -31,6 +31,11 @@ export async function mayOpenPurchaseFile(db: DB, me: Me, fileId: string): Promi
       .from(purQuotes)
       .innerJoin(purRequests, eq(purRequests.id, purQuotes.requestId))
       .where(eq(purQuotes.fileId, fileId))),
+    // A goods receipt's challan and inspection files follow the receipt's department (the person who received the goods sees their own).
+    ...(await db
+      .select({ deptCode: purGrns.deptCode, requestedBy: purGrns.receivedBy })
+      .from(purGrns)
+      .where(or(eq(purGrns.challanFileId, fileId), eq(purGrns.inspectionFileId, fileId)))),
   ];
   if (asked.length) {
     used = true;

@@ -3539,6 +3539,7 @@ CREATE TABLE "pur_grns" (
 	"grn_no" text NOT NULL,
 	"order_id" uuid,
 	"vendor_id" uuid NOT NULL,
+	"dept_code" text NOT NULL,
 	"emergency" boolean DEFAULT false NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"received_on" date NOT NULL,
@@ -3562,7 +3563,7 @@ CREATE TABLE "pur_grns" (
 	"accepted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "pur_grns_status_ck" CHECK ("pur_grns"."status" in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED')),
+	CONSTRAINT "pur_grns_status_ck" CHECK ("pur_grns"."status" in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED', 'CANCELLED')),
 	CONSTRAINT "pur_grns_inspection_ck" CHECK ("pur_grns"."inspection_result" in ('NOT_DONE', 'PASSED', 'PARTLY', 'FAILED')),
 	CONSTRAINT "pur_grns_total_ck" CHECK ("pur_grns"."total_paise" >= 0)
 );
@@ -4207,6 +4208,7 @@ ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_order_line_id_pur_orde
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_order_id_pur_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."pur_orders"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_challan_file_id_files_id_fk" FOREIGN KEY ("challan_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_inspection_file_id_files_id_fk" FOREIGN KEY ("inspection_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_inv_document_id_inv_documents_id_fk" FOREIGN KEY ("inv_document_id") REFERENCES "public"."inv_documents"("id") ON DELETE set null ON UPDATE no action;
@@ -4508,6 +4510,7 @@ CREATE UNIQUE INDEX "pur_grn_lines_no_uq" ON "pur_grn_lines" USING btree ("grn_i
 CREATE UNIQUE INDEX "pur_grns_no_uq" ON "pur_grns" USING btree ("grn_no");
 CREATE INDEX "pur_grns_order_idx" ON "pur_grns" USING btree ("order_id");
 CREATE INDEX "pur_grns_status_idx" ON "pur_grns" USING btree ("status");
+CREATE INDEX "pur_grns_dept_idx" ON "pur_grns" USING btree ("dept_code");
 CREATE INDEX "pur_order_amendments_order_idx" ON "pur_order_amendments" USING btree ("order_id");
 CREATE UNIQUE INDEX "pur_order_lines_no_uq" ON "pur_order_lines" USING btree ("order_id","line_no");
 CREATE UNIQUE INDEX "pur_order_versions_uq" ON "pur_order_versions" USING btree ("order_id","version");

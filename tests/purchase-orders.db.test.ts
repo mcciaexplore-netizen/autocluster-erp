@@ -119,7 +119,7 @@ async function approveAmendment(amendmentId: string) {
 /** A receipt that stands, put straight into the tables (the receipt screens are a later part of the module). */
 let grnNo = 0;
 async function receive(orderId: string, vendorId: string, lineId: string, description: string, accepted: string) {
-  const [g] = await db.insert(purGrns).values({ grnNo: `T-GRN-${++grnNo}`, orderId, vendorId, status: "ACCEPTED", receivedOn: "2030-01-01", receivedBy: c.store, receivedByName: "Sana Store-Purchase" }).returning({ id: purGrns.id });
+  const [g] = await db.insert(purGrns).values({ grnNo: `T-GRN-${++grnNo}`, orderId, vendorId, deptCode: "ENV", status: "ACCEPTED", receivedOn: "2030-01-01", receivedBy: c.store, receivedByName: "Sana Store-Purchase" }).returning({ id: purGrns.id });
   await db.insert(purGrnLines).values({ grnId: g.id, lineNo: 1, orderLineId: lineId, description, receivedQty: accepted, acceptedQty: accepted });
   return g.id;
 }
@@ -363,7 +363,7 @@ describe.skipIf(skip)("Purchase: purchase orders", () => {
       const am = await askAmendment(db, id, orderForm(v1, { lines: [{ ...oneLine({ id: lines[0].id }), quantity: "11" }, oneLine({ id: lines[1].id, description: "Demo nut M8", quantity: "5", rate: "2", taxPct: "5" })] }), "The lab needs one more.", c.hod);
       await expect(closeOrder(db, id, "The rest will not come.", c.purchase)).rejects.toThrow(/change to this order is waiting/);
       await cancelFlow(db, (await flowOf(am.id, "purchase_order_amendment")).id, c.hod, "I changed my mind.");
-      const [g] = await db.insert(purGrns).values({ grnNo: `T-GRN-${++grnNo}`, orderId: id, vendorId: v1, status: "DRAFT", receivedOn: "2030-01-01" }).returning({ id: purGrns.id });
+      const [g] = await db.insert(purGrns).values({ grnNo: `T-GRN-${++grnNo}`, orderId: id, vendorId: v1, deptCode: "ENV", status: "DRAFT", receivedOn: "2030-01-01" }).returning({ id: purGrns.id });
       await expect(closeOrder(db, id, "The rest will not come.", c.purchase)).rejects.toThrow(/goods receipt of this order is not finished/);
       await db.update(purGrns).set({ status: "REJECTED" }).where(eq(purGrns.id, g.id));
       await closeOrder(db, id, "The rest will not come.", c.purchase);

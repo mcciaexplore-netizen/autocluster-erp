@@ -8,17 +8,20 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor, mayAsk } from "@/db/flow-writer";
 import { numberNotice } from "@/db/purchase-numbers";
+import { GRN_REVERSAL_SUBJECT, GRN_SUBJECT } from "@/db/purchase-common";
+import { emergencyLimitPaise } from "@/db/purchase-grn-writer";
 import { acceptedByLine, openAmendment, openOrderFlow } from "@/db/purchase-order-writer";
 import { openPcsFlow } from "@/db/purchase-pcs-writer";
 import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
-import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
+import { purBands, purGrnLines, purGrns, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
+import { grnEditable, remainingQty, type GrnInput } from "@/lib/purchase/grn";
 import { lineAmounts, orderEditable, orderTotals, describeChanges, pcsRule, type OrderSnapshot } from "@/lib/purchase/orders";
 import { landedCost, lowestIds, otherCommercial } from "@/lib/purchase/pcs";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
@@ -28,7 +31,7 @@ import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { mailConnected } from "@/lib/quotes/mail";
 import { todayInIndia } from "@/lib/tickets";
-import type { OrderListView, OrderPageView, OrderSheet, PcsListView, PcsPageView, PcsSheet, PurchaseSettingsView, QuoteView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
+import type { GrnLineView, GrnListView, GrnPageView, OrderListView, OrderPageView, OrderSheet, PcsListView, PcsPageView, PcsSheet, PurchaseSettingsView, QuoteView, RequestListView, RequestPageView, VendorListView, VendorView } from "@/lib/purchase/views";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -584,6 +587,231 @@ export async function getOrderSheet(id: string): Promise<OrderSheet | null> {
     deliveryDate: o.deliveryDate, paymentTerms: o.paymentTerms, deliveryTerms: o.deliveryTerms, notes: o.notes, lines: rows,
     totals: orderTotals(lines.map((l) => ({ quantity: String(l.quantity), rate: String(l.rate), taxPct: String(l.taxPct) }))),
     preparedBy: o.createdByName, firstApproval: approved("FIRST"), finalApproval: approved("FINAL"), org,
+  };
+}
+
+// ---- Goods receipt ----------------------------------------------------------------------------------------------------------------------
+
+const grnVisible = (scope: ReturnType<typeof requestScopeOf>): SQL | undefined =>
+  !scope || scope.all ? undefined : scope.depts.length ? or(inArray(purGrns.deptCode, scope.depts), eq(purGrns.receivedBy, scope.userId)) : eq(purGrns.receivedBy, scope.userId);
+
+/** The items a receipt line may be, with what is on hand (for the picker). */
+async function itemChoices() {
+  const rows = await db.select({ id: invItems.id, code: invItems.code, name: invItems.name, unit: invUnits.name, qty: invItems.qtyOnHand, trackBatches: invItems.trackBatches }).from(invItems).innerJoin(invUnits, eq(invUnits.id, invItems.unitId)).where(eq(invItems.isActive, true)).orderBy(asc(invItems.name));
+  return rows.map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, qty: String(i.qty), trackBatches: i.trackBatches }));
+}
+
+export async function getGrnList(): Promise<GrnListView> {
+  await connection();
+  const me = await need("purchase.view");
+  const scope = requestScopeOf(me);
+  const mayReceive = can(me, "purchase.grn");
+  const [rows, orders] = await Promise.all([
+    db
+      .select({ g: purGrns, vendorName: vendors.name, deptName: departments.name, poNo: purOrders.poNo })
+      .from(purGrns)
+      .innerJoin(vendors, eq(vendors.id, purGrns.vendorId))
+      .innerJoin(departments, eq(departments.code, purGrns.deptCode))
+      .leftJoin(purOrders, eq(purOrders.id, purGrns.orderId))
+      .where(grnVisible(scope))
+      .orderBy(desc(purGrns.createdAt))
+      .limit(REQUEST_LIST_CAP + 1),
+    mayReceive
+      ? db
+          .select({ o: purOrders, vendorName: vendors.name, deptName: departments.name })
+          .from(purOrders)
+          .innerJoin(vendors, eq(vendors.id, purOrders.vendorId))
+          .innerJoin(departments, eq(departments.code, purOrders.deptCode))
+          .where(eq(purOrders.status, "APPROVED"))
+          .orderBy(asc(purOrders.deliveryDate), asc(purOrders.createdAt))
+          .limit(100)
+      : Promise.resolve([]),
+  ]);
+  const ids = orders.map((x) => x.o.id);
+  const [lines, got] = ids.length
+    ? await Promise.all([
+        db.select().from(purOrderLines).where(inArray(purOrderLines.orderId, ids)),
+        db
+          .select({ lineId: purGrnLines.orderLineId, qty: sql<string>`sum(${purGrnLines.acceptedQty})` })
+          .from(purGrnLines)
+          .innerJoin(purGrns, eq(purGrns.id, purGrnLines.grnId))
+          .where(and(inArray(purGrns.orderId, ids), inArray(purGrns.status, ["ACCEPTED", "REVERSAL_ASKED"])))
+          .groupBy(purGrnLines.orderLineId),
+      ])
+    : [[], []];
+  const acceptedOf = new Map(got.filter((r) => r.lineId).map((r) => [r.lineId as string, String(r.qty ?? 0)]));
+  const open = orders
+    .map(({ o, vendorName, deptName }) => {
+      const mine = lines.filter((l) => l.orderId === o.id);
+      const linesOpen = mine.filter((l) => Number(remainingQty(String(l.quantity), acceptedOf.get(l.id) ?? "0")) > 0).length;
+      return { orderId: o.id, poNo: o.poNo, vendorName, deptName, deliveryDate: o.deliveryDate, linesOpen, linesTotal: mine.length };
+    })
+    .filter((o) => o.linesOpen > 0);
+  return {
+    can: { receive: mayReceive, emergency: can(me, "purchase.emergency") },
+    truncated: rows.length > REQUEST_LIST_CAP,
+    rows: rows.slice(0, REQUEST_LIST_CAP).map(({ g, vendorName, deptName, poNo }) => ({ id: g.id, grnNo: g.grnNo, status: g.status, emergency: g.emergency, vendorName, deptName, receivedOn: g.receivedOn, poNo, totalPaise: g.totalPaise, inspectionResult: g.inspectionResult })),
+    open,
+  };
+}
+
+async function lastGrnAnswer(grnId: string) {
+  const [f] = await db
+    .select({ id: flowRequests.id })
+    .from(flowRequests)
+    .where(and(inArray(flowRequests.subjectKind, [GRN_SUBJECT, GRN_REVERSAL_SUBJECT]), eq(flowRequests.subjectId, grnId)))
+    .orderBy(desc(flowRequests.requestedAt))
+    .limit(1);
+  if (!f) return null;
+  const [s] = await db
+    .select({ action: flowSteps.action, reason: flowSteps.reason, by: appUsers.fullName, at: flowSteps.at })
+    .from(flowSteps)
+    .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+    .where(and(eq(flowSteps.requestId, f.id), inArray(flowSteps.action, ["APPROVE", "REJECT", "CANCEL"])))
+    .orderBy(desc(flowSteps.id))
+    .limit(1);
+  return s ?? null;
+}
+
+/**
+ * One receipt to read or edit. Id "new" starts one: with `orderId` against that approved order, or (`emergency`) an emergency receipt
+ * without an order. Null when there is no such receipt (or order), it is not this person's to see, or they may not make it.
+ */
+export async function getGrnPage(id: string, start: { orderId?: string | null; emergency?: boolean } = {}): Promise<GrnPageView | null> {
+  await connection();
+  const me = await need("purchase.view");
+  const scope = requestScopeOf(me);
+  const mayReceive = can(me, "purchase.grn");
+  const mayEmergency = can(me, "purchase.emergency");
+  const today = todayInIndia();
+  const limitPaise = await emergencyLimitPaise(db);
+  const blank: Omit<GrnPageView, "id" | "grnNo" | "status" | "emergency" | "order" | "vendor" | "deptName" | "values" | "lines" | "can" | "notices"> = {
+    vendors: [], departments: [], items: [], challanFile: null, inspectionFile: null, stockRecord: null, reversalRecord: null, reversalReason: null, waiting: null, answer: null, receivedByName: null, acceptedAt: null, totalPaise: 0, limitPaise, today,
+  };
+  const emptyValues: Omit<GrnInput, "lines"> = { orderId: null, vendorId: "", deptCode: "", receivedOn: today, challanNo: "", challanDate: "", billNo: "", billDate: "", challanFileId: "", inspectionResult: "NOT_DONE", inspectionRemark: "", inspectionFileId: "", note: "" };
+  const noCan = { edit: false, accept: false, ask: false, cancel: false, reverse: false, reverseNote: null };
+
+  if (id === "new") {
+    if (start.emergency) {
+      if (!mayEmergency) return null;
+      const [vendorRows, deptRows, items, notice] = await Promise.all([
+        db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)),
+        db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)),
+        itemChoices(),
+        numberNotice(db, "GRN"),
+      ]);
+      return {
+        ...blank, id: "new", grnNo: null, status: "DRAFT", emergency: true, order: null, vendor: null, deptName: "", values: emptyValues,
+        lines: [{ orderLineId: null, itemId: null, description: "", unit: "", ordered: null, alreadyAccepted: null, remaining: null, receivedQty: "", acceptedQty: "", rejectedQty: "", rate: "", batchNo: "", expiryDate: "", trackBatches: false }],
+        vendors: vendorRows, departments: deptRows, items,
+        notices: notice ? [notice] : [],
+        can: { ...noCan, edit: true },
+      };
+    }
+    if (!mayReceive || !isUuid(start.orderId)) return null;
+    const [row] = await db
+      .select({ o: purOrders, vendorName: vendors.name, deptName: departments.name })
+      .from(purOrders)
+      .innerJoin(vendors, eq(vendors.id, purOrders.vendorId))
+      .innerJoin(departments, eq(departments.code, purOrders.deptCode))
+      .where(eq(purOrders.id, start.orderId));
+    if (!row || row.o.status !== "APPROVED") return null;
+    const [lines, got, notice] = await Promise.all([db.select().from(purOrderLines).where(eq(purOrderLines.orderId, row.o.id)).orderBy(asc(purOrderLines.lineNo)), acceptedByLine(db, row.o.id), numberNotice(db, "GRN")]);
+    const tracked = new Set((await db.select({ id: invItems.id }).from(invItems).where(and(inArray(invItems.id, lines.map((l) => l.itemId).filter((x): x is string => !!x)), eq(invItems.trackBatches, true)))).map((r) => r.id));
+    const open = lines
+      .map((l) => ({ l, left: remainingQty(String(l.quantity), (got.get(l.id) ?? 0).toString()) }))
+      .filter((x) => Number(x.left) > 0);
+    if (!open.length) return null;
+    return {
+      ...blank, id: "new", grnNo: null, status: "DRAFT", emergency: false,
+      order: { id: row.o.id, poNo: row.o.poNo, status: row.o.status }, vendor: { id: row.o.vendorId, name: row.vendorName }, deptName: row.deptName,
+      values: { ...emptyValues, orderId: row.o.id, vendorId: row.o.vendorId, deptCode: row.o.deptCode },
+      lines: open.map(({ l, left }) => ({
+        orderLineId: l.id, itemId: l.itemId, description: l.description, unit: l.unit, ordered: String(Number(l.quantity)), alreadyAccepted: String(Number(got.get(l.id) ?? 0)), remaining: String(Number(left)),
+        receivedQty: "", acceptedQty: "", rejectedQty: "", rate: String(Number(l.rate)), batchNo: "", expiryDate: "", trackBatches: !!l.itemId && tracked.has(l.itemId),
+      })),
+      notices: notice ? [notice] : [],
+      can: { ...noCan, edit: true },
+    };
+  }
+
+  if (!isUuid(id)) return null;
+  const [row] = await db
+    .select({ g: purGrns, vendorName: vendors.name, deptName: departments.name, poNo: purOrders.poNo, poStatus: purOrders.status })
+    .from(purGrns)
+    .innerJoin(vendors, eq(vendors.id, purGrns.vendorId))
+    .innerJoin(departments, eq(departments.code, purGrns.deptCode))
+    .leftJoin(purOrders, eq(purOrders.id, purGrns.orderId))
+    .where(eq(purGrns.id, id));
+  if (!row || !mayViewRequest(scope, { deptCode: row.g.deptCode, requestedBy: row.g.receivedBy })) return null;
+  const g = row.g;
+  const [lines, ordered, got, open, answer, docs, fileRows, items, vendorRows, deptRows] = await Promise.all([
+    db.select().from(purGrnLines).where(eq(purGrnLines.grnId, id)).orderBy(asc(purGrnLines.lineNo)),
+    g.orderId ? db.select().from(purOrderLines).where(eq(purOrderLines.orderId, g.orderId)) : Promise.resolve([]),
+    g.orderId ? acceptedByLine(db, g.orderId) : Promise.resolve(new Map<string, import("decimal.js").default>()),
+    db
+      .select({ id: flowRequests.id })
+      .from(flowRequests)
+      .where(and(inArray(flowRequests.subjectKind, [GRN_SUBJECT, GRN_REVERSAL_SUBJECT]), eq(flowRequests.subjectId, id), eq(flowRequests.status, "WAITING")))
+      .orderBy(desc(flowRequests.requestedAt))
+      .limit(1),
+    lastGrnAnswer(id),
+    [g.invDocumentId, g.reversalDocumentId].filter((x): x is string => !!x).length ? db.select({ id: invDocuments.id, no: invDocuments.docNo }).from(invDocuments).where(inArray(invDocuments.id, [g.invDocumentId, g.reversalDocumentId].filter((x): x is string => !!x))) : Promise.resolve([]),
+    [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x).length ? db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x))) : Promise.resolve([]),
+    g.emergency && grnEditable(g.status) ? itemChoices() : Promise.resolve([]),
+    g.emergency && grnEditable(g.status) ? db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)) : Promise.resolve([]),
+    g.emergency && grnEditable(g.status) ? db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)) : Promise.resolve([]),
+  ]);
+  const waitingLine = open[0] ? await flowLineFor(db, open[0].id, me.id) : null;
+  const orderById = new Map(ordered.map((l) => [l.id, l]));
+  const itemIds = lines.map((l) => l.itemId).filter((x): x is string => !!x);
+  const tracked = new Set(itemIds.length ? (await db.select({ id: invItems.id }).from(invItems).where(and(inArray(invItems.id, itemIds), eq(invItems.trackBatches, true)))).map((r) => r.id) : []);
+  const doc = (docId: string | null) => (docId ? (docs.find((d) => d.id === docId)?.no ?? null) : null);
+  const file = (fileId: string | null) => {
+    const f = fileId ? fileRows.find((x) => x.id === fileId) : undefined;
+    return f ? { id: f.id, name: f.name } : null;
+  };
+  const editable = grnEditable(g.status) && (g.emergency ? mayEmergency : mayReceive);
+  const reverseRight = g.status === "ACCEPTED" && !!g.invDocumentId && mayReceive;
+  const mayReverse = reverseRight && (await mayAsk(db, "stock_adjustment", me.id));
+  const askRight = g.emergency && g.status === "DRAFT" && mayEmergency && (await mayAsk(db, "emergency_goods_receipt", me.id));
+  const notices: string[] = [];
+  const unstocked = lines.filter((l) => !l.itemId && Number(l.acceptedQty) > 0).length;
+  if (unstocked && (g.status === "DRAFT" || g.status === "REJECTED")) notices.push(`${unstocked} line${unstocked === 1 ? " has" : "s have"} no item in the item list, so ${unstocked === 1 ? "it" : "they"} will be recorded but not added to stock.`);
+  return {
+    ...blank,
+    id, grnNo: g.grnNo, status: g.status, emergency: g.emergency,
+    order: g.orderId && row.poNo ? { id: g.orderId, poNo: row.poNo, status: row.poStatus ?? "" } : null,
+    vendor: { id: g.vendorId, name: row.vendorName }, deptName: row.deptName,
+    values: {
+      orderId: g.orderId, vendorId: g.vendorId, deptCode: g.deptCode, receivedOn: g.receivedOn, challanNo: g.challanNo ?? "", challanDate: g.challanDate ?? "", billNo: g.billNo ?? "", billDate: g.billDate ?? "",
+      challanFileId: g.challanFileId ?? "", inspectionResult: g.inspectionResult, inspectionRemark: g.inspectionRemark, inspectionFileId: g.inspectionFileId ?? "", note: g.note,
+    },
+    lines: lines.map((l): GrnLineView => {
+      const ol = l.orderLineId ? orderById.get(l.orderLineId) : undefined;
+      const have = l.orderLineId ? (got.get(l.orderLineId) ?? 0).toString() : null;
+      return {
+        orderLineId: l.orderLineId, itemId: l.itemId, description: l.description, unit: l.unit,
+        ordered: ol ? String(Number(ol.quantity)) : null, alreadyAccepted: have == null ? null : String(Number(have)), remaining: ol && have != null ? String(Number(remainingQty(String(ol.quantity), have))) : null,
+        receivedQty: String(Number(l.receivedQty)), acceptedQty: String(Number(l.acceptedQty)), rejectedQty: String(Number(l.rejectedQty)), rate: String(Number(l.rate)), batchNo: l.batchNo ?? "", expiryDate: l.expiryDate ?? "",
+        trackBatches: !!l.itemId && tracked.has(l.itemId),
+      };
+    }),
+    vendors: vendorRows, departments: deptRows, items,
+    challanFile: file(g.challanFileId), inspectionFile: file(g.inspectionFileId),
+    stockRecord: doc(g.invDocumentId), reversalRecord: doc(g.reversalDocumentId), reversalReason: g.reversalReason,
+    waiting: open[0] && waitingLine ? { line: waitingLine.waitingFor, requestId: open[0].id } : null,
+    answer: answer ? { action: answer.action, reason: answer.reason, by: answer.by, at: answer.at.toISOString() } : null,
+    receivedByName: g.receivedByName || null, acceptedAt: iso(g.acceptedAt), totalPaise: g.totalPaise,
+    notices,
+    can: {
+      edit: editable,
+      accept: !g.emergency && g.status === "DRAFT" && mayReceive,
+      ask: askRight,
+      cancel: editable,
+      reverse: mayReverse,
+      reverseNote: reverseRight && !mayReverse ? "The approval table lets Store ask to reverse a receipt." : null,
+    },
   };
 }
 
