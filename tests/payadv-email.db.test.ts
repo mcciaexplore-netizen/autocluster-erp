@@ -158,11 +158,11 @@ describe.skipIf(skip)("Payment Desk emails, previews and invoice auto-fill (data
     // A role that may sign in to the Payment Desk but may not submit requests.
     await db.insert(pa.paRoles).values({ orgId: orgA.id, key: null, name: "Look only", permissions: ["view.own"], dashboardScope: null });
     A = {
-      adminA: await makePerson(orgA.id, ["ORG_ADMIN"], "admin@alpha.test"),
-      employee: await makePerson(orgA.id, ["EMPLOYEE"], "employee@alpha.test"),
-      readOnly: await makePerson(orgA.id, ["Look only"], "look@alpha.test"),
+      adminA: await makePerson(orgA.id, ["ORG_ADMIN"], "admin@email-alpha.test"),
+      employee: await makePerson(orgA.id, ["EMPLOYEE"], "employee@email-alpha.test"),
+      readOnly: await makePerson(orgA.id, ["Look only"], "look@email-alpha.test"),
     };
-    B = { admin: await makePerson(orgB.id, ["ORG_ADMIN"], "admin@beta.test"), employee: await makePerson(orgB.id, ["EMPLOYEE"], "employee@beta.test") };
+    B = { admin: await makePerson(orgB.id, ["ORG_ADMIN"], "admin@email-beta.test"), employee: await makePerson(orgB.id, ["EMPLOYEE"], "employee@email-beta.test") };
     // Signed in to the ERP with Payment Desk access, but in no organisation.
     const [tm] = await db.insert(s.teamMembers).values({ name: "Nobody", email: "nobody@example.test", isActive: false }).returning();
     const [u] = await db.insert(s.appUsers).values({ teamMemberId: tm.id, fullName: "Nobody", email: "nobody@example.test", canSignIn: true }).returning();

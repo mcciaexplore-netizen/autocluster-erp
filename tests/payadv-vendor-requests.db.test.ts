@@ -180,18 +180,18 @@ describe.skipIf(skip)("Finance vendor requests and the Reimbursements tab (datab
     A = {
       id: a.id,
       authority: authA,
-      admin: await makePerson(a.id, [key("ORG_ADMIN")], "admin@alpha.test"),
-      finance: await makePerson(a.id, [key("FINANCE_ALL")], "finance@alpha.test"),
-      neft: await makePerson(a.id, [key("FINANCE_NEFT")], "neft@alpha.test"),
-      cash: await makePerson(a.id, [key("FINANCE_CASH")], "cash@alpha.test"),
-      employee: await makePerson(a.id, [key("EMPLOYEE")], "employee@alpha.test"),
-      authorityPerson: await makePerson(a.id, [key("AUTHORITY")], "authority@alpha.test"),
-      branch: await makePerson(a.id, [key("BRANCH")], "branch@alpha.test", { [key("BRANCH")]: "Head Office" }),
-      dept: await makePerson(a.id, [key("DEPARTMENT")], "dept@alpha.test", { [key("DEPARTMENT")]: "Accounts" }),
-      clerk: await makePerson(a.id, [clerkRole.id], "clerk@alpha.test"),
-      viewer: await makePerson(a.id, [viewerRole.id], "viewer@alpha.test"),
+      admin: await makePerson(a.id, [key("ORG_ADMIN")], "admin@vendors-alpha.test"),
+      finance: await makePerson(a.id, [key("FINANCE_ALL")], "finance@vendors-alpha.test"),
+      neft: await makePerson(a.id, [key("FINANCE_NEFT")], "neft@vendors-alpha.test"),
+      cash: await makePerson(a.id, [key("FINANCE_CASH")], "cash@vendors-alpha.test"),
+      employee: await makePerson(a.id, [key("EMPLOYEE")], "employee@vendors-alpha.test"),
+      authorityPerson: await makePerson(a.id, [key("AUTHORITY")], "authority@vendors-alpha.test"),
+      branch: await makePerson(a.id, [key("BRANCH")], "branch@vendors-alpha.test", { [key("BRANCH")]: "Head Office" }),
+      dept: await makePerson(a.id, [key("DEPARTMENT")], "dept@vendors-alpha.test", { [key("DEPARTMENT")]: "Accounts" }),
+      clerk: await makePerson(a.id, [clerkRole.id], "clerk@vendors-alpha.test"),
+      viewer: await makePerson(a.id, [viewerRole.id], "viewer@vendors-alpha.test"),
     };
-    B = { id: b.id, authority: authB, admin: await makePerson(b.id, [bRoles.find((r) => r.key === "ORG_ADMIN")!.id], "admin@beta.test") };
+    B = { id: b.id, authority: authB, admin: await makePerson(b.id, [bRoles.find((r) => r.key === "ORG_ADMIN")!.id], "admin@vendors-beta.test") };
   }, 120_000);
 
   beforeEach(() => {
