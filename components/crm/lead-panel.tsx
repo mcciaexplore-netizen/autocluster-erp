@@ -8,21 +8,37 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadLeadDetail } from "@/lib/actions/crm";
 import type { LeadDetail, LeadFormOptions } from "@/lib/crm-data";
-import { EMPTY_LEAD_FORM, type LeadFormValues } from "@/lib/validation/lead";
+import { todayInIndia } from "@/lib/tickets";
+import { EMPTY_LEAD_FORM, type LeadFormValues, type LeadItemValues } from "@/lib/validation/lead";
 import { LeadDetailView } from "./lead-detail";
 import { LeadForm } from "./lead-form";
 import { useCrmFilters } from "./use-crm-filters";
+
+/** The items of an enquiry; an older enquiry (made before items) gets one item per department and service it had. */
+function itemsOf(d: LeadDetail): LeadItemValues[] {
+  if (d.m3.items.length) return d.m3.items.map((i) => ({ deptCode: i.deptCode, serviceId: i.serviceId, description: i.description, quantity: i.quantity ?? "" }));
+  return d.deptCodes.flatMap((code): LeadItemValues[] => {
+    const svcs = d.services.filter((s) => s.deptCode === code);
+    return svcs.length ? svcs.map((s) => ({ deptCode: code, serviceId: s.id, description: "", quantity: "" })) : [{ deptCode: code, serviceId: null, description: "", quantity: "" }];
+  });
+}
 
 /** The form's values for an existing enquiry. */
 export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
   const l = d.lead;
   return {
+    companyId: d.m3.companyId ?? "",
+    contactId: d.m3.contactId ?? "",
+    seniorContactId: d.m3.seniorContactId ?? "",
+    enquiryDate: d.m3.enquiryDate ?? "",
+    sourceOtherReason: d.m3.sourceOtherReason ?? "",
+    items: itemsOf(d),
+    customerTypeIds: d.m3.customerTypes.map((t) => t.id),
     title: l.title,
     sourceId: l.sourceId,
     deptCodes: d.deptCodes,
     serviceIds: d.services.map((s) => s.id),
-    expectedValue: l.expectedValuePaise != null ? String(l.expectedValuePaise / 100) : "",
-    expectedCloseDate: l.expectedCloseDate ?? "",
+    expectedValue: "", // not shown or asked for any more; the saved enquiry keeps the amount it has (updateLeadAction)
     priority: l.priority,
     assignedTo: l.assignedTo ?? "",
     tagIds: d.tags.map((t) => t.id),
@@ -45,7 +61,7 @@ export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
 /** New-enquiry values: first open stage, plus anything typed in quick add. */
 export function newFormValues(options: LeadFormOptions, draft?: Partial<LeadFormValues>): LeadFormValues {
   const first = options.stages.find((s) => s.type === "OPEN");
-  return { ...EMPTY_LEAD_FORM, stageId: first?.id ?? "", ...draft };
+  return { ...EMPTY_LEAD_FORM, stageId: first?.id ?? "", enquiryDate: todayInIndia(), items: [{ deptCode: "", serviceId: null, description: "", quantity: "" }], ...draft };
 }
 
 /**
@@ -100,8 +116,8 @@ export function LeadPanel({ options, refreshKey, createDraft }: { options: LeadF
     <Sheet open={open} onOpenChange={(o) => !o && close()}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
         <SheetHeader className="border-b p-5 pr-12">
-          <SheetTitle className="text-xl leading-snug">{title}</SheetTitle>
-          <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <SheetTitle className="text-xl leading-snug wrap-anywhere">{title}</SheetTitle>
+          <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 wrap-anywhere">
             {isNew ? "Add the enquiry details. Only the fields marked * are needed." : d ? `${d.lead.companyName} · ${d.lead.contactName}` : " "}
             {!isNew && leadId && !editing ? (
               <Link href={`/crm/enquiries/${leadId}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">

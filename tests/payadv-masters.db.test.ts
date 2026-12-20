@@ -175,8 +175,8 @@ describe.skipIf(skip)("Payment Desk master data (database)", () => {
   beforeAll(async () => {
     const a = await createOrganization(db, { name: "Alpha Chamber", code: "ALPHA" });
     const b = await createOrganization(db, { name: "Beta Chamber", code: "BETA" });
-    A = { id: a.id, admin: await makePerson(a.id, ["ORG_ADMIN"], "admin@alpha.test"), finance: await makePerson(a.id, ["FINANCE_ALL"], "finance@alpha.test"), employee: await makePerson(a.id, ["EMPLOYEE"], "employee@alpha.test") };
-    B = { id: b.id, admin: await makePerson(b.id, ["ORG_ADMIN"], "admin@beta.test") };
+    A = { id: a.id, admin: await makePerson(a.id, ["ORG_ADMIN"], "admin@masters-alpha.test"), finance: await makePerson(a.id, ["FINANCE_ALL"], "finance@masters-alpha.test"), employee: await makePerson(a.id, ["EMPLOYEE"], "employee@masters-alpha.test") };
+    B = { id: b.id, admin: await makePerson(b.id, ["ORG_ADMIN"], "admin@masters-beta.test") };
 
     [aDept] = await db.insert(pa.paDepartments).values({ orgId: a.id, name: "Accounts", code: "ACC", sortOrder: 1 }).returning();
     [aBranch] = await db.insert(pa.paBranches).values({ orgId: a.id, name: "Head Office", sortOrder: 1 }).returning();
@@ -690,8 +690,8 @@ describe.skipIf(skip)("Payment Desk master data (database)", () => {
       const v = await saveVendor(db, A.id, null, { companyName: "Route Vendor" });
       await db.insert(pa.paVendorBankAccounts).values([
         { orgId: A.id, vendorId: v.id, bankAccountNo: "OPEN1", bankIfsc: "HDFC0000010", beneficiaryName: "Open", lastUsedAt: new Date("2026-05-01T00:00:00Z") },
-        { orgId: A.id, vendorId: v.id, bankAccountNo: "ONLYEMP", bankIfsc: "HDFC0000011", beneficiaryName: "Only Employee", lastUsedAt: new Date("2026-06-01T00:00:00Z"), restrictedToEmails: ["Employee@Alpha.test"] },
-        { orgId: A.id, vendorId: v.id, bankAccountNo: "ONLYFIN", bankIfsc: "HDFC0000012", beneficiaryName: "Only Finance", lastUsedAt: new Date("2026-07-01T00:00:00Z"), restrictedToEmails: ["finance@alpha.test"] },
+        { orgId: A.id, vendorId: v.id, bankAccountNo: "ONLYEMP", bankIfsc: "HDFC0000011", beneficiaryName: "Only Employee", lastUsedAt: new Date("2026-06-01T00:00:00Z"), restrictedToEmails: ["Employee@Masters-Alpha.test"] },
+        { orgId: A.id, vendorId: v.id, bankAccountNo: "ONLYFIN", bankIfsc: "HDFC0000012", beneficiaryName: "Only Finance", lastUsedAt: new Date("2026-07-01T00:00:00Z"), restrictedToEmails: ["finance@masters-alpha.test"] },
       ]);
       const seenBy = async (p: Person, qs = "") => {
         as(p);
@@ -703,8 +703,8 @@ describe.skipIf(skip)("Payment Desk master data (database)", () => {
       expect(await seenBy(A.finance)).toEqual(["ONLYFIN", "OPEN1"]);
       expect(await seenBy(A.admin)).toEqual(["OPEN1"]);
       // Passing someone else's email changes nothing.
-      expect(await seenBy(A.employee, "?email=finance@alpha.test")).toEqual(["ONLYEMP", "OPEN1"]);
-      expect(await seenBy(A.admin, "?email=employee@alpha.test")).toEqual(["OPEN1"]);
+      expect(await seenBy(A.employee, "?email=finance@masters-alpha.test")).toEqual(["ONLYEMP", "OPEN1"]);
+      expect(await seenBy(A.admin, "?email=employee@masters-alpha.test")).toEqual(["OPEN1"]);
       // A restricted account looks like no account at all: same shape, no hint.
       const res = await bankAccountsGET(get("/x"), ctx(v.id));
       expect(Object.keys(await res.json())).toEqual(["accounts"]);

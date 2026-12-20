@@ -2,16 +2,18 @@
  * Who may open an uploaded file (app/api/files/[id]). POs and tax invoices show sale prices; supplier bills show stock
  * costs. A job application's CV: only careers.applications (HR and Admin), whatever else the person may see. Any other
  * website upload: only when it is attached to a CRM enquiry the person may see (an HOD: their departments' enquiries).
+ * A company's NDA and certificate files are narrower still (mayOpenCompanyDocuments below).
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { jobApplications, leadFiles, leads, type files } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, settings, userDepartments, userRoles, type files } from "@/db/schema";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 
-type Me = { grants: Grants; teamMemberId: string };
+type Me = { id: string; grants: Grants; teamMemberId: string };
 
 export async function mayOpenFile(db: DB, me: Me, f: Pick<typeof files.$inferSelect, "id" | "kind">): Promise<boolean> {
+  if (f.kind === "CRM") return mayOpenCrmFile(db, me, f.id);
   if (f.kind === "JOB") return can(me, "planning.view");
   if (f.kind === "BILL") return can(me, "inventory.view") && can(me, "money.stock_costs");
   if (f.kind !== "WEBSITE") return can(me, "orders.view") && can(me, "money.sale_prices");
@@ -25,4 +27,113 @@ export async function mayOpenFile(db: DB, me: Me, f: Pick<typeof files.$inferSel
     .where(and(eq(leadFiles.fileId, f.id), leadScopeWhere(leadScopeOf(me))))
     .limit(1);
   return !!onLead;
+}
+
+/**
+ * ACDRI's authority levels (lib/org/authority-levels.ts) whose holders may open a company's NDA and certificate files: Customer
+ * Support (1), Quotation (2), Admin (10), AGM (12) and MD (13). The department's HOD (4) and Assistant Manager (5) may too, but only
+ * for companies that have an enquiry in one of their own departments (see mayOpenCompanyDocuments). Decided by Pratik, 19 Dec 2026.
+ */
+export const COMPANY_DOCUMENT_LEVELS = [1, 2, 10, 12, 13] as const;
+export const COMPANY_DOCUMENT_DEPARTMENT_LEVELS = [4, 5] as const;
+
+export const COMPANY_DOCUMENT_REFUSED = "Only Customer Support, Quotation, the department's HOD and Assistant Manager, the AGM, the MD and Admin can open a company's NDA and certificate files. Ask your admin if you need it.";
+
+/**
+ * Whether this person may open the NDA and certificate files of a company: they must be able to see the CRM, and be
+ * Admin (who can manage users, and so could give themselves any level anyway), hold one of COMPANY_DOCUMENT_LEVELS, be named the AGM or
+ * the MD in Settings > Organisation, or be the head or an Assistant Manager of a department the company has an enquiry in (named in
+ * Settings > Organisation, or holding Level 4 or 5 with that department, or with all departments). Everyone else, including every
+ * other CRM user, is refused. Enquiry attachments are not covered here: they follow the enquiry.
+ */
+export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string[]): Promise<boolean> {
+  if (!can(me, "crm.view")) return false;
+  if (can(me, "users.manage")) return true;
+  const levels = (
+    await db
+      .select({ level: roles.authorityLevel })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(eq(userRoles.userId, me.id), sql`${roles.authorityLevel} is not null`))
+  ).map((r) => Number(r.level));
+  if (levels.some((n) => (COMPANY_DOCUMENT_LEVELS as readonly number[]).includes(n))) return true;
+  const [leader] = await db.select({ position: orgLeaders.position }).from(orgLeaders).where(eq(orgLeaders.userId, me.id)).limit(1);
+  if (leader) return true;
+  const ids = [...new Set(companyIds)];
+  if (!ids.length) return false;
+  // The departments this person heads (or is Assistant Manager of): named in Settings > Organisation, or Level 4 / 5 in their own departments.
+  const named = await db.select({ code: deptPeople.deptCode }).from(deptPeople).where(eq(deptPeople.userId, me.id));
+  const isHodLevel = levels.some((n) => (COMPANY_DOCUMENT_DEPARTMENT_LEVELS as readonly number[]).includes(n));
+  const own = isHodLevel ? await db.select({ code: userDepartments.deptCode }).from(userDepartments).where(eq(userDepartments.userId, me.id)) : [];
+  const [u] = isHodLevel ? await db.select({ all: appUsers.allDepartments }).from(appUsers).where(eq(appUsers.id, me.id)) : [];
+  const mine = new Set([...named.map((d) => d.code), ...own.map((d) => d.code)]);
+  if (!mine.size && !u?.all) return false;
+  // The company's departments: those of its enquiries.
+  const rows = await db.execute<{ dept_code: string }>(sql`
+    select distinct ld.dept_code from lead_departments ld join leads l on l.id = ld.lead_id
+    where l.deleted_at is null and l.company_id = any(${sql.param(ids)}::uuid[])`);
+  const theirs = rows.rows.map((r) => r.dept_code);
+  if (u?.all && theirs.length) return true;
+  return theirs.some((d) => mine.has(d));
+}
+
+/**
+ * A CRM file (enquiry attachment, certificate, NDA, ACDRI's NDA template, and what a quotation keeps: a revision's customer email and
+ * revised PO, a rate contract, a signature picture). A company's certificate or NDA file: only the people mayOpenCompanyDocuments
+ * allows. An enquiry's files follow the enquiry (an HOD sees their departments' enquiries). ACDRI's own blank NDA template has nothing
+ * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
+ */
+async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
+  const [certs, ndas, onQuote, onLab] = await Promise.all([
+    db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
+    db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
+    quotationFilePermissions(db, fileId),
+    labFilePermissions(db, fileId),
+  ]);
+  // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
+  if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
+  // Uploaded with the drag-and-drop box but kept by a quotation (Issue #32): without this rule nobody could open them.
+  if (onQuote.some((perm) => can(me, perm))) return true;
+  // Uploaded with the same box but kept by Lab work: a feasibility drawing, a job card file, a report photo (lab.view); a signature picture (lab.settings).
+  if (onLab.some((perm) => can(me, perm))) return true;
+  if (!can(me, "crm.view")) return false;
+  const [onLead] = await db
+    .select({ id: leadFiles.leadId })
+    .from(leadFiles)
+    .innerJoin(leads, eq(leads.id, leadFiles.leadId))
+    .where(and(eq(leadFiles.fileId, fileId), leadScopeWhere(leadScopeOf(me))))
+    .limit(1);
+  if (onLead) return true;
+  const [tpl] = await db.select({ id: settings.id }).from(settings).where(eq(settings.ndaTemplateFileId, fileId)).limit(1);
+  return !!tpl;
+}
+
+/**
+ * What Lab work keeps, uploaded with the same drag-and-drop box, and the permission that opens each: a feasibility drawing, a job card's
+ * files and the photos of a test report (and of its earlier versions) follow the Lab work pages ("lab.view"); a signature picture is part
+ * of Settings > Lab work ("lab.settings"). Empty when no lab form uses the file.
+ */
+async function labFilePermissions(db: DB, fileId: string): Promise<("lab.view" | "lab.settings")[]> {
+  const [drawings, cardFiles, signoffs, photos, versions] = await Promise.all([
+    db.select({ id: labFeasibilityRows.id }).from(labFeasibilityRows).where(eq(labFeasibilityRows.drawingFileId, fileId)).limit(1),
+    db.select({ id: labJobCardFiles.id }).from(labJobCardFiles).where(eq(labJobCardFiles.fileId, fileId)).limit(1),
+    db.select({ id: labSignoffs.id }).from(labSignoffs).where(eq(labSignoffs.signatureFileId, fileId)).limit(1),
+    db.select({ id: labReports.id }).from(labReports).where(sql`${labReports.content}::text like ${`%${fileId}%`}`).limit(1),
+    db.select({ id: labReportVersions.id }).from(labReportVersions).where(sql`${labReportVersions.content}::text like ${`%${fileId}%`}`).limit(1),
+  ]);
+  return [...(drawings.length || cardFiles.length || photos.length || versions.length ? (["lab.view"] as const) : []), ...(signoffs.length ? (["lab.settings"] as const) : [])];
+}
+
+/**
+ * What the quotations keep, uploaded with the same drag-and-drop box as the CRM files, and the permission that opens each: a revision's
+ * customer email and revised PO and a rate contract's file follow the quotation pages ("quotes.view"); a signature picture is part of
+ * Settings > Quotations ("settings.edit"). Empty when no quotation uses the file.
+ */
+async function quotationFilePermissions(db: DB, fileId: string): Promise<("quotes.view" | "settings.edit")[]> {
+  const [revisions, contracts, signoffs] = await Promise.all([
+    db.select({ id: quoteRevisions.id }).from(quoteRevisions).where(or(eq(quoteRevisions.poFileId, fileId), eq(quoteRevisions.emailFileId, fileId))).limit(1),
+    db.select({ id: quoteRateContracts.id }).from(quoteRateContracts).where(eq(quoteRateContracts.fileId, fileId)).limit(1),
+    db.select({ position: quoteSignoffs.position }).from(quoteSignoffs).where(eq(quoteSignoffs.signatureFileId, fileId)).limit(1),
+  ]);
+  return [...(revisions.length || contracts.length ? (["quotes.view"] as const) : []), ...(signoffs.length ? (["settings.edit"] as const) : [])];
 }

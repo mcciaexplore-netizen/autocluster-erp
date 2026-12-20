@@ -29,7 +29,7 @@ describe.skipIf(skip)("materials for jobs (database)", () => {
   });
 
   async function slaTicket() {
-    const q = await makeQuote(db, "Sahyadri", [{ name: "SLA - imported resin", q: { ccPerPart: 50, parts: 4 } }]); // 200 cc
+    const q = await makeQuote(db, "Demo Auto Components", [{ name: "SLA - imported resin", q: { ccPerPart: 50, parts: 4 } }]); // 200 cc
     await changeQuotationStatus(db, q.id, "ACCEPTED", "2026-11-19");
     const [t] = await ticketsOf(db, q.id);
     const [svc] = await db.select().from(s.services).where(eq(s.services.name, "SLA - imported resin"));

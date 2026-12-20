@@ -8,7 +8,7 @@ import { freshDemoData, testDb } from "./helpers";
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 const TODAY = "2026-11-20";
-const base = { title: "Dust test for headlamps", companyName: "Lumax Pune", contactName: "Sunil Rao", phone: "9890011122" };
+const base = { title: "Dust test for headlamps", companyName: "Sample Lights Pune", contactName: "Sunil Rao", phone: "9890011122" };
 const events = (leadId: string) => db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, leadId)).orderBy(s.leadEvents.id);
 
 describe.skipIf(skip)("activities (database)", () => {

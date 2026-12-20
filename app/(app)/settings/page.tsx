@@ -6,8 +6,7 @@ import { FormSkeleton } from "@/components/common/form-skeleton";
 import { PageHeader } from "@/components/common/page-header";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { getSettings } from "@/lib/data";
-import { getCrmLists, getCrmStages } from "@/lib/crm-data";
-import { CrmListsSection, InventoryListsSection } from "@/components/crm/crm-lists-section";
+import { InventoryListsSection } from "@/components/crm/crm-lists-section";
 import { getInvLists } from "@/lib/inventory-data";
 import { HolidaysSection } from "@/components/planning/holidays-section";
 import { listHolidays } from "@/lib/planning-data";
@@ -47,14 +46,11 @@ function General() {
   return (
     <AreaGate perm="settings.edit" area="the general settings">
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="Settings" description="Organisation details, discounts, tax, quotations, billing, CRM, inventory and planning." />
+      <PageHeader title="Settings" description="Organisation details, discounts, tax, quotations, billing, inventory and planning. The CRM settings are on the CRM tab." />
       <Suspense fallback={<FormSkeleton />}>
         <Form />
       </Suspense>
       <div className="mt-8 flex flex-col gap-6">
-        <Suspense fallback={<FormSkeleton />}>
-          <CrmLists />
-        </Suspense>
         <Suspense fallback={<FormSkeleton />}>
           <InvLists />
         </Suspense>
@@ -79,17 +75,11 @@ async function InvLists() {
   return <InventoryListsSection lists={{ invCategories: l.categories, invUnits: l.units, invPurposes: l.purposes, invReasons: l.reasons }} />;
 }
 
-async function CrmLists() {
-  await settingsAccess();
-  return <CrmListsSection lists={await getCrmLists()} />;
-}
-
 async function Form() {
   await settingsAccess();
-  const [s, stages] = await Promise.all([getSettings(), getCrmStages()]);
+  const s = await getSettings();
   return (
     <SettingsForm
-      stages={stages.map((st) => ({ id: st.id, name: st.name, type: st.type }))}
       initial={{
         orgName: s.orgName,
         showOrgName: s.showOrgName,
@@ -109,11 +99,6 @@ async function Form() {
         emailSubjectTemplate: s.emailSubjectTemplate,
         emailBodyTemplate: s.emailBodyTemplate,
         defaultTerms: s.defaultTerms,
-        leadPrefix: s.leadPrefix,
-        leadWhatsappTemplate: s.leadWhatsappTemplate,
-        leadEmailSubjectTemplate: s.leadEmailSubjectTemplate,
-        leadEmailBodyTemplate: s.leadEmailBodyTemplate,
-        quoteCreatedMoveToStageId: s.quoteCreatedMoveToStageId ?? "",
         invInPrefix: s.invInPrefix,
         invOutPrefix: s.invOutPrefix,
         invAdjPrefix: s.invAdjPrefix,

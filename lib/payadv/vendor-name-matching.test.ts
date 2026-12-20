@@ -4,7 +4,7 @@ import { levenshtein, normalizedVendorName, scoreVendorsByName } from "./vendor-
 describe("normalizedVendorName", () => {
   it("strips legal-entity suffixes, internal ledger tags, and punctuation", () => {
     expect(normalizedVendorName("Example Pvt. Ltd.")).toBe("example");
-    expect(normalizedVendorName("SAHYADRI MOTORS PRIVATE LIMITED-CR")).toBe("sahyadri motors");
+    expect(normalizedVendorName("DEMO MOTORS PRIVATE LIMITED-CR")).toBe("demo motors");
   });
 
   it("takes the organisation's own ledger tags (or none)", () => {

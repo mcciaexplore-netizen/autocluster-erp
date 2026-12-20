@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
-import { effectiveOff, isLiveCopy, isModuleKey, MODULE_KEYS, MODULES, offFor, type ModuleKey } from "@/lib/modules";
+import { effectiveOff, isLiveCopy, isModuleKey, moduleDependencyProblem, MODULE_KEYS, MODULES, offFor, type ModuleKey } from "@/lib/modules";
 
 export async function saveModulesAction(on: string[]): Promise<{ ok: true } | { ok: false; message: string }> {
   const g = await allow("settings.edit");
@@ -16,6 +16,10 @@ export async function saveModulesAction(on: string[]): Promise<{ ok: true } | { 
   const off = offFor(on as ModuleKey[]);
   try {
     const [before] = await db.select({ off: settings.disabledModules, known: settings.knownModules }).from(settings).where(eq(settings.id, 1));
+    // Quotations and Organisation go live together (decision 5): a set that breaks it is refused, and nothing is saved.
+    const wasOff = effectiveOff(before, isLiveCopy());
+    const problem = moduleDependencyProblem(on as ModuleKey[], MODULE_KEYS.filter((k) => !wasOff.includes(k)));
+    if (problem) return { ok: false, message: problem };
     // Saving records every module as known: from now on each is on or off exactly as chosen here.
     await db.update(settings).set({ disabledModules: off, knownModules: [...MODULE_KEYS] }).where(eq(settings.id, 1));
     const was = new Set<string>(effectiveOff(before, isLiveCopy()));

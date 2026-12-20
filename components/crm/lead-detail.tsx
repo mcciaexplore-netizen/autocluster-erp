@@ -30,6 +30,8 @@ import {
   Paperclip,
   MailX,
   X,
+  Factory,
+  ShieldCheck,
 } from "lucide-react";
 import { timeLabel } from "@/lib/crm/time";
 import { ACTIVITY_TYPES, activityDueLabel, activityStatus, todayInIndia } from "@/lib/crm/leads";
@@ -39,7 +41,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useCan } from "@/components/auth/permissions-provider";
 import { StatusChip } from "@/components/common/badges";
+import { useAskReason } from "@/components/common/reason-dialog";
+import { HistoryButton } from "@/components/common/history-button";
+import { DetailsMissing } from "./details-missing";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,7 +56,8 @@ import { formatDate } from "@/lib/format";
 import { CATEGORY_LABELS, formatINRShort } from "@/lib/pricing";
 import { STAGE_INFO } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
-import { Initials, PriorityStars, StagePill } from "./lead-bits";
+import { PriorityStars, StagePill } from "./lead-bits";
+import { CertificateNotice, EmailsCard, EnquiryFacts, FeasibilityCard, FilesCard, NdaCard, ProjectCard, TrfCard } from "./lead-m3-cards";
 import { useLeadMove } from "./use-lead-move";
 
 type StageLite = { id: string; name: string; color: string; type: "OPEN" | "WON" | "LOST" };
@@ -81,6 +88,11 @@ const EVENT_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   ACTIVITY_CANCELLED: CalendarX,
   DELETED: Trash2,
   RESTORED: RotateCcw,
+  PROJECT: Factory,
+  CONFIRMED: ShieldCheck,
+  FILES: Paperclip,
+  EMAIL_ATTACHED: Mail,
+  EMAIL_REMOVED: MailX,
 };
 
 export function LeadDetailView({
@@ -102,9 +114,11 @@ export function LeadDetailView({
   onDeleted: () => void;
 }) {
   const router = useRouter();
+  const can = useCan();
   const { lead: l } = detail;
   const stage = stages.find((s) => s.id === l.stageId);
   const mover = useLeadMove({ stages, lostReasons, onMoved: onChanged });
+  const [reasonDialog, askReason] = useAskReason();
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
   const [priority, setPriority] = useState<{ for: string; v: number } | null>(null);
@@ -125,8 +139,9 @@ export function LeadDetailView({
     });
 
   const remove = async () => {
-    if (!(await mover.confirm({ title: `Delete “${l.title}”?`, description: "It is removed from the board and the list. You can undo this straight after.", confirmLabel: "Delete", destructive: true }))) return;
-    const r = await deleteLeadsAction([l.id]);
+    const reason = await askReason({ title: `Delete “${l.title}”?`, description: "Say why it is being deleted. It is removed from the board and the list, and you can undo this straight after.", confirmLabel: "Delete" });
+      if (!reason) return;
+    const r = await deleteLeadsAction([l.id], reason);
     if (!r.ok) return void toast.error(r.message);
     onDeleted();
     router.refresh();
@@ -145,17 +160,8 @@ export function LeadDetailView({
 
   const movable = { id: l.id, title: l.title, stageId: l.stageId };
 
-  // A quotation needs a customer (GST, address), so an enquiry without one is converted first.
-  const createQuotation = async () => {
-    if (detail.customer) return router.push(`/quotations/new?customer=${detail.customer.id}&lead=${l.id}`);
-    const yes = await mover.confirm({
-      title: "Add the customer first",
-      description: "A quotation needs the customer's GST and address. Let's add them first. The enquiry's details are filled in for you, and the quotation opens right after.",
-      confirmLabel: "Add customer details",
-      cancelLabel: "Not now",
-    });
-    if (yes) router.push(`/customers/new?lead=${l.id}&next=quote`);
-  };
+  // ACDRI's quotation sheet (Module 4) is made from the enquiry: the company, address, GST and contact are copied from the company.
+  const createQuotation = () => router.push(`/quotations/new?lead=${l.id}`);
   // The latest quotation was rejected and the enquiry is still open: suggest marking it lost.
   const latestQuote = detail.quotations[0];
   const suggestLost = stage?.type === "OPEN" && latestQuote?.status === "REJECTED";
@@ -172,22 +178,21 @@ export function LeadDetailView({
   const isOpen = stage?.type === "OPEN";
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5 wrap-anywhere">
       {mover.elements}
+      {reasonDialog}
       {flow.elements}
 
       {/* Header */}
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span className="tabular-nums">{l.leadNo}</span>
+          <HistoryButton kind="lead" id={l.id} name={l.leadNo} />
           {stage ? <StagePill name={stage.name} color={stage.color} /> : null}
           <span>· {l.sourceName}</span>
         </div>
+        <DetailsMissing lead={{ phone: l.phone, email: l.email, depts: detail.deptCodes }} long className="w-fit" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <div>
-            <p className="text-xs text-muted-foreground">Expected value</p>
-            <p className="text-xl font-semibold text-primary tabular-nums">{l.expectedValuePaise != null ? formatINRShort(l.expectedValuePaise) : "Not set"}</p>
-          </div>
           <div>
             <p className="text-xs text-muted-foreground">Priority</p>
             <PriorityStars
@@ -204,18 +209,6 @@ export function LeadDetailView({
                 })
               }
             />
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Assigned to</p>
-            <p className="flex items-center gap-2 font-medium">
-              {l.assignedToName ? (
-                <>
-                  <Initials name={l.assignedToName} /> {l.assignedToName}
-                </>
-              ) : (
-                <span className="text-muted-foreground">Not assigned</span>
-              )}
-            </p>
           </div>
           {l.expectedCloseDate ? (
             <div>
@@ -247,6 +240,8 @@ export function LeadDetailView({
           </Button>
         </div>
       ) : null}
+
+      <CertificateNotice m3={detail.m3} />
 
       {/* Stage bar (Odoo style): click a stage to move the enquiry there */}
       <nav aria-label="Stage" className="flex flex-wrap gap-1">
@@ -305,10 +300,14 @@ export function LeadDetailView({
                 <UserPlus /> Convert to customer
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="h-10 text-destructive focus:text-destructive" onSelect={remove}>
-              <Trash2 /> Delete
-            </DropdownMenuItem>
+            {can("crm.delete") ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="h-10 text-destructive focus:text-destructive" onSelect={remove}>
+                  <Trash2 /> Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -316,9 +315,16 @@ export function LeadDetailView({
       {/* Company and quick contact */}
       <section className="rounded-xl border p-4">
         <h3 className="mb-2 flex items-center gap-2 font-semibold text-primary">
-          <Building2 className="size-4" aria-hidden /> {l.companyName}
+          <Building2 className="size-4" aria-hidden />
+          {detail.m3.companyId ? (
+            <Link href={`/crm/companies/${detail.m3.companyId}`} className="underline-offset-4 hover:underline">
+              {l.companyName}
+            </Link>
+          ) : (
+            l.companyName
+          )}
         </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Contact</dt>
           <dd>
             {l.contactName}
@@ -441,6 +447,14 @@ export function LeadDetailView({
         </section>
       ) : null}
 
+      <EnquiryFacts m3={detail.m3} sourceName={l.sourceName} />
+      <NdaCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
+      <FilesCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
+      <EmailsCard m3={detail.m3} onChanged={onChanged} />
+      <FeasibilityCard leadId={l.id} m3={detail.m3} />
+      <TrfCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
+      <ProjectCard leadId={l.id} m3={detail.m3} />
+
       {/* From the website form */}
       {detail.website ? <WebsiteBlock w={detail.website} /> : null}
 
@@ -561,7 +575,7 @@ function WebsiteBlock({ w }: { w: NonNullable<LeadDetail["website"]> }) {
   return (
     <section className="rounded-xl border p-4 text-sm">
       <h3 className="mb-2 font-semibold text-primary">From the website</h3>
-      <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Topic</dt>
         <dd>{w.topic}</dd>
         {w.ref ? (

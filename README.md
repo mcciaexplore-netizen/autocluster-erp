@@ -92,10 +92,10 @@ The CRM demo has 3 team members (Priya Shah, Rohan Deshpande, Amit Patil) and 12
 - 3 **New**, 3 **Contacted**, 2 **Negotiation**, 2 **Won**, 2 **Lost** ("Price too high" and "No response"), using every source and priority.
 - Activities: 2 overdue, 2 due today, 3 upcoming; 2 open enquiries have nothing planned.
 - The Western Drive enquiry in **Negotiation** is linked to quotation DMC/QT/…/0043 (Sent). Mark that quotation **Accepted** to see the enquiry move to **Won** and its tickets open on the Orders & Billing board.
-- One Won enquiry is linked to Sahyadri and its accepted (Paid) quotation; the other was converted into a new customer, Pune Precision Moulds.
+- One Won enquiry is linked to Demo Auto Components and its accepted (Paid) quotation; the other was converted into a new customer, Demo Precision Moulds.
 - Enquiries linked to a quotation show the quotation amount before GST as their expected value.
 
-Sample PDFs marked "SAMPLE PO" / "SAMPLE TAX INVOICE" are uploaded to Blob. The MSME member SLA quotation (DMC/QT/…/0042, Sahyadri) is left as **Sent**, so the demo can start by marking it Accepted.
+Sample PDFs marked "SAMPLE PO" / "SAMPLE TAX INVOICE" are uploaded to Blob. The MSME member SLA quotation (DMC/QT/…/0042, Demo Auto Components) is left as **Sent**, so the demo can start by marking it Accepted.
 
 The Inventory demo adds 6 months of history before the story quotations (that's why they are now 0042 and 0043; `db:reset` takes about a minute):
 - 4 suppliers, 25 items across RPT, PPF, ENV and RPL, and materials lists for 15 rate-card services.

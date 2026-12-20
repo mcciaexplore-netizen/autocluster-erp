@@ -243,7 +243,7 @@ export async function loadPlanningDemo(conn: DB | Tx, opts: { log?: (m: string) 
     return ts;
   }
 
-  const SAHYADRI = "Sahyadri Auto Components Pvt Ltd";
+  const DEMO_AUTO = "Demo Auto Components Pvt Ltd";
   const INDUS = "Indus Forge Tier One Pvt Ltd";
   const TALEGAON = "Talegaon Precision Castings";
   const DECCAN = "Deccan Polymers LLP";
@@ -251,12 +251,12 @@ export async function loadPlanningDemo(conn: DB | Tx, opts: { log?: (m: string) 
   const BHARAT = "Bharat Plastomers Pvt Ltd";
 
   log("  Story orders: laser cutting, CMM inspection, 5-axis work, Ozone, jobs to plan, on hold, late");
-  const [laser] = await order(SAHYADRI, -12, "Quotation for laser cutting", [{ custom: { dept: "PPF", description: "Laser cutting, 3 mm MS sheet brackets", unitLabel: "per piece", ratePaise: 150_00 }, q: { quantity: 40 }, notes: "As per DXF drawing SAC-BR-07" }], -9);
+  const [laser] = await order(DEMO_AUTO, -12, "Quotation for laser cutting", [{ custom: { dept: "PPF", description: "Laser cutting, 3 mm MS sheet brackets", unitLabel: "per piece", ratePaise: 150_00 }, q: { quantity: 40 }, notes: "As per DXF drawing SAC-BR-07" }], -9);
   const [ozone] = await order(BHARAT, -16, "Quotation for ozone ageing test", [{ name: "Ozone chamber", q: { hours: 24 }, notes: "ASTM D1149, 50 pphm, 40 °C" }], -14);
   const [cmm] = await order(INDUS, -6, "Quotation for CMM inspection", [{ custom: { dept: "MET", description: "CMM inspection of forging die", unitLabel: "per die", ratePaise: 6500_00 }, q: { quantity: 2 }, notes: "Full report with 3D deviation map" }], -3);
   const fiveAxis = [
     ...(await order(INDUS, -9, "Quotation for 5-axis machining", [{ name: "5-axis machining", q: { hours: 44 }, notes: "Impeller production batch, 8 pcs" }], -6)),
-    ...(await order(SAHYADRI, -7, "Quotation for 5-axis machining", [{ name: "5-axis machining", q: { hours: 32 }, notes: "Die insert machining" }], -4)),
+    ...(await order(DEMO_AUTO, -7, "Quotation for 5-axis machining", [{ name: "5-axis machining", q: { hours: 32 }, notes: "Die insert machining" }], -4)),
     ...(await order(TALEGAON, -5, "Quotation for 5-axis machining", [{ name: "5-axis machining", q: { hours: 20 }, notes: "Core box finishing" }], -2)),
   ];
   const [urgent] = await order(DECCAN, -3, "Quotation for tensile testing", [{ name: "UTM", q: { samples: 6 }, notes: "Tensile test, ASTM D638, rush" }], -1);
@@ -277,7 +277,7 @@ export async function loadPlanningDemo(conn: DB | Tx, opts: { log?: (m: string) 
     }
   }
   const opOrders: { ticketIds: string[]; plan: typeof opDays }[] = [];
-  const OP_CUSTOMERS = [NASHIK, BHARAT, TALEGAON, SAHYADRI, INDUS, DECCAN];
+  const OP_CUSTOMERS = [NASHIK, BHARAT, TALEGAON, DEMO_AUTO, INDUS, DECCAN];
   for (const [i, op] of Object.keys(OP_DEPTS).entries()) {
     for (let w = 0; w < 3; w++) {
       const plan = opDays.filter((x) => x.op === op && Math.floor(x.day / 7) === w);
@@ -477,11 +477,11 @@ export async function loadPlanningDemo(conn: DB | Tx, opts: { log?: (m: string) 
   };
   const DEPT_WORK: Record<string, string> = { PPF: "machining and cutting work", RPT: "prototyping work", ENV: "environmental tests", RPL: "polymer tests", MET: "CMM inspection" };
   const POOL: Record<string, string[]> = {
-    PPF: [INDUS, SAHYADRI, TALEGAON, CHAKAN, NASHIK],
-    RPT: [NASHIK, CHAKAN, TALEGAON, SAHYADRI],
+    PPF: [INDUS, DEMO_AUTO, TALEGAON, CHAKAN, NASHIK],
+    RPT: [NASHIK, CHAKAN, TALEGAON, DEMO_AUTO],
     ENV: [KAVERI, WESTERN, CHAKAN],
     RPL: [DECCAN, BHARAT, WESTERN],
-    MET: [INDUS, SAHYADRI, TALEGAON],
+    MET: [INDUS, DEMO_AUTO, TALEGAON],
   };
   // Story: three chamber tests ran over 10% longer than quoted; two jobs were delivered late.
   const OVER_ON: Record<string, number> = { "Thermal Shock Test Chamber": 1.22, "High-Low Temperature Chamber": 1.17, "Water Spray Test Chamber": 1.24 };

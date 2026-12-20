@@ -182,7 +182,7 @@ export async function sendPaymentLinkAction(id: string): Promise<Result<{ messag
 }
 
 const paymentSchema = z.object({
-  amountPaise: z.number().int().positive("Enter the amount received."),
+  amountPaise: z.number().int().positive("Enter the amount received.").max(1_000_000_000, "That amount is too large (the most is Rs 1,00,00,000). Please check it."),
   method: z.enum(Object.keys(OFFLINE_METHODS) as [OfflineMethod, ...OfflineMethod[]]),
   reference: z.string().max(120),
   paidOn: z.string().refine(isDate, "Pick the date it was paid."),

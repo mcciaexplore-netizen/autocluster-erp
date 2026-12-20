@@ -1,0 +1,288 @@
+/**
+ * What the test report page, the Lab work home page, the project page's Lab work panel and Settings > Lab work read (Module 6).
+ * Same rules as lib/lab-data.ts: the signed-in person is checked first, and a switched-off module refuses every loader.
+ */
+import "server-only";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { connection } from "next/server";
+import { db } from "@/db";
+import { flowLineFor } from "@/db/flow-writer";
+import { ensureLabDefaults } from "@/db/lab-defaults";
+import { getLabSettings } from "@/db/lab-common";
+import { inwardOf, leadParty } from "@/db/lab-links";
+import { reportNumberNotice } from "@/db/lab-numbers";
+import { calibrationProblemsOf } from "@/db/lab-report-writer";
+import { loadDirectory } from "@/db/org-writer";
+import {
+  appUsers,
+  departments,
+  flowRequests,
+  labFeasibility,
+  labForms,
+  labJobCards,
+  labLists,
+  labOutbox,
+  labReportVersions,
+  labReports,
+  labSheets,
+  labSignoffs,
+  labTemplates,
+  labTests,
+  labUlrPrefixes,
+  leads,
+  projectDeliveries,
+  projects,
+  settings,
+} from "@/db/schema";
+import { can } from "@/lib/auth/can";
+import { need } from "@/lib/auth/guard";
+import { SIGNOFF_DEFAULTS, SIGN_FORMS, type SignForm } from "@/lib/lab/forms";
+import { reportNumberProblem, sampleLetter } from "@/lib/lab/numbers";
+import { disposalDue, reportPageCount, retentionDueOn, shownStatus } from "@/lib/lab/report";
+import type { ReportView } from "@/lib/lab/views";
+import { resolveApprovers } from "@/lib/org/approval-table";
+import { todayInIndia } from "@/lib/tickets";
+import { controlOf, equipmentOptions, isUuid, orgHeader, signLines } from "@/lib/lab-data";
+
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+// ---- Test report ------------------------------------------------------------------------------------------------------------------------------------
+
+export async function getReportPage(id: string, version?: string | null): Promise<ReportView | null> {
+  await connection();
+  const me = await need("lab.view");
+  if (!isUuid(id)) return null;
+  const [r] = await db.select().from(labReports).where(eq(labReports.id, id));
+  if (!r) return null;
+  const [card] = await db.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
+  const [p] = await db.select().from(projects).where(eq(projects.id, card.projectId));
+  const wanted = version && /^\d+$/.test(version) ? Number(version) : null;
+  const [versions, org, control, facilities, siblings, outbox, [ulr], party, waiting, notice] = await Promise.all([
+    db.select().from(labReportVersions).where(eq(labReportVersions.reportId, id)).orderBy(asc(labReportVersions.amendNo)),
+    orgHeader(),
+    controlOf("report"),
+    equipmentOptions(),
+    db.select({ id: labReports.id, number: labReports.number, status: labReports.status }).from(labReports).where(and(eq(labReports.cardId, r.cardId), ne(labReports.id, id))).orderBy(asc(labReports.sampleNo)),
+    db.select().from(labOutbox).where(eq(labOutbox.reportId, id)).orderBy(desc(labOutbox.createdAt)),
+    r.deptCode ? db.select().from(labUlrPrefixes).where(eq(labUlrPrefixes.deptCode, r.deptCode)) : Promise.resolve([] as { prefix: string }[]),
+    leadParty(db, p.leadId),
+    db.select().from(flowRequests).where(and(eq(flowRequests.subjectKind, "lab_report"), eq(flowRequests.subjectId, id), eq(flowRequests.status, "WAITING"))).orderBy(desc(flowRequests.requestedAt)),
+    reportNumberNotice(db),
+  ]);
+  const shown = wanted !== null ? versions.find((v) => v.amendNo === wanted) : null;
+  const content = shown?.content ?? r.content;
+  const wait = waiting[0] ?? null;
+  const fl = wait ? await flowLineFor(db, wait.id, me.id) : null;
+  const flow = wait && fl ? { requestId: wait.id, kind: ((wait.payload as { kind?: string } | null)?.kind === "EDIT" ? "EDIT" : "REVIEW") as "REVIEW" | "EDIT", stage: fl.stage, waitingFor: fl.waitingFor, mine: fl.mine } : null;
+  const stage = flow?.kind === "REVIEW" ? flow.stage : null;
+  const [out] = await db.select({ d: projectDeliveries.deliveredOn }).from(projectDeliveries).where(eq(projectDeliveries.projectId, p.id)).orderBy(desc(projectDeliveries.deliveredOn)).limit(1);
+  const liveInward = r.issuedAt ? null : await inwardOf(db, p.id);
+  const problems = r.status === "DRAFT" || r.status === "IN_REVIEW" || r.status === "AMENDING" ? await calibrationProblemsOf(db, content) : [];
+  const dir = await loadDirectory(db);
+  const signs = await signLines(
+    "report",
+    [
+      r.testedBy ? { userId: r.testedBy, name: r.testedByName, at: null } : null,
+      r.reviewedBy ? { userId: r.reviewedBy, name: r.reviewedByName, at: r.reviewedAt } : null,
+      r.authorisedBy ? { userId: r.authorisedBy, name: r.authorisedByName, at: r.authorisedAt } : null,
+    ],
+    r.deptCode,
+  );
+  const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
+  const reqFinal = wait ? resolveApprovers(wait.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
+  const allowExpired = (await getLabSettings(db)).allowExpiredCalibration;
+  // While the report is open for an amendment, the person who approved the change (row 8, final step) records the calibration reason, if the amendment needs one.
+  const [editReq] = r.status === "AMENDING" && r.editRequestId ? await db.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
+  const amendFinal = editReq ? resolveApprovers(editReq.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
+  return {
+    id,
+    cardId: r.cardId,
+    projectId: p.id,
+    projectRef: p.ref,
+    deptCode: r.deptCode,
+    number: r.number,
+    sampleLetter: sampleLetter(r.sampleNo),
+    status: r.status,
+    shownStatus: shownStatus(r.status, stage),
+    amendNo: shown ? shown.amendNo : r.amendNo,
+    content,
+    inwardNo: r.issuedAt ? r.inwardNo ?? "" : liveInward?.numbers ?? r.inwardNo ?? "",
+    invoiceNote: "The invoice number comes with Invoices (a later module). Type it here until then.",
+    materialIn: r.issuedAt ? r.inwardOn : liveInward?.firstOn ?? r.inwardOn,
+    materialOut: r.issuedAt ? r.outwardOn : out?.d ?? r.outwardOn,
+    pages: reportPageCount(content),
+    testedByName: r.testedByName,
+    signs,
+    calibrationProblems: problems,
+    calibrationNote: r.calibrationNote,
+    calibrationNoteBy: r.calibrationNoteBy,
+    calibrationNoteFor: r.calibrationNoteFor,
+    allowExpiredCalibration: allowExpired,
+    org,
+    control,
+    versions: versions.map((v) => ({ amendNo: v.amendNo, reason: v.reason, byName: v.byName, at: v.at.toISOString() })),
+    viewingVersion: shown ? shown.amendNo : null,
+    flow,
+    outbox: outbox.map((o) => ({ id: o.id, toEmail: o.toEmail, subject: o.subject, body: o.body, status: o.status, createdAt: o.createdAt.toISOString() })),
+    retentionOn: content.reportDate ? retentionDueOn(content.reportDate, (await getLabSettings(db)).sampleRetentionMonths) : null,
+    disposedAt: iso(r.disposedAt),
+    disposalNote: r.disposalNote,
+    issuedAt: iso(r.issuedAt),
+    facilities,
+    ulrPrefix: ulr?.prefix ?? "",
+    siblings,
+    customerEmail: party?.email ?? "",
+    numberNotice: notice,
+    can: {
+      edit: r.status === "DRAFT" && mayPrepare,
+      send: r.status === "DRAFT" && mayPrepare,
+      amend: r.status === "AMENDING" && mayPrepare,
+      askEdit: (r.status === "AUTHORISED" || r.status === "ISSUED") && mayPrepare && !flow,
+      issue: r.status === "AUTHORISED" && can(me, "lab.send"),
+      mail: r.status === "ISSUED" && can(me, "lab.send"),
+      cancel: r.status === "DRAFT" && mayPrepare,
+      dispose: can(me, "lab.authorise", { dept: r.deptCode }) && !r.disposedAt && (r.status === "AUTHORISED" || r.status === "ISSUED"),
+      pdf: r.status === "ISSUED",
+      // Row 9: the authoriser, when a machine has no valid date. Row 8: the person who approved the change finally, while the report is open for the amendment.
+      calibrationReason: allowExpired && ((r.status === "IN_REVIEW" && reqFinal && problems.length > 0) || (r.status === "AMENDING" && amendFinal)),
+      withdraw: !!wait && wait.requestedBy === me.id,
+    },
+  };
+}
+
+// ---- The Lab work home page ------------------------------------------------------------------------------------------------------------------
+
+export interface LabHome {
+  feasibility: { id: string; leadNo: string; customer: string; deptCode: string | null; status: string; decision: string; formDate: string }[];
+  cards: { id: string; projectRef: string; customer: string; deptCode: string | null; testName: string; status: string; reworkNo: number }[];
+  sheets: { id: string; projectRef: string; testName: string; template: string; status: string }[];
+  reports: { id: string; number: string; customer: string; testName: string; status: string; shown: string; reportDate: string | null }[];
+  due: { id: string; number: string; customer: string; deptCode: string | null; reportDate: string; dueOn: string; overdueDays: number }[];
+  retentionMonths: number;
+  numberNotice: string | null;
+  can: { dispose: boolean };
+}
+
+export async function getLabHome(): Promise<LabHome> {
+  await connection();
+  const me = await need("lab.view");
+  await ensureLabDefaults(db);
+  const s = await getLabSettings(db);
+  const today = todayInIndia();
+  const [feas, cards, sheets, reports] = await Promise.all([
+    db.select({ f: labFeasibility, leadNo: leads.leadNo }).from(labFeasibility).innerJoin(leads, eq(leads.id, labFeasibility.leadId)).orderBy(desc(labFeasibility.updatedAt)).limit(100),
+    db.select({ c: labJobCards, ref: projects.ref, dept: projects.deptCode, customer: leads.companyName }).from(labJobCards).innerJoin(projects, eq(projects.id, labJobCards.projectId)).innerJoin(leads, eq(leads.id, projects.leadId)).orderBy(desc(labJobCards.updatedAt)).limit(100),
+    db.select({ s: labSheets, t: labTemplates.name, ref: projects.ref }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).innerJoin(labJobCards, eq(labJobCards.id, labSheets.cardId)).innerJoin(projects, eq(projects.id, labJobCards.projectId)).orderBy(desc(labSheets.updatedAt)).limit(100),
+    db.select().from(labReports).orderBy(desc(labReports.updatedAt)).limit(200),
+  ]);
+  const flowStages = new Map(
+    (await db.select({ s: flowRequests.subjectId, stage: flowRequests.stage, payload: flowRequests.payload }).from(flowRequests).where(and(eq(flowRequests.subjectKind, "lab_report"), eq(flowRequests.status, "WAITING"))))
+      .filter((f) => (f.payload as { kind?: string } | null)?.kind !== "EDIT")
+      .map((f) => [f.s ?? "", f.stage]),
+  );
+  const due = reports
+    .filter((r) => disposalDue(r.content.reportDate, s.sampleRetentionMonths, today, !!r.disposedAt) && (r.status === "AUTHORISED" || r.status === "ISSUED" || r.status === "AMENDING"))
+    .map((r) => {
+      const dueOn = retentionDueOn(r.content.reportDate!, s.sampleRetentionMonths);
+      return { id: r.id, number: r.number, customer: r.content.customerName, deptCode: r.deptCode, reportDate: r.content.reportDate!, dueOn, overdueDays: Math.max(0, Math.round((Date.parse(today) - Date.parse(dueOn)) / 86_400_000)) };
+    })
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  return {
+    feasibility: feas.map((x) => ({ id: x.f.id, leadNo: x.leadNo, customer: x.f.customerName, deptCode: x.f.deptCode, status: x.f.status, decision: x.f.decision, formDate: x.f.formDate })),
+    cards: cards.map((x) => ({ id: x.c.id, projectRef: x.ref, customer: x.customer, deptCode: x.dept, testName: x.c.testName, status: x.c.status, reworkNo: x.c.reworkNo })),
+    sheets: sheets.map((x) => ({ id: x.s.id, projectRef: x.ref, testName: x.s.testName, template: x.t, status: x.s.status })),
+    reports: reports.map((r) => ({ id: r.id, number: r.number, customer: r.content.customerName, testName: r.content.testName, status: r.status, shown: shownStatus(r.status, flowStages.get(r.id) ?? null), reportDate: r.content.reportDate })),
+    due,
+    retentionMonths: s.sampleRetentionMonths,
+    numberNotice: await reportNumberNotice(db),
+    can: { dispose: can(me, "lab.authorise") },
+  };
+}
+
+// ---- The Lab work panel of the project page ------------------------------------------------------------------------------------------------
+
+export interface LabPanel {
+  card: { id: string; status: string; reworkNo: number; amendNo: number } | null;
+  sheets: { id: string; testName: string; status: string }[];
+  reports: { id: string; number: string; status: string; shown: string }[];
+  /** Hints for the Execution team: the matching sheet is approved, so the project step may be ticked. Nothing is ticked automatically. */
+  hints: { rawDataSheet: boolean; reportToCustomer: boolean };
+  can: { open: boolean };
+  numberNotice: string | null;
+}
+
+export async function getLabPanel(projectId: string): Promise<LabPanel | null> {
+  const me = await need("lab.view");
+  const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
+  if (!p) return null;
+  const [card] = await db.select().from(labJobCards).where(eq(labJobCards.projectId, projectId));
+  const sheets = card ? await db.select().from(labSheets).where(eq(labSheets.cardId, card.id)).orderBy(asc(labSheets.createdAt)) : [];
+  const reports = card ? await db.select().from(labReports).where(and(eq(labReports.cardId, card.id), ne(labReports.status, "CANCELLED"))).orderBy(asc(labReports.sampleNo)) : [];
+  return {
+    card: card ? { id: card.id, status: card.status, reworkNo: card.reworkNo, amendNo: card.amendNo } : null,
+    sheets: sheets.map((s) => ({ id: s.id, testName: s.testName, status: s.status })),
+    reports: reports.map((r) => ({ id: r.id, number: r.number, status: r.status, shown: shownStatus(r.status, null) })),
+    hints: { rawDataSheet: sheets.length > 0 && sheets.every((s) => s.status === "APPROVED"), reportToCustomer: reports.length > 0 && reports.every((r) => r.status === "ISSUED") },
+    can: { open: can(me, "lab.prepare", { dept: p.deptCode }) },
+    numberNotice: await reportNumberNotice(db),
+  };
+}
+
+// ---- Settings > Lab work ----------------------------------------------------------------------------------------------------------------------------
+
+export interface LabSettingsData {
+  allowExpiredCalibration: boolean;
+  numbering: { reportPrefix: string; fallbackPrefix: string; reportPattern: string; reportScope: string; reportReset: string; sampleRetentionMonths: number; placeOfIssue: string; notice: string | null };
+  forms: { formKey: string; title: string; formNo: string; issueNo: string; issueDate: string; amendNo: string; amendDate: string }[];
+  lists: { id: number; listKey: string; value: string; isActive: boolean }[];
+  depts: { code: string; name: string }[];
+  ulr: Record<string, string>;
+  tests: { id: string; deptCode: string; name: string; standard: string; templateId: string | null; isActive: boolean }[];
+  templates: { id: string; code: string | null; name: string; deptCode: string | null; isGeneral: boolean; formNo: string; issueNo: string; issueDate: string; amendNo: string; amendDate: string; isActive: boolean; definition: import("@/lib/lab/types").TemplateDefinition }[];
+  signoffs: { formKey: SignForm; position: number; label: string; token: string; signatureFileId: string | null; holders: string }[];
+}
+
+export async function getLabSettingsPage(): Promise<LabSettingsData> {
+  await connection();
+  await need("lab.settings");
+  await ensureLabDefaults(db);
+  const [s, forms, lists, depts, ulr, tests, templates, signs, [q]] = await Promise.all([
+    getLabSettings(db),
+    db.select().from(labForms),
+    db.select().from(labLists).orderBy(asc(labLists.listKey), asc(labLists.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder)),
+    db.select().from(labUlrPrefixes),
+    db.select().from(labTests).orderBy(asc(labTests.deptCode), asc(labTests.sortOrder), asc(labTests.name)),
+    db.select().from(labTemplates).orderBy(asc(labTemplates.sortOrder), asc(labTemplates.name)),
+    db.select().from(labSignoffs).orderBy(asc(labSignoffs.formKey), asc(labSignoffs.position)),
+    db.select({ p: settings.quoteNumberPrefix }).from(settings).where(eq(settings.id, 1)),
+  ]);
+  const dir = await loadDirectory(db);
+  const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
+  const d = (x: string | null) => x ?? "";
+  return {
+    allowExpiredCalibration: s.allowExpiredCalibration,
+    numbering: {
+      reportPrefix: d(s.reportPrefix),
+      fallbackPrefix: q?.p ?? "",
+      reportPattern: s.reportPattern,
+      reportScope: d(s.reportScope),
+      reportReset: d(s.reportReset),
+      sampleRetentionMonths: s.sampleRetentionMonths,
+      placeOfIssue: d(s.placeOfIssue),
+      notice: reportNumberProblem({ reportPrefix: s.reportPrefix, fallbackPrefix: q?.p ?? "", reportPattern: s.reportPattern, reportScope: s.reportScope, reportReset: s.reportReset }),
+    },
+    forms: forms.map((f) => ({ formKey: f.formKey, title: f.title, formNo: d(f.formNo), issueNo: d(f.issueNo), issueDate: d(f.issueDate), amendNo: d(f.amendNo), amendDate: d(f.amendDate) })),
+    lists: lists.map((l) => ({ id: l.id, listKey: l.listKey, value: l.value, isActive: l.isActive })),
+    depts,
+    ulr: Object.fromEntries(ulr.map((u) => [u.deptCode, u.prefix])),
+    tests: tests.map((t) => ({ id: t.id, deptCode: t.deptCode, name: t.name, standard: d(t.standard), templateId: t.templateId, isActive: t.isActive })),
+    templates: templates.map((t) => ({ id: t.id, code: t.code, name: t.name, deptCode: t.deptCode, isGeneral: t.isGeneral, formNo: d(t.formNo), issueNo: d(t.issueNo), issueDate: d(t.issueDate), amendNo: d(t.amendNo), amendDate: d(t.amendDate), isActive: t.isActive, definition: t.definition })),
+    signoffs: SIGN_FORMS.flatMap((form) => {
+      const rows = signs.filter((x) => x.formKey === form);
+      const list = rows.length ? rows : SIGNOFF_DEFAULTS[form].map((x) => ({ ...x, signatureFileId: null as string | null }));
+      return list.map((x) => ({ formKey: form, position: x.position, label: x.label, token: x.token, signatureFileId: x.signatureFileId, holders: x.token ? resolveApprovers([x.token], {}, dir).userIds.map((id) => names.get(id) ?? "").filter(Boolean).join(" / ") : "" }));
+    }),
+  };
+}
+

@@ -1,0 +1,596 @@
+/**
+ * Projects (Module 5), against a real database. Run it on its OWN test database, because database tests drop and rebuild the one they
+ * use and other sessions share the default one:
+ *     TEST_DATABASE_URL=postgres://postgres@localhost:5432/acdri_test_projects npx vitest run tests/projects-module5.db.test.ts
+ *
+ * - a project opens by itself when the customer's confirmation is saved (and by hand, once), never without a confirmation;
+ * - the steps: in-house and outsourced, only the owner of a step marks it done, moving back needs a reason and reopens later steps;
+ * - the promise date (a change needs a reason, kept in the timeline), hold and resume, cancelling through approval row 4;
+ * - the numbers (inward, challans, delivery): refused until ACDRI's choices are made, never reused, restart as chosen;
+ * - material in marks its steps; challans out and in (outsourced only, status follows what came back); delivery;
+ * - the plan: only the head changes it, with a reason; the Execution team asks (row 6); Start test locks it; later or past-dated
+ *   changes are special issues (row 7) and are applied when approved;
+ * - Settings > Projects: columns, which column each step sits in, machine fields, vendors.
+ */
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createCompany } from "@/db/crm-company-writer";
+import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
+import { applyAcdriStages, deleteProjectStage } from "@/db/crm-stage-setup";
+import "@/db/flow-hooks";
+import { decideFlow, cancelFlow, mayAsk } from "@/db/flow-writer";
+import { createLead, moveLead } from "@/db/lead-writer";
+import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
+import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
+import { recordDelivery } from "@/db/project-delivery-writer";
+import { cancelInward, recordInward } from "@/db/project-inward-writer";
+import { addPlanNote, askPlanChange, changePlanDirect, startTest } from "@/db/project-plan-writer";
+import { addColumn, deleteColumn, moveColumn, renameColumn, saveFacilityMachine, saveProjectNumbers, saveVendor, setStageColumn } from "@/db/project-settings-writer";
+import {
+  askProjectCancel,
+  holdProject,
+  markStepDone,
+  moveStepBack,
+  openProject,
+  orderedStepsOf,
+  projectColumnsInOrder,
+  resumeProject,
+  setProjectOutsourced,
+  setPromiseDate,
+} from "@/db/project-writer";
+import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
+import { ensureDefaultRoles } from "@/db/role-writer";
+import * as s from "@/db/schema";
+import { columnOfProject, columnOfStage } from "@/lib/projects/board";
+import { addDays, todayInIndia } from "@/lib/tickets";
+import { loadDemoData, wipe } from "@/scripts/demo-data";
+import { testDb } from "./helpers";
+
+const skip = !!process.env.SKIP_DB_TESTS;
+const { db, pool } = testDb();
+
+vi.mock("@/db", () => ({ get db() { return db; } })); // read when used, not when the first file imports it (some imports reach @/db before this file has made its database)
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
+
+const today = todayInIndia();
+const yesterday = addDays(today, -1);
+const tomorrow = addDays(today, 1);
+
+let hod = ""; // Level 4, head of Environmental Testing (ENV)
+let otherHod = ""; // Level 4, member of another department
+let exec = ""; // Level 6, in ENV
+let mat = ""; // Level 7, Material Planning
+let purchase = ""; // Level 9
+let erp = ""; // Level 3
+let finance = ""; // Level 11
+let support = ""; // Level 1
+let agm = "";
+let md = "";
+let company: { id: string; name: string };
+let vendorId = "";
+let facilityId = "";
+let main: { projectId: string; leadId: string; ref: string };
+
+const person = async (name: string) => {
+  const [m] = await db.insert(s.teamMembers).values({ name }).returning({ id: s.teamMembers.id });
+  const [u] = await db
+    .insert(s.appUsers)
+    .values({ teamMemberId: m.id, fullName: name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@example.test`, canSignIn: true })
+    .returning({ id: s.appUsers.id });
+  return u.id;
+};
+const giveLevel = async (userId: string, level: number) => {
+  const [r] = await db.select({ id: s.roles.id }).from(s.roles).where(eq(s.roles.authorityLevel, level));
+  await db.insert(s.userRoles).values({ userId, roleId: r.id });
+};
+const inDept = (userId: string, deptCode: string) => db.insert(s.userDepartments).values({ userId, deptCode });
+const stageByKey = async (key: string) => (await db.select().from(s.crmStages).where(eq(s.crmStages.key, key)))[0];
+const projectStage = async (key: string) => (await db.select().from(s.projectStages).where(eq(s.projectStages.key, key)))[0];
+const project = async (id: string) => (await db.select().from(s.projects).where(eq(s.projects.id, id)))[0];
+const events = async (id: string) => db.select().from(s.projectEvents).where(eq(s.projectEvents.projectId, id)).orderBy(s.projectEvents.at, s.projectEvents.id);
+const stepStatus = async (projectId: string, key: string) => {
+  const p = await project(projectId);
+  return (await orderedStepsOf(db, p)).find((x) => x.key === key)?.status;
+};
+
+/** A new enquiry of ENV, confirmed by a PO: the project opens by itself. */
+async function confirmedProject(title: string) {
+  const lead = await createLead(db, { title, companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000002", email: "asha@project-test.example", deptCodes: ["ENV"] });
+  const po = await stageByKey("receipt_of_po");
+  await moveLead(db, lead.id, po.id, { confirmation: { kind: "PO", note: "PO 4500123 dated 2 Dec" } });
+  const [p] = await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id));
+  return { lead, project: p };
+}
+
+const SET = {
+  numberPrefix: "TST",
+  inwardPattern: "{prefix}/{dept}/{mm}{yy}/{seq}",
+  inwardScope: "DEPARTMENT",
+  inwardReset: "MONTH",
+  challanOutPattern: "{prefix}/CO/{fy}/{seq3}",
+  challanInPattern: "{prefix}/CI/{fy}/{seq3}",
+  deliveryPattern: "{prefix}/DC/{fy}/{seq3}",
+  challanScope: "INSTITUTE",
+  challanReset: "YEAR",
+  feedbackLink: "",
+};
+const NONE = { ...SET, numberPrefix: "", inwardScope: "", inwardReset: "", challanOutPattern: "", challanInPattern: "", deliveryPattern: "", challanScope: "", challanReset: "" };
+const item = (description: string, quantity: number, returnable = false) => ({ description, quantity, unit: "nos", returnable });
+
+describe.skipIf(skip)("Projects (Module 5, database)", () => {
+  beforeAll(async () => {
+    await db.transaction(async (tx) => {
+      await wipe(tx);
+      await loadDemoData(tx, { quiet: true, crm: true });
+    });
+    await ensureDefaultRoles(db);
+    await ensureFoundation(db);
+    await db.update(s.settings).set({ crmM3DefaultsAt: null }).where(eq(s.settings.id, 1));
+    await ensureCrmModule3Defaults(db);
+    await applyAcdriStages(db);
+    await ensureQuoteDefaults(db);
+    await db.update(s.settings).set({ quoteNumberPrefix: "TST" }).where(eq(s.settings.id, 1));
+
+    hod = await person("Hari HOD-Proj");
+    otherHod = await person("Omkar Other-Proj");
+    exec = await person("Esha Exec-Proj");
+    mat = await person("Maya Material-Proj");
+    purchase = await person("Nina Purchase-Proj");
+    erp = await person("Ravi Erp-Proj");
+    finance = await person("Fiona Finance-Proj");
+    support = await person("Sunil Support-Proj");
+    agm = await person("Asha AGM-Proj");
+    md = await person("Mohan MD-Proj");
+    await giveLevel(hod, 4);
+    await giveLevel(otherHod, 4);
+    await giveLevel(exec, 6);
+    await giveLevel(mat, 7);
+    await giveLevel(purchase, 9);
+    await giveLevel(erp, 3);
+    await giveLevel(finance, 11);
+    await giveLevel(support, 1);
+    await saveDeptPeople(db, "ENV", { head: hod, assistants: [] });
+    await saveDeptPeople(db, "PPF", { head: otherHod, assistants: [] });
+    await saveLeaders(db, { AGM: [agm], MD: [md] });
+    await inDept(hod, "ENV");
+    await inDept(exec, "ENV");
+    await inDept(otherHod, "PPF");
+
+    company = await createCompany(db, { name: "Project Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM" });
+    const [v] = await db.insert(s.vendors).values({ name: "Demo Plating Works", phone: "9000000003", email: "plating@example.test", address: "Plot 4, Demo Estate" }).returning({ id: s.vendors.id });
+    vendorId = v.id;
+    const [f] = await db.insert(s.quoteFacilities).values({ deptCode: "ENV", name: "Salt spray chamber" }).returning({ id: s.quoteFacilities.id });
+    facilityId = f.id;
+    const made = await confirmedProject("Salt spray test of 12 housings");
+    main = { projectId: made.project.id, leadId: made.lead.id, ref: made.project.ref };
+  }, 240_000);
+  afterAll(() => pool.end());
+
+  describe("opening a project", () => {
+    it("opens by itself when the customer's confirmation is saved, with the enquiry's number as its reference until a quotation is accepted", async () => {
+      const p = await project(main.projectId);
+      expect(p).toMatchObject({ leadId: main.leadId, status: "ACTIVE", isOutsourced: false, deptCode: "ENV", confirmedVia: "PO" });
+      expect(p.ref).toBeTruthy();
+      expect(p.promiseDate).toBeNull(); // nothing is guessed: the promise date is set by a person
+      const log = await events(main.projectId);
+      expect(log[0]).toMatchObject({ kind: "OPENED" });
+      const [lead] = await db.select().from(s.leads).where(eq(s.leads.id, main.leadId));
+      expect(lead.projectStartedAt).not.toBeNull();
+    });
+
+    it("opening it again by hand finds the same project, and an enquiry that is not confirmed cannot open one", async () => {
+      expect(await openProject(db, main.leadId, support)).toEqual({ id: main.projectId, created: false });
+      const lead = await createLead(db, { title: "Not confirmed yet", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000004", email: "x@project-test.example", deptCodes: ["ENV"] });
+      await expect(openProject(db, lead.id, support)).rejects.toThrow(/not confirmed yet/);
+      expect(await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id))).toHaveLength(0);
+    });
+
+    it("one project per enquiry, even if two people open it at the same moment", async () => {
+      const lead = await createLead(db, { title: "Opened twice", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000005", email: "y@project-test.example", deptCodes: ["ENV"] });
+      await db.update(s.leads).set({ confirmedAt: new Date(), confirmationKind: "EMAIL", confirmationNote: "Email of 3 Dec accepting" }).where(eq(s.leads.id, lead.id));
+      const [a, b] = await Promise.all([openProject(db, lead.id, support), openProject(db, lead.id, support)]);
+      expect(a.id).toBe(b.id);
+      expect([a.created, b.created].filter(Boolean)).toHaveLength(1);
+      expect(await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id))).toHaveLength(1);
+    });
+    it("with Projects switched off in Settings > Modules a confirmation opens no project, the enquiry still moves, and the project opens by hand once Projects is on again (issue #29)", async () => {
+      const lead = await createLead(db, { title: "Confirmed while Projects is off", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000006", email: "z@project-test.example", deptCodes: ["ENV"] });
+      const po = await stageByKey("receipt_of_po");
+      await db.update(s.settings).set({ disabledModules: ["projects"] }).where(eq(s.settings.id, 1));
+      try {
+        const r = await moveLead(db, lead.id, po.id, { confirmation: { kind: "PO", note: "PO 4500999 dated 5 Dec" } });
+        expect(r.changed).toBe(true);
+        const [moved] = await db.select().from(s.leads).where(eq(s.leads.id, lead.id));
+        expect(moved.confirmedAt).not.toBeNull();
+        expect(moved.projectStartedAt).toBeNull();
+        expect(await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id))).toHaveLength(0);
+      } finally {
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+      }
+      expect((await openProject(db, lead.id, support)).created).toBe(true);
+    });
+  });
+
+  describe("the steps", () => {
+    it("an in-house job has the standard steps and none of the outsourced ones", async () => {
+      const keys = (await orderedStepsOf(db, await project(main.projectId))).map((x) => x.key);
+      expect(keys).toEqual(expect.arrayContaining(["material_in", "inward_register", "planning", "execution", "invoice", "material_out", "payment_followup", "customer_feedback"]));
+      for (const k of ["os_vendor_po", "os_material_dispatch", "os_work_at_vendor", "os_grn"]) expect(keys, k).not.toContain(k);
+    });
+
+    it("only the owner of a step marks it done: Material Planning marks Material In, not the HOD or Purchase", async () => {
+      const step = await projectStage("material_in");
+      await expect(markStepDone(db, main.projectId, step.id, hod)).rejects.toThrow(/belongs to someone else/);
+      await expect(markStepDone(db, main.projectId, step.id, purchase)).rejects.toThrow(/belongs to someone else/);
+      await markStepDone(db, main.projectId, step.id, mat, "Material checked");
+      const done = (await db.select().from(s.projectSteps).where(and(eq(s.projectSteps.projectId, main.projectId), eq(s.projectSteps.stageId, step.id))))[0];
+      expect(done).toMatchObject({ status: "DONE", doneBy: mat });
+      expect(done.doneAt).not.toBeNull();
+      await expect(markStepDone(db, main.projectId, step.id, mat)).rejects.toThrow(/already done/);
+    });
+
+    it("the head of a department works on the steps of the projects of their own department only", async () => {
+      const step = await projectStage("planning");
+      await expect(markStepDone(db, main.projectId, step.id, otherHod)).rejects.toThrow(/belongs to someone else/);
+      await markStepDone(db, main.projectId, step.id, hod);
+      expect(await stepStatus(main.projectId, "planning")).toBe("DONE");
+    });
+
+    it("steps may be done in any order, and a step done while an earlier one waits says so on the timeline (skipped ahead)", async () => {
+      const done = (await events(main.projectId)).filter((e) => e.kind === "STEP_DONE");
+      const of = (name: string) => done.find((e) => (e.data as { step?: string } | null)?.step === name)!;
+      // Material in was the first step; Planning was done while the Inward register was still waiting.
+      expect((of((await projectStage("material_in")).name).data as { skippedAhead: string[] }).skippedAhead).toEqual([]);
+      expect((of((await projectStage("planning")).name).data as { skippedAhead: string[] }).skippedAhead).toEqual([(await projectStage("inward_register")).name]);
+    });
+
+    it("moving back needs a reason, and that step and every later one open again", async () => {
+      const mi = await projectStage("material_in");
+      await markStepDone(db, main.projectId, (await projectStage("inward_register")).id, mat);
+      await expect(moveStepBack(db, main.projectId, mi.id, mat, "no")).rejects.toThrow(/at least 5 letters/);
+      await moveStepBack(db, main.projectId, mi.id, mat, "Wrong material was booked in");
+      for (const k of ["material_in", "inward_register", "planning"]) expect(await stepStatus(main.projectId, k), k).toBe("PENDING");
+      const back = (await events(main.projectId)).filter((e) => e.kind === "STEP_BACK");
+      expect(back).toHaveLength(1);
+      expect(back[0].reason).toBe("Wrong material was booked in");
+      await expect(moveStepBack(db, main.projectId, mi.id, mat, "Trying again now")).rejects.toThrow(/Only a step that is done/);
+    });
+
+    it("an outsourced job adds the vendor steps, including Work at the vendor, and an in-house job leaves them out again", async () => {
+      const made = await confirmedProject("Plating of 40 brackets");
+      await setProjectOutsourced(db, made.project.id, true, support, "The plating is done by a vendor");
+      const keys = (await orderedStepsOf(db, await project(made.project.id))).map((x) => x.key);
+      expect(keys).toEqual(expect.arrayContaining(["os_vendor_po", "os_material_dispatch", "os_work_at_vendor", "os_grn"]));
+      expect(keys.indexOf("os_work_at_vendor")).toBeGreaterThan(keys.indexOf("os_material_dispatch"));
+      await setProjectOutsourced(db, made.project.id, false, support, "We can do it in house after all");
+      expect((await orderedStepsOf(db, await project(made.project.id))).map((x) => x.key)).not.toContain("os_vendor_po");
+    });
+  });
+
+  describe("the promise date, hold and cancelling", () => {
+    it("the first promise date needs no reason; a change needs one, and both are kept in the timeline", async () => {
+      await setPromiseDate(db, main.projectId, addDays(today, 10), support);
+      await expect(setPromiseDate(db, main.projectId, addDays(today, 14), support)).rejects.toThrow(/already set/);
+      await expect(setPromiseDate(db, main.projectId, addDays(today, 14), support, "ok")).rejects.toThrow(/at least 5 letters/);
+      await setPromiseDate(db, main.projectId, addDays(today, 14), support, "The customer's sample arrives late");
+      expect((await project(main.projectId)).promiseDate).toBe(addDays(today, 14));
+      const log = (await events(main.projectId)).filter((e) => e.kind === "PROMISE");
+      expect(log).toHaveLength(2);
+      expect(log[1]).toMatchObject({ promiseDate: addDays(today, 14), reason: "The customer's sample arrives late" });
+    });
+
+    it("on hold: the card stays where it is, nothing can be marked done until it is resumed", async () => {
+      const col = (await project(main.projectId)).currentStageId;
+      await holdProject(db, main.projectId, support, "Waiting for the customer's drawing");
+      expect((await project(main.projectId)).status).toBe("ON_HOLD");
+      expect((await project(main.projectId)).currentStageId).toBe(col);
+      await expect(markStepDone(db, main.projectId, (await projectStage("material_in")).id, mat)).rejects.toThrow(/on hold/);
+      await expect(holdProject(db, main.projectId, support, "Again for some reason")).rejects.toThrow(/already on hold/);
+      await resumeProject(db, main.projectId, support, "The drawing came");
+      expect((await project(main.projectId)).status).toBe("ACTIVE");
+    });
+
+    it("cancelling is asked by a head of department (row 4), then the AGM and the MD approve; until then the project carries on", async () => {
+      const made = await confirmedProject("To be cancelled");
+      expect(await mayAsk(db, "project_cancel", hod)).toBe(true);
+      expect(await mayAsk(db, "project_cancel", support)).toBe(false);
+      await expect(askProjectCancel(db, made.project.id, support, "The customer withdrew the order")).rejects.toThrow(/does not list you/);
+      await expect(askProjectCancel(db, made.project.id, hod, "no")).rejects.toThrow(/at least 5 letters/);
+      const { requestId } = await askProjectCancel(db, made.project.id, hod, "The customer withdrew the order");
+      expect((await project(made.project.id)).status).toBe("ACTIVE");
+      await expect(askProjectCancel(db, made.project.id, hod, "Asking one more time")).rejects.toThrow(/waiting/i);
+      await decideFlow(db, requestId, agm, "APPROVE", "Customer confirmed by email.");
+      expect((await project(made.project.id)).status).toBe("ACTIVE"); // the MD decides last
+      await decideFlow(db, requestId, md, "APPROVE", "Agreed, cancel it.");
+      const p = await project(made.project.id);
+      expect(p).toMatchObject({ status: "CANCELLED", cancelReason: "The customer withdrew the order" });
+      expect(p.cancelledAt).not.toBeNull();
+      await expect(markStepDone(db, made.project.id, (await projectStage("material_in")).id, mat)).rejects.toThrow(/cancelled/);
+      await expect(holdProject(db, made.project.id, support, "Put on hold please")).rejects.toThrow(/cancelled/);
+    });
+
+    it("a refused or withdrawn cancellation leaves the project as it was, and says so", async () => {
+      const made = await confirmedProject("Cancellation refused");
+      const { requestId } = await askProjectCancel(db, made.project.id, hod, "Customer may withdraw the order");
+      await decideFlow(db, requestId, agm, "REJECT", "Customer still wants the work.");
+      expect((await project(made.project.id)).status).toBe("ACTIVE");
+      expect((await events(made.project.id)).some((e) => e.kind === "CANCEL_REFUSED")).toBe(true);
+      const again = await askProjectCancel(db, made.project.id, hod, "Customer may withdraw the order again");
+      await cancelFlow(db, again.requestId, hod, "Asked by mistake");
+      expect((await project(made.project.id)).status).toBe("ACTIVE");
+      expect((await events(made.project.id)).filter((e) => e.kind === "CANCEL_REFUSED")).toHaveLength(2);
+    });
+  });
+
+  describe("the numbers", () => {
+    it("nothing is numbered until ACDRI's choices are made: the screen says what is missing and nothing is saved", async () => {
+      await saveProjectNumbers(db, NONE);
+      const input = { projectId: main.projectId, receivedOn: today, receivedBy: null, note: "", items: [item("Test housing", 12)] };
+      await expect(recordInward(db, input, mat)).rejects.toThrow(/not set up yet/);
+      expect(await db.select().from(s.inwardEntries)).toHaveLength(0);
+      await expect(createChallanOut(db, { projectId: main.projectId, vendorId, challanDate: today, purpose: "Plating", expectedReturnOn: null, note: "", items: [item("Bracket", 4)] }, mat)).rejects.toThrow();
+      await expect(recordDelivery(db, { projectId: main.projectId, deliveredOn: today, sentBy: null, itemsNote: "Test housings", note: "" }, mat)).rejects.toThrow(/not set up yet/);
+    });
+
+    it("a pattern that does not show what it counts by is refused when it is saved", async () => {
+      await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{prefix}/{yy}/{seq}", inwardScope: "INSTITUTE", inwardReset: "MONTH" })).rejects.toThrow(/month/i); // (a department scope would be refused first, for the missing {dept})
+      await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{prefix}/{mm}{yy}/{seq}", inwardScope: "DEPARTMENT" })).rejects.toThrow(/\{dept\}/);
+      await expect(saveProjectNumbers(db, { ...SET, inwardPattern: "{nonsense}/{seq}" })).rejects.toThrow(/not a token/);
+      await expect(saveProjectNumbers(db, { ...SET, inwardScope: "SOMETIMES" })).rejects.toThrow(/institute or for each department/);
+    });
+
+    it("once chosen, inward numbers follow the pattern, are never reused (even after a cancel) and restart per department and month", async () => {
+      await saveProjectNumbers(db, SET);
+      const mk = (projectId: string, receivedOn: string) => recordInward(db, { projectId, receivedOn, receivedBy: null, note: "", items: [item("Test housing", 12, true)] }, mat);
+      const a = await mk(main.projectId, today);
+      const b = await mk(main.projectId, today);
+      const mm = today.slice(5, 7);
+      const yy = today.slice(2, 4);
+      expect(a.number).toBe(`TST/ENV/${mm}${yy}/1`);
+      expect(b.number).toBe(`TST/ENV/${mm}${yy}/2`);
+      await cancelInward(db, b.id, mat, "Booked on the wrong project");
+      const c = await mk(main.projectId, today);
+      expect(c.number).toBe(`TST/ENV/${mm}${yy}/3`);
+      // another department counts on its own
+      const other = await confirmedProject("Mechanical enquiry");
+      await db.update(s.projects).set({ deptCode: "PPF" }).where(eq(s.projects.id, other.project.id));
+      expect((await mk(other.project.id, today)).number).toBe(`TST/PPF/${mm}${yy}/1`);
+      // a date in the future is refused, and a cancelled entry cannot be cancelled twice
+      await expect(mk(main.projectId, tomorrow)).rejects.toThrow(/future/);
+      await expect(cancelInward(db, b.id, mat, "Cancelling it again")).rejects.toThrow(/already cancelled/);
+      await expect(cancelInward(db, c.id, mat, "no")).rejects.toThrow(/at least 5 letters/);
+    });
+  });
+
+  describe("material in, challans and delivery", () => {
+    it("recording the inward entry marks Material In and Inward Register done, with who received it", async () => {
+      const made = await confirmedProject("Material in marks steps");
+      await recordInward(db, { projectId: made.project.id, receivedOn: today, receivedBy: purchase, note: "Two boxes", items: [item("Sample bracket", 6), item("Fixture", 1, true)] }, mat);
+      expect(await stepStatus(made.project.id, "material_in")).toBe("DONE");
+      expect(await stepStatus(made.project.id, "inward_register")).toBe("DONE");
+      const [e] = await db.select().from(s.inwardEntries).where(eq(s.inwardEntries.projectId, made.project.id));
+      expect(e.receivedBy).toBe(purchase);
+      const rows = await db.select().from(s.inwardItems).where(eq(s.inwardItems.entryId, e.id));
+      expect(rows.map((r) => r.returnable).sort()).toEqual([false, true]);
+      await expect(recordInward(db, { projectId: made.project.id, receivedOn: today, receivedBy: null, note: "", items: [] }, mat)).rejects.toThrow(/at least one item/);
+      await expect(recordInward(db, { projectId: made.project.id, receivedOn: today, receivedBy: null, note: "", items: [item("Bad", 0)] }, mat)).rejects.toThrow(/above zero/);
+    });
+
+    it("challans are for outsourced jobs only, with a vendor from the list; the status follows what came back", async () => {
+      const made = await confirmedProject("Plating job with a vendor");
+      const out = (n = 10) => ({ projectId: made.project.id, vendorId, challanDate: today, purpose: "Nickel plating", expectedReturnOn: addDays(today, 7), note: "", items: [item("Bracket", n), item("Clamp", 2)] });
+      await expect(createChallanOut(db, out(), mat)).rejects.toThrow(/outsourced/);
+      await setProjectOutsourced(db, made.project.id, true, support, "The plating is done by a vendor");
+      await expect(createChallanOut(db, { ...out(), vendorId: "00000000-0000-4000-8000-000000000000" }, mat)).rejects.toThrow(/vendor from the list/);
+      await expect(createChallanOut(db, { ...out(), expectedReturnOn: addDays(today, -3) }, mat)).rejects.toThrow(/on or after/);
+      const c = await createChallanOut(db, out(), mat);
+      expect(c.number).toMatch(/^TST\/CO\/\d{4}-\d{2}\/001$/);
+      expect(await stepStatus(made.project.id, "os_material_dispatch")).toBe("DONE");
+      const lines = await db.select().from(s.projectChallanItems).where(eq(s.projectChallanItems.challanId, c.id)).orderBy(s.projectChallanItems.sortOrder);
+      const [bracket, clamp] = lines;
+      const status = async () => (await db.select().from(s.projectChallans).where(eq(s.projectChallans.id, c.id)))[0].status;
+      expect(await status()).toBe("OPEN");
+      const back = (items: { outItemId: string; quantity: number }[]) => createChallanIn(db, { outChallanId: c.id, challanDate: today, note: "", items }, mat);
+      await expect(back([{ outItemId: bracket.id, quantity: 11 }])).rejects.toThrow(/only 10/);
+      const in1 = await back([{ outItemId: bracket.id, quantity: 6 }]);
+      expect(in1.number).toMatch(/^TST\/CI\/\d{4}-\d{2}\/001$/);
+      expect(await status()).toBe("PARTLY_RETURNED");
+      const in2 = await back([{ outItemId: bracket.id, quantity: 4 }, { outItemId: clamp.id, quantity: 2 }]);
+      expect(await status()).toBe("RETURNED");
+      // cancelling a challan in puts the items back with the vendor; a challan out with returns against it cannot be cancelled
+      await cancelChallan(db, in2.id, mat, "Entered against the wrong challan");
+      expect(await status()).toBe("PARTLY_RETURNED");
+      await expect(cancelChallan(db, c.id, mat, "Sent by mistake")).rejects.toThrow(/Cancel those first/);
+    });
+
+    it("a delivery marks Material Out done and takes the next delivery number", async () => {
+      const made = await confirmedProject("Delivery of reports");
+      const d = await recordDelivery(db, { projectId: made.project.id, deliveredOn: today, sentBy: null, itemsNote: "12 housings and the sample fixture", note: "Handed over at the gate" }, mat);
+      expect(d.number).toMatch(/^TST\/DC\/\d{4}-\d{2}\/001$/);
+      expect(await stepStatus(made.project.id, "material_out")).toBe("DONE");
+      await expect(recordDelivery(db, { projectId: made.project.id, deliveredOn: tomorrow, sentBy: null, itemsNote: "Things", note: "" }, mat)).rejects.toThrow(/future/);
+      await expect(recordDelivery(db, { projectId: made.project.id, deliveredOn: today, sentBy: null, itemsNote: "", note: "" }, mat)).rejects.toThrow(/what was sent/);
+    });
+
+    it("every step done closes the project, and moving a step back opens it again", async () => {
+      const made = await confirmedProject("Closing a project");
+      const steps = await orderedStepsOf(db, made.project);
+      // Each step is marked by a person holding the level that owns it.
+      const owner = (level: number | null) => {
+        const who = ({ 1: support, 3: erp, 4: hod, 7: mat, 9: purchase, 11: finance } as Record<number, string>)[level ?? 1];
+        if (!who) throw new Error(`No test person for level ${level}`);
+        return who;
+      };
+      for (const st of steps) await markStepDone(db, made.project.id, st.stageId, owner(st.ownerLevel));
+      expect((await project(made.project.id)).status).toBe("CLOSED");
+      const last = steps.at(-1)!;
+      await moveStepBack(db, made.project.id, last.stageId, owner(last.ownerLevel), "Feedback was not recorded properly");
+      expect((await project(made.project.id)).status).toBe("ACTIVE");
+    });
+  });
+
+  describe("the plan", () => {
+    let planId = "";
+    let entryId = "";
+    const target = () => ({ projectId: main.projectId, deptCode: "ENV" });
+
+    it("only the head of the department changes the plan, and every change has a reason", async () => {
+      const add = { op: "ADD" as const, facilityId, activity: "Salt spray, 96 hours", planDate: addDays(today, 3), startsAt: "09:00", endsAt: "17:00" };
+      await expect(changePlanDirect(db, target(), add, exec, "Planning the test")).rejects.toThrow(/Only the head of ENV/);
+      await expect(changePlanDirect(db, target(), add, otherHod, "Planning the test")).rejects.toThrow(/Only the head of ENV/);
+      await expect(changePlanDirect(db, target(), add, hod, "no")).rejects.toThrow(/at least 5 letters/);
+      await expect(changePlanDirect(db, target(), { ...add, planDate: undefined }, hod, "Planning the test")).rejects.toThrow(/date/);
+      await expect(changePlanDirect(db, target(), { ...add, startsAt: "17:00", endsAt: "09:00" }, hod, "Planning the test")).rejects.toThrow(/after the start/);
+      const r = await changePlanDirect(db, target(), add, hod, "Planning the test");
+      planId = r.planId;
+      const [e] = await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.planId, planId));
+      entryId = e.id;
+      expect(e).toMatchObject({ activity: "Salt spray, 96 hours", planDate: addDays(today, 3), facilityName: "Salt spray chamber", status: "PLANNED" });
+      const log = (await events(main.projectId)).filter((x) => x.kind === "PLAN");
+      expect(log.at(-1)?.reason).toBe("Planning the test");
+      // a facility of another department is not accepted
+      const [other] = await db.insert(s.quoteFacilities).values({ deptCode: "PPF", name: "Tensile machine" }).returning({ id: s.quoteFacilities.id });
+      await expect(changePlanDirect(db, target(), { ...add, facilityId: other.id }, hod, "Wrong facility")).rejects.toThrow(/facility of this department/);
+    });
+
+    it("the head moves and removes activities with a reason, but never into or out of a day that has passed", async () => {
+      await changePlanDirect(db, { planId }, { op: "MOVE", entryId, planDate: addDays(today, 4) }, hod, "The chamber is busy that day");
+      expect((await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.id, entryId)))[0].planDate).toBe(addDays(today, 4));
+      await expect(changePlanDirect(db, { planId }, { op: "MOVE", entryId, planDate: yesterday }, hod, "Moving it back in time")).rejects.toThrow(/Nothing is changed in the past/);
+      await expect(changePlanDirect(db, { planId }, { op: "ADD", activity: "Late entry", planDate: yesterday }, hod, "Adding something in the past")).rejects.toThrow(/Nothing is changed in the past/);
+    });
+
+    it("the Execution team asks for a change (row 6): nothing changes until the head and the AGM approve", async () => {
+      await expect(askPlanChange(db, { planId }, { op: "MOVE", entryId, planDate: addDays(today, 6) }, hod, "The head changes it directly")).rejects.toThrow(/change the plan yourself/);
+      const { requestId, special } = await askPlanChange(db, { planId }, { op: "MOVE", entryId, planDate: addDays(today, 6) }, exec, "The sample arrives two days later");
+      expect(special).toBe(false);
+      const [req] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId));
+      expect(req.ruleKey).toBe("planning_change");
+      expect((await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.id, entryId)))[0].planDate).toBe(addDays(today, 4));
+      await decideFlow(db, requestId, hod, "APPROVE", "Fine, the sample is the problem.");
+      await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
+      expect((await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.id, entryId)))[0].planDate).toBe(addDays(today, 6));
+    });
+
+    it("Start test records who and when and locks the plan; the head can no longer change it", async () => {
+      const empty = await confirmedProject("Nothing planned");
+      await expect(startTest(db, { projectId: empty.project.id, deptCode: "ENV" }, exec)).rejects.toThrow(/Nothing is planned yet/);
+      await startTest(db, { planId }, exec);
+      const [plan] = await db.select().from(s.projectPlans).where(eq(s.projectPlans.id, planId));
+      expect(plan.startedAt).not.toBeNull();
+      expect(plan.startedBy).toBe(exec);
+      await expect(startTest(db, { planId }, exec)).rejects.toThrow(/already started/);
+      await expect(changePlanDirect(db, { planId }, { op: "MOVE", entryId, planDate: addDays(today, 7) }, hod, "Trying after the test started")).rejects.toThrow(/plan is locked/);
+    });
+
+    it("after the test started a change is a special issue (row 7): the Execution team asks, it is marked, and an approval applies it", async () => {
+      const { requestId, special } = await askPlanChange(db, { planId }, { op: "MOVE", entryId, planDate: addDays(today, 8) }, exec, "The chamber broke down during the test");
+      expect(special).toBe(true);
+      const [req] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId));
+      expect(req.ruleKey).toBe("backdated_change");
+      expect(req.summary.startsWith("Special issue: ")).toBe(true);
+      await decideFlow(db, requestId, hod, "APPROVE", "Seen the breakdown report.");
+      await decideFlow(db, requestId, agm, "APPROVE", "Approved as a special issue.");
+      expect((await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.id, entryId)))[0].planDate).toBe(addDays(today, 8));
+      expect((await events(main.projectId)).some((e) => e.kind === "PLAN" && /Special issue approved/.test(e.summary))).toBe(true);
+    });
+
+    it("a refused request changes nothing and says so in the timeline", async () => {
+      const { requestId } = await askPlanChange(db, { planId }, { op: "REMOVE", entryId }, exec, "We do not need this test any more");
+      await decideFlow(db, requestId, hod, "REJECT", "The customer still needs it.");
+      expect((await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.id, entryId)))[0].status).toBe("PLANNED");
+      expect((await events(main.projectId)).some((e) => e.kind === "PLAN" && /not approved/.test(e.summary))).toBe(true);
+    });
+
+    it("a past day is also a special issue when nobody has started a test: the head is told to ask", async () => {
+      const made = await confirmedProject("Past day");
+      await changePlanDirect(db, { projectId: made.project.id, deptCode: "ENV" }, { op: "ADD", activity: "Vibration test", planDate: addDays(today, 2) }, hod, "First plan for the project");
+      const [pl] = await db.select().from(s.projectPlans).where(eq(s.projectPlans.projectId, made.project.id));
+      const [en] = await db.select().from(s.projectPlanEntries).where(eq(s.projectPlanEntries.planId, pl.id));
+      const r = await askPlanChange(db, { planId: pl.id }, { op: "MOVE", entryId: en.id, planDate: yesterday }, exec, "The test was actually done yesterday");
+      expect(r.special).toBe(true);
+    });
+
+    it("negotiation notes are kept with their date, and need a few words", async () => {
+      await expect(addPlanNote(db, main.projectId, { heldOn: today, note: "  ", emailId: null }, hod)).rejects.toThrow(/what was discussed/);
+      await addPlanNote(db, main.projectId, { heldOn: today, note: "Customer asked for the test in the first week of January.", emailId: null }, hod);
+      const notes = await db.select().from(s.projectPlanNotes).where(eq(s.projectPlanNotes.projectId, main.projectId));
+      expect(notes).toHaveLength(1);
+      expect(notes[0].heldOn).toBe(today);
+    });
+  });
+
+  describe("Settings > Projects", () => {
+    it("columns can be added, renamed and moved; a column that still holds steps cannot be deleted", async () => {
+      await addColumn(db, "Dispatch check");
+      await expect(addColumn(db, "dispatch check")).rejects.toThrow(/already a column/);
+      const cols = await db.select().from(s.projectColumns).orderBy(s.projectColumns.sortOrder);
+      const mine = cols.find((c) => c.name === "Dispatch check")!;
+      expect(mine.sortOrder).toBeGreaterThan(cols.filter((c) => c.key !== mine.key).at(-1)!.sortOrder);
+      await renameColumn(db, mine.key, "Dispatch");
+      await moveColumn(db, mine.key, "left");
+      const after = await db.select().from(s.projectColumns).orderBy(s.projectColumns.sortOrder);
+      expect(after.map((c) => c.name).indexOf("Dispatch")).toBe(after.length - 2);
+      await expect(deleteColumn(db, "planning")).rejects.toThrow(/step.* sit/);
+      await deleteColumn(db, mine.key);
+      expect((await db.select().from(s.projectColumns)).some((c) => c.key === mine.key)).toBe(false);
+    });
+
+    it("a column whose steps hold project cards cannot be deleted; once its steps move, the cards move with them and it can go", async () => {
+      await addColumn(db, "Cards check");
+      const col = (await db.select().from(s.projectColumns)).find((c) => c.name === "Cards check")!;
+      const made = await confirmedProject("Cards in a column");
+      const st = await projectStage("inward_register");
+      const home = columnOfStage(st)!;
+      // Material in is the first step; the project stays in its column while "Inward register" is moved to the new one.
+      await setStageColumn(db, st.id, col.key, hod);
+      await expect(deleteColumn(db, col.key)).rejects.toThrow(/can't be deleted yet.*step sits/);
+      const cols = await projectColumnsInOrder(db);
+      const steps = await orderedStepsOf(db, await project(made.project.id));
+      expect(steps.find((x) => x.key === "inward_register")!.column).toBe(col.key);
+      expect(columnOfProject(steps, cols)).toBeTruthy();
+      // The step goes back to its own column: the column is empty and can be deleted, and the project did not lose its step.
+      await setStageColumn(db, st.id, home, hod);
+      await deleteColumn(db, col.key);
+      const after = await orderedStepsOf(db, await project(made.project.id));
+      expect(after.find((x) => x.key === "inward_register")!.column).toBe(home);
+      expect((await db.select().from(s.projectColumns)).some((c) => c.key === col.key)).toBe(false);
+    });
+
+    it("a step moved to 'No column' is no longer a step of any project; one with a column is", async () => {
+      const made = await confirmedProject("Steps follow the settings");
+      const st = await projectStage("raw_data_sheet");
+      const keys = async () => (await orderedStepsOf(db, await project(made.project.id))).map((x) => x.key);
+      expect(await keys()).toContain("raw_data_sheet");
+      await setStageColumn(db, st.id, "", hod);
+      expect(await keys()).not.toContain("raw_data_sheet");
+      await setStageColumn(db, st.id, "execution", hod);
+      expect(await keys()).toContain("raw_data_sheet");
+      await expect(setStageColumn(db, st.id, "no_such_column", hod)).rejects.toThrow(/no longer exists/);
+    });
+
+    it("a project step that has been used cannot be deleted from Settings > CRM", async () => {
+      const st = await projectStage("planning");
+      await expect(deleteProjectStage(db, st.id)).rejects.toThrow(/No column|project/i);
+    });
+
+    it("machine ID and calibration due date are saved on the facility, empty by default", async () => {
+      const [before] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, facilityId));
+      expect(before.machineCode).toBeNull();
+      expect(before.calibrationDueOn).toBeNull();
+      await saveFacilityMachine(db, facilityId, { machineCode: "ENV-SS-01", calibrationDueOn: addDays(today, 90) });
+      const [after] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, facilityId));
+      expect(after).toMatchObject({ machineCode: "ENV-SS-01", calibrationDueOn: addDays(today, 90) });
+      await expect(saveFacilityMachine(db, facilityId, { machineCode: "", calibrationDueOn: "31-12-2026" })).rejects.toThrow(/calibration due date/);
+    });
+
+    it("vendors: a name and contact details; the same name twice is refused", async () => {
+      await expect(saveVendor(db, null, { name: "Demo Plating Works", phone: "", email: "", address: "", isActive: true })).rejects.toThrow(/already a vendor/);
+      await expect(saveVendor(db, null, { name: "New Vendor", phone: "", email: "not-an-email", address: "", isActive: true })).rejects.toThrow(/email/);
+      await saveVendor(db, null, { name: "Demo Anodising Works", phone: "9000000006", email: "anod@example.test", address: "", isActive: true });
+      expect((await db.select().from(s.vendors).where(sql`name = 'Demo Anodising Works'`))).toHaveLength(1);
+    });
+  });
+});

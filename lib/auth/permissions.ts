@@ -8,14 +8,18 @@
  * enquiries: such a person (e.g. an HOD) sees and works only their departments' enquiries and
  * the ones assigned to them.
  */
+import { AUTHORITY_LEVELS } from "../org/authority-levels";
+
 export const PERMISSIONS = {
   // General
   "actions.on_behalf": { area: "General", label: "Record work on behalf of others (change \"Done by\", and \"Who's working?\" on Today)" },
   // CRM
   "crm.view": { area: "CRM", label: "See enquiries and activities", scoped: true },
   "crm.edit": { area: "CRM", label: "Add and change enquiries, activities and follow-ups", scoped: true },
+  "crm.delete": { area: "CRM", label: "Delete enquiries (and undo a delete)" },
   "crm.stages": { area: "CRM", label: "Change the pipeline stages" },
   "crm.import": { area: "CRM", label: "Import enquiries from Excel" },
+  "crm.customer_list": { area: "CRM", label: "See the customer list only: companies and their contact people (no enquiries, stages or prices)" },
   "crm.routing.view": { area: "CRM", label: "See where website enquiries go (website routing)" },
   "crm.routing.edit": { area: "CRM", label: "Change where website enquiries go, and the website enquiry emails" },
   // Customers
@@ -25,6 +29,23 @@ export const PERMISSIONS = {
   "quotes.view": { area: "Quotations", label: "See quotations" },
   "quotes.edit": { area: "Quotations", label: "Create, change and send quotations" },
   "quotes.status": { area: "Quotations", label: "Mark quotations Accepted or Rejected" },
+  "quotes.rates": { area: "Quotations", label: "Set customer rate cards, special rates and rate contracts" },
+  "quotes.trf": { area: "Quotations", label: "Make, send and record Test Request Forms (and see the outbox)" },
+  // Projects
+  "projects.view": { area: "Projects", label: "See the Project board, projects, timelines and plans" },
+  "projects.edit": { area: "Projects", label: "Open a project, change its promise date, put it on hold, ask to cancel it" },
+  "projects.steps": { area: "Projects", label: "Mark project steps done or move them back (the steps their level owns)" },
+  "projects.plan": { area: "Projects", label: "Change a department's plan (only the head of that department)", scoped: true },
+  "projects.run": { area: "Projects", label: "Start a test, and ask for a change to a plan", scoped: true },
+  "projects.material": { area: "Projects", label: "Record material in, challans and deliveries" },
+  // Lab work (Module 6): feasibility forms, job cards, raw data sheets and test reports
+  "lab.view": { area: "Lab work", label: "See feasibility forms, job cards, data sheets and test reports" },
+  "lab.feasibility": { area: "Lab work", label: "Make and fill in feasibility forms", scoped: true },
+  "lab.prepare": { area: "Lab work", label: "Prepare job cards, data sheets and test reports (the Execution team), and ask to change a report after it is authorised", scoped: true },
+  "lab.review": { area: "Lab work", label: "Check feasibility forms, job cards and data sheets (the Assistant Manager)", scoped: true },
+  "lab.authorise": { area: "Lab work", label: "Approve feasibility forms, job cards and data sheets, reopen a job card for rework, issue authorised reports, record sample disposal (the HOD)", scoped: true },
+  "lab.send": { area: "Lab work", label: "Send an issued test report to the customer (the outbox)" },
+  "lab.settings": { area: "Lab work", label: "Set up Lab work: document-control details, lists, data sheet templates, report numbers, sign-off roles (Settings > Lab work)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -87,7 +108,7 @@ export const PERMISSIONS = {
   "approvals.setup": { area: "Approvals", label: "Set up approvals: forms, categories, departments, access, watching, imports (Settings > Approvals)" },
   // HR Studio: the person's HR Studio access level (owner, HR, employee) follows these (lib/hrstudio/sso.ts)
   "hr.use": { area: "HR", label: "Open HR Studio: their own profile, leave, attendance and requests" },
-  "hr.manage": { area: "HR", label: "Run HR: employees, leave, attendance, payroll, documents, recruitment" },
+  "hr.manage": { area: "HR", label: "Run HR: employees, leave, attendance, payroll, documents" },
   "hr.setup": { area: "HR", label: "Set up HR Studio: company details, departments, leave types, team access (Settings > HR)" },
   // Audio Translation
   "audio.use": { area: "Audio Translation", label: "Use Audio Translation (record or upload a meeting, then create the transcript, minutes, report, brief and translations)" },
@@ -98,6 +119,9 @@ export const PERMISSIONS = {
   // The App Hub's super admin is ERP1's Admin role (users.manage): it implies both.
   "attendance.use": { area: "Attendance", label: "Use Attendance: check in and out, apply for leave and other requests, log time, decide requests sent to them" },
   "attendance.admin": { area: "Attendance", label: "Run Attendance as HR: today board, people, leave and time trackers, reports, settings and HR approvals" },
+  // Organisation (Foundation): who heads each department, the AGM and MD, and who approves what (Settings > Organisation)
+  "org.requests": { area: "Organisation", label: "My approvals: see and decide the approval requests asked of them, and ask for one" },
+  "org.setup": { area: "Organisation", label: "Set up the organisation: department heads, the AGM and MD, who approves what, and the emergency goods receipt limit (Settings > Organisation)" },
   // Admin
   "settings.edit": { area: "Settings", label: "Change settings (organisation, lists, working hours)" },
   "users.manage": { area: "Settings", label: "Manage users, roles and the activity log" },
@@ -129,7 +153,9 @@ const EVENTS_SEE: Permission = "events.view";
 /** Attendance: everyone is an employee, so every default role can use it (check in, leave, time); Admin and HR also run it. */
 const ATTENDANCE_DOOR: Permission = "attendance.use";
 /** The doors to the modules every role opens. */
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR];
+/** Every role opens My approvals (the approval table decides what a person may approve). */
+const FLOW_DOOR: Permission = "org.requests";
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR, FLOW_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {
@@ -137,7 +163,12 @@ export interface DefaultRole {
   description: string;
   scopeOwnDepartments: boolean;
   permissions: Permission[];
+  /** 1 to 13 for ACDRI's authority levels (lib/org/authority-levels.ts); a role that is not one has none. */
+  authorityLevel?: number;
 }
+
+/** Every one of the 13 authority levels sees prices and costs (ACDRI: "yes" for all 13). */
+const PRICE_VIEWS: Permission[] = ["money.sale_prices", "money.stock_costs"];
 
 /** Section 3.1. */
 export const DEFAULT_ROLES: DefaultRole[] = [
@@ -146,25 +177,25 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm."), "customers.view", "customers.edit", ...pick("quotes."), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
     description: "Enquiries, customers and quotations. Sees the Orders board and Planning.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", "projects.view", "lab.view", "projects.edit", "projects.steps", ...MODULE_DOORS],
   },
   {
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.finance"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance"],
   },
   {
     name: "Planner",
     description: "Plans machine time and jobs in their departments. Uses stock and sets time and materials.",
     scopeOwnDepartments: true,
-    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...MODULE_DOORS],
+    permissions: ["customers.view", "quotes.view", "orders.view", ...pick("planning."), "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", "projects.view", "lab.view", ...MODULE_DOORS],
   },
   {
     name: "Operator",
@@ -176,9 +207,9 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Store",
     description: "Stock: receiving, use, counts, orders, items and suppliers. Sees stock values.",
     scopeOwnDepartments: false,
-    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", ...MODULE_DOORS],
+    permissions: ["orders.view", "planning.view", ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), "ratecard.view", "insights.inventory", "money.stock_costs", "projects.view", "lab.view", "projects.steps", "projects.material", ...MODULE_DOORS],
   },
-  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "approvals.view_all"] },
+  { name: "Viewer", description: "Sees everything, changes nothing.", scopeOwnDepartments: false, permissions: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", ...MODULE_DOORS, "approvals.view_all"] },
   // From the website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   {
     name: "Marketing",
@@ -190,7 +221,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HOD",
     description: "Head of department: sees and works only their departments' enquiries (and ones assigned to them).",
     scopeOwnDepartments: true,
-    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...MODULE_DOORS],
+    permissions: ["crm.view", "crm.edit", "customers.view", "quotes.view", "projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", ...MODULE_DOORS],
   },
   {
     name: "Venue manager",
@@ -210,4 +241,12 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     scopeOwnDepartments: false,
     permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   },
+  // ACDRI's 13 authority levels: sets of permissions, so one person can hold several (lib/org/authority-levels.ts).
+  ...AUTHORITY_LEVELS.map((l): DefaultRole => ({
+    name: l.roleName,
+    description: `${l.summary} Works in: ${l.works}.`,
+    scopeOwnDepartments: l.scopeOwnDepartments,
+    permissions: [...new Set<Permission>([...MODULE_DOORS, ...PRICE_VIEWS, ...l.permissions])],
+    authorityLevel: l.no,
+  })),
 ];

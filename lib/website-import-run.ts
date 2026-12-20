@@ -304,6 +304,7 @@ export async function importWebsiteData(db: DB, o: ImportOptions): Promise<Impor
           notes: m.notes,
         },
         {
+          untrusted: true,
           createdAt: m.createdAt,
           createdMessage: `Created via website (imported, reference ${m.ref})`,
           website: { websiteRef: m.ref, websiteTopic: m.topic, websiteDetails: m.details, consentAt: m.consentAt, cameFrom: m.cameFrom, files: attached },

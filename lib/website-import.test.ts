@@ -9,7 +9,7 @@ const enquiry: WebsiteEnquiry = {
   serviceId: "rubber-polymer-testing",
   kind: "testing",
   name: "  Rohan   Kulkarni ",
-  company: "Sahyadri Auto Components",
+  company: "Demo Auto Components",
   companyAddress: "MIDC Bhosari",
   gstin: "27aabcs1234k1z5",
   companyType: "MCCIA",
@@ -31,7 +31,7 @@ describe("website enquiries → ERP", () => {
     expect(m).toMatchObject({
       ref: "AC-2026-7K9QXM",
       topic: "rubber-polymer-testing",
-      title: "Rubber & polymer testing for Sahyadri Auto Components",
+      title: "Rubber & polymer testing for Demo Auto Components",
       contactName: "Rohan Kulkarni",
       isMcciaMember: true,
       category: null,

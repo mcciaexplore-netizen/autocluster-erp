@@ -1,14 +1,17 @@
 /**
  * Approvals' starting lists (the original App Hub's seed scripts: 20 expense types and 26 HR request types), and its Departments and
- * Branches brought in line with the ERP's (Settings > Lists). Safe to run more than once: a name already there is left as it is.
- * Used by db:reset and db:seed (demo), and by the Approvals database test.
+ * Branches brought in line with the ERP's (Settings > Lists). Safe to run more than once (see scripts/demo-kit.ts): a name already there is
+ * left as it is, and the lists are brought in line with the ERP's only on a database just emptied (`fresh`), because that step also updates rows.
+ * Used by db:reset and db:seed (demo), the demo:load top-up, and the Approvals database test.
  */
+import { sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { appUsers } from "../db/schema";
 import * as apr from "../db/schema-approvals";
 import { aprCategories, aprHrCategories } from "../db/schema-approvals";
 import { financialYearOf } from "../lib/approvals/format";
 import { syncApprovalsLists } from "../lib/shared-lists/approvals-sync";
+import { DemoRun, runFor } from "./demo-kit";
 
 export const EXPENSE_TYPES = [
   "Maintenance", "Travel", "Accommodation", "Transportation", "Purchase / Procurement", "Office Supplies", "IT Support", "Equipment Repair",
@@ -25,11 +28,22 @@ export const HR_REQUEST_TYPES = [
   "HR Software & Subscription Expenses", "Miscellaneous HR Expenses",
 ];
 
-export async function loadApprovalsLists(db: DB, log: (m: string) => void = () => {}) {
-  await db.insert(aprCategories).values(EXPENSE_TYPES.map((name, i) => ({ name, sort: (i + 1) * 10 }))).onConflictDoNothing();
-  await db.insert(aprHrCategories).values(HR_REQUEST_TYPES.map((name, i) => ({ name, sort: (i + 1) * 10 }))).onConflictDoNothing();
-  await syncApprovalsLists(db);
-  log("Approvals: expense types, HR request types, and departments and branches from the ERP lists.");
+export async function loadApprovalsLists(db: DB, log: (m: string) => void = () => {}, run?: DemoRun) {
+  const kit = runFor(db, log, run);
+  const from = { ...kit.counts };
+  const haveExpense = new Set((await db.select({ n: aprCategories.name }).from(aprCategories)).map((x) => x.n));
+  const haveHr = new Set((await db.select({ n: aprHrCategories.name }).from(aprHrCategories)).map((x) => x.n));
+  const missingExpense = EXPENSE_TYPES.filter((n) => !haveExpense.has(n));
+  const missingHr = HR_REQUEST_TYPES.filter((n) => !haveHr.has(n));
+  await kit.piece("apr:expense-types", `${EXPENSE_TYPES.length} expense types${missingExpense.length ? ` (${missingExpense.length} missing)` : ""}`, async () => !missingExpense.length, async () => {
+    await db.insert(aprCategories).values(EXPENSE_TYPES.map((name, i) => ({ name, sort: (i + 1) * 10 }))).onConflictDoNothing();
+  });
+  await kit.piece("apr:hr-types", `${HR_REQUEST_TYPES.length} HR request types${missingHr.length ? ` (${missingHr.length} missing)` : ""}`, async () => !missingHr.length, async () => {
+    await db.insert(aprHrCategories).values(HR_REQUEST_TYPES.map((name, i) => ({ name, sort: (i + 1) * 10 }))).onConflictDoNothing();
+  });
+  // Bringing the Departments and Branches in line with the ERP's lists also updates and switches off rows, so only a database just emptied does it.
+  if (kit.fresh && !kit.dryRun) await syncApprovalsLists(db);
+  log(kit.summary("Approvals lists", from));
 }
 
 /* ------------------------------------------------------------------ demo requests */
@@ -93,26 +107,53 @@ const DEMO_REQUESTS: DemoRequest[] = [
 
 const PREFIX = { hr: "HR", expenditure_large: "EXP", expenditure_small: "EXB" } as const;
 
-/** Adds the six sample requests (once: skipped when any request exists). Needs the demo users and the Approvals lists. */
-export async function loadApprovalsDemo(db: DB, log: (m: string) => void = () => {}) {
-  if ((await db.select({ id: apr.aprRequests.id }).from(apr.aprRequests).limit(1)).length) return;
+/** The next number of a key ("EXP-2026-27"): the same one atomic statement the real writer uses, so it only ever goes up. */
+async function nextNumber(db: DB, key: string): Promise<number> {
+  const [row] = await db
+    .insert(apr.aprCounters)
+    .values({ key, lastValue: 1 })
+    .onConflictDoUpdate({ target: apr.aprCounters.key, set: { lastValue: sql`${apr.aprCounters.lastValue} + 1` } })
+    .returning({ n: apr.aprCounters.lastValue });
+  return row?.n ?? 1;
+}
+
+/** What a sample request is about (its identity when looking for it again): the type, who asked, and the one line that names it. */
+const aboutOf = (r: DemoRequest) => `${r.type}|${r.requester}|${r.hr?.description ?? r.spend?.nature ?? r.budget?.eventName ?? ""}`;
+
+/**
+ * Adds the six sample requests that are not there yet (each found by its type, who asked and what it is about), numbered from the
+ * running counters, which only ever go up. Needs the demo users and the Approvals lists.
+ */
+export async function loadApprovalsDemo(db: DB, log: (m: string) => void = () => {}, run?: DemoRun) {
+  const kit = runFor(db, log, run);
+  const from = { ...kit.counts };
   const people = await db.select({ id: appUsers.id, name: appUsers.fullName, email: appUsers.email }).from(appUsers);
   const who = (name: string) => {
     const p = people.find((x) => x.name === name);
     if (!p) throw new Error(`Demo user ${name} is missing.`);
     return { id: p.id, name: p.name, email: p.email ?? "" };
   };
+  const haveAbout = new Set<string>([
+    ...(await db.select({ t: apr.aprRequests.type, by: apr.aprRequests.requesterName, d: apr.aprHrDetails.description }).from(apr.aprRequests).innerJoin(apr.aprHrDetails, sql`${apr.aprHrDetails.requestId} = ${apr.aprRequests.id}`)).map((x) => `${x.t}|${x.by}|${x.d ?? ""}`),
+    ...(await db.select({ t: apr.aprRequests.type, by: apr.aprRequests.requesterName, d: apr.aprExpenditureDetails.natureOfExpenditure }).from(apr.aprRequests).innerJoin(apr.aprExpenditureDetails, sql`${apr.aprExpenditureDetails.requestId} = ${apr.aprRequests.id}`)).map((x) => `${x.t}|${x.by}|${x.d ?? ""}`),
+    ...(await db.select({ t: apr.aprRequests.type, by: apr.aprRequests.requesterName, d: sql<string>`${apr.aprRequests.budgetDetails} ->> 'eventName'` }).from(apr.aprRequests).where(sql`${apr.aprRequests.type} = 'budget'`)).map((x) => `${x.t}|${x.by}|${x.d ?? ""}`),
+  ]);
   const hrCats = await db.select().from(apr.aprHrCategories);
   const cats = await db.select().from(apr.aprCategories);
   const depts = await db.select().from(apr.aprDepartments);
   const now = Date.now();
   const at = (daysAgo: number, hours = 0) => new Date(now - daysAgo * 86_400_000 + hours * 3_600_000);
   const fy = financialYearOf(new Date(now));
-  const counters: Record<string, number> = {};
-  let budgetNo = 0;
 
   // Oldest first, so the numbers follow the dates.
   for (const r of [...DEMO_REQUESTS].sort((a, b) => b.daysAgo - a.daysAgo)) {
+    const label = `${r.type} request by ${r.requester}: ${r.hr?.description ?? r.spend?.nature ?? r.budget?.eventName ?? ""}`;
+    const gone = [r.requester, ...r.steps.map((x) => x.who)].find((n) => !people.some((p) => p.name === n));
+    if (gone) {
+      kit.skip(`apr:request:${aboutOf(r)}`, label, `needs the demo user ${gone}`);
+      continue;
+    }
+    await kit.piece(`apr:request:${aboutOf(r)}`, label, async () => haveAbout.has(aboutOf(r)), async () => {
     const requester = who(r.requester);
     const submitted = at(r.daysAgo);
     const decidedSteps = r.steps.filter((s) => s.status === "approved" || s.status === "rejected");
@@ -122,11 +163,10 @@ export async function loadApprovalsDemo(db: DB, log: (m: string) => void = () =>
     const lastDecision = decidedSteps.length ? at(r.daysAgo, 4 + decidedSteps.length * 20) : null;
     let requestNo: string | null = null;
     if (r.type === "budget") {
-      if (status === "approved") requestNo = `BUD-${fy.slice(2, 4)}${fy.slice(5, 7)}-${String(++budgetNo).padStart(4, "0")}`;
+      if (status === "approved") requestNo = `BUD-${fy.slice(2, 4)}${fy.slice(5, 7)}-${String(await nextNumber(db, `BUD-${fy}`)).padStart(4, "0")}`;
     } else {
       const prefix = PREFIX[r.type];
-      counters[prefix] = (counters[prefix] ?? 0) + 1;
-      requestNo = `${prefix}-${fy}-${String(counters[prefix]).padStart(4, "0")}`;
+      requestNo = `${prefix}-${fy}-${String(await nextNumber(db, `${prefix}-${fy}`)).padStart(4, "0")}`;
     }
     const current = pendingIdx >= 0 ? pendingIdx + 1 : rejected ? r.steps.indexOf(rejected) + 1 : r.steps.length;
     const budgetDetails = r.budget
@@ -184,9 +224,7 @@ export async function loadApprovalsDemo(db: DB, log: (m: string) => void = () =>
       }
     }
     await db.insert(apr.aprApprovalEvents).values(events);
+    });
   }
-  for (const [prefix, n] of Object.entries(counters)) {
-    await db.insert(apr.aprCounters).values({ key: `${prefix}-${fy}`, lastValue: n }).onConflictDoUpdate({ target: apr.aprCounters.key, set: { lastValue: n } });
-  }
-  log(`Approvals: ${DEMO_REQUESTS.length} sample requests (waiting, approved at level 1, fully approved, rejected) across HR, spending and budget.`);
+  log(kit.summary("Approvals sample requests", from));
 }

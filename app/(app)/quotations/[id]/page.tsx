@@ -14,6 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getQuotation, getSettings } from "@/lib/data";
 import { formatDate, money } from "@/lib/format";
 import { viewFromSaved } from "@/lib/quote-view";
+import { AcdriDetailView } from "@/components/quotations/acdri/detail";
+import { getAcdriDetail } from "@/lib/quotes-data";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -43,6 +45,9 @@ async function Detail({
   searchParams: PageProps<"/quotations/[id]">["searchParams"];
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  // ACDRI's own layout (Module 4): made from an enquiry, with versions, negotiation and approvals.
+  const acdri = await getAcdriDetail(id);
+  if (acdri) return <AcdriDetailView d={acdri} autoPrint={sp.print === "1"} />;
   const [q, settings] = await Promise.all([getQuotation(id), getSettings()]);
   if (!q) notFound();
   // The linked enquiry is CRM: only for people who can see CRM (Planners and others still see the quotation).

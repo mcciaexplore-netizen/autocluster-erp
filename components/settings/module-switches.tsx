@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { saveModulesAction } from "@/lib/actions/modules";
-import { MODULES, PRESETS, type ModuleKey } from "@/lib/modules";
+import { MODULE_NEEDS, MODULES, moduleDependencyProblem, PRESETS, type ModuleKey } from "@/lib/modules";
 
 /** Settings > Modules: one switch per module, the ready-made sets, and Save. */
 export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
@@ -13,13 +13,23 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
   const [pending, start] = useTransition();
   const saved = new Set(MODULES.map((m) => m.key).filter((k) => !off.includes(k)));
   const changed = MODULES.some((m) => on.has(m.key) !== saved.has(m.key));
-  const toggle = (k: ModuleKey, v: boolean) => setOn((s) => { const n = new Set(s); if (v) n.add(k); else n.delete(k); return n; });
-  const save = () =>
+  const toggle = (k: ModuleKey, v: boolean) => {
+    const n = new Set(on);
+    if (v) n.add(k);
+    else n.delete(k);
+    setOn(n);
+  };
+  // Quotations and Organisation go live together. The rule is checked when Save is pressed, on the set being saved (so both can be switched
+  // on in one save, in any order), and again by the server. Nothing is refused while the switches are being moved.
+  const save = () => {
+    const problem = moduleDependencyProblem([...on], [...saved]);
+    if (problem) return void toast.error(problem);
     start(async () => {
       const r = await saveModulesAction([...on]);
       if (r.ok) toast.success("Modules saved. Menus update on the next page.");
       else toast.error(r.message);
     });
+  };
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3 rounded-2xl border bg-card p-5">
@@ -44,6 +54,7 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
               <label htmlFor={`module-${m.key}`} className="min-w-0 cursor-pointer">
                 <span className="block font-medium">{m.label}</span>
                 <span className="block text-sm text-muted-foreground">{m.description}</span>
+                {MODULE_NEEDS[m.key] ? <span className="block text-xs text-muted-foreground">Goes live together with {MODULES.find((x) => x.key === MODULE_NEEDS[m.key])?.label}: it can&apos;t be on while that is off.</span> : null}
               </label>
               <Switch id={`module-${m.key}`} checked={on.has(m.key)} onCheckedChange={(v) => toggle(m.key, v)} />
             </li>

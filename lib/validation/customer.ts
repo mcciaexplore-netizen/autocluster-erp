@@ -1,4 +1,5 @@
 import { z } from "zod";
+import "@/lib/plain-limits"; // a text that is too long is said in plain words
 import { GSTIN_REGEX, MOBILE_REGEX, PAN_REGEX, PINCODE_REGEX, stateByCode, TAN_REGEX } from "@/lib/india";
 
 /** Friendly message for a GST number, or null when it is fine. */
@@ -12,8 +13,9 @@ export function gstinProblem(v: string): string | null {
   return null;
 }
 
-const req = (msg: string) => z.string().trim().min(1, { message: msg });
-const opt = z.string().trim();
+// Names, addresses and the like: 200 letters is more than any real one needs, and keeps the pages readable (issue #38).
+const req = (msg: string) => z.string().trim().min(1, { message: msg }).max(200);
+const opt = z.string().trim().max(200);
 
 /** Step 1: company, contact person, MCCIA membership. */
 export const customerDetailsSchema = z

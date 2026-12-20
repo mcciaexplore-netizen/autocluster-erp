@@ -8,7 +8,10 @@ import * as s from "@/db/schema";
 import { readAccess } from "@/lib/auth/access";
 import { can } from "@/lib/auth/can";
 import { navFor } from "@/components/layout/nav";
-import { AUTOCLUSTER_GO_LIVE_ON, MODULE_KEYS, offFor } from "@/lib/modules";
+import { buildGrants } from "@/lib/auth/can";
+import type { CurrentUser } from "@/lib/auth/current-user";
+import { DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { AUTOCLUSTER_GO_LIVE_ON, MODULE_KEYS, offFor, PRESETS } from "@/lib/modules";
 import { handlePublicRequest, ok } from "@/lib/public-api/server";
 import { signedHeaders } from "@/lib/public-api/signing";
 import { freshDemoData, testDb } from "./helpers";
@@ -17,6 +20,9 @@ const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
 // The routes below use the app's own database and request helpers: point them at the test database.
 vi.mock("@/db", () => ({ get db() { return db; } }));
+let current: CurrentUser | null = null;
+vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), connection: async () => {} }));
 const KEY = { keyId: "website-test", secret: "y".repeat(48) };
 
@@ -99,6 +105,55 @@ describe.skipIf(skip)("module switches (database)", () => {
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
   });
 
+  it("Settings > Modules refuses Quotations on while Organisation is off, and Organisation off while Quotations is on; the ready-made sets pass (issue #30)", async () => {
+    const { saveModulesAction } = await import("@/lib/actions/modules");
+    const admin = DEFAULT_ROLES.find((r) => r.name === "Admin")!;
+    current = {
+      id: "00000000-0000-4000-8000-0000000000cc", authUserId: "x", sessionId: "x", name: "Modules Test Admin", email: "modules.admin@example.com", mobile: null,
+      teamMemberId: "00000000-0000-4000-8000-0000000000dd", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [],
+      grants: buildGrants([{ scopeOwnDepartments: false, permissions: admin.permissions }], { allDepartments: true, departments: [] }),
+    } as CurrentUser;
+    const without = (...off: string[]) => MODULE_KEYS.filter((k) => !off.includes(k));
+    const saved = async () => (await db.select({ off: s.settings.disabledModules }).from(s.settings).where(eq(s.settings.id, 1)))[0].off;
+    try {
+      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      // Organisation off while Quotations is on: refused, and nothing is saved.
+      const a = await saveModulesAction(without("organisation"));
+      expect(a).toMatchObject({ ok: false });
+      expect(!a.ok && a.message).toMatch(/Organisation can't be switched off while Quotations is on/);
+      expect(await saved()).toEqual([]);
+      // Quotations off first, then Organisation off: fine.
+      expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
+      expect(await saveModulesAction(without("quotations", "organisation"))).toEqual({ ok: true });
+      // Quotations on while Organisation is off: refused, and still off.
+      const b = await saveModulesAction(without("organisation"));
+      expect(b).toMatchObject({ ok: false });
+      expect(!b.ok && b.message).toMatch(/Quotations can't be switched on while Organisation is off/);
+      expect(await saved()).toEqual(expect.arrayContaining(["quotations", "organisation"]));
+      // Both off, both switched on in ONE save: fine (the rule looks at the set being saved, not at what was saved before; Pratham's catch).
+      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      expect(await saved()).toEqual([]);
+      // Organisation on, then Quotations on: fine. Every ready-made set is accepted.
+      expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
+      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      for (const p of PRESETS) expect(await saveModulesAction(p.on), p.key).toEqual({ ok: true });
+    } finally {
+      current = null;
+      await db.update(s.settings).set({ disabledModules: [], knownModules: [] }).where(eq(s.settings.id, 1));
+    }
+  });
+
+  it("the nightly job makes the certificate expiry notices (Issue #25) while the CRM is on", async () => {
+    const secret = "c".repeat(32);
+    process.env.CRON_SECRET = secret;
+    try {
+      const nightly = await (await import("@/app/api/cron/clean-up/route")).GET(new Request("http://erp.test/api/cron/clean-up", { headers: { authorization: `Bearer ${secret}` } }));
+      expect(await nightly.json()).toMatchObject({ ok: true, certificateNotices: { certificates: expect.any(Number), notices: expect.any(Number) } });
+    } finally {
+      delete process.env.CRON_SECRET;
+    }
+  });
+
   it("a switched-off module's scheduled jobs, emailed Payment Desk links and payment webhook don't run", async () => {
     const secret = "c".repeat(32);
     process.env.CRON_SECRET = secret;
@@ -108,7 +163,7 @@ describe.skipIf(skip)("module switches (database)", () => {
       const every15 = await (await import("@/app/api/cron/every-15-minutes/route")).GET(new Request("http://erp.test/api/cron/every-15-minutes", cron));
       expect(await every15.json()).toMatchObject({ ok: true, websiteReminders: 0, venues: "skipped: Venues is switched off" });
       const nightly = await (await import("@/app/api/cron/clean-up/route")).GET(new Request("http://erp.test/api/cron/clean-up", cron));
-      expect(await nightly.json()).toMatchObject({ ok: true, venues: "skipped: Venues is switched off", approvalsUploads: "skipped: Approvals is switched off", websiteUploads: "skipped: CRM and Job openings are switched off" });
+      expect(await nightly.json()).toMatchObject({ ok: true, venues: "skipped: Venues is switched off", certificateNotices: "skipped: CRM is switched off", approvalsUploads: "skipped: Approvals is switched off", websiteUploads: "skipped: CRM and Job openings are switched off" });
       const approvals = await (await import("@/app/api/cron/approvals-cleanup-uploads/route")).GET(new Request("http://erp.test/x", cron));
       expect(await approvals.json()).toMatchObject({ skipped: "Approvals is switched off" });
       const link = { params: Promise.resolve({ token: "any-link-token" }) };

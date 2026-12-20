@@ -79,7 +79,7 @@ async function person(name: string, role: string) {
 
 const grantsOf = (role: string, depts: string[] = []) => {
   const r = DEFAULT_ROLES.find((x) => x.name === role)!;
-  return { grants: buildGrants([{ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions }], { allDepartments: !depts.length, departments: depts }), teamMemberId: "00000000-0000-0000-0000-000000000000" };
+  return { grants: buildGrants([{ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions }], { allDepartments: !depts.length, departments: depts }), teamMemberId: "00000000-0000-0000-0000-000000000000", id: "00000000-0000-0000-0000-000000000000" };
 };
 
 describe.skipIf(skip)("job applications (database)", () => {

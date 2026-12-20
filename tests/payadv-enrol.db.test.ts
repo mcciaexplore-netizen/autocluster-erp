@@ -124,8 +124,8 @@ describe.skipIf(skip)("Payment Desk: enrolling existing ERP users (database)", (
     delete process.env.DEMO_MODE;
     erp = await ensureDefaultRoles(db);
     await ensureAdminPlatformAccess(db);
-    const a = await createOrganizationWithAdmin(db, auth, { name: "Alpha Chamber", code: "ALPHA" }, { name: "Asha Admin", email: "asha@alpha.test" }, pw);
-    const b = await createOrganizationWithAdmin(db, auth, { name: "Beta Trust", code: "BETA" }, { name: "Bala Admin", email: "bala@beta.test" }, pw);
+    const a = await createOrganizationWithAdmin(db, auth, { name: "Alpha Chamber", code: "ALPHA" }, { name: "Asha Admin", email: "asha@enrol-alpha.test" }, pw);
+    const b = await createOrganizationWithAdmin(db, auth, { name: "Beta Trust", code: "BETA" }, { name: "Bala Admin", email: "bala@enrol-beta.test" }, pw);
     A = a.org;
     B = b.org;
     adminA = a.admin.memberId;
@@ -138,7 +138,7 @@ describe.skipIf(skip)("Payment Desk: enrolling existing ERP users (database)", (
     u.viewer = await makeErpUser("Vina Viewer", "vina@erp.test", ["Viewer"]);
     u.sales = await makeErpUser("Sana Sales", "sana@erp.test", ["Sales"]);
     u.operator = await makeErpUser("Omkar Operator", "omkar@erp.test", ["Operator"]);
-    platformUser = await makeErpUser("Plato Platform", "plato@erp.test", ["Admin"]);
+    platformUser = await makeErpUser("Plato Platform", "plato@enrol-erp.test", ["Admin"]);
     u.deactivated = await makeErpUser("Dev Deactivated", "dev@erp.test", ["Viewer"]);
     await db.update(s.appUsers).set({ deactivatedAt: new Date() }).where(eq(s.appUsers.id, u.deactivated));
     u.noSignIn = await makeErpUser("Nora NoSignIn", "nora@erp.test", ["Viewer"]);

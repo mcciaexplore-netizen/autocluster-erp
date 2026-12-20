@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Handshake, Tag, Trash2, UserRound, ArrowLeftRight, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Handshake, Tag, Trash2, ArrowLeftRight, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Can } from "@/components/auth/permissions-provider";
 import { useConfirm } from "@/components/common/confirm";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { bulkAddTagAction, bulkAssignAction, bulkMoveAction, deleteLeadsAction, restoreLeadsAction } from "@/lib/actions/crm";
+import { bulkAddTagAction, bulkMoveAction, deleteLeadsAction, restoreLeadsAction } from "@/lib/actions/crm";
 import type { BoardLead, BoardStage, LeadFormOptions } from "@/lib/crm-data";
 import { LeadPanel } from "./lead-panel";
 import { CrmMoreMenu, DownloadExcelButton } from "./crm-more-menu";
@@ -17,14 +19,14 @@ import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { ACTIVITY_TYPES, activityDueLabel, activityStatus, matchesFilters, sortLeads, todayInIndia } from "@/lib/crm/leads";
 import { stageColor } from "@/lib/crm/stages";
 import { formatDate } from "@/lib/format";
-import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { CrmToolbar } from "./crm-toolbar";
+import { DetailsMissing } from "./details-missing";
 import { StagePill } from "./lead-bits";
 import { LostDialog } from "./lost-dialog";
 import { useCrmFilters } from "./use-crm-filters";
 
-type Col = "leadNo" | "title" | "company" | "contact" | "stage" | "value" | "close" | "activity" | "assigned" | "source" | "created";
+type Col = "leadNo" | "title" | "company" | "contact" | "stage" | "activity" | "source" | "created";
 
 const COLS: { key: Col; label: string; right?: boolean }[] = [
   { key: "leadNo", label: "Enquiry no." },
@@ -32,10 +34,7 @@ const COLS: { key: Col; label: string; right?: boolean }[] = [
   { key: "company", label: "Company" },
   { key: "contact", label: "Contact" },
   { key: "stage", label: "Stage" },
-  { key: "value", label: "Expected value", right: true },
-  { key: "close", label: "Expected close" },
   { key: "activity", label: "Next activity" },
-  { key: "assigned", label: "Assigned to" },
   { key: "source", label: "Source" },
   { key: "created", label: "Created" },
 ];
@@ -50,6 +49,7 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
   const today = todayInIndia();
   const [pending, start] = useTransition();
   const [dialog, confirm] = useConfirm();
+  const [reasonDialog, askReason] = useAskReason();
   const [col, setCol] = useState<{ key: Col; dir: 1 | -1 } | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [lostFor, setLostFor] = useState<string | null>(null);
@@ -72,14 +72,8 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
           return l.contactName.toLowerCase();
         case "stage":
           return stageIdx.get(l.stageId) ?? 0;
-        case "value":
-          return l.expectedValuePaise ?? -1;
-        case "close":
-          return l.expectedCloseDate ?? "9999";
         case "activity":
           return l.nextActivityDate ?? "9999";
-        case "assigned":
-          return (l.assignedToName ?? "~").toLowerCase();
         case "source":
           return l.sourceName.toLowerCase();
         case "created":
@@ -114,12 +108,6 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
       after(`Moved ${plural(r.data.moved)} to ${stageById(stageId).name}`);
     });
   };
-  const assignAll = (memberId: string | null, name: string) =>
-    start(async () => {
-      const r = await bulkAssignAction(ids, memberId);
-      if (!r.ok) return void toast.error(r.message);
-      after(memberId ? `Assigned ${plural(ids.length)} to ${name}` : `Removed the assignee from ${plural(ids.length)}`);
-    });
   const tagAll = (tagId: string, name: string) =>
     start(async () => {
       const r = await bulkAddTagAction(ids, tagId);
@@ -128,9 +116,10 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
     });
   const deleteAll = async () => {
     const chosen = ids;
-    if (!(await confirm({ title: `Delete ${plural(chosen.length)}?`, description: "They are removed from the board and the list. You can undo this straight after.", confirmLabel: "Delete", destructive: true }))) return;
+    const reason = await askReason({ title: `Delete ${plural(chosen.length)}?`, description: "Say why they are being deleted. They are removed from the board and the list, and you can undo this straight after.", confirmLabel: "Delete" });
+      if (!reason) return;
     start(async () => {
-      const r = await deleteLeadsAction(chosen);
+      const r = await deleteLeadsAction(chosen, reason);
       if (!r.ok) return void toast.error(r.message);
       setTicked(new Set());
       router.refresh();
@@ -167,6 +156,7 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
   return (
     <>
       {dialog}
+      {reasonDialog}
       <CrmToolbar
         view="list"
         pickers={pickers}
@@ -183,16 +173,12 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
         <div className="sticky top-16 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 shadow-md" aria-busy={pending}>
           <span className="px-2 font-medium">{ids.length} ticked</span>
           <BulkMenu icon={ArrowLeftRight} label="Change stage" items={stages.map((s) => ({ key: s.id, label: s.name, dot: stageColor(s.color).dot, onSelect: () => moveAll(s.id) }))} disabled={pending} />
-          <BulkMenu
-            icon={UserRound}
-            label="Assign to"
-            items={[...pickers.team.map((m) => ({ key: m.id, label: m.name, onSelect: () => assignAll(m.id, m.name) })), { key: "none", label: "Nobody", onSelect: () => assignAll(null, "") }]}
-            disabled={pending}
-          />
           <BulkMenu icon={Tag} label="Add tag" items={pickers.tags.map((t) => ({ key: t.id, label: t.name, onSelect: () => tagAll(t.id, t.name) }))} disabled={pending} />
-          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={pending} onClick={deleteAll}>
-            <Trash2 aria-hidden /> Delete
-          </Button>
+          <Can perm="crm.delete">
+            <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={pending} onClick={deleteAll}>
+              <Trash2 aria-hidden /> Delete
+            </Button>
+          </Can>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setTicked(new Set())}>
             <X aria-hidden /> Clear ticks
           </Button>
@@ -224,23 +210,23 @@ export function CrmList({ stages, leads, options: pickers }: { stages: BoardStag
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{l.leadNo}</td>
                     <td className="max-w-64 min-w-48 px-3 py-2.5 font-medium">
-                      <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => set({ lead: l.id, edit: null, new: null })}>
+                      <button type="button" title={l.title} className="line-clamp-3 text-left wrap-anywhere hover:text-primary hover:underline" onClick={() => set({ lead: l.id, edit: null, new: null })}>
                         {l.title}
                       </button>
+                      <DetailsMissing lead={l} className="mt-1 flex w-fit" />
                     </td>
-                    <td className="max-w-56 min-w-40 px-3 py-2.5">{l.companyName}</td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.contactName}</td>
+                    <td className="max-w-56 min-w-40 px-3 py-2.5">
+                      <span className="line-clamp-2 wrap-anywhere" title={l.companyName}>{l.companyName}</span>
+                    </td>
+                    <td className="max-w-48 truncate px-3 py-2.5 whitespace-nowrap" title={l.contactName}>{l.contactName}</td>
                     <td className="px-3 py-2.5">
                       <StagePill name={st.name} color={st.color} className="text-xs" />
-                      {st.type === "LOST" && l.lostReason ? <span className="block pt-0.5 text-xs text-muted-foreground">{l.lostReason}</span> : null}
+                      {st.type === "LOST" && l.lostReason ? <span className="block max-w-56 pt-0.5 text-xs text-muted-foreground wrap-anywhere">{l.lostReason}</span> : null}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-medium whitespace-nowrap tabular-nums">{l.expectedValuePaise != null ? formatINRShort(l.expectedValuePaise) : "—"}</td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.expectedCloseDate ? formatDate(l.expectedCloseDate) : "—"}</td>
                     <td className={cn("px-3 py-2.5 whitespace-nowrap", ACT_TEXT[as])}>
                       {l.nextActivity ? `${ACTIVITY_TYPES[l.nextActivity.type]}, ${activityDueLabel(l.nextActivity.dueDate, today).replace(/^Due /, "").toLowerCase()}` : "None planned"}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.assignedToName ?? <span className="text-muted-foreground">Not assigned</span>}</td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{l.sourceName}</td>
+                    <td className="max-w-48 truncate px-3 py-2.5 whitespace-nowrap" title={l.sourceName}>{l.sourceName}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(new Date(l.createdAt))}</td>
                   </tr>
                 );

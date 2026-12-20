@@ -1,0 +1,140 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Field } from "@/components/forms/field";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import type { StageAnswers } from "@/lib/actions/crm";
+import { gstinProblem } from "@/lib/validation/customer";
+import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, type StageAsk } from "@/lib/crm/stage-asks";
+import { cn } from "@/lib/utils";
+
+export interface AsksRequest {
+  stageName: string;
+  needs: StageAsk[];
+  prefill?: { gstRegistered: boolean | null; gstin: string | null; pending: string | null };
+}
+
+/**
+ * The questions a stage asks before an enquiry moves into it: the company's GST details, what is still pending from the customer,
+ * and how the customer confirmed (PO, email or advance payment, with a note). Only the unanswered ones are shown.
+ */
+export function StageAsksDialog({ request, pending, onCancel, onConfirm }: { request: AsksRequest | null; pending?: boolean; onCancel: () => void; onConfirm: (a: NonNullable<StageAnswers>) => void }) {
+  return (
+    <Dialog open={!!request} onOpenChange={(o) => !o && onCancel()}>
+      <DialogContent>{request ? <Body request={request} pending={pending} onCancel={onCancel} onConfirm={onConfirm} /> : null}</DialogContent>
+    </Dialog>
+  );
+}
+
+function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest; pending?: boolean; onCancel: () => void; onConfirm: (a: NonNullable<StageAnswers>) => void }) {
+  const { needs, prefill } = request;
+  const [registered, setRegistered] = useState<"yes" | "no" | "">(prefill?.gstRegistered == null ? "" : prefill.gstRegistered ? "yes" : "no");
+  const [gstin, setGstin] = useState(prefill?.gstin ?? "");
+  const [pend, setPend] = useState(prefill?.pending ?? "");
+  const [kind, setKind] = useState("");
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState(false);
+
+  const errors = {
+    gst: !needs.includes("gst") ? undefined : !registered ? "Please say whether the company is registered under GST." : registered === "yes" ? (gstinProblem(gstin.trim().toUpperCase()) ?? undefined) : undefined,
+    pending: needs.includes("pending") && pend.trim().length < 3 ? "Please write what is still pending, or “Nothing pending”." : undefined,
+    kind: needs.includes("confirmation") && !kind ? "Please choose how the customer confirmed." : undefined,
+    note: needs.includes("confirmation") && note.trim().length < CONFIRMATION_NOTE_MIN ? "Please write a few words, e.g. the PO number and date." : undefined,
+  };
+  const bad = Object.values(errors).some(Boolean);
+  const show = touched;
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setTouched(true);
+        if (bad) return;
+        const a: NonNullable<StageAnswers> = {};
+        if (needs.includes("gst")) a.gst = { registered: registered === "yes", gstin: registered === "yes" ? gstin.trim().toUpperCase() : null };
+        if (needs.includes("pending")) a.pending = pend.trim();
+        if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim() };
+        onConfirm(a);
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Before moving to {request.stageName}</DialogTitle>
+        <DialogDescription>This stage needs a few details first. The enquiry moves once you save them.</DialogDescription>
+      </DialogHeader>
+
+      {needs.includes("gst") ? (
+        <div className="flex flex-col gap-3 rounded-xl border p-3">
+          <p className="text-base font-medium">GST details</p>
+          <div role="group" aria-label="Registered under GST?" className="flex gap-2">
+            {(["yes", "no"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={registered === v}
+                onClick={() => setRegistered(v)}
+                className={cn("inline-flex h-11 min-w-28 items-center justify-center rounded-xl border px-4 font-medium", registered === v ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary/40")}
+              >
+                {v === "yes" ? "GST registered" : "Not registered"}
+              </button>
+            ))}
+          </div>
+          {registered === "yes" ? (
+            <Field label="GST number" required error={show ? errors.gst : undefined} helper="15 characters, e.g. 27AABCU9603R1ZM">
+              {(p) => <Input {...p} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} maxLength={15} autoCapitalize="characters" />}
+            </Field>
+          ) : show && errors.gst ? (
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {errors.gst}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {needs.includes("pending") ? (
+        <Field label="Pending project details" required error={show ? errors.pending : undefined} helper="What is still needed from the customer, e.g. drawings, sample quantity, test standard">
+          {(p) => <Textarea {...p} rows={3} value={pend} onChange={(e) => setPend(e.target.value)} maxLength={2000} />}
+        </Field>
+      ) : null}
+
+      {needs.includes("confirmation") ? (
+        <div className="flex flex-col gap-3 rounded-xl border p-3">
+          <Field label="How did the customer confirm?" required error={show ? errors.kind : undefined}>
+            {(p) => (
+              <Select value={kind} onValueChange={setKind}>
+                <SelectTrigger {...p} className="w-full">
+                  <SelectValue placeholder="Choose one" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CONFIRMATION_KINDS).map(([k, label]) => (
+                    <SelectItem key={k} value={k}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label="Narration" required error={show ? errors.note : undefined} helper="e.g. PO 4500123 dated 12 Dec 2026 for Rs 85,000">
+            {(p) => <Textarea {...p} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />}
+          </Field>
+        </div>
+      ) : null}
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending ? <Loader2 className="animate-spin" aria-hidden /> : null} Save and move
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

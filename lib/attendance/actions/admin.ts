@@ -8,7 +8,10 @@ import { timesheetLogs } from "../admin";
 
 /** What HR do in Attendance Admin. Each action proves the person is HR first (assertAdmin); the rules are in admin.ts. */
 
-const refresh = () => revalidatePath("/attendance", "layout");
+const refresh = () => {
+  revalidatePath("/attendance", "layout");
+  revalidatePath("/settings/attendance"); // the set-up screens live in Settings > Attendance
+};
 const hr = (u: { id: string; name: string }) => ({ id: u.id, name: u.name });
 
 export async function updatePersonAction(userId: string, patch: A.PersonPatch): Promise<ActionResult> {

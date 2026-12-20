@@ -1,43 +1,49 @@
 "use server";
 
 import { logActivity } from "@/lib/activity";
-import { eq } from "drizzle-orm";
-import { appUsers, crmActivities, leads } from "@/db/schema";
+import { cleanReason, withReason } from "@/lib/reason";
+import { and, eq, inArray } from "drizzle-orm";
+import { appUsers, crmActivities, crmLeadEmails, files, leadFiles, leads } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { addListItem } from "@/db/crm-lists-writer";
 import { linkLeadToCustomer } from "@/db/lead-links";
 import { cancelActivity, markActivityDone, planActivity } from "@/db/activity-writer";
+import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
+import { earlierEnquiriesOf, findInboxEmail } from "@/lib/crm-m3-data";
+import type { StageAsk } from "@/lib/crm/stage-asks";
 import { addStage, deleteStage, moveStage, renameStage, reorderStages, setStageColor, setStageFolded, setStageProbability } from "@/db/stage-writer";
 import { todayInIndia } from "@/lib/tickets";
 import {
   addLeadNote,
+  logLeadEvent,
   findDuplicates,
   logLeadContact,
   updateLead,
   type Duplicates,
   bulkAddTag,
-  bulkAssign,
   bulkMove,
   createLead,
   deleteLeads,
   moveLead,
+  NeedsAnswers,
   restoreLeads,
   setLeadPriority,
   type MoveResult,
 } from "@/db/lead-writer";
 import { UserFacingError } from "@/db/quote-writer";
-import { allow, moneyView, signedInUser } from "@/lib/auth/guard";
+import { afterMoveForQuotes } from "@/db/trf-writer";
+import { allow, signedInUser } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
-import { parseRupees } from "@/lib/money-input";
-import { parseMobileOrEmail } from "@/lib/crm/contact";
+import { mobileAndEmail } from "@/lib/crm/contact";
 import { getLeadDetail, type LeadDetail } from "@/lib/crm-data";
 import { assertLeadsInScope, assertNewLeadInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { afterStageChange } from "@/lib/crm/website-notify";
 import { leadFormSchema, leadInputFromForm, type LeadFormValues } from "@/lib/validation/lead";
 
-type Result<T> = { ok: true; data: T } | { ok: false; message: string };
+/** A refusal may also say which questions the stage still needs answered (the screens then ask them). */
+type Result<T> = { ok: true; data: T } | { ok: false; message: string; needs?: StageAsk[]; prefill?: { gstRegistered: boolean | null; gstin: string | null; pending: string | null } };
 
 const id = z.string().uuid();
 const idList = z.array(id).min(1, { message: "Please tick at least one enquiry." }).max(500);
@@ -50,6 +56,7 @@ async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Pr
     revalidatePath("/", "layout");
     return { ok: true, data };
   } catch (e) {
+    if (e instanceof NeedsAnswers) return { ok: false, message: e.message, needs: e.needs, prefill: e.prefill };
     if (e instanceof UserFacingError) return { ok: false, message: e.message };
     if (e instanceof z.ZodError) return { ok: false, message: e.issues[0]?.message ?? "Please check the details." };
     console.error(e);
@@ -63,8 +70,8 @@ const quickAdd = z.object({
   title: z.string().max(300),
   companyName: z.string().max(200),
   contactName: z.string().max(200),
-  mobileOrEmail: z.string().max(200),
-  expectedValue: z.string().max(30),
+  mobile: z.string().max(40),
+  email: z.string().max(200),
 });
 export type QuickAddInput = z.input<typeof quickAdd>;
 
@@ -81,24 +88,15 @@ async function activityLead(activityId: string) {
   if (a?.leadId) await inScope([a.leadId]);
 }
 
-/** May the signed-in person see (and so set) sale prices such as expected values? */
-async function mayPrices() {
-  return moneyView(await signedInUser()).sale;
-}
-
 export async function quickAddLeadAction(input: QuickAddInput) {
   return run("crm.edit", async () => {
     const v = quickAdd.parse(input);
     if (!v.sourceId) throw new UserFacingError("Please choose where the enquiry came from (the source).");
     // Quick add has no department: an HOD's new enquiry is assigned to them, so they keep seeing it.
     const scope = await editScope();
-    const contact = parseMobileOrEmail(v.mobileOrEmail);
+    // Staff quick add needs both a mobile number and an email (the website and imports stay flexible).
+    const contact = mobileAndEmail(v.mobile, v.email);
     if (contact.problem) throw new UserFacingError(contact.problem);
-    let value: number | null = null;
-    if (v.expectedValue.trim()) {
-      value = parseRupees(v.expectedValue);
-      if (value == null) throw new UserFacingError("The expected value should be an amount in rupees, e.g. 50000.");
-    }
     const lead = await createLead(db, {
       stageId: v.stageId,
       sourceId: id.parse(v.sourceId),
@@ -107,19 +105,31 @@ export async function quickAddLeadAction(input: QuickAddInput) {
       contactName: v.contactName,
       phone: contact.phone,
       email: contact.email,
-      // Expected values are sale prices: only people who may see them can set them.
-      expectedValuePaise: (await mayPrices()) ? value : null,
+      requireContact: true,
       assignedTo: scope ? scope.memberId : null,
     });
     return { id: lead.id, leadNo: lead.leadNo };
   });
 }
 
-export async function moveLeadAction(leadId: string, stageId: string, lost?: { reasonId: string; note?: string | null }): Promise<Result<MoveResult>> {
+/** What the person answered when a stage asked something (GST details, what is pending, how the customer confirmed). */
+const answersSchema = z
+  .object({
+    gst: z.object({ registered: z.boolean(), gstin: z.string().max(20).nullish() }).optional(),
+    pending: z.string().max(2000).nullish(),
+    confirmation: z.object({ kind: z.string().max(20), note: z.string().max(1000) }).optional(),
+  })
+  .optional();
+export type StageAnswers = z.input<typeof answersSchema>;
+
+export async function moveLeadAction(leadId: string, stageId: string, lost?: { reasonId: string; note?: string | null }, answers?: StageAnswers): Promise<Result<MoveResult>> {
   return run("crm.edit", async () => {
     await inScope([id.parse(leadId)]);
-    const r = await moveLead(db, id.parse(leadId), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null });
+    const a = answersSchema.parse(answers);
+    const r = await moveLead(db, id.parse(leadId), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null, requireOtherNote: true, gst: a?.gst, pending: a?.pending, confirmation: a?.confirmation });
     if (r.changed) await afterStageChange(db, [r.leadId]);
+    // Quotations (Module 4): the Test Request Form step builds the form; the quotation steps offer a quotation.
+    if (r.changed) return { ...r, ...(await afterMoveForQuotes(db, r.leadId, id.parse(stageId), (await signedInUser())?.id ?? null)) };
     return r;
   });
 }
@@ -134,16 +144,9 @@ export async function setLeadPriorityAction(leadId: string, priority: number) {
 export async function bulkMoveAction(leadIds: string[], stageId: string, lost?: { reasonId: string; note?: string | null }) {
   return run("crm.edit", async () => {
     await inScope(idList.parse(leadIds));
-    const r = await bulkMove(db, idList.parse(leadIds), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null });
+    const r = await bulkMove(db, idList.parse(leadIds), id.parse(stageId), { lostReasonId: lost?.reasonId ?? null, lostNote: lost?.note ?? null, requireOtherNote: true });
     await afterStageChange(db, idList.parse(leadIds));
     return r;
-  });
-}
-
-export async function bulkAssignAction(leadIds: string[], memberId: string | null) {
-  return run("crm.edit", async () => {
-    await inScope(idList.parse(leadIds));
-    return bulkAssign(db, idList.parse(leadIds), memberId ? id.parse(memberId) : null);
   });
 }
 
@@ -154,15 +157,21 @@ export async function bulkAddTagAction(leadIds: string[], tagId: string) {
   });
 }
 
-export async function deleteLeadsAction(leadIds: string[]) {
-  return run("crm.edit", async () => {
-    await inScope(idList.parse(leadIds));
-    return deleteLeads(db, idList.parse(leadIds));
+/** Deleting an enquiry needs a reason (ACDRI's rule everywhere). It goes into the Activity log, which the History pop-up shows. */
+export async function deleteLeadsAction(leadIds: string[], reason: string) {
+  return run("crm.delete", async () => {
+    const why = cleanReason(reason);
+    if (!why.ok) throw new UserFacingError(why.message);
+    const ids = idList.parse(leadIds);
+    await inScope(ids);
+    const r = await deleteLeads(db, ids);
+    for (const leadId of ids) await logActivity({ area: "CRM", action: "deleted", summary: withReason("Enquiry deleted.", why.reason), entityType: "lead", entityId: leadId, data: { reason: why.reason } });
+    return r;
   });
 }
 
 export async function restoreLeadsAction(leadIds: string[]) {
-  return run("crm.edit", async () => {
+  return run("crm.delete", async () => {
     await inScope(idList.parse(leadIds));
     return restoreLeads(db, idList.parse(leadIds));
   });
@@ -179,29 +188,46 @@ export async function loadLeadDetail(leadId: string): Promise<Result<LeadDetail>
   return d ? { ok: true, data: d } : { ok: false, message: "This enquiry could not be found. It may have been deleted." };
 }
 
-export async function createLeadAction(values: LeadFormValues) {
+/** An enquiry dated before today is a backdated entry and needs a reason. */
+export async function createLeadAction(values: LeadFormValues, emailMessageId?: string | null, backdateReason?: string | null) {
   return run("crm.edit", async () => {
     const v = leadFormSchema.parse(values);
+    const backdated = !!v.enquiryDate && v.enquiryDate < todayInIndia();
+    const why = backdated ? cleanReason(backdateReason) : null;
+    if (why && !why.ok) throw new UserFacingError("The enquiry is dated before today. " + why.message);
+    if (!v.items.length) throw new UserFacingError("Please add at least one item, and choose its department.");
     const input = leadInputFromForm(v);
-    if (!(await mayPrices())) input.expectedValuePaise = null;
+    // "Expected value" and "Assigned to" are no longer on the form.
+    input.expectedValuePaise = null;
+    input.assignedTo = null;
     assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
     const lead = await createLead(db, input);
+    if (why?.ok) await logActivity({ area: "CRM", action: "backdated", summary: withReason(`Enquiry dated ${v.enquiryDate}, before the day it was entered.`, why.reason), entityType: "lead", entityId: lead.id, data: { reason: why.reason } });
+    // An enquiry made from an Outlook email keeps the email: it is re-read from the inbox here, never taken from the browser.
+    if (emailMessageId) {
+      const email = await findInboxEmail(z.string().max(500).parse(emailMessageId));
+      if (email) await attachEmailToLead(db, lead.id, email);
+    }
     return { id: lead.id, leadNo: lead.leadNo };
   });
 }
 
-export async function updateLeadAction(leadId: string, values: LeadFormValues) {
+/** Editing an enquiry needs a reason (ACDRI's rule everywhere), kept in the Activity log next to what changed. */
+export async function updateLeadAction(leadId: string, values: LeadFormValues, reason: string) {
   return run("crm.edit", async () => {
+    const why = cleanReason(reason);
+    if (!why.ok) throw new UserFacingError(why.message);
     await inScope([id.parse(leadId)]);
     const v = leadFormSchema.parse(values);
     const input = leadInputFromForm(v);
+    // "Expected value" and "Assigned to" are no longer on the form: an enquiry keeps what it already has.
+    const [kept] = await db.select({ v: leads.expectedValue, a: leads.assignedTo, c: leads.expectedCloseDate }).from(leads).where(eq(leads.id, id.parse(leadId)));
+    input.expectedValuePaise = kept?.v ?? null;
+    input.assignedTo = kept?.a ?? null;
     assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
-    // People who may not see prices never saw the value, so it stays as it was.
-    if (!(await mayPrices())) {
-      const [l] = await db.select({ v: leads.expectedValue }).from(leads).where(eq(leads.id, id.parse(leadId)));
-      input.expectedValuePaise = l?.v ?? null;
-    }
-    const r = await updateLead(db, id.parse(leadId), input);
+    // "Expected close date" is not on the form any more either; a saved date stays as it is (issue #35).
+    const r = await updateLead(db, id.parse(leadId), { ...input, expectedCloseDate: kept?.c ?? null });
+    if (r.changed) await logActivity({ area: "CRM", action: "edited", summary: withReason("Enquiry edited.", why.reason), entityType: "lead", entityId: id.parse(leadId), data: { reason: why.reason } });
     if (r.moved?.changed) await afterStageChange(db, [id.parse(leadId)]);
     return { changed: r.changed, moved: r.moved };
   });
@@ -256,6 +282,8 @@ const planSchema = z.object({
   dueTime: z.string().max(8).nullish(),
   note: z.string().max(2000).nullish(),
   assignedTo: z.string().uuid().nullable(),
+  /** A follow-up also reminds the quotation person and the department head. */
+  remindOthers: z.boolean().optional(),
 });
 export type PlanActivityInput = z.input<typeof planSchema>;
 
@@ -336,4 +364,62 @@ export async function setTodayViewAction(view: "MINE" | "EVERYONE"): Promise<{ o
   await db.update(appUsers).set({ todayView: view }).where(eq(appUsers.id, g.me.id));
   revalidatePath("/");
   return { ok: true };
+}
+
+// ---- files and emails on an enquiry (Module 3) ---------------------------------------------------------------------
+
+const attachSchema = z.object({ fileId: id, label: z.string().trim().max(80) });
+
+/** Attaches files already uploaded (kind CRM) to an enquiry: drawings, STEP / IGES / STL files, a PO copy. */
+export async function attachFilesToLeadAction(leadId: string, list: { fileId: string; label: string }[]) {
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    const rows = z.array(attachSchema).min(1, { message: "Please choose a file first." }).max(20).parse(list);
+    const found = await db.select({ id: files.id, kind: files.kind }).from(files).where(inArray(files.id, rows.map((r) => r.fileId)));
+    if (found.length !== new Set(rows.map((r) => r.fileId)).size || found.some((f) => f.kind !== "CRM")) throw new UserFacingError("One of the files could not be found. Please upload it again.");
+    await db.insert(leadFiles).values(rows.map((r) => ({ leadId: id.parse(leadId), fileId: r.fileId, label: r.label || "Attachment" }))).onConflictDoNothing();
+    await logLeadEvent(db, id.parse(leadId), "FILES", `${rows.length === 1 ? "A file was" : `${rows.length} files were`} attached`);
+    return { added: rows.length };
+  });
+}
+
+export async function removeLeadFileAction(leadId: string, fileId: string, reason: string) {
+  return run("crm.edit", async () => {
+    const why = cleanReason(reason);
+    if (!why.ok) throw new UserFacingError(why.message);
+    await inScope([id.parse(leadId)]);
+    const r = await db.delete(leadFiles).where(and(eq(leadFiles.leadId, id.parse(leadId)), eq(leadFiles.fileId, id.parse(fileId)))).returning({ id: leadFiles.fileId });
+    if (!r.length) throw new UserFacingError("This file could not be found.");
+    await logLeadEvent(db, id.parse(leadId), "FILES", withReason("A file was removed from the enquiry.", why.reason));
+  });
+}
+
+/** Attaches one email of the Outlook inbox to an enquiry. The email is re-read from the inbox here. */
+export async function attachEmailAction(leadId: string, messageId: string) {
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    const email = await findInboxEmail(z.string().min(1).max(500).parse(messageId));
+    if (!email) throw new UserFacingError("This email is no longer in the inbox. Please refresh the page.");
+    await attachEmailToLead(db, id.parse(leadId), email);
+  });
+}
+
+export async function removeEmailAction(emailRowId: string, reason: string) {
+  return run("crm.edit", async () => {
+    const why = cleanReason(reason);
+    if (!why.ok) throw new UserFacingError(why.message);
+    const [e] = await db.select({ leadId: crmLeadEmails.leadId }).from(crmLeadEmails).where(eq(crmLeadEmails.id, id.parse(emailRowId)));
+    if (e) await inScope([e.leadId]);
+    // The reason goes into the enquiry's history with the removal itself (like a removed file).
+    await removeEmailFromLead(db, id.parse(emailRowId), why.reason);
+  });
+}
+
+/** Earlier enquiries of the same company (for the form's "they enquired before" note). */
+export async function earlierEnquiriesAction(q: { companyId?: string | null; companyName?: string | null; excludeLeadId?: string | null }) {
+  const g = await allow("crm.view");
+  if (!g.ok) return g;
+  const p = z.object({ companyId: z.string().uuid().nullish(), companyName: z.string().max(200).nullish(), excludeLeadId: z.string().uuid().nullish() }).safeParse(q);
+  if (!p.success) return { ok: true as const, data: [] };
+  return { ok: true as const, data: await earlierEnquiriesOf(g.me, p.data) };
 }

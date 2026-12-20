@@ -12,6 +12,7 @@ import { ensureDefaultRoles, setUserRoles } from "./role-writer";
 import { activityLog, appUsers, crmActivities, invDocuments, jobs, leadEvents, leads, teamMembers, tickets, userDepartments } from "./schema";
 import { createSignInUser, ensureAppUsersForTeam } from "./user-writer";
 import { setUpDemoHr } from "./demo-hr";
+import { setUpDemoFoundation } from "./demo-foundation";
 
 /** Shown on the demo shop-floor screen only (DEMO_MODE=true). */
 export const DEMO_PIN = "2580";
@@ -28,20 +29,20 @@ export interface DemoUser {
 
 export const DEMO_USERS: DemoUser[] = [
   { name: "Demo Admin", roles: ["Admin"], depts: "all", tryAs: "Admin" },
-  { name: "Sunita Joshi", roles: ["Manager"], depts: "all", tryAs: "Manager" },
-  { name: "Neha Kulkarni", roles: ["Sales"], depts: "all", tryAs: "Sales" },
-  { name: "Vikram Shah", roles: ["Accounts"], depts: "all", tryAs: "Accounts" },
-  { name: "Meera Iyer", roles: ["Planner", "Store"], depts: ["RPT", "PPF", "MET"], tryAs: "Planner" },
-  { name: "Amit Patil", roles: ["Operator"], depts: ["PPF", "MET"] },
-  { name: "Rohan Deshpande", roles: ["Operator"], depts: ["RPT"], tryAs: "Operator" },
-  { name: "Priya Shah", roles: ["Operator"], depts: ["ENV", "RPL"] },
-  { name: "Sanjay More", roles: ["Store"], depts: "all", tryAs: "Store" },
-  { name: "Board Member", roles: ["Viewer"], depts: "all", tryAs: "Viewer" },
+  { name: "Sunita Joshi", roles: ["Manager", "Level 12: AGM"], depts: "all", tryAs: "Manager" },
+  { name: "Neha Kulkarni", roles: ["Sales", "Level 2: Quotation", "Level 3: ERP / Sales Order"], depts: "all", tryAs: "Sales" },
+  { name: "Vikram Shah", roles: ["Accounts", "Level 11: Finance"], depts: "all", tryAs: "Accounts" },
+  { name: "Meera Iyer", roles: ["Planner", "Store", "Level 4: HOD"], depts: ["RPT", "PPF", "MET"], tryAs: "Planner" },
+  { name: "Amit Patil", roles: ["Operator", "Level 6: Execution Team"], depts: ["PPF", "MET"] },
+  { name: "Rohan Deshpande", roles: ["Operator", "Level 6: Execution Team"], depts: ["RPT", "ENV", "RPL"], tryAs: "Operator" },
+  { name: "Priya Shah", roles: ["Operator", "Level 5: Assistant Manager"], depts: ["ENV", "RPL"], tryAs: "Assistant Manager" },
+  { name: "Sanjay More", roles: ["Store", "Level 7: Material Planning", "Level 8: Store"], depts: "all", tryAs: "Store" },
+  { name: "Board Member", roles: ["Viewer", "Level 13: MD"], depts: "all", tryAs: "Viewer" },
   // The website's roles (website enquiries now; venues and training in later phases).
-  { name: "Kavita Rao", roles: ["Marketing"], depts: "all", tryAs: "Marketing" },
-  { name: "Suresh Nair", roles: ["HOD"], depts: ["RPL", "ENV"], tryAs: "HOD" },
-  { name: "Pooja Bhide", roles: ["Venue manager"], depts: "all", tryAs: "Venue manager" },
-  { name: "Arjun Mehta", roles: ["Training coordinator"], depts: "all", tryAs: "Training coordinator" },
+  { name: "Kavita Rao", roles: ["Marketing", "Level 1: Customer Support"], depts: "all", tryAs: "Marketing" },
+  { name: "Suresh Nair", roles: ["HOD", "Level 4: HOD"], depts: ["RPL", "ENV"], tryAs: "HOD" },
+  { name: "Pooja Bhide", roles: ["Venue manager", "Level 10: Admin"], depts: "all", tryAs: "Venue manager" },
+  { name: "Arjun Mehta", roles: ["Training coordinator", "Level 9: Purchase"], depts: "all", tryAs: "Training coordinator" },
   { name: "Anjali Pawar", roles: ["HR"], depts: "all", tryAs: "HR" },
   { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
 ];
@@ -101,6 +102,8 @@ export async function setUpDemoUsers(db: DB, auth: Auth, opts: { now: Date; log?
   log("Added a few days of Activity log entries.");
   // Attendance (managers, a few days of punches, two leave requests) and Recruitment (one job, three candidates): see db/demo-hr.ts.
   await setUpDemoHr(db, ids, { now, log });
+  // Foundation: ACDRI's departments and approval table, and made-up people as heads, the AGM and the MD: see db/demo-foundation.ts.
+  await setUpDemoFoundation(db, ids, { log });
   return ids;
 }
 

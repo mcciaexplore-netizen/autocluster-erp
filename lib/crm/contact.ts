@@ -24,6 +24,22 @@ export function emailProblem(v: string | null | undefined): string | null {
 }
 
 /**
+ * Staff forms that need both (quick add): a mobile number AND an email address, each checked. Website and imported enquiries are not
+ * checked this way (they stay flexible and are marked "details missing" instead).
+ */
+export function mobileAndEmail(mobile: string | null | undefined, email: string | null | undefined): { phone: string | null; email: string | null; problem: string | null } {
+  const phone = normalizeMobile(mobile);
+  const mail = (email ?? "").trim().toLowerCase() || null;
+  if (!phone) return { phone: null, email: mail, problem: "Please enter a mobile number (10 digits, starting with 6, 7, 8 or 9). Every enquiry needs one." };
+  const p = mobileProblem(phone);
+  if (p) return { phone, email: mail, problem: p };
+  if (!mail) return { phone, email: null, problem: "Please enter an email address, e.g. name@company.com. Every enquiry needs one." };
+  const e = emailProblem(mail);
+  if (e) return { phone, email: mail, problem: e };
+  return { phone, email: mail, problem: null };
+}
+
+/**
  * One "Mobile or email" box: anything with an @ is treated as an email,
  * everything else as a mobile number. Checks the format of whichever was typed.
  */

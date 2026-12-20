@@ -13,7 +13,10 @@
  * The schema comes from tests/db-setup.ts (drizzle-kit push of db/schema.ts and db/schema-attendance.ts); the seeds (default shift,
  * the four leave types) come from drizzle/attendance/0001_attendance.sql, which is run over it (and again, to show it is repeatable).
  * Everything this test creates is named "ZZA"/"zza-" and removed when it finishes (and at the start, if an earlier run was interrupted).
- * Days are real (today in IST), so a check that depends on today being a working day says so and adapts.
+ * The clock starts at a fixed working day and hour (TEST_CLOCK: a Wednesday, 10:00 IST, see tests/fixed-clock.ts) and then runs as usual, so the
+ * result does not depend on the day or the hour the test is run (Issue #43: it failed on a Sunday and before 8 am). The checks that adapt to a
+ * day off stay, and now always take the working-day branch; a day off and an early hour are tested on purpose in lib/attendance/fixed-clock.test.ts
+ * and lib/attendance/attendance.test.ts (explicit times).
  */
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -25,6 +28,7 @@ import * as T from "@/db/schema-attendance";
 import { DEFAULT_SETTINGS } from "@/lib/attendance/settings";
 import { dayKind } from "@/lib/attendance/calendar";
 import { addDays, istDay, istMoment, weekStart } from "@/lib/attendance/time";
+import { startClockAt } from "./fixed-clock";
 import { testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -77,6 +81,9 @@ const SQL_DIR = path.resolve(__dirname, "../drizzle/attendance");
 
 type Person = typeof H.appUsers.$inferSelect;
 let savedSettings: typeof T.settings.$inferSelect | undefined;
+/** Where the clock starts: a working Wednesday at 10:00 in India (check-in has opened at 8:00, and the shift has 7.5 hours to go). */
+const TEST_CLOCK = "2026-12-16T10:00:00+05:30";
+let stopClock: (() => void) | undefined;
 
 async function cleanup() {
   const people = (await db.select({ id: H.appUsers.id }).from(H.appUsers).where(like(H.appUsers.email, "zza-%"))).map((u) => u.id);
@@ -139,6 +146,7 @@ const F = {} as {
 
 describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the ERP's users and permissions", () => {
   beforeAll(async () => {
+    stopClock = startClockAt(TEST_CLOCK); // before anything reads the time
     delete process.env.BLOB_READ_WRITE_TOKEN;
     delete process.env.SMTP_HOST;
     // A throwaway push key pair for this run (phone notifications on).
@@ -175,6 +183,7 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
       await cleanup();
       if (savedSettings) await db.insert(T.settings).values(savedSettings).onConflictDoUpdate({ target: T.settings.key, set: { value: savedSettings.value } });
     } finally {
+      stopClock?.();
       await pool.end();
     }
   }, 60_000);
@@ -275,6 +284,19 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     // Now HR set the office (as the rest of the checks, and the App Hub's default office, need).
     await cfg.saveSettings(randomUUID(), { ...DEFAULT_SETTINGS, office: OFFICE, officeIps: [OFFICE_IP], goLiveDate: addDays(F.today, -60), firstEnabledOn: F.today });
     check("office: once set, it is read back", (await cfg.getSettings()).office.lat === OFFICE.lat);
+  });
+
+  it("Settings > Attendance: HR's biometric device answer is saved with the other settings, read back, and changing it leaves the rest alone", async () => {
+    const { AD, cfg } = M_;
+    const before = await cfg.getSettings();
+    check("biometric: the answer starts as no", before.biometricDevice === false, before.biometricDevice);
+    const hr = { id: F.mgr.id, name: "ZZA HR" };
+    const saved = await AD.updateSettings(hr, { ...before, biometricDevice: true });
+    const after = await cfg.getSettings();
+    check("biometric: yes is saved and read back", saved.biometricDevice === true && after.biometricDevice === true, after.biometricDevice);
+    check("biometric: the rest of the settings did not change", after.office.lat === before.office.lat && after.regularizationWindowDays === before.regularizationWindowDays && after.offSaturdays.join() === before.offSaturdays.join() && after.firstEnabledOn === before.firstEnabledOn, { before, after });
+    await AD.updateSettings(hr, { ...after, biometricDevice: false });
+    check("biometric: back to no", (await cfg.getSettings()).biometricDevice === false);
   });
 
   it("check-in and check-out", async () => {
@@ -570,6 +592,6 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("report: monthly line for Asha counts the regularized day as present", !!ashaLine && ashaLine.present >= 1, ashaLine);
     const csvs = await Promise.all([RP.leaveBalanceRows(year), RP.leaveHistoryRows(`${year}-01-01`, `${year}-12-31`), RP.timeByProjectRows(addDays(today, -14), today), RP.personMonthRows(F.asha.id, addDays(today, -14), today)]);
     check("report: the other CSVs have a header and rows", csvs.every((r) => r.length >= 2), csvs.map((r) => r.length));
-    expect(checks).toBeGreaterThanOrEqual(105); // 117 on a working day (4 early check-out checks are skipped on a day off)
+    expect(checks).toBeGreaterThanOrEqual(105); // 117 today: the clock is fixed on a working day, so the count is the same every run
   });
 });

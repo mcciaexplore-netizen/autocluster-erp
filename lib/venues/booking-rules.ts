@@ -249,6 +249,12 @@ export function hourlyTimes(tiers: VenueTier[], tierHours: number | null | undef
  * every booking is a request holding its dates for a few days; staff approve it and record the
  * payment received by bank transfer, UPI or cheque. On: as set in Settings > Venues.
  */
+/**
+ * Online payments for hall bookings may be switched on only once a payment gateway exists: ACDRI's Razorpay keys on the server (live or
+ * test), or the demo's simulated one. Without keys the answer is "off" and the switch stays off.
+ */
+export const mayTurnOnOnlinePayments = (gatewayMode: "live" | "test" | "simulated" | "off"): boolean => gatewayMode !== "off";
+
 export type VenueFlow = "AT_BOOKING" | "AFTER_APPROVAL" | "OFFLINE";
 export function venueFlow(s: { venueOnlinePayments: boolean; venuePaymentMode: string }): VenueFlow {
   if (!s.venueOnlinePayments) return "OFFLINE";

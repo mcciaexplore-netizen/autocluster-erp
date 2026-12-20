@@ -126,8 +126,8 @@ async function CustomerResults({ searchParams }: { searchParams: PageProps<"/cus
           <TableBody>
             {rows.map((c) => (
               <TableRow key={c.id} className="text-base">
-                <TableCell className="py-4 pl-5 whitespace-normal">
-                  <Link href={`/customers/${c.id}`} className="font-semibold text-primary hover:underline">
+                <TableCell className="max-w-80 min-w-48 py-4 pl-5 whitespace-normal wrap-anywhere">
+                  <Link href={`/customers/${c.id}`} title={c.companyName} className="line-clamp-3 font-semibold text-primary hover:underline">
                     {c.companyName}
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -135,7 +135,7 @@ async function CustomerResults({ searchParams }: { searchParams: PageProps<"/cus
                     {c.isMcciaMember ? <MemberBadge /> : null}
                   </div>
                 </TableCell>
-                <TableCell className="whitespace-normal">{c.pocName}</TableCell>
+                <TableCell className="max-w-56 whitespace-normal wrap-anywhere"><span className="line-clamp-2" title={c.pocName}>{c.pocName}</span></TableCell>
                 <TableCell className="tabular-nums">+91 {c.pocPhone}</TableCell>
                 <TableCell>
                   <CategoryBadge category={c.category} />
@@ -177,10 +177,10 @@ async function CustomerResults({ searchParams }: { searchParams: PageProps<"/cus
       </Card>
 
       {/* Mobile and tablet cards */}
-      <ul className="grid gap-3 md:grid-cols-2 lg:hidden">
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
         {rows.map((c) => (
-          <li key={c.id}>
-            <Card className="h-full gap-3 py-5">
+          <li key={c.id} className="min-w-0">
+            <Card className="h-full gap-3 py-5 wrap-anywhere">
               <div className="flex flex-col gap-3 px-5">
                 <div>
                   <Link href={`/customers/${c.id}`} className="text-lg font-semibold text-primary hover:underline">

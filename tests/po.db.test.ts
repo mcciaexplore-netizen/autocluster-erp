@@ -58,7 +58,7 @@ describe.skipIf(skip)("purchase orders (database)", () => {
 
   it("the same PO number is fine for a different customer", async () => {
     const ts = await acceptedThree();
-    const q2 = await makeQuote(db, "Sahyadri", [{ name: "SLS", q: { ccPerPart: 5, parts: 1 } }]);
+    const q2 = await makeQuote(db, "Demo Auto Components", [{ name: "SLS", q: { ccPerPart: 5, parts: 1 } }]);
     await changeQuotationStatus(db, q2.id, "ACCEPTED", TODAY);
     const [t2] = await ticketsOf(db, q2.id);
     await addPurchaseOrder(db, { ticketIds: [ts[0].id], poNumber: "PO-1", poDate: TODAY, poAmountPaise: 500 }, TODAY);
@@ -68,7 +68,7 @@ describe.skipIf(skip)("purchase orders (database)", () => {
   it("blocks future dates, mixed customers, and tickets that already moved on", async () => {
     const ts = await acceptedThree();
     await expect(addPurchaseOrder(db, { ticketIds: [ts[0].id], poNumber: "A", poDate: "2026-11-20", poAmountPaise: 500 }, TODAY)).rejects.toThrow(/future/);
-    const q2 = await makeQuote(db, "Sahyadri", [{ name: "SLS", q: { ccPerPart: 5, parts: 1 } }]);
+    const q2 = await makeQuote(db, "Demo Auto Components", [{ name: "SLS", q: { ccPerPart: 5, parts: 1 } }]);
     await changeQuotationStatus(db, q2.id, "ACCEPTED", TODAY);
     const [t2] = await ticketsOf(db, q2.id);
     await expect(addPurchaseOrder(db, { ticketIds: [ts[0].id, t2.id], poNumber: "A", poDate: TODAY, poAmountPaise: 500 }, TODAY)).rejects.toThrow(/same customer/);

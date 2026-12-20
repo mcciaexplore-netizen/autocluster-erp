@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS } from "@/lib/auth/permissions";
-import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, moduleOfPermission, modulesOfPublicPath, offFor, withoutOffModules } from "./modules";
+import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, MODULE_NEEDS, moduleDependencyProblem, moduleOfPermission, modulesOfPublicPath, offFor, PRESETS, withoutOffModules, type ModuleKey } from "./modules";
 
 describe("module switches", () => {
   it("every permission belongs to a module, except Settings, Users, Money and General ones", () => {
@@ -13,10 +15,50 @@ describe("module switches", () => {
     expect(withoutOffModules(g, [])).toBe(g);
   });
   it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals and HR", () => {
-    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "orders", "planning", "quotations", "ratecard"]); // Events and Attendance arrive off until they are switched on
+    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "lab", "orders", "organisation", "planning", "projects", "quotations", "ratecard"]); // Events and Attendance; Lab work arrives switched off arrive off until they are switched on
   });
   it("public website calls map to their module", () => {
     expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/uploads/sign", "/gst/27ABC", "/ping"].map(modulesOfPublicPath)).toEqual([["venues"], ["venues"], ["venues"], ["openings"], ["crm"], ["crm", "openings"], [], []]);
+  });
+});
+
+describe("Quotations and Organisation go live together (issue #30)", () => {
+  const without = (...off: ModuleKey[]) => MODULE_KEYS.filter((k) => !off.includes(k));
+  it("Quotations needs Organisation, Lab work needs Projects, and nothing else needs anything", () => {
+    expect(MODULE_NEEDS).toEqual({ quotations: "organisation", lab: "projects" });
+  });
+  it("refuses Quotations on while Organisation is off, in plain words", () => {
+    const p = moduleDependencyProblem(without("organisation"), without("quotations", "organisation"));
+    expect(p).toMatch(/^Quotations can't be switched on while Organisation is off/);
+    expect(p).toMatch(/Switch Organisation on first/);
+  });
+  it("refuses Organisation off while Quotations is on, in plain words", () => {
+    const p = moduleDependencyProblem(without("organisation"), MODULE_KEYS);
+    expect(p).toMatch(/^Organisation can't be switched off while Quotations is on/);
+    expect(p).toMatch(/Switch Quotations off first/);
+  });
+  it("allows both on, both off, and Organisation on with Quotations off", () => {
+    expect(moduleDependencyProblem(MODULE_KEYS, MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations", "organisation"), MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations"), MODULE_KEYS)).toBeNull();
+    expect(moduleDependencyProblem(without("quotations"), without("quotations", "organisation"))).toBeNull();
+  });
+  it("allows both switched on in one save, when both were off (Pratham's catch on #30)", () => {
+    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation"))).toBeNull();
+    expect(moduleDependencyProblem(MODULE_KEYS, without("quotations", "organisation", "audio"))).toBeNull();
+  });
+  it("refuses Lab work on while Projects is off, and Projects off while Lab work is on, in plain words", () => {
+    expect(moduleDependencyProblem(without("projects"), without("lab", "projects"))).toMatch(/^Lab work can't be switched on while Projects is off/);
+    expect(moduleDependencyProblem(without("projects"), MODULE_KEYS)).toMatch(/^Projects can't be switched off while Lab work is on/);
+    expect(moduleDependencyProblem(without("lab", "projects"), MODULE_KEYS)).toBeNull();
+  });
+  it("every ready-made set respects it", () => {
+    for (const p of PRESETS) expect(moduleDependencyProblem(p.on, MODULE_KEYS), p.key).toBeNull();
+    expect(moduleDependencyProblem(AUTOCLUSTER_GO_LIVE_ON)).toBeNull();
+  });
+  it("a database that is already in the broken state is only told to fix it, whatever else is changed", () => {
+    expect(moduleDependencyProblem(without("organisation", "audio"), without("organisation"))).toMatch(/Quotations can't be switched on while Organisation is off/);
+    expect(moduleDependencyProblem(without("organisation", "quotations"), without("organisation"))).toBeNull();
   });
 });
 
@@ -34,5 +76,14 @@ describe("effectiveOff: a new module arrives switched off on the real ERP only",
   });
   it("a live database with no settings row yet has everything off", () => {
     expect(effectiveOff(undefined, true)).toEqual(MODULE_KEYS);
+  });
+});
+
+describe("Settings > Modules runs its check when Save is pressed (issue #30)", () => {
+  const src = readFileSync(path.join(__dirname, "../components/settings/module-switches.tsx"), "utf8");
+  it("the rule is checked in one place, inside save, and not on each switch or ready-made set", () => {
+    expect(src.match(/moduleDependencyProblem\(/g)).toHaveLength(1);
+    expect(src.indexOf("moduleDependencyProblem(")).toBeGreaterThan(src.indexOf("const save = "));
+    expect(src).not.toMatch(/const change = /);
   });
 });

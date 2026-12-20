@@ -45,24 +45,46 @@ const PAYDESK: Permission[] = ["payadv.access"];
 const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
 // Every role may see the events (Admin and Manager also register them). Attendance: every default role uses it (HR and Admin also run it).
-const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use"];
+// org.requests: raising and deciding approval requests (My approvals); what a person may ask for or approve comes from the approval table.
+const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use", "org.requests"];
+// What all 13 authority levels have on top of their own work: the doors, the Payment Desk door, Audio Translation, and seeing prices and costs.
+const EVERY_LEVEL: Permission[] = ["money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS];
+const LEVEL_SEES_ALL: Permission[] = ["projects.view", "lab.view", "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all"];
+// Lab work (Module 6): lab.view opens the lab screens; the rest are the work (feasibility, prepare, check, authorise, send). lab.settings is Admin only.
+const LAB_FULL: Permission[] = ["lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
-  Manager: ["actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
-  Sales: ["crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
-  Accounts: ["crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
-  Planner: ["customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
+  Manager: ["projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run", "projects.material", ...LAB_FULL, "actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+  Sales: ["projects.view", "lab.view", "projects.edit", "projects.steps", "crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
+  Accounts: ["projects.view", "lab.view", "projects.steps", "crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
+  Planner: ["projects.view", "lab.view", "customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
   Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...PAYDESK, AUDIO, ...DOORS],
-  Store: ["orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS],
-  Viewer: [...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "approvals.view_all"],
+  Store: ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS],
+  Viewer: ["projects.view", "lab.view", ...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "approvals.view_all"],
   // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...PAYDESK, AUDIO, ...DOORS],
-  HOD: ["crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
+  HOD: ["projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
   // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
   HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
+  // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
+  // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
+  "Level 1: Customer Support": ["projects.view", "lab.view", "lab.send", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
+  "Level 2: Quotation": ["projects.view", "lab.view", "lab.feasibility", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", ...EVERY_LEVEL],
+  "Level 3: ERP / Sales Order": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
+  "Level 4: HOD": ["projects.view", ...LAB_FULL, "projects.edit", "projects.steps", "projects.plan", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
+  "Level 5: Assistant Manager": ["projects.view", "lab.view", "lab.feasibility", "lab.review", "projects.edit", "projects.steps", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 6: Execution Team": ["projects.view", "lab.view", "lab.prepare", "projects.steps", "projects.run", "orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 7: Material Planning": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL],
+  "Level 8: Store": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL],
+  "Level 9: Purchase": ["projects.view", "lab.view", "projects.steps", "orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL],
+  "Level 10: Admin": ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", ...EVERY_LEVEL],
+  "Level 11: Finance": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL],
+  // The AGM and MD see everything and change nothing.
+  "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
+  "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -72,16 +94,25 @@ const p = (...any: Permission[]): Need[] => [{ any }];
 
 const NEEDS: Record<string, Need[]> = {
   // CRM
-  quickAddLeadAction: p("crm.edit"), moveLeadAction: p("crm.edit"), setLeadPriorityAction: p("crm.edit"), bulkMoveAction: p("crm.edit"), bulkAssignAction: p("crm.edit"),
-  bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.edit"), restoreLeadsAction: p("crm.edit"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
+  quickAddLeadAction: p("crm.edit"), moveLeadAction: p("crm.edit"), setLeadPriorityAction: p("crm.edit"), bulkMoveAction: p("crm.edit"),
+  bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.delete"), restoreLeadsAction: p("crm.delete"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
   updateLeadAction: p("crm.edit"), addLeadNoteAction: p("crm.edit"), logLeadContactAction: p("crm.edit"), findDuplicatesAction: p("crm.view"), createTagAction: p("crm.edit"),
   planActivityAction: p("crm.edit"), markActivityDoneAction: p("crm.edit"), cancelActivityAction: p("crm.edit"), linkLeadToCustomerAction: p("crm.edit"),
   setTodayViewAction: p("crm.stages"), setStageFoldedAction: p("crm.stages"), renameStageAction: p("crm.stages"), setStageColorAction: p("crm.stages"), setStageProbabilityAction: p("crm.stages"),
   addStageAction: p("crm.stages"), reorderStagesAction: p("crm.stages"), moveStageAction: p("crm.stages"), deleteStageAction: p("crm.stages"),
   previewImportAction: p("crm.import"), importLeadsAction: p("crm.import"), problemRowsAction: p("crm.import"),
+  // CRM (Module 3): files and emails on an enquiry, companies with contacts, certificates and NDAs
+  attachFilesToLeadAction: p("crm.edit"), removeLeadFileAction: p("crm.edit"), attachEmailAction: p("crm.edit"), removeEmailAction: p("crm.edit"), earlierEnquiriesAction: p("crm.view"),
+  createCompanyAction: p("crm.edit"), updateCompanyAction: p("crm.edit"), deleteCompanyAction: p("crm.edit"), setCompanyGstAction: p("crm.edit"), saveContactAction: p("crm.edit"),
+  deleteContactAction: p("crm.edit"), mergeContactAction: p("crm.edit"), clearContactMatchAction: p("crm.edit"), saveCertificateAction: p("crm.edit"), deleteCertificateAction: p("crm.edit"), recordNdaAction: p("crm.edit"), markNdaSignedAction: p("crm.edit"),
+  deleteNdaAction: p("crm.edit"), searchCompaniesAction: p("crm.view"),
+  // CRM set-up (Settings > CRM): the stages and who owns them need crm.stages; certificate alerts and the NDA template need settings.edit
+  applyAcdriStagesAction: p("crm.stages"), mapStagesAction: p("crm.stages"), setStageOwnerAction: p("crm.stages"), setStageAsksAction: p("crm.stages"), addProjectStageAction: p("crm.stages"),
+  updateProjectStageAction: p("crm.stages"), moveProjectStageAction: p("crm.stages"), deleteProjectStageAction: p("crm.stages"),
+  saveCertificateAlertDaysAction: p("settings.edit"), setNdaTemplateAction: p("settings.edit"),
   // Settings lists (sources, lost reasons, tags, inventory lists)
   addCrmListItem: p("settings.edit"), updateCrmListItem: p("settings.edit"), setCrmListItemActive: p("settings.edit"), moveCrmListItem: p("settings.edit"), deleteCrmListItem: p("settings.edit"),
-  saveSettings: p("settings.edit"),
+  saveSettings: p("settings.edit"), saveCrmSettings: p("settings.edit"),
   saveListItemAction: p("settings.edit"), moveListItemAction: p("settings.edit"), saveMealsLinksAction: p("settings.edit"), saveModulesAction: p("settings.edit"),
   // Settings > Website
   saveWebsiteRoutesAction: p("crm.routing.edit"), saveWebsiteEmailsAction: p("crm.routing.edit"),
@@ -91,6 +122,19 @@ const NEEDS: Record<string, Need[]> = {
   // Events
   saveEventAction: p("events.edit"), setEventWebsiteAction: p("events.edit"), setEventCancelledAction: p("events.edit"), deleteEventAction: p("events.edit"),
   saveEventPageAction: p("events.edit"),
+  // Settings > Organisation (Foundation): heads, AGM and MD, the approval table, the emergency receipt limit. History pop-up: each kind needs its own permission.
+  saveDeptPeopleAction: p("org.setup"), saveLeadersAction: p("org.setup"), saveHrAdminHeadAction: p("org.setup"), saveApprovalRuleAction: p("org.setup"), saveEmergencyLimitAction: p("org.setup"),
+  historyAction: [
+    { any: ["org.setup"], args: ["approval_rule", "quote_special_rate"] }, { any: ["org.setup"], args: ["department", "RPT"] },
+    { any: ["org.setup"], args: ["org_leaders", "AGM+MD"] }, { any: ["org.setup"], args: ["org_leaders", "HR_ADMIN"] }, { any: ["org.setup"], args: ["org_setting", "emergency_receipt_limit"] },
+    { any: ["quotes.view"], args: ["quotation", "00000000-0000-4000-8000-000000000000"] }, { any: ["org.requests"], args: ["flow_request", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["projects.view"], args: ["project", "00000000-0000-4000-8000-000000000000"] }, { any: ["projects.view"], args: ["project_plan", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["projects.view"], args: ["project_challan", "00000000-0000-4000-8000-000000000000"] }, { any: ["projects.view"], args: ["inward_entry", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["projects.view"], args: ["project_delivery", "00000000-0000-4000-8000-000000000000"] },
+    // Lab work: the four kinds of document
+    { any: ["lab.view"], args: ["lab_feasibility", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_job_card", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["lab.view"], args: ["lab_sheet", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_report", "00000000-0000-4000-8000-000000000000"] },
+  ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
   saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
@@ -105,6 +149,38 @@ const NEEDS: Record<string, Need[]> = {
   saveQuotation: p("quotes.edit"), duplicateQuotation: p("quotes.edit"),
   previewStatusChange: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "ACCEPTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   setQuotationStatus: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
+  // Quotations (Module 4): the ACDRI quotation sheet, rates, the Test Request Form, Settings > Quotations, the customer history, and the approval flow
+  createQuotationAction: p("quotes.edit"), updateQuotationAction: p("quotes.edit"), reviseQuotationAction: p("quotes.edit"), cancelQuotationAction: p("quotes.edit"),
+  addNegotiationAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
+  setQuotationStatusAction: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
+  escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
+  addCardRateAction: p("quotes.rates"), updateCardRateAction: p("quotes.rates"), endRateAction: p("quotes.rates"), addSpecialRateAction: p("quotes.rates"), addContractAction: p("quotes.rates"), endContractAction: p("quotes.rates"),
+  buildTrfAction: p("quotes.trf"), markTrfAction: p("quotes.trf"), sendOutboxAction: p("quotes.trf"),
+  saveQuoteSettingsAction: p("settings.edit"), saveDeptQuoteSettingsAction: p("settings.edit"), saveFacilityAction: p("settings.edit"), saveSignoffAction: p("settings.edit"),
+  askApprovalAction: p("org.requests"), decideApprovalAction: p("org.requests"), withdrawApprovalAction: p("org.requests"),
+  // Projects (Module 5): the board and project page, the plans (only the head of a department changes one; the Execution team starts tests and asks), material in, challans and deliveries, and Settings > Projects
+  openProjectAction: p("projects.edit"), setPromiseDateAction: p("projects.edit"), holdProjectAction: p("projects.edit"), resumeProjectAction: p("projects.edit"),
+  setOutsourcedAction: p("projects.edit"), askCancelProjectAction: p("projects.edit"), markStepDoneAction: p("projects.steps"), moveStepBackAction: p("projects.steps"),
+  changePlanAction: p("projects.plan"), askPlanChangeAction: p("projects.run"), startTestAction: p("projects.run"), addPlanNoteAction: p("projects.plan", "projects.run"),
+  recordInwardAction: p("projects.material"), cancelInwardAction: p("projects.material"), createChallanOutAction: p("projects.material"), createChallanInAction: p("projects.material"),
+  cancelChallanAction: p("projects.material"), recordDeliveryAction: p("projects.material"),
+  saveProjectNumbersAction: p("settings.edit"), addProjectColumnAction: p("settings.edit"), renameProjectColumnAction: p("settings.edit"), moveProjectColumnAction: p("settings.edit"),
+  deleteProjectColumnAction: p("settings.edit"), setStageColumnAction: p("settings.edit"), addStandardStepsAction: p("settings.edit"), saveFacilityMachineAction: p("settings.edit"),
+  saveVendorAction: p("settings.edit"),
+  // Lab work (Module 6): feasibility forms, job cards, data sheets, test reports, Settings > Lab work. The end-test action is a Projects one (projects.run).
+  openFeasibilityAction: p("lab.feasibility"), saveFeasibilityAction: p("lab.feasibility"), checkFeasibilityAction: p("lab.review"), approveFeasibilityAction: p("lab.authorise"),
+  sendBackFeasibilityAction: p("lab.review", "lab.authorise"),
+  openJobCardAction: p("lab.prepare"), saveJobCardAction: p("lab.prepare"), checkJobCardAction: p("lab.review"), approveJobCardAction: p("lab.authorise"),
+  sendBackJobCardAction: p("lab.review", "lab.authorise"), reworkJobCardAction: p("lab.authorise"),
+  createSheetAction: p("lab.prepare"), saveSheetAction: p("lab.prepare"), checkSheetAction: p("lab.review"), approveSheetAction: p("lab.authorise"), sendBackSheetAction: p("lab.review", "lab.authorise"),
+  createReportAction: p("lab.prepare"), saveReportAction: p("lab.prepare"), sendReportForReviewAction: p("lab.prepare"), withdrawReportRequestAction: p("lab.prepare"),
+  // Deciding a report's approval row and recording the calibration reason are open to anyone who sees Lab work: the approval flow itself decides who the approver is.
+  decideReportAction: p("lab.view"), recordCalibrationReasonAction: p("lab.view"),
+  issueReportAction: p("lab.send"), askReportEditAction: p("lab.prepare"), saveAmendmentAction: p("lab.prepare"), cancelReportAction: p("lab.prepare"),
+  recordDisposalAction: p("lab.authorise"), queueReportEmailAction: p("lab.send"),
+  endTestAction: p("projects.run"),
+  saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
+  saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),
@@ -114,6 +190,8 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["orders.billing"], args: [{ kind: "INVOICE" }] },
     { any: ["inventory.receive"], args: [{ kind: "BILL" }] },
     { any: ["planning.book", "planning.operate"], args: [{ kind: "JOB" }] },
+    // Enquiry files, and the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box.
+    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings"], args: [{ kind: "CRM" }] },
   ],
   // Planning
   saveJobDetailsAction: p("planning.book"), bulkJobsAction: p("planning.book"), bulkMarkDoneAction: p("planning.book"), bookTimeAction: p("planning.book"), bookSlotAction: p("planning.book"),
@@ -145,6 +223,7 @@ const EXEMPT: Record<string, string> = {
   signInWithPassword: "signing in", signOutAction: "signing out", chooseNewPassword: "their own first password", changePassword: "their own password",
   updateProfile: "their own name and mobile", signOutSession: "their own devices", signOutEverywhere: "their own devices", setOwnPin: "their own PIN",
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
+  runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
 };
 
@@ -156,6 +235,8 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "settings/onboarding-import:POST": p("users.manage"),
   "crm/import-template:GET": p("crm.import"),
   "crm/export:GET": p("crm.view"),
+  // The Test Request Form as a Word file (Module 4): the people who work on forms, and only for enquiries in their own departments.
+  "trf/[id]/docx:GET": p("quotes.trf"),
   "planning/insights:GET": p("insights.planning"),
   "planning/holidays-template:GET": p("planning.machines"),
   "planning/jobs/export:GET": p("planning.view"),
@@ -366,6 +447,35 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     expect(unlisted, "add these to ROUTE_NEEDS (or ROUTE_EXEMPT)").toEqual([]);
     expect(wrong).toEqual([]);
   }, 300_000);
+
+  it("the limited customer list (crm.customer_list, for Skill Development): Admin only by default; the page's loader refuses everyone else; no enquiry, stage or price data comes back", async () => {
+    // Written out by hand (not read from DEFAULT_ROLES): no default role except Admin holds it, so Skill Development staff get a role with just this ticked.
+    const holders = ROLES.filter((r) => ROLE_TABLE[r].includes("crm.customer_list"));
+    expect(holders).toEqual(["Admin"]);
+    const { getCustomerList } = await import("@/lib/crm-m3-data");
+    const wrong: string[] = [];
+    for (const role of ROLES) {
+      current = roleUser(role);
+      let thrown: unknown;
+      let result: Awaited<ReturnType<typeof getCustomerList>> | undefined;
+      try {
+        result = await getCustomerList("");
+      } catch (e) {
+        thrown = e;
+      }
+      const refused = (thrown as { digest?: string } | undefined)?.digest === "NEXT_HTTP_ERROR_FALLBACK;403";
+      if (refused === holders.includes(role)) wrong.push(`${role}: ${refused ? "refused" : "allowed"}`);
+      if (result) {
+        // Only companies and contact people: nothing about enquiries, stages, prices, types, tags or certificates.
+        for (const row of result.rows) {
+          expect(Object.keys(row).sort()).toEqual(["city", "contacts", "id", "name"]);
+          for (const c of row.contacts) expect(Object.keys(c).sort()).toEqual(["designation", "emails", "id", "name", "phones"]);
+        }
+      }
+    }
+    current = null;
+    expect(wrong).toEqual([]);
+  }, 60_000);
 
   it("the HR Studio link's access answer (hr-link/access) follows Attendance Admin's door for every role; signed out gets all false", async () => {
     const route = (await import(/* @vite-ignore */ path.join(routesDir, "hr-link/access/route.ts"))) as { GET: () => Promise<Response> };

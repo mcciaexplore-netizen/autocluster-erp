@@ -10,7 +10,7 @@ CREATE TYPE "public"."crm_activity_type" AS ENUM('CALL', 'MEETING', 'EMAIL', 'WH
 CREATE TYPE "public"."crm_stage_type" AS ENUM('OPEN', 'WON', 'LOST');
 CREATE TYPE "public"."customer_status" AS ENUM('DRAFT', 'ACTIVE');
 CREATE TYPE "public"."export_method" AS ENUM('EXCEL_MANUAL', 'TALLY');
-CREATE TYPE "public"."file_kind" AS ENUM('PO', 'INVOICE', 'BILL', 'JOB', 'WEBSITE');
+CREATE TYPE "public"."file_kind" AS ENUM('PO', 'INVOICE', 'BILL', 'JOB', 'WEBSITE', 'CRM');
 CREATE TYPE "public"."follow_up_method" AS ENUM('CALL', 'WHATSAPP', 'EMAIL', 'VISIT', 'OTHER');
 CREATE TYPE "public"."inv_count_status" AS ENUM('IN_PROGRESS', 'COMPLETED');
 CREATE TYPE "public"."inv_doc_type" AS ENUM('IN', 'OUT', 'ADJ');
@@ -96,6 +96,18 @@ CREATE TABLE "app_users" (
 	CONSTRAINT "app_users_email_unique" UNIQUE("email")
 );
 
+CREATE TABLE "approval_rules" (
+	"key" text PRIMARY KEY NOT NULL,
+	"sort_no" integer NOT NULL,
+	"action" text NOT NULL,
+	"requested_by" text[] DEFAULT '{}'::text[] NOT NULL,
+	"first_approvers" text[] DEFAULT '{}'::text[] NOT NULL,
+	"final_approvers" text[] DEFAULT '{}'::text[] NOT NULL,
+	"note" text DEFAULT '' NOT NULL,
+	"updated_by" uuid,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "auth_accounts" (
 	"id" text PRIMARY KEY NOT NULL,
 	"account_id" text NOT NULL,
@@ -167,6 +179,14 @@ CREATE TABLE "branches" (
 	CONSTRAINT "branches_name_unique" UNIQUE("name")
 );
 
+CREATE TABLE "company_issues" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"note" text NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "crm_activities" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"lead_id" uuid NOT NULL,
@@ -180,7 +200,150 @@ CREATE TABLE "crm_activities" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "crm_certificates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"number" text NOT NULL,
+	"issued_on" date,
+	"expires_on" date,
+	"file_id" uuid,
+	"note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "crm_companies" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"address_line1" text,
+	"address_line2" text,
+	"city" text,
+	"state_code" text,
+	"country" text DEFAULT 'India' NOT NULL,
+	"pincode" text,
+	"gst_registered" boolean,
+	"gstin" text,
+	"pan" text,
+	"udyam_no" text,
+	"website" text,
+	"notes" text,
+	"customer_id" uuid,
+	"red_flag" boolean DEFAULT false NOT NULL,
+	"red_flag_reason" text,
+	"red_flag_at" timestamp with time zone,
+	"red_flag_request_id" uuid,
+	"deleted_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "crm_company_tags" (
+	"company_id" uuid NOT NULL,
+	"tag_id" uuid NOT NULL,
+	CONSTRAINT "crm_company_tags_company_id_tag_id_pk" PRIMARY KEY("company_id","tag_id")
+);
+
+CREATE TABLE "crm_company_types" (
+	"company_id" uuid NOT NULL,
+	"type_id" uuid NOT NULL,
+	CONSTRAINT "crm_company_types_company_id_type_id_pk" PRIMARY KEY("company_id","type_id")
+);
+
+CREATE TABLE "crm_contact_emails" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"contact_id" uuid NOT NULL,
+	"email" text NOT NULL,
+	"label" text,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "crm_contact_phones" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"contact_id" uuid NOT NULL,
+	"number" text NOT NULL,
+	"kind" text DEFAULT 'MOBILE' NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "crm_contacts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"designation" text,
+	"kind" text DEFAULT 'GENERAL' NOT NULL,
+	"is_senior" boolean DEFAULT false NOT NULL,
+	"is_primary" boolean DEFAULT false NOT NULL,
+	"notes" text,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"possible_match_of" uuid,
+	"deleted_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "crm_customer_tags" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "crm_customer_types" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "crm_lead_emails" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"message_id" text NOT NULL,
+	"subject" text NOT NULL,
+	"from_name" text,
+	"from_email" text,
+	"received_at" timestamp with time zone,
+	"body" text DEFAULT '' NOT NULL,
+	"has_attachments" boolean DEFAULT false NOT NULL,
+	"web_link" text,
+	"attached_by" text DEFAULT 'Demo User' NOT NULL,
+	"attached_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "crm_lead_items" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"dept_code" text NOT NULL,
+	"service_id" integer,
+	"description" text NOT NULL,
+	"quantity" text,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
 CREATE TABLE "crm_lost_reasons" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "crm_ndas" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"lead_id" uuid,
+	"kind" text NOT NULL,
+	"status" text NOT NULL,
+	"shared_on" date,
+	"signed_on" date,
+	"file_id" uuid,
+	"note" text,
+	"created_by" text DEFAULT 'Demo User' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "crm_payment_terms" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
@@ -210,6 +373,10 @@ CREATE TABLE "crm_stages" (
 	"type" "crm_stage_type" DEFAULT 'OPEN' NOT NULL,
 	"probability" integer DEFAULT 10 NOT NULL,
 	"is_folded" boolean DEFAULT false NOT NULL,
+	"key" text,
+	"owner_level" smallint,
+	"owner_user_id" uuid,
+	"asks" text[] DEFAULT '{}'::text[] NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -256,6 +423,7 @@ CREATE TABLE "customers" (
 	"mccia_membership_id" text,
 	"status" "customer_status" DEFAULT 'DRAFT' NOT NULL,
 	"credit_days" integer DEFAULT 30 NOT NULL,
+	"crm_company_id" uuid,
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -268,6 +436,13 @@ CREATE TABLE "departments" (
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"is_lab" boolean DEFAULT false NOT NULL
+);
+
+CREATE TABLE "dept_people" (
+	"dept_code" text NOT NULL,
+	"user_id" uuid NOT NULL,
+	"position" text NOT NULL,
+	CONSTRAINT "dept_people_dept_code_user_id_position_pk" PRIMARY KEY("dept_code","user_id","position")
 );
 
 CREATE TABLE "designations" (
@@ -341,6 +516,36 @@ CREATE TABLE "files" (
 	"size" integer NOT NULL,
 	"mime" text NOT NULL,
 	"uploaded_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "flow_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"rule_key" text NOT NULL,
+	"subject_kind" text NOT NULL,
+	"subject_id" text,
+	"subject_label" text NOT NULL,
+	"link" text,
+	"dept_code" text,
+	"summary" text NOT NULL,
+	"reason" text NOT NULL,
+	"payload" jsonb,
+	"requested_by" uuid NOT NULL,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"stage" text DEFAULT 'FIRST' NOT NULL,
+	"first_tokens" text[] DEFAULT '{}'::text[] NOT NULL,
+	"final_tokens" text[] DEFAULT '{}'::text[] NOT NULL,
+	"decided_at" timestamp with time zone
+);
+
+CREATE TABLE "flow_steps" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"request_id" uuid NOT NULL,
+	"stage" text NOT NULL,
+	"action" text NOT NULL,
+	"user_id" uuid,
+	"reason" text NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "follow_ups" (
@@ -555,6 +760,31 @@ CREATE TABLE "invoices" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "inward_entries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"number" text NOT NULL,
+	"received_on" date NOT NULL,
+	"received_by" uuid,
+	"received_by_name" text NOT NULL,
+	"note" text,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "inward_items" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"entry_id" uuid NOT NULL,
+	"description" text NOT NULL,
+	"quantity" numeric(14, 3) NOT NULL,
+	"unit" text,
+	"returnable" boolean DEFAULT false NOT NULL,
+	"note" text,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
 CREATE TABLE "job_application_counters" (
 	"fy" text PRIMARY KEY NOT NULL,
 	"last_seq" integer DEFAULT 0 NOT NULL
@@ -665,9 +895,278 @@ CREATE TABLE "jobs" (
 	CONSTRAINT "jobs_ticket_id_unique" UNIQUE("ticket_id")
 );
 
+CREATE TABLE "lab_changes" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"entity_kind" text NOT NULL,
+	"entity_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"no" integer NOT NULL,
+	"reason" text NOT NULL,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_counters" (
+	"key" text PRIMARY KEY NOT NULL,
+	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "lab_feasibility" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"form_date" date NOT NULL,
+	"dept_code" text,
+	"customer_name" text DEFAULT '' NOT NULL,
+	"customer_address" text DEFAULT '' NOT NULL,
+	"contact_person" text DEFAULT '' NOT NULL,
+	"contact_number" text DEFAULT '' NOT NULL,
+	"email" text DEFAULT '' NOT NULL,
+	"technical_requirement" text DEFAULT '' NOT NULL,
+	"is_outsourced" boolean DEFAULT false NOT NULL,
+	"decision" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"amend_no" integer DEFAULT 0 NOT NULL,
+	"prepared_by" uuid,
+	"prepared_by_name" text DEFAULT '' NOT NULL,
+	"checked_by" uuid,
+	"checked_by_name" text,
+	"checked_at" timestamp with time zone,
+	"approved_by" uuid,
+	"approved_by_name" text,
+	"approved_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_feasibility_rows" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"form_id" uuid NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"scope_of_work" text DEFAULT '' NOT NULL,
+	"technical_requirement" text DEFAULT '' NOT NULL,
+	"capability_available" text DEFAULT '' NOT NULL,
+	"capability_details" text DEFAULT '' NOT NULL,
+	"capability_specification" text DEFAULT '' NOT NULL,
+	"special_requirements" text DEFAULT '' NOT NULL,
+	"drawing_file_id" uuid
+);
+
+CREATE TABLE "lab_forms" (
+	"form_key" text PRIMARY KEY NOT NULL,
+	"title" text NOT NULL,
+	"form_no" text,
+	"issue_no" text,
+	"issue_date" date,
+	"amend_no" text,
+	"amend_date" date,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_job_card_files" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"card_id" uuid NOT NULL,
+	"file_id" uuid NOT NULL,
+	"label" text DEFAULT '' NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "lab_job_card_rows" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"card_id" uuid NOT NULL,
+	"row_key" text NOT NULL,
+	"yes" boolean,
+	"remark" text DEFAULT '' NOT NULL,
+	"manual_date" date
+);
+
+CREATE TABLE "lab_job_cards" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"card_date" date NOT NULL,
+	"test_name" text DEFAULT '' NOT NULL,
+	"material_spec" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"report_base" text,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"amend_no" integer DEFAULT 0 NOT NULL,
+	"rework_no" integer DEFAULT 0 NOT NULL,
+	"rework_remarks" text,
+	"prepared_by" uuid,
+	"prepared_by_name" text DEFAULT '' NOT NULL,
+	"checked_by" uuid,
+	"checked_by_name" text,
+	"checked_at" timestamp with time zone,
+	"approved_by" uuid,
+	"approved_by_name" text,
+	"approved_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_lists" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"list_key" text NOT NULL,
+	"value" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "lab_outbox" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"report_id" uuid NOT NULL,
+	"to_email" text NOT NULL,
+	"subject" text NOT NULL,
+	"body" text NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"error" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone
+);
+
+CREATE TABLE "lab_report_versions" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"report_id" uuid NOT NULL,
+	"amend_no" integer NOT NULL,
+	"content" jsonb NOT NULL,
+	"reason" text DEFAULT '' NOT NULL,
+	"by_name" text DEFAULT '' NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_reports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"card_id" uuid NOT NULL,
+	"dept_code" text,
+	"sheet_id" uuid,
+	"number" text NOT NULL,
+	"report_base" text NOT NULL,
+	"sample_no" integer NOT NULL,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"amend_no" integer DEFAULT 0 NOT NULL,
+	"content" jsonb NOT NULL,
+	"inward_no" text,
+	"inward_on" date,
+	"outward_on" date,
+	"tested_by" uuid,
+	"tested_by_name" text DEFAULT '' NOT NULL,
+	"review_request_id" uuid,
+	"edit_request_id" uuid,
+	"calibration_note" text,
+	"calibration_note_by" text,
+	"calibration_note_for" integer,
+	"reviewed_by" uuid,
+	"reviewed_by_name" text,
+	"reviewed_at" timestamp with time zone,
+	"authorised_by" uuid,
+	"authorised_by_name" text,
+	"authorised_at" timestamp with time zone,
+	"issued_at" timestamp with time zone,
+	"issued_by" uuid,
+	"issued_by_name" text,
+	"cancel_reason" text,
+	"cancelled_at" timestamp with time zone,
+	"disposed_at" timestamp with time zone,
+	"disposed_by_name" text,
+	"disposal_note" text,
+	"reminded_at" timestamp with time zone,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"report_prefix" text,
+	"report_pattern" text DEFAULT '{prefix}/{dept}/{mm}{yy}/{seq4}' NOT NULL,
+	"report_scope" text,
+	"report_reset" text,
+	"sample_retention_months" integer DEFAULT 1 NOT NULL,
+	"place_of_issue" text,
+	"allow_expired_calibration" boolean DEFAULT true NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_sheet_rows" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"sheet_id" uuid NOT NULL,
+	"table_key" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"values" jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE TABLE "lab_sheets" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"card_id" uuid NOT NULL,
+	"template_id" uuid NOT NULL,
+	"test_name" text NOT NULL,
+	"header_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"test_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"amend_no" integer DEFAULT 0 NOT NULL,
+	"tested_by" uuid,
+	"tested_by_name" text DEFAULT '' NOT NULL,
+	"checked_by" uuid,
+	"checked_by_name" text,
+	"checked_at" timestamp with time zone,
+	"approved_by" uuid,
+	"approved_by_name" text,
+	"approved_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_signoffs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"form_key" text NOT NULL,
+	"position" smallint NOT NULL,
+	"label" text NOT NULL,
+	"token" text DEFAULT '' NOT NULL,
+	"signature_file_id" uuid
+);
+
+CREATE TABLE "lab_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"code" text,
+	"name" text NOT NULL,
+	"dept_code" text,
+	"is_general" boolean DEFAULT false NOT NULL,
+	"form_no" text,
+	"issue_no" text,
+	"issue_date" date,
+	"amend_no" text,
+	"amend_date" date,
+	"definition" jsonb NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "lab_tests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"dept_code" text NOT NULL,
+	"name" text NOT NULL,
+	"standard" text,
+	"template_id" uuid,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "lab_ulr_prefixes" (
+	"dept_code" text PRIMARY KEY NOT NULL,
+	"prefix" text DEFAULT '' NOT NULL
+);
+
 CREATE TABLE "lead_counters" (
 	"fy" text PRIMARY KEY NOT NULL,
 	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "lead_customer_types" (
+	"lead_id" uuid NOT NULL,
+	"type_id" uuid NOT NULL,
+	CONSTRAINT "lead_customer_types_lead_id_type_id_pk" PRIMARY KEY("lead_id","type_id")
 );
 
 CREATE TABLE "lead_departments" (
@@ -741,6 +1240,22 @@ CREATE TABLE "leads" (
 	"consent_at" timestamp with time zone,
 	"came_from" text,
 	"website_nudged_at" timestamp with time zone,
+	"company_id" uuid,
+	"contact_id" uuid,
+	"senior_contact_id" uuid,
+	"enquiry_date" date,
+	"pending_details" text,
+	"source_other_reason" text,
+	"confirmation_kind" text,
+	"confirmation_note" text,
+	"confirmed_at" timestamp with time zone,
+	"is_outsourced" boolean DEFAULT false NOT NULL,
+	"project_stage_id" uuid,
+	"project_started_at" timestamp with time zone,
+	"project_closed_at" timestamp with time zone,
+	"trf_sent_on" date,
+	"trf_received_on" date,
+	"trf_reminded_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -784,6 +1299,12 @@ CREATE TABLE "machines" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "org_leaders" (
+	"position" text NOT NULL,
+	"user_id" uuid NOT NULL,
+	CONSTRAINT "org_leaders_position_user_id_pk" PRIMARY KEY("position","user_id")
+);
+
 CREATE TABLE "payments" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"invoice_id" uuid NOT NULL,
@@ -794,6 +1315,180 @@ CREATE TABLE "payments" (
 	"reference" text,
 	"notes" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_challan_items" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"challan_id" uuid NOT NULL,
+	"description" text NOT NULL,
+	"quantity" numeric(14, 3) NOT NULL,
+	"unit" text,
+	"out_item_id" uuid,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "project_challans" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"direction" text NOT NULL,
+	"number" text NOT NULL,
+	"challan_date" date NOT NULL,
+	"vendor_id" uuid,
+	"vendor_name" text NOT NULL,
+	"purpose" text,
+	"expected_return_on" date,
+	"out_challan_id" uuid,
+	"status" text DEFAULT 'OPEN' NOT NULL,
+	"note" text,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_columns" (
+	"key" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "project_counters" (
+	"key" text PRIMARY KEY NOT NULL,
+	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "project_deliveries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"number" text NOT NULL,
+	"delivered_on" date NOT NULL,
+	"sent_by" uuid,
+	"sent_by_name" text NOT NULL,
+	"items_note" text,
+	"note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_events" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"project_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"summary" text NOT NULL,
+	"reason" text,
+	"promise_date" date,
+	"data" jsonb
+);
+
+CREATE TABLE "project_plan_entries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"plan_id" uuid NOT NULL,
+	"facility_id" uuid,
+	"facility_name" text NOT NULL,
+	"activity" text NOT NULL,
+	"plan_date" date NOT NULL,
+	"starts_at" time,
+	"ends_at" time,
+	"note" text,
+	"status" text DEFAULT 'PLANNED' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_plan_notes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"round_no" integer DEFAULT 1 NOT NULL,
+	"held_on" date NOT NULL,
+	"note" text NOT NULL,
+	"email_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_plans" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"dept_code" text NOT NULL,
+	"started_at" timestamp with time zone,
+	"started_by" uuid,
+	"started_by_name" text,
+	"ended_at" timestamp with time zone,
+	"ended_by" uuid,
+	"ended_by_name" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"number_prefix" text,
+	"inward_pattern" text DEFAULT '{prefix}/{dept}/{mm}{yy}/{seq}' NOT NULL,
+	"inward_scope" text,
+	"inward_reset" text,
+	"challan_out_pattern" text,
+	"challan_in_pattern" text,
+	"delivery_pattern" text,
+	"challan_scope" text,
+	"challan_reset" text,
+	"feedback_link" text,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "project_settings_one_row" CHECK ("project_settings"."id" = 1)
+);
+
+CREATE TABLE "project_stages" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"key" text,
+	"name" text NOT NULL,
+	"color" text DEFAULT 'grey' NOT NULL,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"path" text DEFAULT 'ALL' NOT NULL,
+	"owner_level" smallint,
+	"owner_user_id" uuid,
+	"board_column" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_steps" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"stage_id" uuid NOT NULL,
+	"status" text DEFAULT 'PENDING' NOT NULL,
+	"done_by" uuid,
+	"done_by_name" text,
+	"done_at" timestamp with time zone,
+	"note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "projects" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"quotation_id" uuid,
+	"company_id" uuid,
+	"ref" text NOT NULL,
+	"dept_code" text,
+	"is_outsourced" boolean DEFAULT false NOT NULL,
+	"owner_user_id" uuid,
+	"promise_date" date,
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"hold_reason" text,
+	"held_at" timestamp with time zone,
+	"cancel_reason" text,
+	"cancelled_at" timestamp with time zone,
+	"cancel_request_id" uuid,
+	"confirmed_via" text,
+	"confirmed_note" text,
+	"confirmed_at" timestamp with time zone,
+	"current_stage_id" uuid,
+	"opened_by" uuid,
+	"opened_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"closed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "purchase_orders" (
@@ -827,7 +1522,10 @@ CREATE TABLE "quotation_items" (
 	"is_custom_rate" boolean DEFAULT false NOT NULL,
 	"is_custom_item" boolean DEFAULT false NOT NULL,
 	"amount" numeric(14, 2) NOT NULL,
-	"notes" text
+	"notes" text,
+	"facility" text,
+	"rate_source" text,
+	"authorised_rate" numeric(14, 2)
 );
 
 CREATE TABLE "quotations" (
@@ -855,6 +1553,31 @@ CREATE TABLE "quotations" (
 	"notes" text,
 	"terms" text NOT NULL,
 	"lead_id" uuid,
+	"layout" text DEFAULT 'STANDARD' NOT NULL,
+	"company_id" uuid,
+	"contact_id" uuid,
+	"dept_code" text,
+	"company_snapshot" jsonb,
+	"sac_code" text,
+	"lead_time_days" integer,
+	"tax_rate" numeric(5, 2),
+	"tax_total" numeric(14, 2) DEFAULT 0 NOT NULL,
+	"ref_email_subject" text,
+	"ref_email_date" date,
+	"kind_attention" text,
+	"contact_details" text,
+	"contact_email" text,
+	"payment_term_id" uuid,
+	"payment_terms_text" text,
+	"terms_overridden" boolean DEFAULT false NOT NULL,
+	"discount_kinds" text[] DEFAULT '{}'::text[] NOT NULL,
+	"special_discount_pct" numeric(5, 2),
+	"rev_label" text DEFAULT '' NOT NULL,
+	"revision_no" integer DEFAULT 0 NOT NULL,
+	"approval_state" text DEFAULT 'NONE' NOT NULL,
+	"approval_request_id" uuid,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -863,6 +1586,98 @@ CREATE TABLE "quotations" (
 CREATE TABLE "quote_counters" (
 	"fy" text PRIMARY KEY NOT NULL,
 	"last_seq" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "quote_dept_settings" (
+	"dept_code" text PRIMARY KEY NOT NULL,
+	"terms" text,
+	"trf_intro" text,
+	"trf_extra_questions" text
+);
+
+CREATE TABLE "quote_discount_kinds" (
+	"key" text PRIMARY KEY NOT NULL,
+	"label" text NOT NULL,
+	"pct" numeric(5, 2),
+	"sort_order" integer DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE "quote_facilities" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"dept_code" text NOT NULL,
+	"name" text NOT NULL,
+	"rate_per_hour" numeric(14, 2),
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"machine_code" text,
+	"calibration_due_on" date
+);
+
+CREATE TABLE "quote_negotiations" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"quotation_id" uuid NOT NULL,
+	"lead_id" uuid,
+	"round_no" integer DEFAULT 1 NOT NULL,
+	"held_on" date NOT NULL,
+	"note" text NOT NULL,
+	"email_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "quote_rate_contracts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"title" text NOT NULL,
+	"valid_from" date NOT NULL,
+	"valid_to" date,
+	"note" text,
+	"file_id" uuid,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"request_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "quote_rates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"company_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"dept_code" text,
+	"facility" text NOT NULL,
+	"rate_per_hour" numeric(14, 2) NOT NULL,
+	"valid_from" date NOT NULL,
+	"valid_to" date,
+	"note" text,
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"request_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "quote_revisions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"quotation_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"no" integer DEFAULT 0 NOT NULL,
+	"label" text NOT NULL,
+	"status" text DEFAULT 'APPLIED' NOT NULL,
+	"reason" text NOT NULL,
+	"snapshot" jsonb NOT NULL,
+	"email_id" uuid,
+	"email_file_id" uuid,
+	"po_file_id" uuid,
+	"request_id" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "quote_signoffs" (
+	"position" smallint PRIMARY KEY NOT NULL,
+	"label" text NOT NULL,
+	"token" text NOT NULL,
+	"signature_file_id" uuid
 );
 
 CREATE TABLE "role_permissions" (
@@ -878,6 +1693,7 @@ CREATE TABLE "roles" (
 	"is_system" boolean DEFAULT false NOT NULL,
 	"scope_own_departments" boolean DEFAULT false NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
+	"authority_level" smallint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "roles_name_unique" UNIQUE("name")
@@ -910,6 +1726,27 @@ CREATE TABLE "settings" (
 	"show_org_name" boolean DEFAULT true NOT NULL,
 	"disabled_modules" text[] DEFAULT '{}'::text[] NOT NULL,
 	"known_modules" text[] DEFAULT '{}'::text[] NOT NULL,
+	"emergency_receipt_limit" integer DEFAULT 5000 NOT NULL,
+	"certificate_alert_days" integer DEFAULT 30 NOT NULL,
+	"quote_number_pattern" text DEFAULT '{prefix}/{dept}/{mm}{yy}/{seq}' NOT NULL,
+	"quote_number_prefix" text DEFAULT '' NOT NULL,
+	"quote_counter_scope" text,
+	"quote_counter_reset" text,
+	"quote_iso_line" text DEFAULT '' NOT NULL,
+	"quote_letterhead" text DEFAULT '' NOT NULL,
+	"quote_website" text DEFAULT '' NOT NULL,
+	"quote_registered_office" text DEFAULT '' NOT NULL,
+	"quote_cin" text DEFAULT '' NOT NULL,
+	"quote_cheque_payee" text DEFAULT '' NOT NULL,
+	"quote_sac_code" text DEFAULT '' NOT NULL,
+	"quote_tax_rate" numeric(5, 2),
+	"quote_lead_time_days" integer,
+	"quote_max_discount_pct" numeric(5, 2),
+	"quote_default_terms" text DEFAULT '' NOT NULL,
+	"trf_reminder_days" integer,
+	"trf_terms" text DEFAULT '' NOT NULL,
+	"nda_template_file_id" uuid,
+	"crm_m3_defaults_at" timestamp with time zone,
 	"meals_admin_url" text,
 	"meals_scanner_url" text,
 	"member_discount_pct" numeric(5, 2) DEFAULT '10' NOT NULL,
@@ -1108,6 +1945,30 @@ CREATE TABLE "tickets" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "trf_forms" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"dept_code" text,
+	"data" jsonb NOT NULL,
+	"status" text DEFAULT 'DRAFT' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "trf_outbox" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"trf_id" uuid NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"to_email" text NOT NULL,
+	"subject" text NOT NULL,
+	"body" text NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"error" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone
+);
+
 CREATE TABLE "user_departments" (
 	"user_id" uuid NOT NULL,
 	"dept_code" text NOT NULL,
@@ -1118,6 +1979,17 @@ CREATE TABLE "user_roles" (
 	"user_id" uuid NOT NULL,
 	"role_id" integer NOT NULL,
 	CONSTRAINT "user_roles_user_id_role_id_pk" PRIMARY KEY("user_id","role_id")
+);
+
+CREATE TABLE "vendors" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"phone" text,
+	"email" text,
+	"address" text,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "venue_booking_events" (
@@ -2369,20 +3241,48 @@ ALTER TABLE "app_users" ADD CONSTRAINT "app_users_auth_user_id_auth_users_id_fk"
 ALTER TABLE "app_users" ADD CONSTRAINT "app_users_team_member_id_team_members_id_fk" FOREIGN KEY ("team_member_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "app_users" ADD CONSTRAINT "app_users_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "app_users" ADD CONSTRAINT "app_users_designation_id_designations_id_fk" FOREIGN KEY ("designation_id") REFERENCES "public"."designations"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "approval_rules" ADD CONSTRAINT "approval_rules_updated_by_app_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "auth_accounts" ADD CONSTRAINT "auth_accounts_user_id_auth_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "auth_sessions" ADD CONSTRAINT "auth_sessions_user_id_auth_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_users"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "company_issues" ADD CONSTRAINT "company_issues_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "company_issues" ADD CONSTRAINT "company_issues_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "crm_activities" ADD CONSTRAINT "crm_activities_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "crm_activities" ADD CONSTRAINT "crm_activities_assigned_to_team_members_id_fk" FOREIGN KEY ("assigned_to") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "crm_certificates" ADD CONSTRAINT "crm_certificates_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_certificates" ADD CONSTRAINT "crm_certificates_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "crm_companies" ADD CONSTRAINT "crm_companies_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "crm_company_tags" ADD CONSTRAINT "crm_company_tags_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_company_tags" ADD CONSTRAINT "crm_company_tags_tag_id_crm_customer_tags_id_fk" FOREIGN KEY ("tag_id") REFERENCES "public"."crm_customer_tags"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "crm_company_types" ADD CONSTRAINT "crm_company_types_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_company_types" ADD CONSTRAINT "crm_company_types_type_id_crm_customer_types_id_fk" FOREIGN KEY ("type_id") REFERENCES "public"."crm_customer_types"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "crm_contact_emails" ADD CONSTRAINT "crm_contact_emails_contact_id_crm_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_contact_phones" ADD CONSTRAINT "crm_contact_phones_contact_id_crm_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_contacts" ADD CONSTRAINT "crm_contacts_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_contacts" ADD CONSTRAINT "crm_contacts_possible_match_of_fkey" FOREIGN KEY ("possible_match_of") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "crm_lead_emails" ADD CONSTRAINT "crm_lead_emails_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_lead_items" ADD CONSTRAINT "crm_lead_items_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_lead_items" ADD CONSTRAINT "crm_lead_items_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "crm_lead_items" ADD CONSTRAINT "crm_lead_items_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "crm_ndas" ADD CONSTRAINT "crm_ndas_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "crm_ndas" ADD CONSTRAINT "crm_ndas_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "crm_ndas" ADD CONSTRAINT "crm_ndas_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "crm_stages" ADD CONSTRAINT "crm_stages_owner_user_id_app_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "customer_departments" ADD CONSTRAINT "customer_departments_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "customer_departments" ADD CONSTRAINT "customer_departments_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "customer_services" ADD CONSTRAINT "customer_services_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "customer_services" ADD CONSTRAINT "customer_services_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "customers" ADD CONSTRAINT "customers_crm_company_id_fkey" FOREIGN KEY ("crm_company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "dept_people" ADD CONSTRAINT "dept_people_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "dept_people" ADD CONSTRAINT "dept_people_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "email_log" ADD CONSTRAINT "email_log_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "email_log" ADD CONSTRAINT "email_log_booking_id_venue_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "event_pages" ADD CONSTRAINT "event_pages_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "event_pages" ADD CONSTRAINT "event_pages_updated_by_id_app_users_id_fk" FOREIGN KEY ("updated_by_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "event_posters" ADD CONSTRAINT "event_posters_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "events" ADD CONSTRAINT "events_created_by_id_app_users_id_fk" FOREIGN KEY ("created_by_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "flow_requests" ADD CONSTRAINT "flow_requests_requested_by_fkey" FOREIGN KEY ("requested_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "flow_steps" ADD CONSTRAINT "flow_steps_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."flow_requests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "flow_steps" ADD CONSTRAINT "flow_steps_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "follow_ups" ADD CONSTRAINT "follow_ups_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_batches" ADD CONSTRAINT "inv_batches_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_count_lines" ADD CONSTRAINT "inv_count_lines_count_id_inv_counts_id_fk" FOREIGN KEY ("count_id") REFERENCES "public"."inv_counts"("id") ON DELETE cascade ON UPDATE no action;
@@ -2415,6 +3315,10 @@ ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_supplier_id_
 ALTER TABLE "inv_supplier_items" ADD CONSTRAINT "inv_supplier_items_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_received_by_fkey" FOREIGN KEY ("received_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "inward_items" ADD CONSTRAINT "inward_items_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "public"."inward_entries"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_opening_id_job_openings_id_fk" FOREIGN KEY ("opening_id") REFERENCES "public"."job_openings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_cv_file_id_files_id_fk" FOREIGN KEY ("cv_file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "job_bookings" ADD CONSTRAINT "job_bookings_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE no action ON UPDATE no action;
@@ -2429,6 +3333,45 @@ ALTER TABLE "job_time_logs" ADD CONSTRAINT "job_time_logs_machine_id_machines_id
 ALTER TABLE "job_time_logs" ADD CONSTRAINT "job_time_logs_operator_id_team_members_id_fk" FOREIGN KEY ("operator_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_ticket_id_tickets_id_fk" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_operator_id_team_members_id_fk" FOREIGN KEY ("operator_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_changes" ADD CONSTRAINT "lab_changes_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_prepared_by_app_users_id_fk" FOREIGN KEY ("prepared_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_checked_by_app_users_id_fk" FOREIGN KEY ("checked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_approved_by_app_users_id_fk" FOREIGN KEY ("approved_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_feasibility_rows" ADD CONSTRAINT "lab_feasibility_rows_form_id_lab_feasibility_id_fk" FOREIGN KEY ("form_id") REFERENCES "public"."lab_feasibility"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_feasibility_rows" ADD CONSTRAINT "lab_feasibility_rows_drawing_file_id_files_id_fk" FOREIGN KEY ("drawing_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_job_card_files" ADD CONSTRAINT "lab_job_card_files_card_id_lab_job_cards_id_fk" FOREIGN KEY ("card_id") REFERENCES "public"."lab_job_cards"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_job_card_files" ADD CONSTRAINT "lab_job_card_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_job_card_rows" ADD CONSTRAINT "lab_job_card_rows_card_id_lab_job_cards_id_fk" FOREIGN KEY ("card_id") REFERENCES "public"."lab_job_cards"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_job_cards" ADD CONSTRAINT "lab_job_cards_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_job_cards" ADD CONSTRAINT "lab_job_cards_prepared_by_app_users_id_fk" FOREIGN KEY ("prepared_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_job_cards" ADD CONSTRAINT "lab_job_cards_checked_by_app_users_id_fk" FOREIGN KEY ("checked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_job_cards" ADD CONSTRAINT "lab_job_cards_approved_by_app_users_id_fk" FOREIGN KEY ("approved_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_outbox" ADD CONSTRAINT "lab_outbox_report_id_lab_reports_id_fk" FOREIGN KEY ("report_id") REFERENCES "public"."lab_reports"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_outbox" ADD CONSTRAINT "lab_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_report_versions" ADD CONSTRAINT "lab_report_versions_report_id_lab_reports_id_fk" FOREIGN KEY ("report_id") REFERENCES "public"."lab_reports"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_card_id_lab_job_cards_id_fk" FOREIGN KEY ("card_id") REFERENCES "public"."lab_job_cards"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_sheet_id_lab_sheets_id_fk" FOREIGN KEY ("sheet_id") REFERENCES "public"."lab_sheets"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_tested_by_app_users_id_fk" FOREIGN KEY ("tested_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_reviewed_by_app_users_id_fk" FOREIGN KEY ("reviewed_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_authorised_by_app_users_id_fk" FOREIGN KEY ("authorised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_issued_by_app_users_id_fk" FOREIGN KEY ("issued_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_sheet_rows" ADD CONSTRAINT "lab_sheet_rows_sheet_id_lab_sheets_id_fk" FOREIGN KEY ("sheet_id") REFERENCES "public"."lab_sheets"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_card_id_lab_job_cards_id_fk" FOREIGN KEY ("card_id") REFERENCES "public"."lab_job_cards"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_template_id_lab_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."lab_templates"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_tested_by_app_users_id_fk" FOREIGN KEY ("tested_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_checked_by_app_users_id_fk" FOREIGN KEY ("checked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_approved_by_app_users_id_fk" FOREIGN KEY ("approved_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_signoffs" ADD CONSTRAINT "lab_signoffs_signature_file_id_files_id_fk" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_templates" ADD CONSTRAINT "lab_templates_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_tests" ADD CONSTRAINT "lab_tests_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_tests" ADD CONSTRAINT "lab_tests_template_id_lab_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."lab_templates"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_ulr_prefixes" ADD CONSTRAINT "lab_ulr_prefixes_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lead_customer_types" ADD CONSTRAINT "lead_customer_types_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lead_customer_types" ADD CONSTRAINT "lead_customer_types_type_id_crm_customer_types_id_fk" FOREIGN KEY ("type_id") REFERENCES "public"."crm_customer_types"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lead_departments" ADD CONSTRAINT "lead_departments_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lead_departments" ADD CONSTRAINT "lead_departments_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lead_events" ADD CONSTRAINT "lead_events_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
@@ -2443,20 +3386,77 @@ ALTER TABLE "leads" ADD CONSTRAINT "leads_source_id_crm_sources_id_fk" FOREIGN K
 ALTER TABLE "leads" ADD CONSTRAINT "leads_stage_id_crm_stages_id_fk" FOREIGN KEY ("stage_id") REFERENCES "public"."crm_stages"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_assigned_to_team_members_id_fk" FOREIGN KEY ("assigned_to") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_lost_reason_id_crm_lost_reasons_id_fk" FOREIGN KEY ("lost_reason_id") REFERENCES "public"."crm_lost_reasons"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_contact_id_crm_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_senior_contact_id_crm_contacts_id_fk" FOREIGN KEY ("senior_contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_project_stage_id_project_stages_id_fk" FOREIGN KEY ("project_stage_id") REFERENCES "public"."project_stages"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_inv_document_id_inv_documents_id_fk" FOREIGN KEY ("inv_document_id") REFERENCES "public"."inv_documents"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "machine_services" ADD CONSTRAINT "machine_services_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "machine_services" ADD CONSTRAINT "machine_services_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "machines" ADD CONSTRAINT "machines_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "org_leaders" ADD CONSTRAINT "org_leaders_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "payments" ADD CONSTRAINT "payments_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "project_challan_items" ADD CONSTRAINT "project_challan_items_challan_id_fkey" FOREIGN KEY ("challan_id") REFERENCES "public"."project_challans"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_challan_items" ADD CONSTRAINT "project_challan_items_out_item_id_fkey" FOREIGN KEY ("out_item_id") REFERENCES "public"."project_challan_items"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_challans" ADD CONSTRAINT "project_challans_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_challans" ADD CONSTRAINT "project_challans_out_challan_id_fkey" FOREIGN KEY ("out_challan_id") REFERENCES "public"."project_challans"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_challans" ADD CONSTRAINT "project_challans_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_challans" ADD CONSTRAINT "project_challans_vendor_id_fkey" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_deliveries" ADD CONSTRAINT "project_deliveries_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_deliveries" ADD CONSTRAINT "project_deliveries_sent_by_fkey" FOREIGN KEY ("sent_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_events" ADD CONSTRAINT "project_events_by_user_id_fkey" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_events" ADD CONSTRAINT "project_events_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_plan_entries" ADD CONSTRAINT "project_plan_entries_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_plan_entries" ADD CONSTRAINT "project_plan_entries_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "public"."quote_facilities"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_plan_entries" ADD CONSTRAINT "project_plan_entries_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "public"."project_plans"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_plan_notes" ADD CONSTRAINT "project_plan_notes_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_plan_notes" ADD CONSTRAINT "project_plan_notes_email_id_fkey" FOREIGN KEY ("email_id") REFERENCES "public"."crm_lead_emails"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_plan_notes" ADD CONSTRAINT "project_plan_notes_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_plans" ADD CONSTRAINT "project_plans_ended_by_app_users_id_fk" FOREIGN KEY ("ended_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_plans" ADD CONSTRAINT "project_plans_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "project_plans" ADD CONSTRAINT "project_plans_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_plans" ADD CONSTRAINT "project_plans_started_by_fkey" FOREIGN KEY ("started_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_stages" ADD CONSTRAINT "project_stages_owner_user_id_app_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_done_by_fkey" FOREIGN KEY ("done_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."project_stages"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_current_stage_id_fkey" FOREIGN KEY ("current_stage_id") REFERENCES "public"."project_stages"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_opened_by_fkey" FOREIGN KEY ("opened_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_owner_user_id_fkey" FOREIGN KEY ("owner_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "projects" ADD CONSTRAINT "projects_quotation_id_fkey" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "quotation_items" ADD CONSTRAINT "quotation_items_quotation_id_quotations_id_fk" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "quotation_items" ADD CONSTRAINT "quotation_items_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "quotations" ADD CONSTRAINT "quotations_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "quotations" ADD CONSTRAINT "quotations_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "quotations" ADD CONSTRAINT "quotations_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quotations" ADD CONSTRAINT "quotations_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quotations" ADD CONSTRAINT "quotations_payment_term_id_fkey" FOREIGN KEY ("payment_term_id") REFERENCES "public"."crm_payment_terms"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_dept_settings" ADD CONSTRAINT "quote_dept_settings_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "quote_facilities" ADD CONSTRAINT "quote_facilities_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "quote_negotiations" ADD CONSTRAINT "quote_negotiations_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_negotiations" ADD CONSTRAINT "quote_negotiations_email_id_fkey" FOREIGN KEY ("email_id") REFERENCES "public"."crm_lead_emails"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_negotiations" ADD CONSTRAINT "quote_negotiations_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_negotiations" ADD CONSTRAINT "quote_negotiations_quotation_id_fkey" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "quote_rate_contracts" ADD CONSTRAINT "quote_rate_contracts_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "quote_rate_contracts" ADD CONSTRAINT "quote_rate_contracts_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_rate_contracts" ADD CONSTRAINT "quote_rate_contracts_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_rates" ADD CONSTRAINT "quote_rates_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "quote_rates" ADD CONSTRAINT "quote_rates_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_email_file_id_fkey" FOREIGN KEY ("email_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_email_id_fkey" FOREIGN KEY ("email_id") REFERENCES "public"."crm_lead_emails"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_po_file_id_fkey" FOREIGN KEY ("po_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "quote_revisions" ADD CONSTRAINT "quote_revisions_quotation_id_fkey" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "quote_signoffs" ADD CONSTRAINT "quote_signoffs_signature_file_id_fkey" FOREIGN KEY ("signature_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "role_permissions" ADD CONSTRAINT "role_permissions_role_id_roles_id_fk" FOREIGN KEY ("role_id") REFERENCES "public"."roles"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "services" ADD CONSTRAINT "services_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "settings" ADD CONSTRAINT "settings_nda_template_file_id_files_id_fk" FOREIGN KEY ("nda_template_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "shared_devices" ADD CONSTRAINT "shared_devices_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "ticket_events" ADD CONSTRAINT "ticket_events_ticket_id_tickets_id_fk" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_quotation_id_quotations_id_fk" FOREIGN KEY ("quotation_id") REFERENCES "public"."quotations"("id") ON DELETE no action ON UPDATE no action;
@@ -2464,6 +3464,10 @@ ALTER TABLE "tickets" ADD CONSTRAINT "tickets_quotation_item_id_quotation_items_
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_po_id_purchase_orders_id_fk" FOREIGN KEY ("po_id") REFERENCES "public"."purchase_orders"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trf_forms" ADD CONSTRAINT "trf_forms_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trf_forms" ADD CONSTRAINT "trf_forms_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "trf_outbox" ADD CONSTRAINT "trf_outbox_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "trf_outbox" ADD CONSTRAINT "trf_outbox_trf_id_fkey" FOREIGN KEY ("trf_id") REFERENCES "public"."trf_forms"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "user_departments" ADD CONSTRAINT "user_departments_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "user_departments" ADD CONSTRAINT "user_departments_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "user_roles" ADD CONSTRAINT "user_roles_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
@@ -2591,6 +3595,7 @@ ALTER TABLE "att_time_logs" ADD CONSTRAINT "att_time_logs_project_id_att_time_pr
 ALTER TABLE "att_user_profiles" ADD CONSTRAINT "att_user_profiles_shift_id_att_shifts_id_fk" FOREIGN KEY ("shift_id") REFERENCES "public"."att_shifts"("id") ON DELETE set null ON UPDATE no action;
 CREATE INDEX "activity_log_created_idx" ON "activity_log" USING btree ("created_at");
 CREATE INDEX "activity_log_user_idx" ON "activity_log" USING btree ("user_id","created_at");
+CREATE INDEX "activity_log_entity_idx" ON "activity_log" USING btree ("entity_type","entity_id");
 CREATE UNIQUE INDEX "api_rate_hits_bucket_idx" ON "api_rate_hits" USING btree ("bucket","window_start");
 CREATE INDEX "api_rate_hits_window_idx" ON "api_rate_hits" USING btree ("window_start");
 CREATE UNIQUE INDEX "api_requests_signature_idx" ON "api_requests" USING btree ("key_id","signature");
@@ -2598,16 +3603,37 @@ CREATE UNIQUE INDEX "api_requests_idempotency_idx" ON "api_requests" USING btree
 CREATE INDEX "api_requests_created_idx" ON "api_requests" USING btree ("created_at");
 CREATE INDEX "auth_accounts_user_idx" ON "auth_accounts" USING btree ("user_id");
 CREATE INDEX "auth_sessions_user_idx" ON "auth_sessions" USING btree ("user_id");
+CREATE INDEX "company_issues_company_idx" ON "company_issues" USING btree ("company_id");
 CREATE INDEX "crm_activities_lead_idx" ON "crm_activities" USING btree ("lead_id");
 CREATE INDEX "crm_activities_due_idx" ON "crm_activities" USING btree ("due_date");
+CREATE INDEX "crm_certificates_company_idx" ON "crm_certificates" USING btree ("company_id");
+CREATE INDEX "crm_companies_name_idx" ON "crm_companies" USING btree ("name");
+CREATE INDEX "crm_companies_customer_idx" ON "crm_companies" USING btree ("customer_id");
+CREATE INDEX "crm_contact_emails_contact_idx" ON "crm_contact_emails" USING btree ("contact_id");
+CREATE INDEX "crm_contact_emails_email_idx" ON "crm_contact_emails" USING btree ("email");
+CREATE INDEX "crm_contact_phones_contact_idx" ON "crm_contact_phones" USING btree ("contact_id");
+CREATE INDEX "crm_contact_phones_number_idx" ON "crm_contact_phones" USING btree ("number");
+CREATE INDEX "crm_contacts_company_idx" ON "crm_contacts" USING btree ("company_id");
+CREATE INDEX "crm_contacts_match_idx" ON "crm_contacts" USING btree ("possible_match_of") WHERE "crm_contacts"."possible_match_of" is not null;
+CREATE UNIQUE INDEX "crm_lead_emails_message_idx" ON "crm_lead_emails" USING btree ("message_id");
+CREATE INDEX "crm_lead_emails_lead_idx" ON "crm_lead_emails" USING btree ("lead_id");
+CREATE INDEX "crm_lead_items_lead_idx" ON "crm_lead_items" USING btree ("lead_id");
+CREATE INDEX "crm_ndas_company_idx" ON "crm_ndas" USING btree ("company_id");
+CREATE INDEX "crm_ndas_lead_idx" ON "crm_ndas" USING btree ("lead_id");
 CREATE INDEX "crm_stages_sort_idx" ON "crm_stages" USING btree ("sort_order");
+CREATE UNIQUE INDEX "crm_stages_key_uq" ON "crm_stages" USING btree ("key") WHERE "crm_stages"."key" is not null;
 CREATE INDEX "customers_name_idx" ON "customers" USING btree ("company_name");
+CREATE INDEX "customers_crm_company_idx" ON "customers" USING btree ("crm_company_id");
 CREATE UNIQUE INDEX "email_log_dedupe_idx" ON "email_log" USING btree ("dedupe_key");
 CREATE INDEX "email_log_lead_idx" ON "email_log" USING btree ("lead_id");
 CREATE INDEX "email_log_booking_idx" ON "email_log" USING btree ("booking_id");
 CREATE INDEX "email_log_created_idx" ON "email_log" USING btree ("created_at");
 CREATE INDEX "events_start_idx" ON "events" USING btree ("start_date");
 CREATE INDEX "events_web_idx" ON "events" USING btree ("show_on_website","end_date");
+CREATE INDEX "flow_requests_status_idx" ON "flow_requests" USING btree ("status","stage");
+CREATE INDEX "flow_requests_subject_idx" ON "flow_requests" USING btree ("subject_kind","subject_id");
+CREATE INDEX "flow_requests_by_idx" ON "flow_requests" USING btree ("requested_by");
+CREATE INDEX "flow_steps_request_idx" ON "flow_steps" USING btree ("request_id");
 CREATE INDEX "follow_ups_invoice_idx" ON "follow_ups" USING btree ("invoice_id");
 CREATE UNIQUE INDEX "inv_batches_item_batch_idx" ON "inv_batches" USING btree ("item_id","batch_no");
 CREATE INDEX "inv_batches_expiry_idx" ON "inv_batches" USING btree ("expiry_date");
@@ -2624,6 +3650,10 @@ CREATE INDEX "inv_movements_document_idx" ON "inv_movements" USING btree ("docum
 CREATE INDEX "inv_suppliers_name_idx" ON "inv_suppliers" USING btree ("name");
 CREATE UNIQUE INDEX "invoices_number_idx" ON "invoices" USING btree ("invoice_number");
 CREATE INDEX "invoices_customer_idx" ON "invoices" USING btree ("customer_id");
+CREATE UNIQUE INDEX "inward_entries_number_uq" ON "inward_entries" USING btree ("number");
+CREATE INDEX "inward_entries_project_idx" ON "inward_entries" USING btree ("project_id");
+CREATE INDEX "inward_entries_date_idx" ON "inward_entries" USING btree ("received_on");
+CREATE INDEX "inward_items_entry_idx" ON "inward_items" USING btree ("entry_id");
 CREATE UNIQUE INDEX "job_applications_no_idx" ON "job_applications" USING btree ("application_no");
 CREATE UNIQUE INDEX "job_applications_fy_seq_idx" ON "job_applications" USING btree ("fy","seq");
 CREATE INDEX "job_applications_opening_idx" ON "job_applications" USING btree ("opening_id");
@@ -2633,8 +3663,31 @@ CREATE INDEX "job_bookings_job_idx" ON "job_bookings" USING btree ("job_id");
 CREATE INDEX "job_events_job_idx" ON "job_events" USING btree ("job_id","created_at");
 CREATE INDEX "job_time_logs_job_idx" ON "job_time_logs" USING btree ("job_id");
 CREATE INDEX "jobs_status_idx" ON "jobs" USING btree ("status");
+CREATE INDEX "lab_changes_entity_idx" ON "lab_changes" USING btree ("entity_kind","entity_id");
+CREATE UNIQUE INDEX "lab_feasibility_lead_uq" ON "lab_feasibility" USING btree ("lead_id");
+CREATE INDEX "lab_feasibility_status_idx" ON "lab_feasibility" USING btree ("status");
+CREATE INDEX "lab_feasibility_rows_form_idx" ON "lab_feasibility_rows" USING btree ("form_id");
+CREATE INDEX "lab_job_card_files_card_idx" ON "lab_job_card_files" USING btree ("card_id");
+CREATE UNIQUE INDEX "lab_job_card_rows_uq" ON "lab_job_card_rows" USING btree ("card_id","row_key");
+CREATE UNIQUE INDEX "lab_job_cards_project_uq" ON "lab_job_cards" USING btree ("project_id");
+CREATE INDEX "lab_job_cards_status_idx" ON "lab_job_cards" USING btree ("status");
+CREATE UNIQUE INDEX "lab_lists_key_value_uq" ON "lab_lists" USING btree ("list_key","value");
+CREATE INDEX "lab_outbox_status_idx" ON "lab_outbox" USING btree ("status");
+CREATE INDEX "lab_report_versions_report_idx" ON "lab_report_versions" USING btree ("report_id");
+CREATE UNIQUE INDEX "lab_reports_number_uq" ON "lab_reports" USING btree ("number");
+CREATE UNIQUE INDEX "lab_reports_card_sample_uq" ON "lab_reports" USING btree ("card_id","sample_no");
+CREATE INDEX "lab_reports_status_idx" ON "lab_reports" USING btree ("status");
+CREATE INDEX "lab_sheet_rows_sheet_idx" ON "lab_sheet_rows" USING btree ("sheet_id","table_key");
+CREATE INDEX "lab_sheets_card_idx" ON "lab_sheets" USING btree ("card_id");
+CREATE UNIQUE INDEX "lab_sheets_card_test_uq" ON "lab_sheets" USING btree ("card_id","test_name");
+CREATE UNIQUE INDEX "lab_signoffs_form_pos_uq" ON "lab_signoffs" USING btree ("form_key","position");
+CREATE UNIQUE INDEX "lab_templates_name_uq" ON "lab_templates" USING btree ("name");
+CREATE UNIQUE INDEX "lab_templates_code_uq" ON "lab_templates" USING btree ("code");
+CREATE UNIQUE INDEX "lab_tests_dept_name_uq" ON "lab_tests" USING btree ("dept_code","name");
 CREATE INDEX "lead_events_lead_idx" ON "lead_events" USING btree ("lead_id","created_at");
 CREATE UNIQUE INDEX "lead_files_lead_file_idx" ON "lead_files" USING btree ("lead_id","file_id");
+CREATE INDEX "leads_company_idx" ON "leads" USING btree ("company_id");
+CREATE INDEX "leads_project_stage_idx" ON "leads" USING btree ("project_stage_id");
 CREATE UNIQUE INDEX "leads_lead_no_idx" ON "leads" USING btree ("lead_no");
 CREATE UNIQUE INDEX "leads_website_ref_idx" ON "leads" USING btree ("website_ref");
 CREATE UNIQUE INDEX "leads_fy_seq_idx" ON "leads" USING btree ("fy","seq");
@@ -2645,13 +3698,40 @@ CREATE INDEX "machine_blocks_machine_idx" ON "machine_blocks" USING btree ("mach
 CREATE UNIQUE INDEX "machines_code_idx" ON "machines" USING btree ("code");
 CREATE INDEX "machines_dept_idx" ON "machines" USING btree ("dept_code");
 CREATE INDEX "payments_invoice_idx" ON "payments" USING btree ("invoice_id");
+CREATE INDEX "project_challan_items_challan_idx" ON "project_challan_items" USING btree ("challan_id");
+CREATE UNIQUE INDEX "project_challans_number_uq" ON "project_challans" USING btree ("number");
+CREATE INDEX "project_challans_project_idx" ON "project_challans" USING btree ("project_id");
+CREATE INDEX "project_challans_status_idx" ON "project_challans" USING btree ("direction","status");
+CREATE UNIQUE INDEX "project_deliveries_number_uq" ON "project_deliveries" USING btree ("number");
+CREATE INDEX "project_deliveries_project_idx" ON "project_deliveries" USING btree ("project_id");
+CREATE INDEX "project_events_project_idx" ON "project_events" USING btree ("project_id","at");
+CREATE INDEX "project_plan_entries_plan_idx" ON "project_plan_entries" USING btree ("plan_id");
+CREATE INDEX "project_plan_entries_date_idx" ON "project_plan_entries" USING btree ("plan_date");
+CREATE INDEX "project_plan_notes_project_idx" ON "project_plan_notes" USING btree ("project_id");
+CREATE UNIQUE INDEX "project_plans_project_dept_uq" ON "project_plans" USING btree ("project_id","dept_code");
+CREATE INDEX "project_stages_sort_idx" ON "project_stages" USING btree ("sort_order");
+CREATE UNIQUE INDEX "project_stages_key_uq" ON "project_stages" USING btree ("key") WHERE "project_stages"."key" is not null;
+CREATE UNIQUE INDEX "project_steps_project_stage_uq" ON "project_steps" USING btree ("project_id","stage_id");
+CREATE INDEX "project_steps_stage_idx" ON "project_steps" USING btree ("stage_id");
+CREATE UNIQUE INDEX "projects_lead_uq" ON "projects" USING btree ("lead_id");
+CREATE INDEX "projects_status_idx" ON "projects" USING btree ("status");
+CREATE INDEX "projects_promise_idx" ON "projects" USING btree ("promise_date");
+CREATE INDEX "projects_dept_idx" ON "projects" USING btree ("dept_code");
+CREATE INDEX "projects_stage_idx" ON "projects" USING btree ("current_stage_id");
 CREATE UNIQUE INDEX "purchase_orders_customer_po_idx" ON "purchase_orders" USING btree ("customer_id","po_number");
 CREATE INDEX "quotation_items_quotation_idx" ON "quotation_items" USING btree ("quotation_id");
+CREATE INDEX "quotations_company_idx" ON "quotations" USING btree ("company_id");
 CREATE UNIQUE INDEX "quotations_quote_no_idx" ON "quotations" USING btree ("quote_no");
 CREATE INDEX "quotations_lead_idx" ON "quotations" USING btree ("lead_id");
 CREATE UNIQUE INDEX "quotations_fy_seq_idx" ON "quotations" USING btree ("fy","seq");
 CREATE INDEX "quotations_customer_idx" ON "quotations" USING btree ("customer_id");
 CREATE INDEX "quotations_date_idx" ON "quotations" USING btree ("quote_date");
+CREATE INDEX "quote_facilities_dept_idx" ON "quote_facilities" USING btree ("dept_code");
+CREATE INDEX "quote_negotiations_quotation_idx" ON "quote_negotiations" USING btree ("quotation_id");
+CREATE INDEX "quote_rate_contracts_company_idx" ON "quote_rate_contracts" USING btree ("company_id");
+CREATE INDEX "quote_rates_company_idx" ON "quote_rates" USING btree ("company_id");
+CREATE INDEX "quote_revisions_quotation_idx" ON "quote_revisions" USING btree ("quotation_id");
+CREATE UNIQUE INDEX "roles_authority_level_uq" ON "roles" USING btree ("authority_level") WHERE "roles"."authority_level" is not null;
 CREATE INDEX "services_dept_idx" ON "services" USING btree ("dept_code");
 CREATE INDEX "sign_in_attempts_email_idx" ON "sign_in_attempts" USING btree ("email","created_at");
 CREATE INDEX "sign_in_attempts_ip_idx" ON "sign_in_attempts" USING btree ("ip","created_at");
@@ -2663,6 +3743,8 @@ CREATE INDEX "tickets_stage_idx" ON "tickets" USING btree ("stage");
 CREATE INDEX "tickets_customer_idx" ON "tickets" USING btree ("customer_id");
 CREATE INDEX "tickets_quotation_idx" ON "tickets" USING btree ("quotation_id");
 CREATE INDEX "tickets_invoice_idx" ON "tickets" USING btree ("invoice_id");
+CREATE INDEX "trf_forms_lead_idx" ON "trf_forms" USING btree ("lead_id");
+CREATE INDEX "trf_outbox_status_idx" ON "trf_outbox" USING btree ("status");
 CREATE INDEX "venue_booking_events_booking_idx" ON "venue_booking_events" USING btree ("booking_id","created_at");
 CREATE UNIQUE INDEX "venue_bookings_no_idx" ON "venue_bookings" USING btree ("booking_no");
 CREATE UNIQUE INDEX "venue_bookings_code_idx" ON "venue_bookings" USING btree ("code");

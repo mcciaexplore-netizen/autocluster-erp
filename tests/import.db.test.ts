@@ -15,7 +15,6 @@ async function lists(): Promise<ImportLists> {
   return {
     sources: (await db.select().from(s.crmSources)).filter((x) => x.isActive).map(({ id, name }) => ({ id, name })),
     stages: stages.map(({ id, name, type }) => ({ id, name, type })),
-    team: (await db.select().from(s.teamMembers)).map(({ id, name }) => ({ id, name })),
     tags: (await db.select().from(s.crmTags)).map(({ id, name }) => ({ id, name })),
     departments: (await db.select().from(s.departments)).map(({ code, name }) => ({ code, name })),
   };
@@ -37,9 +36,9 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     const ws = wb.getWorksheet("Enquiries")!;
     // Typed into rows 3, 4 and 5, as a person would (the dropdowns already reserve rows 2-301).
     const put = (r: number, vals: unknown[]) => vals.forEach((v, i) => (ws.getCell(r, i + 1).value = v as ExcelJS.CellValue));
-    put(3, ["Salt spray test", "Bharat Fasteners", "Amit Joshi", "", "9890011122", "", "Chakan", "Phone call", "Negotiation", "ENV", 40000, new Date(Date.UTC(2026, 11, 15)), 3, "", "Urgent"]);
+    put(3, ["Salt spray test", "Bharat Fasteners", "Amit Joshi", "", "9000100122", "", "Chakan", "Phone call", "Negotiation", "ENV", 3, "Urgent"]);
     put(4, ["Bad row", "Nowhere Ltd", "Ravi", "", "12345", "", "", "LinkedIn", "Site visit"]);
-    put(5, ["Email only", "Lumax Pune", "Sunil Rao", "", "", "sunil@lumax.example", "", "Website"]);
+    put(5, ["Email only", "Sample Lights Pune", "Sunil Rao", "", "", "sunil@samplelights.example", "", "Website"]);
     const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
 
     const read = await readImportFile(bytes);
@@ -65,7 +64,7 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     expect((await db.select().from(s.crmStages)).length).toBe(stagesBefore);
 
     const [salt] = await db.select().from(s.leads).where(eq(s.leads.title, "Salt spray test"));
-    expect(salt).toMatchObject({ phone: "9890011122", expectedValue: 40_000_00, expectedCloseDate: "2026-12-15", priority: 3, city: "Chakan" });
+    expect(salt).toMatchObject({ phone: "9000100122", expectedValue: null, assignedTo: null, expectedCloseDate: null, priority: 3, city: "Chakan" });
     expect(salt.stageId).toBe(l.stages.find((x) => x.name === "Negotiation")!.id);
     const [ev] = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, salt.id));
     expect(ev.message).toBe("Enquiry imported from Excel into Negotiation (enquiries.xlsx, row 3)");
@@ -77,6 +76,30 @@ describe.skipIf(skip)("importing enquiries from Excel (database)", () => {
     const row2 = out.getWorksheet("Enquiries")!.getRow(2).values as unknown[];
     expect(row2).toContain("Bad row");
     expect(String(row2.at(-1))).toMatch(/^Was row 4: mobile number should have 10 digits/);
+  });
+
+  it("an old file that still has the Expected value and Assigned to columns is read without them: nothing is stored (issue #35)", async () => {
+    const l = await lists();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Enquiries");
+    ws.addRow(["Enquiry title *", "Company *", "Contact person *", "Source *", "Mobile", "Expected value (₹)", "Assigned to"]);
+    ws.addRow(["Old file row", "Bharat Fasteners", "Amit Joshi", "Phone call", "9000100122", 99000, "Priya Shah"]);
+    const read = await readImportFile(new Uint8Array(await wb.xlsx.writeBuffer()));
+    expect(read.rows).toHaveLength(1);
+    expect(Object.keys(read.rows[0].raw)).not.toContain("expectedValue");
+    expect(Object.keys(read.rows[0].raw)).not.toContain("assignedTo");
+    const checked = read.rows.map((r) => checkImportRow(r.raw, r.rowNo, l));
+    expect(checked[0].problems).toEqual([]);
+    await importLeads(db, [{ rowNo: checked[0].rowNo, input: checked[0].input as LeadInput }], "old.xlsx");
+    const [kept] = await db.select().from(s.leads).where(eq(s.leads.title, "Old file row"));
+    expect(kept).toMatchObject({ expectedValue: null, assignedTo: null });
+  });
+
+  it("the template and its Lists sheet have no Expected value or Assigned to (issue #35)", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await importTemplate(await lists())).buffer as ArrayBuffer);
+    const text = wb.worksheets.flatMap((w) => w.getSheetValues().flatMap((r) => (Array.isArray(r) ? r : []))).map((v) => String(v ?? "")).join(" | ");
+    expect(text).not.toMatch(/expected value|assigned to|assign to/i);
   });
 
   it("files without the required columns, or empty, are explained", async () => {

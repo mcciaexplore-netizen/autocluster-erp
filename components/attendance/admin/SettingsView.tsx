@@ -148,6 +148,7 @@ function General({ settings: s }: { settings: AttSettings }) {
               offSaturdays: [1, 2, 3, 4, 5].filter((i) => f.get(`sat${i}`) === "on"),
               reminders: { enabled: f.get("remind") === "on", checkIn: String(f.get("remIn") ?? ""), checkOut: String(f.get("remOut") ?? "") },
               emailEnabled: f.get("email") === "on",
+              biometricDevice: f.get("biometric") === "yes",
               goLiveDate: String(f.get("goLive") ?? "") || null,
             }),
           );
@@ -233,6 +234,21 @@ function General({ settings: s }: { settings: AttSettings }) {
           <Field label="Comp-off expires after (days)">
             <input name="expiry" type="number" min={7} max={365} className="input" defaultValue={s.compoffExpiryDays} required />
           </Field>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-2 text-sm font-bold text-ink">Biometric device</legend>
+          <div className="flex flex-wrap gap-5 text-sm">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="radio" name="biometric" value="no" defaultChecked={!s.biometricDevice} /> No: people check in from their phone or laptop
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="radio" name="biometric" value="yes" defaultChecked={s.biometricDevice} /> Yes: a biometric machine records attendance
+            </label>
+          </div>
+          <p className="mt-1 text-xs att-muted">
+            ACDRI has not yet said which machine it is or how it exports its data, so Attendance does not read a machine yet. Until it does, HR add or correct days under Attendance in Attendance Admin. Your answer is saved so the import can be built to match.
+          </p>
         </fieldset>
 
         <fieldset>
@@ -550,7 +566,7 @@ function Holidays({ holidays, year }: { holidays: Holiday[]; year: number }) {
       actions={
         <span className="inline-flex gap-1">
           {[year - 1, year + 1].map((y) => (
-            <a key={y} href={`/attendance/admin/settings?year=${y}`} className="att-badge att-tone-neutral">
+            <a key={y} href={`/settings/attendance?year=${y}`} className="att-badge att-tone-neutral">
               {y}
             </a>
           ))}

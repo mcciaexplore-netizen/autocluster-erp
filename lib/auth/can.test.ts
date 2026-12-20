@@ -45,11 +45,16 @@ describe("can()", () => {
 
 describe("default roles (section 3.1)", () => {
   const has = (r: string, p: Permission) => can(who([r], "all"), p);
+  // ACDRI's 13 authority levels (Foundation) are roles too. They are named here so each list below says what it means.
+  const levelRole = (n: number) => DEFAULT_ROLES.find((r) => r.authorityLevel === n)!.name;
+  const LEVELS = Array.from({ length: 13 }, (_, i) => levelRole(i + 1));
+  const levelsWithout = (...nos: number[]) => LEVELS.filter((_, i) => !nos.includes(i + 1));
   it("money: sale prices and stock costs", () => {
     const sale = DEFAULT_ROLES.filter((r) => has(r.name, "money.sale_prices")).map((r) => r.name);
     const stock = DEFAULT_ROLES.filter((r) => has(r.name, "money.stock_costs")).map((r) => r.name);
-    expect(sale.sort()).toEqual(["Accounts", "Admin", "Manager", "Sales", "Viewer"]);
-    expect(stock.sort()).toEqual(["Accounts", "Admin", "Manager", "Store", "Viewer"]);
+    // All 13 authority levels see prices and costs (ACDRI: yes for every level).
+    expect(sale.sort()).toEqual([...["Accounts", "Admin", "Manager", "Sales", "Viewer"], ...LEVELS].sort());
+    expect(stock.sort()).toEqual([...["Accounts", "Admin", "Manager", "Store", "Viewer"], ...LEVELS].sort());
   });
   it("only Admin manages users, roles and settings", () => {
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "users.manage") || has(r.name, "settings.edit")).map((r) => r.name)).toEqual(["Admin"]);
@@ -61,11 +66,15 @@ describe("default roles (section 3.1)", () => {
     expect(has("Sales", "inventory.view")).toBe(false);
     expect(has("Viewer", "crm.edit") || has("Viewer", "orders.po") || has("Viewer", "inventory.receive")).toBe(false);
   });
-  it("only Planner, Operator and HOD are limited to their own departments; the only scoped viewing is enquiries", () => {
-    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments).map((r) => r.name)).toEqual(["Planner", "Operator", "HOD"]);
+  it("only Planner, Operator and HOD (and levels 4, 5 and 6) are limited to their own departments; the only scoped viewing is enquiries", () => {
+    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments).map((r) => r.name)).toEqual(["Planner", "Operator", "HOD", levelRole(4), levelRole(5), levelRole(6)]);
     expect(ALL_PERMISSIONS.filter(isScoped).filter((p) => p.endsWith(".view"))).toEqual(["crm.view"]);
-    // Planner and Operator have no CRM, so the enquiry limit only reaches HODs.
-    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments && r.permissions.some((p) => p.startsWith("crm."))).map((r) => r.name)).toEqual(["HOD"]);
+    // Planner, Operator and level 6 have no CRM, so the enquiry limit only reaches HODs (and levels 4 and 5).
+    expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments && r.permissions.some((p) => p.startsWith("crm."))).map((r) => r.name)).toEqual(["HOD", levelRole(4), levelRole(5)]);
+  });
+  it("only Admin may delete enquiries by default (crm.delete, issue #24); every role that edits enquiries keeps what it had", () => {
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "crm.delete")).map((r) => r.name)).toEqual(["Admin"]);
+    expect(has("Manager", "crm.edit") && has("Sales", "crm.edit") && has("HOD", "crm.edit")).toBe(true);
   });
   it("website roles: routing is changed only by Admin and Manager; HOD works enquiries", () => {
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "crm.routing.edit")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
@@ -73,11 +82,11 @@ describe("default roles (section 3.1)", () => {
     expect(has("HOD", "crm.edit") && !has("HOD", "crm.routing.view")).toBe(true);
   });
   it("venues: the Venue manager sets up halls and dates; only Admin and Manager change the booking rules", () => {
-    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.availability")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager"]);
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.availability")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager", levelRole(10)]);
     expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.settings")).map((r) => r.name)).toEqual(["Admin", "Manager"]);
-    expect(DEFAULT_ROLES.filter((r) => !has(r.name, "venues.view")).map((r) => r.name)).toEqual(["Planner", "Operator", "Store", "HOD", "Training coordinator", "HR"]);
+    expect(DEFAULT_ROLES.filter((r) => !has(r.name, "venues.view")).map((r) => r.name)).toEqual(["Planner", "Operator", "Store", "HOD", "Training coordinator", "HR", ...levelsWithout(10, 11, 12, 13)]);
     // Bookings: the venue team books and approves; Accounts records the money; nobody does both.
-    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.bookings.approve")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager"]);
-    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.payments.record")).map((r) => r.name)).toEqual(["Accounts"]);
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.bookings.approve")).map((r) => r.name)).toEqual(["Admin", "Manager", "Venue manager", levelRole(10)]);
+    expect(DEFAULT_ROLES.filter((r) => has(r.name, "venues.payments.record")).map((r) => r.name)).toEqual(["Accounts", levelRole(11)]);
   });
 });

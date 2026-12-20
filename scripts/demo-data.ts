@@ -60,6 +60,10 @@ export async function wipe(db: DB | Tx) {
   await db.execute(
     sql`TRUNCATE branches, designations, apr_admin_audit, apr_approval_events, apr_approver_rules, apr_attachments, apr_branches, apr_budgets, apr_categories, apr_category_budgets, apr_counters, apr_departments, apr_expenditure_details, apr_file_chunks, apr_files, apr_form_fields, apr_historical_records, apr_hr_categories, apr_hr_details, apr_import_batches, apr_notifications, apr_publication_types, apr_publications, apr_rate_limits, apr_request_steps, apr_requests, apr_settings, apr_user_roles, apr_watchers RESTART IDENTITY CASCADE`,
   );
+  // CRM Module 3 lists (the other new CRM tables go with the enquiries, customers and users they refer to).
+  await db.execute(sql`TRUNCATE crm_customer_types, crm_customer_tags, crm_payment_terms, project_stages RESTART IDENTITY CASCADE`);
+  // Quotations (Module 4).
+  await db.execute(sql`TRUNCATE flow_requests, flow_steps, quote_facilities, quote_dept_settings, quote_discount_kinds, quote_signoffs, quote_revisions, quote_negotiations, quote_rates, quote_rate_contracts, company_issues, trf_forms, trf_outbox, projects, project_steps, project_events, inward_entries, inward_items, project_plans, project_plan_entries, project_plan_notes, project_challans, project_challan_items, project_deliveries, project_counters, project_columns, project_settings, vendors RESTART IDENTITY CASCADE`);
 }
 
 type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";
@@ -121,14 +125,14 @@ const NO_MATERIALS = new Set(["Thermal shock chamber", "Water spray chamber", "H
 // Fictional companies. GST / PAN / TAN numbers are valid in format only.
 const CUSTOMERS = [
   {
-    companyName: "Sahyadri Auto Components Pvt Ltd",
+    companyName: "Demo Auto Components Pvt Ltd",
     category: "MSME" as const,
     udyamNo: "UDYAM-MH-26-0012345",
     addressLine1: "Plot 42, MIDC Bhosari",
     addressLine2: "Near Landewadi Chowk",
     city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "411026",
     gstin: "27AAKCS1234F1Z5", pan: "AAKCS1234F", tan: "PNES12345A",
-    pocName: "Rohan Kulkarni", pocDesignation: "Purchase Manager", pocPhone: "9822012345", pocEmail: "rohan.k@sahyadri-auto.example",
+    pocName: "Rohan Kulkarni", pocDesignation: "Purchase Manager", pocPhone: "9000100012", pocEmail: "rohan.k@demo-auto.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2019/04512", creditDays: 45,
     depts: ["RPT", "PPF"],
     services: ["SLA - imported resin", "SLA - local resin", "5-axis machining"],
@@ -141,7 +145,7 @@ const CUSTOMERS = [
     addressLine2: null,
     city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "410501",
     gstin: "27AAJFD5678K1ZQ", pan: "AAJFD5678K", tan: null,
-    pocName: "Sneha Joshi", pocDesignation: "Quality Head", pocPhone: "9890123456", pocEmail: "sneha@deccanpolymers.example",
+    pocName: "Sneha Joshi", pocDesignation: "Quality Head", pocPhone: "9000100019", pocEmail: "sneha@deccanpolymers.example",
     isMcciaMember: false, mcciaMembershipId: null,
     depts: ["RPL"],
     services: ["Xenon test chamber", "Melt flow index", "DSC"],
@@ -154,7 +158,7 @@ const CUSTOMERS = [
     addressLine2: "Rajiv Gandhi Infotech Park",
     city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "411057",
     gstin: "27AABCW4321M1Z2", pan: "AABCW4321M", tan: "PNEW54321B",
-    pocName: "Amit Deshpande", pocDesignation: "Validation Lead", pocPhone: "9765432109", pocEmail: "amit.deshpande@westerndrive.example",
+    pocName: "Amit Deshpande", pocDesignation: "Validation Lead", pocPhone: "9000100020", pocEmail: "amit.deshpande@westerndrive.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2011/00877",
     depts: ["ENV", "RPL"],
     services: ["Thermal shock chamber", "Water spray chamber", "UTM", "FTIR"],
@@ -167,7 +171,7 @@ const CUSTOMERS = [
     addressLine2: null,
     city: "Bengaluru", state: "Karnataka", stateCode: "29", pincode: "560058",
     gstin: "29AADCI8765R1ZK", pan: "AADCI8765R", tan: "BLRI87654C",
-    pocName: "Kavya Rao", pocDesignation: "Engineering Manager", pocPhone: "9845098450", pocEmail: "kavya.rao@indusforge.example",
+    pocName: "Kavya Rao", pocDesignation: "Engineering Manager", pocPhone: "9000100021", pocEmail: "kavya.rao@indusforge.example",
     isMcciaMember: false, mcciaMembershipId: null,
     depts: ["PPF"],
     services: ["5-axis machining", "3+1 axis machining"],
@@ -180,7 +184,7 @@ const CUSTOMERS = [
     addressLine2: null,
     city: "Nashik", state: "Maharashtra", stateCode: "27", pincode: "422010",
     gstin: "27ABPFN2468L1Z9", pan: "ABPFN2468L", tan: null,
-    pocName: "Vikram Patil", pocDesignation: "Proprietor", pocPhone: "9423012345", pocEmail: "vikram@nashikprecision.example",
+    pocName: "Vikram Patil", pocDesignation: "Proprietor", pocPhone: "9000100022", pocEmail: "vikram@nashikprecision.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2022/07731",
     depts: ["RPT"],
     services: ["SLS", "Origin 1 SLA"],
@@ -193,7 +197,7 @@ const CUSTOMERS = [
     addressLine2: "Irungattukottai",
     city: "Chennai", state: "Tamil Nadu", stateCode: "33", pincode: "602117",
     gstin: "33AAECK1357P1ZX", pan: "AAECK1357P", tan: "CHEK13579D",
-    pocName: "Arun Subramanian", pocDesignation: "Testing Coordinator", pocPhone: "9884012345", pocEmail: "arun.s@kaverimobility.example",
+    pocName: "Arun Subramanian", pocDesignation: "Testing Coordinator", pocPhone: "9000100023", pocEmail: "arun.s@kaverimobility.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2020/05120",
     depts: ["ENV"],
     services: ["Dust spray chamber", "High-low chamber", "Mini salt spray chamber"],
@@ -297,7 +301,7 @@ export async function loadDemoData(db: DB | Tx, opts: { quiet?: boolean; orders?
 
   const samples = [
     {
-      customer: "Sahyadri Auto Components Pvt Ltd",
+      customer: "Demo Auto Components Pvt Ltd",
       date: daysAgo(12),
       // Sent, not Accepted: marking it Accepted is the first step of the demo (a ₹8,496 ticket appears).
       status: "SENT" as const,

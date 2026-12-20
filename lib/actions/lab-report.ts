@@ -1,0 +1,183 @@
+"use server";
+
+/**
+ * Test reports: the Execution team prepares and sends for review (approval row 9), the Assistant Manager reviews, the HOD authorises (the
+ * approval table says who), the report is issued, and then it is sent through the outbox. After authorisation the only way to change it
+ * is an approved request (row 8) and one amendment. Every request, decision and cancellation has a reason.
+ */
+import "@/db/flow-hooks";
+import { z } from "zod";
+import { db } from "@/db";
+import { cancelFlow, decideFlow } from "@/db/flow-writer";
+import { jobCardDept } from "@/db/lab-jobcard-writer";
+import {
+  askReportEdit,
+  cancelReport,
+  createReport,
+  issueReport,
+  queueReportEmail,
+  recordCalibrationReason,
+  recordDisposal,
+  reportDept,
+  saveAmendment,
+  saveReport,
+  sendReportForReview,
+} from "@/db/lab-report-writer";
+import { UserFacingError } from "@/db/quote-writer";
+import { runAction, uuid } from "@/lib/actions/run-action";
+import { inDept } from "@/lib/actions/lab-common";
+
+export async function createReportAction(cardId: string, sheetId?: string | null) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const cid = uuid.parse(cardId);
+      inDept(me, "lab.prepare", await jobCardDept(db, cid));
+      return createReport(db, cid, me.id, sheetId ? uuid.parse(sheetId) : null);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function saveReportAction(id: string, content: unknown) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return saveReport(db, rid, content, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function sendReportForReviewAction(id: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return sendReportForReview(db, rid, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+/**
+ * The reviewer or the authoriser approves or rejects, with a reason. Who may decide is the approval table's (Settings > Organisation):
+ * the flow refuses anybody else, so this only needs the person to be able to see Lab work.
+ */
+export async function decideReportAction(requestId: string, decision: "APPROVE" | "REJECT", reason: string) {
+  return runAction(
+    "lab.view",
+    async (me) => {
+      const rid = uuid.parse(requestId);
+      const d = z.enum(["APPROVE", "REJECT"]).parse(decision);
+      await decideFlow(db, rid, me.id, d, reason);
+      return {};
+    },
+    { module: "lab" },
+  );
+}
+
+/** The person who asked withdraws the request that is still waiting. */
+export async function withdrawReportRequestAction(requestId: string, reason: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      await cancelFlow(db, uuid.parse(requestId), me.id, reason);
+      return {};
+    },
+    { module: "lab" },
+  );
+}
+
+export async function recordCalibrationReasonAction(id: string, reason: string) {
+  return runAction(
+    "lab.view",
+    async (me) => {
+      const rid = uuid.parse(id);
+      await recordCalibrationReason(db, rid, me.id, reason);
+      return {};
+    },
+    { module: "lab" },
+  );
+}
+
+export async function issueReportAction(id: string) {
+  return runAction(
+    "lab.send",
+    async (me) => {
+      const rid = uuid.parse(id);
+      if ((await reportDept(db, rid)) === undefined) throw new UserFacingError("This test report could not be found.");
+      return issueReport(db, rid, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function askReportEditAction(id: string, reason: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return askReportEdit(db, rid, me.id, reason);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function saveAmendmentAction(id: string, content: unknown) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return saveAmendment(db, rid, content, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function cancelReportAction(id: string, reason: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      await cancelReport(db, rid, me.id, reason);
+      return {};
+    },
+    { module: "lab" },
+  );
+}
+
+export async function recordDisposalAction(id: string, note: string) {
+  return runAction(
+    "lab.authorise",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.authorise", await reportDept(db, rid));
+      await recordDisposal(db, rid, me.id, note);
+      return {};
+    },
+    { module: "lab" },
+  );
+}
+
+const mail = z.object({ toEmail: z.string().max(200), subject: z.string().max(200), body: z.string().max(4000) });
+
+/** Puts the email with an issued report in the outbox (email is not connected yet: it waits there, with a preview and the PDF to download). */
+export async function queueReportEmailAction(id: string, input: unknown) {
+  return runAction(
+    "lab.send",
+    async (me) => {
+      const rid = uuid.parse(id);
+      if ((await reportDept(db, rid)) === undefined) throw new UserFacingError("This test report could not be found.");
+      return queueReportEmail(db, rid, me.id, mail.parse(input));
+    },
+    { module: "lab" },
+  );
+}
+

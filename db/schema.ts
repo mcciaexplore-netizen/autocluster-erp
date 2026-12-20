@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, PgTableExtraConfigValue } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  check,
   customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -13,6 +15,7 @@ import {
   pgTable,
   primaryKey,
   serial,
+  smallint,
   text,
   time,
   timestamp,
@@ -47,7 +50,7 @@ export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMP
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
-export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE"]);
+export const fileKindEnum = pgEnum("file_kind", ["PO", "INVOICE", "BILL", "JOB", "WEBSITE", "CRM"]);
 export const paymentModeEnum = pgEnum("payment_mode", ["BANK", "UPI", "CHEQUE", "CASH"]);
 export const followUpMethodEnum = pgEnum("follow_up_method", ["CALL", "WHATSAPP", "EMAIL", "VISIT", "OTHER"]);
 export const exportMethodEnum = pgEnum("export_method", ["EXCEL_MANUAL", "TALLY"]);
@@ -154,10 +157,16 @@ export const customers = pgTable(
     status: customerStatusEnum("status").notNull().default("DRAFT"),
     /** Days the customer gets to pay an invoice. */
     creditDays: integer("credit_days").notNull().default(30),
+    /** A draft customer made from a CRM company when it was first quoted (status DRAFT, never listed). */
+    crmCompanyId: uuid("crm_company_id"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("customers_name_idx").on(t.companyName)],
+  (t): PgTableExtraConfigValue[] => [
+    index("customers_name_idx").on(t.companyName),
+    index("customers_crm_company_idx").on(t.crmCompanyId),
+    foreignKey({ columns: [t.crmCompanyId], foreignColumns: [crmCompanies.id], name: "customers_crm_company_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const customerDepartments = pgTable(
@@ -238,15 +247,51 @@ export const quotations = pgTable(
     terms: text("terms").notNull(),
     /** The CRM enquiry this quotation was made from (Module 4). */
     leadId: uuid("lead_id").references((): AnyPgColumn => leads.id),
+    // ---- Module 4: ACDRI's quotation sheet ("ACDRI" layout); a "STANDARD" one is the older rate-card quotation ----
+    layout: text("layout").notNull().default("STANDARD"),
+    /** The CRM company, copied into companySnapshot so a later change to the company never changes an issued quotation. */
+    companyId: uuid("company_id"),
+    contactId: uuid("contact_id"),
+    deptCode: text("dept_code"),
+    companySnapshot: jsonb("company_snapshot").$type<CompanySnapshot>(),
+    sacCode: text("sac_code"),
+    leadTimeDays: integer("lead_time_days"),
+    /** Empty = "tax as applicable" on the sheet (Settings > Quotations). */
+    taxRate: numeric("tax_rate", { precision: 5, scale: 2 }),
+    taxTotal: money("tax_total").notNull().default(sql`0`),
+    refEmailSubject: text("ref_email_subject"),
+    refEmailDate: date("ref_email_date"),
+    kindAttention: text("kind_attention"),
+    contactDetails: text("contact_details"),
+    contactEmail: text("contact_email"),
+    paymentTermId: uuid("payment_term_id"),
+    paymentTermsText: text("payment_terms_text"),
+    termsOverridden: boolean("terms_overridden").notNull().default(false),
+    /** The ticked discounts: keys of quote_discount_kinds (MCCIA, MSME, STARTUP, INCUBATEE). */
+    discountKinds: text("discount_kinds").array().notNull().default(sql`'{}'::text[]`),
+    /** A special discount (never a tick box): needs the MD through the approval flow. */
+    specialDiscountPct: numeric("special_discount_pct", { precision: 5, scale: 2 }),
+    /** "" for the first issue, then R1, R2... */
+    revLabel: text("rev_label").notNull().default(""),
+    revisionNo: integer("revision_no").notNull().default(0),
+    /** NONE, WAITING, APPROVED or REJECTED: a quotation waiting for approval is not sent out. */
+    approvalState: text("approval_state").notNull().default("NONE"),
+    approvalRequestId: uuid("approval_request_id"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
+    index("quotations_company_idx").on(t.companyId),
     uniqueIndex("quotations_quote_no_idx").on(t.quoteNo),
     index("quotations_lead_idx").on(t.leadId),
     uniqueIndex("quotations_fy_seq_idx").on(t.fy, t.seq),
     index("quotations_customer_idx").on(t.customerId),
     index("quotations_date_idx").on(t.quoteDate),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quotations_company_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.contactId], foreignColumns: [crmContacts.id], name: "quotations_contact_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.paymentTermId], foreignColumns: [crmPaymentTerms.id], name: "quotations_payment_term_id_fkey" }).onDelete("set null"),
   ],
 );
 
@@ -276,6 +321,12 @@ export const quotationItems = pgTable(
     isCustomItem: boolean("is_custom_item").notNull().default(false),
     amount: money("amount").notNull(),
     notes: text("notes"),
+    /** ACDRI layout: the facility used, with the rate per hour in finalRate and the number of hours in hours. */
+    facility: text("facility"),
+    /** Where the rate came from: TYPED, LIST, CARD, SPECIAL or CONTRACT. */
+    rateSource: text("rate_source"),
+    /** The authorised rate at the time (card or list), so a deviation can be seen later. */
+    authorisedRate: money("authorised_rate"),
   },
   (t) => [index("quotation_items_quotation_idx").on(t.quotationId)],
 );
@@ -300,6 +351,38 @@ export const settings = pgTable("settings", {
   disabledModules: text("disabled_modules").array().notNull().default(sql`'{}'::text[]`),
   /** Every module Settings > Modules has been saved with. On the real ERP (APP_ENV=live) a module not listed here is off until an admin switches it on (lib/modules.ts effectiveOff). */
   knownModules: text("known_modules").array().notNull().default(sql`'{}'::text[]`),
+  /** Settings > Organisation: the largest emergency goods receipt (in rupees) that may be taken in against an approval instead of a purchase order. ACDRI: Rs 5,000. */
+  emergencyReceiptLimit: integer("emergency_receipt_limit").notNull().default(5000),
+  /** Settings > CRM: how many days before a discount certificate (MSME, MCCIA) runs out staff are warned. */
+  certificateAlertDays: integer("certificate_alert_days").notNull().default(30),
+  // ---- Settings > Quotations (Module 4): the sheet's header and footer, numbers, tax, discounts, terms and the TRF ----
+  /** Tokens: {prefix} {dept} {mm} {yy} {fy} {seq} {seq3}. */
+  quoteNumberPattern: text("quote_number_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq}"),
+  quoteNumberPrefix: text("quote_number_prefix").notNull().default(""),
+  /** How the running number counts: INSTITUTE (one for everything) or DEPARTMENT (one for each). Empty until ACDRI has decided. */
+  quoteCounterScope: text("quote_counter_scope"),
+  /** When the running number starts again at 1: YEAR (the financial year, April to March) or MONTH. Empty until ACDRI has decided. */
+  quoteCounterReset: text("quote_counter_reset"),
+  quoteIsoLine: text("quote_iso_line").notNull().default(""),
+  quoteLetterhead: text("quote_letterhead").notNull().default(""),
+  quoteWebsite: text("quote_website").notNull().default(""),
+  quoteRegisteredOffice: text("quote_registered_office").notNull().default(""),
+  quoteCin: text("quote_cin").notNull().default(""),
+  quoteChequePayee: text("quote_cheque_payee").notNull().default(""),
+  quoteSacCode: text("quote_sac_code").notNull().default(""),
+  /** Empty = the sheet says "Tax as applicable". */
+  quoteTaxRate: numeric("quote_tax_rate", { precision: 5, scale: 2 }),
+  quoteLeadTimeDays: integer("quote_lead_time_days"),
+  /** Empty = no limit on the combined discount. */
+  quoteMaxDiscountPct: numeric("quote_max_discount_pct", { precision: 5, scale: 2 }),
+  quoteDefaultTerms: text("quote_default_terms").notNull().default(""),
+  /** Empty = no reminder. */
+  trfReminderDays: integer("trf_reminder_days"),
+  trfTerms: text("trf_terms").notNull().default(""),
+  /** Settings > CRM: ACDRI's own NDA, shared with customers. */
+  ndaTemplateFileId: uuid("nda_template_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  /** Set once the Module 3 lists and sources were added, so a source or list an admin later removes is not put back. */
+  crmM3DefaultsAt: timestamp("crm_m3_defaults_at", { withTimezone: true }),
   /** Settings > Meals: the meal app's admin and scanner addresses (https). The meal app runs on its own; the ERP only links to it. */
   mealsAdminUrl: text("meals_admin_url"),
   mealsScannerUrl: text("meals_scanner_url"),
@@ -597,9 +680,16 @@ export const crmStages = pgTable(
     type: crmStageTypeEnum("type").notNull().default("OPEN"),
     probability: integer("probability").notNull().default(10),
     isFolded: boolean("is_folded").notNull().default(false),
+    /** Stable name of a stage ACDRI's set-up made (lib/crm/acdri-stages.ts), so applying the set twice never adds it twice. Null for stages staff made. */
+    key: text("key"),
+    /** Who is responsible for this step: an authority level (Settings > Organisation) and, if wanted, the named person. */
+    ownerLevel: smallint("owner_level"),
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    /** What staff are asked when an enquiry moves into this stage: "gst", "pending", "nda", "confirmation" (lib/crm/stage-asks.ts). */
+    asks: text("asks").array().notNull().default(sql`'{}'::text[]`),
     ...timestamps,
   },
-  (t) => [index("crm_stages_sort_idx").on(t.sortOrder)],
+  (t) => [index("crm_stages_sort_idx").on(t.sortOrder), uniqueIndex("crm_stages_key_uq").on(t.key).where(sql`${t.key} is not null`)],
 );
 
 /** Who changed the pipeline stages, what and when. */
@@ -696,9 +786,38 @@ export const leads = pgTable(
     cameFrom: text("came_from"),
     /** When the "no update" reminder was sent to the team (once per enquiry). */
     websiteNudgedAt: timestamp("website_nudged_at", { withTimezone: true }),
+    // ---- Module 3 (CRM): the company and contacts behind the enquiry, the project that follows a win ----
+    /** The company (crm_companies) this enquiry is for. The text fields above stay as what was typed or chosen for this enquiry. */
+    companyId: uuid("company_id").references((): AnyPgColumn => crmCompanies.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    /** The upper authority at the customer for this project. */
+    seniorContactId: uuid("senior_contact_id").references((): AnyPgColumn => crmContacts.id, { onDelete: "set null" }),
+    /** The date the enquiry came in (not always the day it was typed in). */
+    enquiryDate: date("enquiry_date"),
+    /** What is still pending from the customer (drawings, samples, PO...), asked at the Contacted step. */
+    pendingDetails: text("pending_details"),
+    /** Why "Other" was chosen as the source. */
+    sourceOtherReason: text("source_other_reason"),
+    /** How the customer confirmed: "PO", "EMAIL" or "ADVANCE", with a short narration. */
+    confirmationKind: text("confirmation_kind"),
+    confirmationNote: text("confirmation_note"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /** An outsourced (OS) job adds the vendor steps on the Project board. */
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** Set once a won enquiry has become a project: its place on the Project board. */
+    projectStageId: uuid("project_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
+    projectStartedAt: timestamp("project_started_at", { withTimezone: true }),
+    projectClosedAt: timestamp("project_closed_at", { withTimezone: true }),
+    // ---- Module 4: the Test Request Form (TRF) ----
+    trfSentOn: date("trf_sent_on"),
+    trfReceivedOn: date("trf_received_on"),
+    /** When the "TRF has not come back" reminder was sent (once per enquiry). */
+    trfRemindedAt: timestamp("trf_reminded_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
+    index("leads_company_idx").on(t.companyId),
+    index("leads_project_stage_idx").on(t.projectStageId),
     uniqueIndex("leads_lead_no_idx").on(t.leadNo),
     uniqueIndex("leads_website_ref_idx").on(t.websiteRef),
     uniqueIndex("leads_fy_seq_idx").on(t.fy, t.seq),
@@ -1348,7 +1467,51 @@ export const roles = pgTable("roles", {
   /** "Can only act on their own departments". */
   scopeOwnDepartments: boolean("scope_own_departments").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** 1 to 13 when the role is one of ACDRI's authority levels (lib/org/authority-levels.ts); the approval table refers to levels by this number. */
+  authorityLevel: smallint("authority_level"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("roles_authority_level_uq").on(t.authorityLevel).where(sql`${t.authorityLevel} is not null`)]);
+
+/** Settings > Organisation: who heads each department, and its Assistant Managers. One head per department; a head may head several departments. */
+export const deptPeople = pgTable(
+  "dept_people",
+  {
+    deptCode: text("dept_code")
+      .notNull()
+      .references(() => departments.code),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    /** HEAD or ASSISTANT. */
+    position: text("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.deptCode, t.userId, t.position] })],
+);
+
+/** Settings > Organisation: the people who are the AGM and the MD. Either one of the people listed for a position may give its approval. */
+export const orgLeaders = pgTable(
+  "org_leaders",
+  {
+    /** AGM or MD. */
+    position: text("position").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.position, t.userId] })],
+);
+
+/** Settings > Organisation: the approval table. One row per action (lib/org/approval-table.ts has the 23 starting rows and the meaning of the codes). */
+export const approvalRules = pgTable("approval_rules", {
+  key: text("key").primaryKey(),
+  sortNo: integer("sort_no").notNull(),
+  action: text("action").notNull(),
+  requestedBy: text("requested_by").array().notNull().default(sql`'{}'::text[]`),
+  firstApprovers: text("first_approvers").array().notNull().default(sql`'{}'::text[]`),
+  finalApprovers: text("final_approvers").array().notNull().default(sql`'{}'::text[]`),
+  note: text("note").notNull().default(""),
+  updatedBy: uuid("updated_by").references(() => appUsers.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1402,7 +1565,7 @@ export const activityLog = pgTable(
     userAgent: text("user_agent"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("activity_log_created_idx").on(t.createdAt), index("activity_log_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("activity_log_created_idx").on(t.createdAt), index("activity_log_user_idx").on(t.userId, t.createdAt), index("activity_log_entity_idx").on(t.entityType, t.entityId)],
 );
 
 export const signInAttempts = pgTable(
@@ -1955,3 +2118,1283 @@ export const eventPosters = pgTable("event_posters", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ---------------------------------------------------------------------------
+// Module 3: CRM. Companies and their contacts, certificates and NDAs, enquiry items and emails, the Project board.
+// Lists (customer types, customer tags, payment terms) are Settings lists like the CRM sources.
+// ---------------------------------------------------------------------------
+
+export const crmCustomerTypes = listTable("crm_customer_types");
+export const crmCustomerTags = listTable("crm_customer_tags");
+export const crmPaymentTerms = listTable("crm_payment_terms");
+
+/**
+ * A company that has enquired or is a customer. Lighter than `customers` (the billing record, which needs PAN and GST):
+ * a company is made at the first enquiry, with whatever is known, and `customerId` links it once it becomes a customer.
+ */
+export const crmCompanies = pgTable(
+  "crm_companies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    addressLine1: text("address_line1"),
+    addressLine2: text("address_line2"),
+    city: text("city"),
+    /** The two-digit GST state code (lib/india.ts), like customers. */
+    stateCode: text("state_code"),
+    country: text("country").notNull().default("India"),
+    pincode: text("pincode"),
+    /** Null until asked (the Contacted step). */
+    gstRegistered: boolean("gst_registered"),
+    gstin: text("gstin"),
+    pan: text("pan"),
+    udyamNo: text("udyam_no"),
+    website: text("website"),
+    notes: text("notes"),
+    customerId: uuid("customer_id").references((): AnyPgColumn => customers.id, { onDelete: "set null" }),
+    /** Module 4: set by an approved escalation (approval table row 23); shown on the company and on its quotations. */
+    redFlag: boolean("red_flag").notNull().default(false),
+    redFlagReason: text("red_flag_reason"),
+    redFlagAt: timestamp("red_flag_at", { withTimezone: true }),
+    redFlagRequestId: uuid("red_flag_request_id"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("crm_companies_name_idx").on(t.name), index("crm_companies_customer_idx").on(t.customerId)],
+);
+
+export const crmCompanyTypes = pgTable(
+  "crm_company_types",
+  {
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    typeId: uuid("type_id").notNull().references(() => crmCustomerTypes.id),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.typeId] })],
+);
+
+export const crmCompanyTags = pgTable(
+  "crm_company_tags",
+  {
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id").notNull().references(() => crmCustomerTags.id),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.tagId] })],
+);
+
+/** A person at a company. Each has several phone numbers and emails (child tables); a mobile number and an email are compulsory. */
+export const crmContacts = pgTable(
+  "crm_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    designation: text("designation"),
+    /** "GENERAL", or "ACCOUNTS" for the account contact person. */
+    kind: text("kind").notNull().default("GENERAL"),
+    /** The upper authority at the company (the one a project's senior contact is chosen from). */
+    isSenior: boolean("is_senior").notNull().default(false),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    notes: text("notes"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Set when the website or an import added this person and an existing contact looks like the same person: staff merge or clear it. */
+    possibleMatchOf: uuid("possible_match_of"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("crm_contacts_company_idx").on(t.companyId),
+    index("crm_contacts_match_idx").on(t.possibleMatchOf).where(sql`${t.possibleMatchOf} is not null`),
+    foreignKey({ columns: [t.possibleMatchOf], foreignColumns: [t.id], name: "crm_contacts_possible_match_of_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const crmContactPhones = pgTable(
+  "crm_contact_phones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id").notNull().references(() => crmContacts.id, { onDelete: "cascade" }),
+    number: text("number").notNull(),
+    /** "MOBILE", "OFFICE" or "OTHER". */
+    kind: text("kind").notNull().default("MOBILE"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_contact_phones_contact_idx").on(t.contactId), index("crm_contact_phones_number_idx").on(t.number)],
+);
+
+export const crmContactEmails = pgTable(
+  "crm_contact_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contactId: uuid("contact_id").notNull().references(() => crmContacts.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    label: text("label"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_contact_emails_contact_idx").on(t.contactId), index("crm_contact_emails_email_idx").on(t.email)],
+);
+
+/** An MSME or MCCIA certificate: a discount depends on it, so it has an expiry date and a copy of the certificate. */
+export const crmCertificates = pgTable(
+  "crm_certificates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    /** "MSME" or "MCCIA". */
+    kind: text("kind").notNull(),
+    number: text("number").notNull(),
+    issuedOn: date("issued_on"),
+    expiresOn: date("expires_on"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    note: text("note"),
+    ...timestamps,
+  },
+  (t) => [index("crm_certificates_company_idx").on(t.companyId)],
+);
+
+/** An NDA: ACDRI's, shared and then signed (the signed copy is uploaded), or the customer's own (only the document is attached). */
+export const crmNdas = pgTable(
+  "crm_ndas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    /** "ACDRI" (our NDA) or "CUSTOMER" (theirs). */
+    kind: text("kind").notNull(),
+    /** "SHARED", "SIGNED" or "ATTACHED". */
+    status: text("status").notNull(),
+    sharedOn: date("shared_on"),
+    signedOn: date("signed_on"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdBy: text("created_by").notNull().default("Demo User"),
+    ...timestamps,
+  },
+  (t) => [index("crm_ndas_company_idx").on(t.companyId), index("crm_ndas_lead_idx").on(t.leadId)],
+);
+
+/** One enquiry can have several items, each for a department (and one of its services). */
+export const crmLeadItems = pgTable(
+  "crm_lead_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    serviceId: integer("service_id").references(() => services.id),
+    description: text("description").notNull(),
+    /** As written ("20 parts", "2 sets"). */
+    quantity: text("quantity"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("crm_lead_items_lead_idx").on(t.leadId)],
+);
+
+export const leadCustomerTypes = pgTable(
+  "lead_customer_types",
+  {
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    typeId: uuid("type_id").notNull().references(() => crmCustomerTypes.id),
+  },
+  (t) => [primaryKey({ columns: [t.leadId, t.typeId] })],
+);
+
+/** An email attached to an enquiry (chosen from the Outlook inbox by a member of staff). Nothing is attached automatically. */
+export const crmLeadEmails = pgTable(
+  "crm_lead_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    /** The mailbox's own id for the message: the same email is never attached twice. */
+    messageId: text("message_id").notNull(),
+    subject: text("subject").notNull(),
+    fromName: text("from_name"),
+    fromEmail: text("from_email"),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    body: text("body").notNull().default(""),
+    hasAttachments: boolean("has_attachments").notNull().default(false),
+    webLink: text("web_link"),
+    attachedBy: text("attached_by").notNull().default("Demo User"),
+    attachedAt: timestamp("attached_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("crm_lead_emails_message_idx").on(t.messageId), index("crm_lead_emails_lead_idx").on(t.leadId)],
+);
+
+/** The steps of the Project board (material in to payment, then customer feedback), editable like the CRM stages. */
+export const projectStages = pgTable(
+  "project_stages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Stable name of a stage ACDRI's set-up made, so applying the set twice never adds it twice. */
+    key: text("key"),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("grey"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** "ALL" (every project) or "OUTSOURCED" (only outsourced jobs have this step). */
+    path: text("path").notNull().default("ALL"),
+    ownerLevel: smallint("owner_level"),
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    /** The board column this step sits in (project_columns.key). Null = not chosen yet (the app's default); empty = on purpose no column. */
+    boardColumn: text("board_column"),
+    ...timestamps,
+  },
+  (t) => [index("project_stages_sort_idx").on(t.sortOrder), uniqueIndex("project_stages_key_uq").on(t.key).where(sql`${t.key} is not null`)],
+);
+
+export type CrmCompany = typeof crmCompanies.$inferSelect;
+export type CrmContact = typeof crmContacts.$inferSelect;
+export type CrmCertificate = typeof crmCertificates.$inferSelect;
+export type CrmNda = typeof crmNdas.$inferSelect;
+export type ProjectStage = typeof projectStages.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 4: Quotations (ACDRI's sheet), the approval flow, rates and discounts, and the Test Request Form.
+// ---------------------------------------------------------------------------
+
+/** The company details copied onto a quotation when it was made. */
+export type CompanySnapshot = {
+  name: string;
+  addressLines: string[];
+  gstin: string | null;
+  city: string | null;
+  pincode: string | null;
+};
+
+/**
+ * A request to approve something (the approval table, Settings > Organisation). Built by action key, so Quotations, Purchase,
+ * Projects and the rest all use the same flow. The people and steps of the rule are copied in when it is raised.
+ */
+export const flowRequests = pgTable(
+  "flow_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** approval_rules.key (e.g. quote_special_rate). */
+    ruleKey: text("rule_key").notNull(),
+    /** What a module does with the answer (db/flow-hooks.ts), e.g. "quote_revision". */
+    subjectKind: text("subject_kind").notNull(),
+    subjectId: text("subject_id"),
+    subjectLabel: text("subject_label").notNull(),
+    link: text("link"),
+    deptCode: text("dept_code"),
+    summary: text("summary").notNull(),
+    reason: text("reason").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    /** WAITING, APPROVED, REJECTED or CANCELLED. */
+    status: text("status").notNull().default("WAITING"),
+    /** FIRST or FINAL while waiting. */
+    stage: text("stage").notNull().default("FIRST"),
+    firstTokens: text("first_tokens").array().notNull().default(sql`'{}'::text[]`),
+    finalTokens: text("final_tokens").array().notNull().default(sql`'{}'::text[]`),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("flow_requests_status_idx").on(t.status, t.stage),
+    index("flow_requests_subject_idx").on(t.subjectKind, t.subjectId),
+    index("flow_requests_by_idx").on(t.requestedBy),
+    foreignKey({ columns: [t.requestedBy], foreignColumns: [appUsers.id], name: "flow_requests_requested_by_fkey" }),
+  ],
+);
+
+export const flowSteps = pgTable(
+  "flow_steps",
+  {
+    id: serial("id").primaryKey(),
+    requestId: uuid("request_id").notNull(),
+    /** FIRST, FINAL, or RAISED / CANCELLED. */
+    stage: text("stage").notNull(),
+    /** RAISE, APPROVE, REJECT or CANCEL. */
+    action: text("action").notNull(),
+    userId: uuid("user_id"),
+    reason: text("reason").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("flow_steps_request_idx").on(t.requestId),
+    foreignKey({ columns: [t.requestId], foreignColumns: [flowRequests.id], name: "flow_steps_request_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.userId], foreignColumns: [appUsers.id], name: "flow_steps_user_id_fkey" }).onDelete("set null"),
+  ],
+);
+
+/** Settings > Quotations: a department's facilities and, once ACDRI fills it in, the rate per hour. */
+export const quoteFacilities = pgTable(
+  "quote_facilities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deptCode: text("dept_code").notNull(),
+    name: text("name").notNull(),
+    ratePerHour: money("rate_per_hour"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    /** Optional machine ID and calibration due date (Settings > Projects); empty until ACDRI gives them. */
+    machineCode: text("machine_code"),
+    calibrationDueOn: date("calibration_due_on"),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_facilities_dept_idx").on(t.deptCode),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "quote_facilities_dept_code_fkey" }),
+  ],
+);
+
+/** Terms and conditions (and TRF extras) of one department. */
+export const quoteDeptSettings = pgTable("quote_dept_settings", {
+  deptCode: text("dept_code").primaryKey(),
+  terms: text("terms"),
+  trfIntro: text("trf_intro"),
+  trfExtraQuestions: text("trf_extra_questions"),
+}, (t): PgTableExtraConfigValue[] => [
+  foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "quote_dept_settings_dept_code_fkey" }),
+]);
+
+/** The discount tick boxes (MCCIA member, MSME, Startup, Incubatee) and their percentages (empty until ACDRI gives them). */
+export const quoteDiscountKinds = pgTable("quote_discount_kinds", {
+  key: text("key").primaryKey(),
+  label: text("label").notNull(),
+  pct: numeric("pct", { precision: 5, scale: 2 }),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** The sign-off lines of the sheet: Created by, Checked by, Approved by. The person comes from the role (token). */
+export const quoteSignoffs = pgTable("quote_signoffs", {
+  position: smallint("position").primaryKey(),
+  label: text("label").notNull(),
+  /** An approval-table token: level:11, agm, md... */
+  token: text("token").notNull(),
+  signatureFileId: uuid("signature_file_id"),
+}, (t): PgTableExtraConfigValue[] => [
+  foreignKey({ columns: [t.signatureFileId], foreignColumns: [files.id], name: "quote_signoffs_signature_file_id_fkey" }).onDelete("set null"),
+]);
+
+/** What one revision (or the original, or a supplementary quotation) said. Kept for good, so the history stays. */
+export type QuoteContent = {
+  deptCode: string;
+  subject: string;
+  quoteDate: string;
+  validUntil: string;
+  sacCode: string;
+  leadTimeDays: number | null;
+  taxRate: string | null;
+  company: CompanySnapshot;
+  contactId: string | null;
+  kindAttention: string;
+  contactDetails: string;
+  contactEmail: string;
+  refEmailSubject: string;
+  refEmailDate: string | null;
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string }[];
+  discountKinds: string[];
+  /** Combined percentage of the ticked discounts, as it was when saved. */
+  discountPct: number;
+  specialDiscountPct: number | null;
+  paymentTermId: string | null;
+  paymentTermsText: string;
+  terms: string;
+  termsOverridden: boolean;
+};
+
+export const quoteRevisions = pgTable(
+  "quote_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    quotationId: uuid("quotation_id").notNull(),
+    /** ORIGINAL, REVISION, AMENDMENT or SUPPLEMENTARY. */
+    kind: text("kind").notNull(),
+    no: integer("no").notNull().default(0),
+    /** R0 (the original), R1, R2... or S1, S2... */
+    label: text("label").notNull(),
+    /** APPLIED, WAITING (for approval), REJECTED or CANCELLED. */
+    status: text("status").notNull().default("APPLIED"),
+    reason: text("reason").notNull(),
+    snapshot: jsonb("snapshot").$type<QuoteContent>().notNull(),
+    /** An email already logged on the enquiry that the customer sent about this revision. */
+    emailId: uuid("email_id"),
+    /** The customer's email itself, uploaded with the drag-and-drop box (an EML or MSG file, a PDF or a picture): Issue #32. */
+    emailFileId: uuid("email_file_id"),
+    /** The customer's revised PO. */
+    poFileId: uuid("po_file_id"),
+    requestId: uuid("request_id"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_revisions_quotation_idx").on(t.quotationId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_revisions_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailFileId], foreignColumns: [files.id], name: "quote_revisions_email_file_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "quote_revisions_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.poFileId], foreignColumns: [files.id], name: "quote_revisions_po_file_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "quote_revisions_quotation_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+export const quoteNegotiations = pgTable(
+  "quote_negotiations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    quotationId: uuid("quotation_id").notNull(),
+    leadId: uuid("lead_id"),
+    roundNo: integer("round_no").notNull().default(1),
+    heldOn: date("held_on").notNull(),
+    note: text("note").notNull(),
+    emailId: uuid("email_id"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_negotiations_quotation_idx").on(t.quotationId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_negotiations_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "quote_negotiations_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "quote_negotiations_lead_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "quote_negotiations_quotation_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** A customer's authorised rate for a facility (a rate card line, or a special rate that needed approval), with its validity. */
+export const quoteRates = pgTable(
+  "quote_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull(),
+    /** CARD or SPECIAL. */
+    kind: text("kind").notNull(),
+    deptCode: text("dept_code"),
+    facility: text("facility").notNull(),
+    ratePerHour: money("rate_per_hour").notNull(),
+    validFrom: date("valid_from").notNull(),
+    validTo: date("valid_to"),
+    note: text("note"),
+    /** ACTIVE, WAITING (for approval), REJECTED or CANCELLED. */
+    status: text("status").notNull().default("ACTIVE"),
+    requestId: uuid("request_id"),
+    createdBy: uuid("created_by"),
+    ...timestamps,
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_rates_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quote_rates_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_rates_created_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const quoteRateContracts = pgTable(
+  "quote_rate_contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull(),
+    title: text("title").notNull(),
+    validFrom: date("valid_from").notNull(),
+    validTo: date("valid_to"),
+    note: text("note"),
+    fileId: uuid("file_id"),
+    /** WAITING, ACTIVE, REJECTED or CANCELLED. */
+    status: text("status").notNull().default("WAITING"),
+    requestId: uuid("request_id"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("quote_rate_contracts_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "quote_rate_contracts_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "quote_rate_contracts_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.fileId], foreignColumns: [files.id], name: "quote_rate_contracts_file_id_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const companyIssues = pgTable(
+  "company_issues",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").notNull(),
+    note: text("note").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("company_issues_company_idx").on(t.companyId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "company_issues_company_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "company_issues_created_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+/** What was written into the Test Request Form (see lib/quotes/trf.ts). */
+export type TrfData = import("../lib/quotes/trf").TrfData;
+
+export const trfForms = pgTable(
+  "trf_forms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull(),
+    deptCode: text("dept_code"),
+    data: jsonb("data").$type<TrfData>().notNull(),
+    /** DRAFT, SENT or RECEIVED. */
+    status: text("status").notNull().default("DRAFT"),
+    createdBy: uuid("created_by"),
+    ...timestamps,
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("trf_forms_lead_idx").on(t.leadId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "trf_forms_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "trf_forms_lead_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** The emails waiting to go out. Email is not connected yet: they wait here, with a preview and the Word file to download. */
+export const trfOutbox = pgTable(
+  "trf_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    trfId: uuid("trf_id").notNull(),
+    leadId: uuid("lead_id").notNull(),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    /** WAITING, SENT or FAILED. */
+    status: text("status").notNull().default("WAITING"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("trf_outbox_status_idx").on(t.status),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "trf_outbox_lead_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.trfId], foreignColumns: [trfForms.id], name: "trf_outbox_trf_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+export type FlowRequest = typeof flowRequests.$inferSelect;
+export type FlowStep = typeof flowSteps.$inferSelect;
+export type QuoteFacility = typeof quoteFacilities.$inferSelect;
+export type QuoteRevision = typeof quoteRevisions.$inferSelect;
+export type QuoteRate = typeof quoteRates.$inferSelect;
+export type TrfForm = typeof trfForms.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 5: Projects (the Project board, timeline, material in, plans, challans and delivery).
+// ---------------------------------------------------------------------------
+
+/** The columns of the Project board (Settings > Projects). Each project step sits in one of them (project_stages.board_column). */
+export const projectColumns = pgTable("project_columns", {
+  key: text("key").primaryKey(),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** Number patterns and choices (empty until ACDRI chooses) and the customer feedback link. One row. */
+export const projectSettings = pgTable("project_settings", {
+  id: smallint("id").primaryKey().default(1),
+  numberPrefix: text("number_prefix"),
+  inwardPattern: text("inward_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq}"),
+  inwardScope: text("inward_scope"),
+  inwardReset: text("inward_reset"),
+  challanOutPattern: text("challan_out_pattern"),
+  challanInPattern: text("challan_in_pattern"),
+  deliveryPattern: text("delivery_pattern"),
+  challanScope: text("challan_scope"),
+  challanReset: text("challan_reset"),
+  feedbackLink: text("feedback_link"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check("project_settings_one_row", sql`${t.id} = 1`)]);
+
+/** Running numbers by series: never go backwards, so a number is never used twice. */
+export const projectCounters = pgTable("project_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/**
+ * The vendor list. Minimal for now (Projects' challans); the Purchase module extends this table.
+ *
+ * NOTE FOR MODULE 8 (Purchase): there must be ONE vendor list. Keep this table, add the columns Purchase needs (GST, bank, rate and
+ * so on) as new nullable columns, and link the existing Inventory supplier rows (inv_suppliers) to it with a new nullable
+ * vendor_id column on inv_suppliers, filled by matching names. Do not rename or remove inv_suppliers, vendors or any column of either.
+ */
+export const vendors = pgTable("vendors", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  address: text("address"),
+  isActive: boolean("is_active").notNull().default(true),
+  ...timestamps,
+});
+
+/** A confirmed enquiry that is now moving along the Project board. Its reference is the accepted quotation's number. */
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull(),
+    quotationId: uuid("quotation_id"),
+    companyId: uuid("company_id"),
+    ref: text("ref").notNull(),
+    deptCode: text("dept_code"),
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    ownerUserId: uuid("owner_user_id"),
+    /** The date promised to the customer. Changing it needs a reason (kept in the timeline). */
+    promiseDate: date("promise_date"),
+    /** ACTIVE, ON_HOLD, CANCELLED or CLOSED. */
+    status: text("status").notNull().default("ACTIVE"),
+    holdReason: text("hold_reason"),
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    confirmedVia: text("confirmed_via"),
+    confirmedNote: text("confirmed_note"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    currentStageId: uuid("current_stage_id"),
+    openedBy: uuid("opened_by"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("projects_lead_uq").on(t.leadId),
+    index("projects_status_idx").on(t.status),
+    index("projects_promise_idx").on(t.promiseDate),
+    index("projects_dept_idx").on(t.deptCode),
+    index("projects_stage_idx").on(t.currentStageId),
+    foreignKey({ columns: [t.companyId], foreignColumns: [crmCompanies.id], name: "projects_company_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.currentStageId], foreignColumns: [projectStages.id], name: "projects_current_stage_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "projects_dept_code_fkey" }),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "projects_lead_id_fkey" }).onDelete("restrict"),
+    foreignKey({ columns: [t.openedBy], foreignColumns: [appUsers.id], name: "projects_opened_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.ownerUserId], foreignColumns: [appUsers.id], name: "projects_owner_user_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.quotationId], foreignColumns: [quotations.id], name: "projects_quotation_id_fkey" }).onDelete("set null"),
+  ],
+);
+
+/** One row per project step: pending or done, by whom and when. */
+export const projectSteps = pgTable(
+  "project_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    stageId: uuid("stage_id").notNull(),
+    /** PENDING or DONE. */
+    status: text("status").notNull().default("PENDING"),
+    doneBy: uuid("done_by"),
+    doneByName: text("done_by_name"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_steps_project_stage_uq").on(t.projectId, t.stageId),
+    index("project_steps_stage_idx").on(t.stageId),
+    foreignKey({ columns: [t.doneBy], foreignColumns: [appUsers.id], name: "project_steps_done_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_steps_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.stageId], foreignColumns: [projectStages.id], name: "project_steps_stage_id_fkey" }).onDelete("restrict"),
+  ],
+);
+
+/** The timeline of a project, kept for good (the Activity log is cleaned up after a while; this is not). */
+export const projectEvents = pgTable(
+  "project_events",
+  {
+    id: serial("id").primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    kind: text("kind").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    byUserId: uuid("by_user_id"),
+    byName: text("by_name").notNull().default(""),
+    summary: text("summary").notNull(),
+    reason: text("reason"),
+    /** The promise date at the time (so a reschedule shows from which date to which). */
+    promiseDate: date("promise_date"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("project_events_project_idx").on(t.projectId, t.at),
+    foreignKey({ columns: [t.byUserId], foreignColumns: [appUsers.id], name: "project_events_by_user_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_events_project_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** Material received for a project (the inward register): one entry, with a number, holds its items. */
+export const inwardEntries = pgTable(
+  "inward_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    number: text("number").notNull(),
+    receivedOn: date("received_on").notNull(),
+    receivedBy: uuid("received_by"),
+    receivedByName: text("received_by_name").notNull(),
+    note: text("note"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("inward_entries_number_uq").on(t.number),
+    index("inward_entries_project_idx").on(t.projectId),
+    index("inward_entries_date_idx").on(t.receivedOn),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "inward_entries_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "inward_entries_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.receivedBy], foreignColumns: [appUsers.id], name: "inward_entries_received_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const inwardItems = pgTable(
+  "inward_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id").notNull(),
+    description: text("description").notNull(),
+    quantity: qty("quantity").notNull(),
+    unit: text("unit"),
+    returnable: boolean("returnable").notNull().default(false),
+    note: text("note"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("inward_items_entry_idx").on(t.entryId),
+    foreignKey({ columns: [t.entryId], foreignColumns: [inwardEntries.id], name: "inward_items_entry_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** The plan of one department for one project. "Start test" stamps started_at and locks it. */
+export const projectPlans = pgTable(
+  "project_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    deptCode: text("dept_code").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    startedBy: uuid("started_by"),
+    startedByName: text("started_by_name"),
+    /** "End test" (Module 6): when the testing ended, and who said so. The job card's testing end date follows it. */
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedBy: uuid("ended_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    endedByName: text("ended_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_plans_project_dept_uq").on(t.projectId, t.deptCode),
+    foreignKey({ columns: [t.deptCode], foreignColumns: [departments.code], name: "project_plans_dept_code_fkey" }),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_plans_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.startedBy], foreignColumns: [appUsers.id], name: "project_plans_started_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const projectPlanEntries = pgTable(
+  "project_plan_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id").notNull(),
+    facilityId: uuid("facility_id"),
+    facilityName: text("facility_name").notNull(),
+    activity: text("activity").notNull(),
+    planDate: date("plan_date").notNull(),
+    startsAt: time("starts_at"),
+    endsAt: time("ends_at"),
+    note: text("note"),
+    /** PLANNED, DONE or REMOVED. */
+    status: text("status").notNull().default("PLANNED"),
+    createdBy: uuid("created_by"),
+    ...timestamps,
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("project_plan_entries_plan_idx").on(t.planId),
+    index("project_plan_entries_date_idx").on(t.planDate),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_plan_entries_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.facilityId], foreignColumns: [quoteFacilities.id], name: "project_plan_entries_facility_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.planId], foreignColumns: [projectPlans.id], name: "project_plan_entries_plan_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** Planning negotiation rounds on a project (a date, a note and an attached email), like the quotation negotiation rounds. */
+export const projectPlanNotes = pgTable(
+  "project_plan_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    roundNo: integer("round_no").notNull().default(1),
+    heldOn: date("held_on").notNull(),
+    note: text("note").notNull(),
+    emailId: uuid("email_id"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("project_plan_notes_project_idx").on(t.projectId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_plan_notes_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.emailId], foreignColumns: [crmLeadEmails.id], name: "project_plan_notes_email_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_plan_notes_project_id_fkey" }).onDelete("cascade"),
+  ],
+);
+
+/** A returnable challan for an outsourced job: OUT (sent to the vendor) or IN (received back, linked to the OUT one). */
+export const projectChallans = pgTable(
+  "project_challans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    /** OUT or IN. */
+    direction: text("direction").notNull(),
+    number: text("number").notNull(),
+    challanDate: date("challan_date").notNull(),
+    vendorId: uuid("vendor_id"),
+    vendorName: text("vendor_name").notNull(),
+    purpose: text("purpose"),
+    expectedReturnOn: date("expected_return_on"),
+    outChallanId: uuid("out_challan_id"),
+    /** OUT: OPEN, PARTLY_RETURNED, RETURNED or CANCELLED. IN: RECEIVED or CANCELLED. */
+    status: text("status").notNull().default("OPEN"),
+    note: text("note"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_challans_number_uq").on(t.number),
+    index("project_challans_project_idx").on(t.projectId),
+    index("project_challans_status_idx").on(t.direction, t.status),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_challans_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.outChallanId], foreignColumns: [t.id], name: "project_challans_out_challan_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_challans_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.vendorId], foreignColumns: [vendors.id], name: "project_challans_vendor_id_fkey" }).onDelete("set null"),
+  ],
+);
+
+export const projectChallanItems = pgTable(
+  "project_challan_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    challanId: uuid("challan_id").notNull(),
+    description: text("description").notNull(),
+    quantity: qty("quantity").notNull(),
+    unit: text("unit"),
+    /** On a challan IN: the line of the challan OUT it brings back. */
+    outItemId: uuid("out_item_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("project_challan_items_challan_idx").on(t.challanId),
+    foreignKey({ columns: [t.challanId], foreignColumns: [projectChallans.id], name: "project_challan_items_challan_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.outItemId], foreignColumns: [t.id], name: "project_challan_items_out_item_id_fkey" }).onDelete("set null"),
+  ],
+);
+
+/** Material out / delivery of a project (the delivery challan). */
+export const projectDeliveries = pgTable(
+  "project_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    number: text("number").notNull(),
+    deliveredOn: date("delivered_on").notNull(),
+    sentBy: uuid("sent_by"),
+    sentByName: text("sent_by_name").notNull(),
+    itemsNote: text("items_note"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("project_deliveries_number_uq").on(t.number),
+    index("project_deliveries_project_idx").on(t.projectId),
+    foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_deliveries_project_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.sentBy], foreignColumns: [appUsers.id], name: "project_deliveries_sent_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+export type Project = typeof projects.$inferSelect;
+export type ProjectStep = typeof projectSteps.$inferSelect;
+export type ProjectEvent = typeof projectEvents.$inferSelect;
+export type ProjectColumn = typeof projectColumns.$inferSelect;
+export type ProjectSettings = typeof projectSettings.$inferSelect;
+export type Vendor = typeof vendors.$inferSelect;
+export type InwardEntry = typeof inwardEntries.$inferSelect;
+export type ProjectPlan = typeof projectPlans.$inferSelect;
+export type ProjectPlanEntry = typeof projectPlanEntries.$inferSelect;
+export type ProjectChallan = typeof projectChallans.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 6: Lab work (feasibility forms, job cards, raw data sheets, test reports)
+// ---------------------------------------------------------------------------
+type LabTemplateDefinition = import("../lib/lab/types").TemplateDefinition;
+type LabFieldValues = import("../lib/lab/types").FieldValues;
+type LabSheetRowValues = import("../lib/lab/types").SheetRowValues;
+type LabReportContent = import("../lib/lab/types").ReportContent;
+type LabMaterialSpecField = import("../lib/lab/types").MaterialSpecField;
+
+/** Settings > Lab work: one row. Report numbers, sample retention. Every choice ACDRI has not made yet is empty. */
+export const labSettings = pgTable("lab_settings", {
+  id: smallint("id").primaryKey().default(1),
+  /** The {prefix} of a report number; empty means the Quotations number prefix is used. */
+  reportPrefix: text("report_prefix"),
+  /** The report number without its sample letter, e.g. {prefix}/{dept}/{mm}{yy}/{seq4}. The letter of the sample is added after it. */
+  reportPattern: text("report_pattern").notNull().default("{prefix}/{dept}/{mm}{yy}/{seq4}"),
+  /** INSTITUTE or DEPARTMENT, and YEAR or MONTH: empty until ACDRI chooses; a report is not numbered until both are set. */
+  reportScope: text("report_scope"),
+  reportReset: text("report_reset"),
+  /** Samples are kept this many months after the report date. */
+  sampleRetentionMonths: integer("sample_retention_months").notNull().default(1),
+  /** "Place of issue" on a test report; empty until typed. */
+  placeOfIssue: text("place_of_issue"),
+  /** May a report (or an amendment) be authorised although a machine has no valid calibration date, when the authoriser records why? On unless switched off. */
+  allowExpiredCalibration: boolean("allow_expired_calibration").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Running numbers of the reports: never go backwards, so a number is never used twice. */
+export const labCounters = pgTable("lab_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** Document-control details of a form: form number, issue number and date, amend number and date (all typed in Settings, empty until then). */
+export const labForms = pgTable("lab_forms", {
+  /** feasibility, job_card or report. (A data sheet template keeps its own, in lab_templates.) */
+  formKey: text("form_key").primaryKey(),
+  title: text("title").notNull(),
+  formNo: text("form_no"),
+  issueNo: text("issue_no"),
+  issueDate: date("issue_date"),
+  amendNo: text("amend_no"),
+  amendDate: date("amend_date"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The dropdown lists of the forms (Settings > Lab work): capability_available, feasibility_decision. */
+export const labLists = pgTable(
+  "lab_lists",
+  {
+    id: serial("id").primaryKey(),
+    listKey: text("list_key").notNull(),
+    value: text("value").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [uniqueIndex("lab_lists_key_value_uq").on(t.listKey, t.value)],
+);
+
+/** A raw data sheet template: header fields, test-specific fields and the tables, as set up in Settings > Lab work. */
+export const labTemplates = pgTable(
+  "lab_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** A fixed name for the two that come with the app (salt_spray, general); null for one an admin makes. */
+    code: text("code"),
+    name: text("name").notNull(),
+    deptCode: text("dept_code").references(() => departments.code),
+    isGeneral: boolean("is_general").notNull().default(false),
+    formNo: text("form_no"),
+    issueNo: text("issue_no"),
+    issueDate: date("issue_date"),
+    amendNo: text("amend_no"),
+    amendDate: date("amend_date"),
+    definition: jsonb("definition").$type<LabTemplateDefinition>().notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_templates_name_uq").on(t.name), uniqueIndex("lab_templates_code_uq").on(t.code)],
+);
+
+/** The tests a department does, with their standards (Settings > Lab work). A test may point to the template of its data sheet. */
+export const labTests = pgTable(
+  "lab_tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    name: text("name").notNull(),
+    standard: text("standard"),
+    templateId: uuid("template_id").references((): AnyPgColumn => labTemplates.id, { onDelete: "set null" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [uniqueIndex("lab_tests_dept_name_uq").on(t.deptCode, t.name)],
+);
+
+/** The ULR number prefix of each lab (the accreditation text). The number itself is typed on the report: no rule is known yet. */
+export const labUlrPrefixes = pgTable("lab_ulr_prefixes", {
+  deptCode: text("dept_code").primaryKey().references(() => departments.code),
+  prefix: text("prefix").notNull().default(""),
+});
+
+/** The sign-off lines of each form (Checked by, Approved by...): the label shown, the role it follows (an approval-table token) and a signature picture. */
+export const labSignoffs = pgTable(
+  "lab_signoffs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    formKey: text("form_key").notNull(),
+    position: smallint("position").notNull(),
+    label: text("label").notNull(),
+    /** An approval-table token: level:5, dept_head, dept_assistant... Empty means nobody is named for the line. */
+    token: text("token").notNull().default(""),
+    signatureFileId: uuid("signature_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("lab_signoffs_form_pos_uq").on(t.formKey, t.position)],
+);
+
+/** What happened to a feasibility form, job card or data sheet after it was checked: an amendment (A1, A2...) or a rework, each with its reason. */
+export const labChanges = pgTable(
+  "lab_changes",
+  {
+    id: serial("id").primaryKey(),
+    /** lab_feasibility, lab_job_card or lab_sheet. */
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    /** AMENDMENT or REWORK. */
+    kind: text("kind").notNull(),
+    no: integer("no").notNull(),
+    reason: text("reason").notNull(),
+    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lab_changes_entity_idx").on(t.entityKind, t.entityId)],
+);
+
+// ---- A. Feasibility form (CRM stage 4) ------------------------------------------------------------------------------------
+
+export const labFeasibility = pgTable(
+  "lab_feasibility",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references((): AnyPgColumn => leads.id, { onDelete: "restrict" }),
+    formDate: date("form_date").notNull(),
+    deptCode: text("dept_code").references(() => departments.code),
+    customerName: text("customer_name").notNull().default(""),
+    customerAddress: text("customer_address").notNull().default(""),
+    contactPerson: text("contact_person").notNull().default(""),
+    contactNumber: text("contact_number").notNull().default(""),
+    email: text("email").notNull().default(""),
+    technicalRequirement: text("technical_requirement").notNull().default(""),
+    isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** A value of the feasibility_decision list; empty until decided. */
+    decision: text("decision").notNull().default(""),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    preparedBy: uuid("prepared_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    preparedByName: text("prepared_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_feasibility_lead_uq").on(t.leadId), index("lab_feasibility_status_idx").on(t.status)],
+);
+
+export const labFeasibilityRows = pgTable(
+  "lab_feasibility_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    formId: uuid("form_id").notNull().references(() => labFeasibility.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    scopeOfWork: text("scope_of_work").notNull().default(""),
+    technicalRequirement: text("technical_requirement").notNull().default(""),
+    /** A value of the capability_available list. */
+    capabilityAvailable: text("capability_available").notNull().default(""),
+    capabilityDetails: text("capability_details").notNull().default(""),
+    capabilitySpecification: text("capability_specification").notNull().default(""),
+    specialRequirements: text("special_requirements").notNull().default(""),
+    /** The drawing (any file the upload box takes, STEP, IGES and STL included). */
+    drawingFileId: uuid("drawing_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  },
+  (t) => [index("lab_feasibility_rows_form_idx").on(t.formId)],
+);
+
+// ---- B. Job card (Contract Review / Job Card) -----------------------------------------------------------------------------
+
+export const labJobCards = pgTable(
+  "lab_job_cards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "restrict" }),
+    cardDate: date("card_date").notNull(),
+    testName: text("test_name").notNull().default(""),
+    /** The extra material specification of a specialised test: typed fields (the uploads are in lab_job_card_files). */
+    materialSpec: jsonb("material_spec").$type<LabMaterialSpecField[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The running number part shared by the reports of this job (the letters A, B, C... are added per sample). */
+    reportBase: text("report_base"),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    reworkNo: integer("rework_no").notNull().default(0),
+    /** The remarks of the latest rework. */
+    reworkRemarks: text("rework_remarks"),
+    preparedBy: uuid("prepared_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    preparedByName: text("prepared_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_job_cards_project_uq").on(t.projectId), index("lab_job_cards_status_idx").on(t.status)],
+);
+
+/** One row of the pre- or post-contract review: the tick, the remark, and a date typed by hand where nothing is linked. */
+export const labJobCardRows = pgTable(
+  "lab_job_card_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "cascade" }),
+    /** testing_requirement_date, feasibility_check, ... (lib/lab/jobcard.ts). */
+    rowKey: text("row_key").notNull(),
+    /** null: not set by hand (a linked date then ticks it). */
+    yes: boolean("yes"),
+    remark: text("remark").notNull().default(""),
+    manualDate: date("manual_date"),
+  },
+  (t) => [uniqueIndex("lab_job_card_rows_uq").on(t.cardId, t.rowKey)],
+);
+
+export const labJobCardFiles = pgTable(
+  "lab_job_card_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").notNull().references((): AnyPgColumn => files.id, { onDelete: "restrict" }),
+    label: text("label").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("lab_job_card_files_card_idx").on(t.cardId)],
+);
+
+// ---- C. Raw data sheets -------------------------------------------------------------------------------------------------------
+
+export const labSheets = pgTable(
+  "lab_sheets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "restrict" }),
+    templateId: uuid("template_id").notNull().references((): AnyPgColumn => labTemplates.id, { onDelete: "restrict" }),
+    testName: text("test_name").notNull(),
+    /** The template's header fields, and its test-specific fields, by field key. Equipment: a JSON list of facility ids. */
+    headerValues: jsonb("header_values").$type<LabFieldValues>().notNull().default(sql`'{}'::jsonb`),
+    testValues: jsonb("test_values").$type<LabFieldValues>().notNull().default(sql`'{}'::jsonb`),
+    /** DRAFT, CHECKED or APPROVED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    testedBy: uuid("tested_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    testedByName: text("tested_by_name").notNull().default(""),
+    checkedBy: uuid("checked_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("lab_sheets_card_idx").on(t.cardId), uniqueIndex("lab_sheets_card_test_uq").on(t.cardId, t.testName)],
+);
+
+export const labSheetRows = pgTable(
+  "lab_sheet_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sheetId: uuid("sheet_id").notNull().references(() => labSheets.id, { onDelete: "cascade" }),
+    tableKey: text("table_key").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    values: jsonb("values").$type<LabSheetRowValues>().notNull().default(sql`'{}'::jsonb`),
+  },
+  (t) => [index("lab_sheet_rows_sheet_idx").on(t.sheetId, t.tableKey)],
+);
+
+// ---- D. Test reports ---------------------------------------------------------------------------------------------------------
+
+export const labReports = pgTable(
+  "lab_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cardId: uuid("card_id").notNull().references(() => labJobCards.id, { onDelete: "restrict" }),
+    deptCode: text("dept_code").references(() => departments.code),
+    /** The data sheet the report was made from (optional). */
+    sheetId: uuid("sheet_id").references((): AnyPgColumn => labSheets.id, { onDelete: "set null" }),
+    /** The full number: base plus the sample letter. Never reused, even when a draft is cancelled. */
+    number: text("number").notNull(),
+    reportBase: text("report_base").notNull(),
+    sampleNo: integer("sample_no").notNull(),
+    /** DRAFT, IN_REVIEW, AUTHORISED, ISSUED, AMENDING or CANCELLED. */
+    status: text("status").notNull().default("DRAFT"),
+    amendNo: integer("amend_no").notNull().default(0),
+    content: jsonb("content").$type<LabReportContent>().notNull(),
+    /** From Projects, kept when the report is issued so a later change does not rewrite an issued report. */
+    inwardNo: text("inward_no"),
+    inwardOn: date("inward_on"),
+    outwardOn: date("outward_on"),
+    testedBy: uuid("tested_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    testedByName: text("tested_by_name").notNull().default(""),
+    /** The approval requests: row 9 (review and authorise) and row 8 (an edit after authorisation). */
+    reviewRequestId: uuid("review_request_id"),
+    editRequestId: uuid("edit_request_id"),
+    /** Why the report may be authorised although equipment has no valid calibration date (recorded by the authoriser). */
+    calibrationNote: text("calibration_note"),
+    calibrationNoteBy: text("calibration_note_by"),
+    /** The amendment number the reason was recorded for (0 = the first authorisation), so an amendment needs its own reason. */
+    calibrationNoteFor: integer("calibration_note_for"),
+    reviewedBy: uuid("reviewed_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    reviewedByName: text("reviewed_by_name"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    authorisedBy: uuid("authorised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    authorisedByName: text("authorised_by_name"),
+    authorisedAt: timestamp("authorised_at", { withTimezone: true }),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    issuedBy: uuid("issued_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    issuedByName: text("issued_by_name"),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** The sample is kept until the retention date; then somebody records that it was disposed of. */
+    disposedAt: timestamp("disposed_at", { withTimezone: true }),
+    disposedByName: text("disposed_by_name"),
+    disposalNote: text("disposal_note"),
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status)],
+);
+
+/** Every version of a report that was authorised, kept for good: "Amendment 1, 2..." shows on the report. */
+export const labReportVersions = pgTable(
+  "lab_report_versions",
+  {
+    id: serial("id").primaryKey(),
+    reportId: uuid("report_id").notNull().references(() => labReports.id, { onDelete: "cascade" }),
+    /** 0 for the report as first authorised, 1 for the one after the first amendment... */
+    amendNo: integer("amend_no").notNull(),
+    content: jsonb("content").$type<LabReportContent>().notNull(),
+    reason: text("reason").notNull().default(""),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lab_report_versions_report_idx").on(t.reportId)],
+);
+
+/** The emails waiting to go out with a test report. Email is not connected yet: they wait here with a preview and the PDF to download. */
+export const labOutbox = pgTable(
+  "lab_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reportId: uuid("report_id").notNull().references(() => labReports.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    /** WAITING, SENT or FAILED. */
+    status: text("status").notNull().default("WAITING"),
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("lab_outbox_status_idx").on(t.status)],
+);
+
+export type LabSettings = typeof labSettings.$inferSelect;
+export type LabForm = typeof labForms.$inferSelect;
+export type LabTemplate = typeof labTemplates.$inferSelect;
+export type LabTest = typeof labTests.$inferSelect;
+export type LabFeasibility = typeof labFeasibility.$inferSelect;
+export type LabFeasibilityRow = typeof labFeasibilityRows.$inferSelect;
+export type LabJobCard = typeof labJobCards.$inferSelect;
+export type LabSheet = typeof labSheets.$inferSelect;
+export type LabReport = typeof labReports.$inferSelect;

@@ -84,8 +84,8 @@ function OpeningCard({ o, onEdit }: { o: OpeningRow; onEdit: () => void }) {
       </div>
       <p className="text-base">{o.summary}</p>
       <p className="text-xs text-muted-foreground">
-        {o.status === "PUBLISHED" && o.publishedAt ? `On the website since ${formatDate(o.publishedAt.slice(0, 10))}. ` : ""}
-        {o.status === "RETIRED" && o.retiredAt ? `Retired on ${formatDate(o.retiredAt.slice(0, 10))}. ` : ""}
+        {o.status === "PUBLISHED" && o.publishedAt ? `On the website since ${formatDate(o.publishedAt)}. ` : ""}
+        {o.status === "RETIRED" && o.retiredAt ? `Retired on ${formatDate(o.retiredAt)}. ` : ""}
         {o.updatedBy ? `Last changed by ${o.updatedBy}.` : ""}
       </p>
       <div className="flex flex-wrap gap-2">

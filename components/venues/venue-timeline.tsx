@@ -322,7 +322,7 @@ function Agenda({ data, onOpenBooking, onPick }: { data: VenueTimeline; onOpenBo
                 <li key={b.id}>
                   <button type="button" onClick={() => onOpenBooking(b.id)} className="flex w-full flex-col gap-0.5 p-3 text-left">
                     <span className="flex items-start justify-between gap-2">
-                      <span className="font-medium">{b.companyName}</span>
+                      <span className="min-w-0 font-medium wrap-anywhere">{b.companyName}</span>
                       <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-xs", BOOKING_STATUS[b.status].cls)}>{BOOKING_STATUS[b.status].label}</span>
                     </span>
                     <span className="text-sm">{dateRange(b.eventStart, b.eventEnd)}{timeText(b) ? ` · ${timeText(b)}` : ""}</span>

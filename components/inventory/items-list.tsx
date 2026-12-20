@@ -168,7 +168,7 @@ export function ItemsList({
                 {rows.map((i) => (
                   <tr key={i.id} className={cn("border-b last:border-0 hover:bg-secondary/30", !i.isActive && "text-muted-foreground")}>
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{i.code}</td>
-                    <td className="px-3 py-2.5 font-medium">
+                    <td className="max-w-72 min-w-40 px-3 py-2.5 font-medium wrap-anywhere">
                       <Link href={`/inventory/items/${i.id}`} className="hover:text-primary hover:underline">
                         {i.name}
                       </Link>
@@ -204,8 +204,8 @@ export function ItemsList({
                 <Link href={`/inventory/items/${i.id}`} className={cn("block rounded-xl border bg-card p-4 hover:border-primary/40", !i.isActive && "opacity-70")}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-semibold">{i.name}</p>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="font-semibold wrap-anywhere">{i.name}</p>
+                      <p className="text-sm text-muted-foreground wrap-anywhere">
                         {i.code} · {i.categoryName}
                         {!i.isActive ? " · inactive" : ""}
                       </p>

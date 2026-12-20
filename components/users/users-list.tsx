@@ -79,7 +79,7 @@ export function UsersList({ users, roles, departments }: { users: UserRow[]; rol
                 <Link href={`/settings/users/${u.id}`} className="block rounded-2xl border bg-card p-4 hover:border-primary/40">
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
-                      <span className="block font-semibold text-primary">{u.name}</span>
+                      <span className="block font-semibold text-primary wrap-anywhere">{u.name}</span>
                       <span className="block truncate text-sm text-muted-foreground">{u.email ?? "No email"}</span>
                     </span>
                     <StatusChip status={u.status} />
@@ -113,13 +113,13 @@ export function UsersList({ users, roles, departments }: { users: UserRow[]; rol
               <tbody className="divide-y">
                 {users.map((u) => (
                   <tr key={u.id} className={cn("hover:bg-secondary/40", u.status === "DEACTIVATED" && "text-muted-foreground")}>
-                    <td className="px-4 py-3">
+                    <td className="max-w-64 px-4 py-3 wrap-anywhere">
                       <Link href={`/settings/users/${u.id}`} className="font-semibold text-primary hover:underline">
                         {u.name}
                       </Link>
                       {u.isDemo ? <span className="ml-2 text-xs text-muted-foreground">(demo)</span> : null}
                     </td>
-                    <td className="px-3 py-3">{u.email ?? "-"}</td>
+                    <td className="max-w-64 px-3 py-3 wrap-anywhere">{u.email ?? "-"}</td>
                     <td className="px-3 py-3 tabular-nums">{u.mobile ?? "-"}</td>
                     <td className="px-3 py-3">
                       <span className="flex flex-wrap gap-1">

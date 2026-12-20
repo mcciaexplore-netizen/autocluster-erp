@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BellRing, Building2, CalendarClock, Handshake, History, Package, FileText, ImageIcon, Loader2, Percent, Save, SquareKanban } from "lucide-react";
+import { BellRing, Building2, CalendarClock, History, Package, FileText, ImageIcon, Loader2, Percent, Save, SquareKanban } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -33,13 +33,6 @@ import {
   ORDER_TEMPLATE_PLACEHOLDERS,
 } from "@/lib/inventory/templates";
 import { DEFAULT_READY_WHATSAPP_TEMPLATE, fillReadyTemplate, READY_TEMPLATE_PLACEHOLDERS } from "@/lib/planning/templates";
-import {
-  DEFAULT_LEAD_EMAIL_BODY_TEMPLATE,
-  DEFAULT_LEAD_EMAIL_SUBJECT_TEMPLATE,
-  DEFAULT_LEAD_WHATSAPP_TEMPLATE,
-  fillLeadTemplate,
-  LEAD_TEMPLATE_PLACEHOLDERS,
-} from "@/lib/crm/templates";
 
 const ORDER_SAMPLE = {
   supplier: "Deccan Resins & Polymers",
@@ -47,13 +40,11 @@ const ORDER_SAMPLE = {
   items: "1. SLA resin, imported (grey): 3 bottles (3,000 ml)\n2. IPA for cleaning: 2 cans (10 L)",
   date: "20 Nov 2026",
 };
-const LEAD_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Sahyadri Auto Components Pvt Ltd", enquiry_title: "3D printing of 20 prototype parts" };
-const DONT_MOVE = "none";
-const READY_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Sahyadri Auto Components Pvt Ltd", service: "SLA - imported resin" };
+const READY_SAMPLE = { contact_name: "Rohan Kulkarni", company: "Demo Auto Components Pvt Ltd", service: "SLA - imported resin" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const SAMPLE_VALUES: Omit<TemplateValues, "org_name"> = {
-  company: "Sahyadri Auto Components Pvt Ltd",
+  company: "Demo Auto Components Pvt Ltd",
   contact_name: "Rohan Kulkarni",
   invoice_no: "INV/2026-27/0456",
   invoice_date: "10 Nov 2026",
@@ -64,7 +55,7 @@ const SAMPLE_VALUES: Omit<TemplateValues, "org_name"> = {
 import { settingsSchema, type SettingsInput } from "@/lib/validation/settings";
 import { orgInitials } from "@/lib/org";
 
-export function SettingsForm({ initial, stages }: { initial: SettingsInput; stages: { id: string; name: string; type: "OPEN" | "WON" | "LOST" }[] }) {
+export function SettingsForm({ initial }: { initial: SettingsInput }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const form = useForm<SettingsInput>({ resolver: zodResolver(settingsSchema), defaultValues: initial, mode: "onTouched" });
@@ -89,9 +80,6 @@ export function SettingsForm({ initial, stages }: { initial: SettingsInput; stag
   const prefix = useWatch({ control, name: "quotePrefix" }) || "QT";
   const ticketPrefix = useWatch({ control, name: "ticketPrefix" }) || "TK";
   const whatsapp = useWatch({ control, name: "whatsappTemplate" });
-  const leadPrefix = useWatch({ control, name: "leadPrefix" }) || "EN";
-  const leadWhatsapp = useWatch({ control, name: "leadWhatsappTemplate" });
-  const wonStage = stages.find((st) => st.type === "WON")?.name ?? "Won";
   const invIn = useWatch({ control, name: "invInPrefix" }) || "IN";
   const invOut = useWatch({ control, name: "invOutPrefix" }) || "OUT";
   const invAdj = useWatch({ control, name: "invAdjPrefix" }) || "ADJ";
@@ -306,95 +294,6 @@ export function SettingsForm({ initial, stages }: { initial: SettingsInput; stag
           >
             {(p) => <Textarea {...p} rows={10} {...register("emailBodyTemplate")} />}
           </Field>
-        </div>
-      </FormSection>
-
-      <FormSection title="CRM" description="Enquiry numbers, contact messages and automatic moves." icon={<Handshake className="size-5" />}>
-        <div className="flex flex-col gap-5">
-          <Field
-            label="Enquiry number prefix"
-            required
-            error={e.leadPrefix?.message}
-            helper={`New enquiries will look like ${formatQuoteNo(leadPrefix.toUpperCase(), financialYear(new Date()), 1)}. Existing enquiries keep their numbers.`}
-          >
-            {(p) => <Input {...p} className="uppercase md:max-w-sm" {...register("leadPrefix")} />}
-          </Field>
-          <p className="text-sm text-muted-foreground">
-            In the messages below, these words are filled in for you:{" "}
-            {LEAD_TEMPLATE_PLACEHOLDERS.map((ph) => (
-              <code key={ph} className="mr-1 rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
-                {ph}
-              </code>
-            ))}
-          </p>
-          <Field
-            label="WhatsApp message for enquiries"
-            required
-            error={e.leadWhatsappTemplate?.message}
-            helper={
-              <>
-                Preview: <span className="text-foreground">{fillLeadTemplate(leadWhatsapp ?? "", { ...LEAD_SAMPLE, org_name: orgName })}</span>{" "}
-                <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setValue("leadWhatsappTemplate", DEFAULT_LEAD_WHATSAPP_TEMPLATE, { shouldDirty: true, shouldValidate: true })}>
-                  Use the standard wording
-                </button>
-              </>
-            }
-          >
-            {(p) => <Textarea {...p} rows={3} {...register("leadWhatsappTemplate")} />}
-          </Field>
-          <Field label="Email subject for enquiries" required error={e.leadEmailSubjectTemplate?.message}>
-            {(p) => <Input {...p} {...register("leadEmailSubjectTemplate")} />}
-          </Field>
-          <Field
-            label="Email message for enquiries"
-            required
-            error={e.leadEmailBodyTemplate?.message}
-            helper={
-              <button
-                type="button"
-                className="font-medium text-primary underline-offset-4 hover:underline"
-                onClick={() => {
-                  setValue("leadEmailSubjectTemplate", DEFAULT_LEAD_EMAIL_SUBJECT_TEMPLATE, { shouldDirty: true, shouldValidate: true });
-                  setValue("leadEmailBodyTemplate", DEFAULT_LEAD_EMAIL_BODY_TEMPLATE, { shouldDirty: true, shouldValidate: true });
-                }}
-              >
-                Use the standard email
-              </button>
-            }
-          >
-            {(p) => <Textarea {...p} rows={8} {...register("leadEmailBodyTemplate")} />}
-          </Field>
-          <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4">
-            <p className="font-medium">Automatic moves</p>
-            <Field label="When a quotation is created from an enquiry, move it to:" error={e.quoteCreatedMoveToStageId?.message}>
-              {(p) => (
-                <Controller
-                  control={control}
-                  name="quoteCreatedMoveToStageId"
-                  render={({ field }) => (
-                    <Select value={field.value || DONT_MOVE} onValueChange={(v) => field.onChange(v === DONT_MOVE ? "" : v)}>
-                      <SelectTrigger {...p} className="w-full md:max-w-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={DONT_MOVE}>Don&apos;t move</SelectItem>
-                        {stages
-                          .filter((st) => st.type === "OPEN")
-                          .map((st) => (
-                            <SelectItem key={st.id} value={st.id}>
-                              {st.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              )}
-            </Field>
-            <p className="text-sm text-muted-foreground">
-              When that quotation is <strong className="text-foreground">Accepted</strong>, the enquiry is always marked as <strong className="text-foreground">{wonStage}</strong>.
-            </p>
-          </div>
         </div>
       </FormSection>
 

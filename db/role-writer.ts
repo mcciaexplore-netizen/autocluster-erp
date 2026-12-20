@@ -11,7 +11,7 @@ export async function ensureDefaultRoles(db: DB | Tx): Promise<Record<string, nu
   const ids: Record<string, number> = Object.fromEntries(existing.map((r) => [r.name, r.id]));
   for (const [i, r] of DEFAULT_ROLES.entries()) {
     if (ids[r.name]) continue;
-    const [row] = await db.insert(roles).values({ name: r.name, description: r.description, isSystem: true, scopeOwnDepartments: r.scopeOwnDepartments, sortOrder: i + 1 }).returning();
+    const [row] = await db.insert(roles).values({ name: r.name, description: r.description, isSystem: true, scopeOwnDepartments: r.scopeOwnDepartments, sortOrder: i + 1, authorityLevel: r.authorityLevel ?? null }).returning();
     ids[r.name] = row.id;
     await db.insert(rolePermissions).values(r.permissions.map((permission) => ({ roleId: row.id, permission })));
   }
@@ -97,6 +97,7 @@ export async function deleteRole(db: DB, id: number): Promise<string> {
   const [r] = await db.select().from(roles).where(eq(roles.id, id));
   if (!r) throw new UserFacingError("This role could not be found. Please refresh the page.");
   if (r.name === "Admin") throw new UserFacingError("The Admin role can't be deleted.");
+  if (r.authorityLevel != null) throw new UserFacingError("This is one of ACDRI's 13 authority levels, and the approval table uses it. It can't be deleted: change what it allows instead.");
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(userRoles).where(eq(userRoles.roleId, id));
   if (n > 0) throw new UserFacingError(`${n} ${n === 1 ? "person has" : "people have"} this role. Give them another role first.`);
   await db.delete(roles).where(eq(roles.id, id));

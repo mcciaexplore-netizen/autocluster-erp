@@ -75,7 +75,7 @@ export function useQuotationActions(id: string) {
   return { pending, duplicate, changeStatus, dialog };
 }
 
-export function QuotationRowActions({ id, quoteNo, status }: { id: string; quoteNo: string; status: QuoteStatus }) {
+export function QuotationRowActions({ id, quoteNo, status, ownSheet }: { id: string; quoteNo: string; status: QuoteStatus; /** ACDRI's own sheet (Module 4): changed on its page, not from this menu. */ ownSheet?: boolean }) {
   const can = useCan();
   const { pending, duplicate, changeStatus, dialog } = useQuotationActions(id);
   return (
@@ -86,14 +86,14 @@ export function QuotationRowActions({ id, quoteNo, status }: { id: string; quote
           <Eye />
         </Link>
       </Button>
-      {can("money.sale_prices") ? (
+      {ownSheet || can("money.sale_prices") ? (
         <Button asChild variant="ghost" size="icon-sm" aria-label={`Download PDF of ${quoteNo}`}>
           <a href={`/quotations/${id}/pdf?download=1`} download>
             <Download />
           </a>
         </Button>
       ) : null}
-      {can("quotes.edit") || can("quotes.status") ? (
+      {!ownSheet && (can("quotes.edit") || can("quotes.status")) ? (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`More for ${quoteNo}`} disabled={pending}>

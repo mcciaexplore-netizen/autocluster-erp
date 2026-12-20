@@ -50,7 +50,7 @@ async function List() {
             <span className="mt-2 text-xs text-muted-foreground">
               {r.permissions} {r.permissions === 1 ? "permission" : "permissions"}
               {r.scopeOwnDepartments ? " · own departments only" : ""}
-              {r.isSystem ? " · default role" : ""}
+              {r.authorityLevel != null ? ` · authority level ${r.authorityLevel} of 13` : r.isSystem ? " · default role" : ""}
             </span>
           </Link>
         </li>

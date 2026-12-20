@@ -242,12 +242,12 @@ async function CrmStats() {
       alert: false,
     },
     {
-      label: "Open enquiries value (before GST)",
-      value: formatINRShort(s.openValuePaise),
+      label: "Open enquiries",
+      value: s.openCount.toLocaleString("en-IN"),
       icon: Handshake,
       href: "/crm?state=open",
-      hint: "Expected value of enquiries not yet won or lost, before GST",
-      sub: `${s.openCount} open`,
+      hint: "Enquiries not yet won or lost",
+      sub: null as string | null,
       alert: false,
     },
     {
@@ -260,20 +260,19 @@ async function CrmStats() {
       alert: s.overdue > 0,
     },
     {
-      label: "Won this month (before GST)",
-      value: formatINRShort(s.wonValuePaise),
+      label: "Won this month",
+      value: s.wonCount.toLocaleString("en-IN"),
       icon: Trophy,
       href: "/crm?won=thisMonth",
-      hint: "Enquiries won this month: the accepted quotation amount before GST, or the expected value when there is no quotation",
-      sub: `${s.wonCount} won`,
+      hint: "Enquiries marked as won this month",
+      sub: null as string | null,
       alert: false,
     },
   ];
-  // The two value cards are sale prices: only for people who may see them.
-  const shown = s.openValuePaise == null ? items.filter((i) => !i.label.includes("(before GST)")) : items;
+  // Every card is a count (ACDRI took the rupee amounts off the CRM, issue #35), so everyone who sees the CRM sees all five.
   return (
-    <div className={shown.length === 5 ? "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" : "grid grid-cols-2 gap-4 lg:grid-cols-3"}>
-      {shown.map(({ label, value, icon: Icon, href, hint, sub, alert }) => (
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      {items.map(({ label, value, icon: Icon, href, hint, sub, alert }) => (
         <Link key={label} href={href} className="rounded-2xl" title={hint}>
           <Card className="h-full transition hover:border-primary/30">
             <CardContent className="flex flex-col gap-3">

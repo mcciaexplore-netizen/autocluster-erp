@@ -22,6 +22,7 @@ import {
   tickets,
 } from "@/db/schema";
 import { financialYear, formatQuoteNo } from "@/lib/pricing";
+import { todayInIndia } from "@/lib/tickets";
 
 export async function getSettings() {
   await connection();
@@ -210,10 +211,17 @@ export async function listQuotations(f: QuotationFilters = {}) {
       validUntil: quotations.validUntil,
       grandTotal: quotations.grandTotal,
       status: quotations.status,
+      // Module 4: ACDRI's own sheet shows its version, approval state, cancellation and the customer's red flag.
+      layout: quotations.layout,
+      revLabel: quotations.revLabel,
+      approvalState: quotations.approvalState,
+      cancelled: sql<boolean>`${quotations.cancelledAt} is not null`,
+      companyId: quotations.companyId,
+      redFlag: sql<boolean>`coalesce((select c.red_flag from crm_companies c where c.id = ${quotations.companyId}), false)`,
     })
     .from(quotations)
     .where(and(...where))
-    .orderBy(desc(quotations.quoteDate), desc(quotations.seq))
+    .orderBy(desc(quotations.quoteDate), desc(quotations.seq), desc(quotations.createdAt))
     .then((rows) => rows.map((r) => ({ ...r, grandTotal: sale ? r.grandTotal : null })));
 }
 export type QuotationListRow = Awaited<ReturnType<typeof listQuotations>>[number];
@@ -275,8 +283,7 @@ export type QuotationWithItems = NonNullable<Awaited<ReturnType<typeof getQuotat
 export async function getDashboardStats() {
   await connection();
   const me = await need();
-  const now = new Date();
-  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const monthStart = `${todayInIndia().slice(0, 7)}-01`; // this month in India, not in UTC
   const [[c], [m], [p]] = await Promise.all([
     db
       .select({ n: sql<number>`count(*)::int` })
@@ -298,7 +305,7 @@ export async function getDashboardStats() {
 export async function getNextQuoteNoPreview() {
   await connection();
   await need(["quotes.edit"]);
-  const fy = financialYear(new Date());
+  const fy = financialYear(new Date(`${todayInIndia()}T00:00:00`));
   const [s] = await db.select({ prefix: settings.quotePrefix }).from(settings).where(eq(settings.id, 1));
   const [c] = await db.select().from(quoteCounters).where(eq(quoteCounters.fy, fy));
   return formatQuoteNo(s?.prefix ?? "ACDRI/QT", fy, (c?.lastSeq ?? 0) + 1);

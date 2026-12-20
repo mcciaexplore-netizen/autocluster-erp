@@ -54,7 +54,7 @@ describe.skipIf(skip)("tickets (database)", () => {
 
   it("10 quotations accepted at the same moment get unique ticket numbers", async () => {
     const qs = [];
-    for (let i = 0; i < 10; i++) qs.push(await makeQuote(db, "Sahyadri", [{ name: "SLA - imported resin", q: { ccPerPart: 10 + i, parts: 2 } }, { name: "SLS", q: { ccPerPart: 5, parts: 1 } }]));
+    for (let i = 0; i < 10; i++) qs.push(await makeQuote(db, "Demo Auto Components", [{ name: "SLA - imported resin", q: { ccPerPart: 10 + i, parts: 2 } }, { name: "SLS", q: { ccPerPart: 5, parts: 1 } }]));
     await Promise.all(qs.map((q) => changeQuotationStatus(db, q.id, "ACCEPTED", TODAY)));
     const all = await db.select({ no: s.tickets.ticketNo }).from(s.tickets);
     // 10 x 2 new + 1 from the demo quotation's backfill-free seed (none yet)

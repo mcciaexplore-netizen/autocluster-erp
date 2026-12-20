@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ExcelJS from "exceljs";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
@@ -69,13 +69,21 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
   });
 
   describe("CRM money is a sale price", () => {
-    it("the demo has expected values, and Sales sees them", async () => {
+    it("the demo has expected values stored, but nobody is sent them or the assignee (issue #35); the Home cards are counts, with no rupee amounts", async () => {
       const withValue = await db.select().from(s.leads).where(isNotNull(s.leads.expectedValue));
       expect(withValue.length).toBeGreaterThan(3);
       current = sales;
       const { getBoardLeads, getCrmHomeStats } = await import("@/lib/crm-data");
-      expect((await getBoardLeads()).some((l) => l.expectedValuePaise != null)).toBe(true);
-      expect((await getCrmHomeStats()).openValuePaise).toBeGreaterThan(0);
+      const board = await getBoardLeads();
+      expect(board.length).toBeGreaterThan(3);
+      for (const l of board) {
+        expect(l).not.toHaveProperty("expectedValuePaise");
+        expect(l).not.toHaveProperty("expectedCloseDate");
+        expect(l).not.toHaveProperty("assignedToName");
+      }
+      const stats = await getCrmHomeStats();
+      expect(stats.openCount).toBeGreaterThan(0);
+      expect(Object.keys(stats).filter((k) => /value|paise/i.test(k))).toEqual([]); // the Home cards are counts, no rupee amounts
     });
 
     it("a role with CRM access but no prices gets no expected values, totals or card values", async () => {
@@ -83,40 +91,39 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       const { getBoardLeads, getCrmHomeStats, getLeadDetail, getCustomerLeads } = await import("@/lib/crm-data");
       const board = await getBoardLeads();
       expect(board.length).toBeGreaterThan(3);
-      expect(board.every((l) => l.expectedValuePaise == null)).toBe(true);
+      expect(board.every((l) => !("expectedValuePaise" in l))).toBe(true);
       const stats = await getCrmHomeStats();
-      expect(stats.openValuePaise).toBeNull();
-      expect(stats.wonValuePaise).toBeNull();
+      expect(Object.keys(stats).filter((k) => /value|paise/i.test(k))).toEqual([]);
       expect(stats.openCount).toBeGreaterThan(0); // counts are not prices
       // A won enquiry with a quotation: no quotation total and no rupees in its history.
       const [won] = await db.select({ id: s.leads.id, customerId: s.leads.customerId }).from(s.leads).innerJoin(s.quotations, eq(s.quotations.leadId, s.leads.id)).limit(1);
       const d = (await getLeadDetail(won.id))!;
-      expect(d.lead.expectedValuePaise).toBeNull();
+      expect(d.lead).not.toHaveProperty("expectedValuePaise");
+      expect(d.lead).not.toHaveProperty("assignedToName");
       expect(d.quotations.every((q) => q.totalPaise == null)).toBe(true);
       expect(d.events.some((e) => e.message.includes("₹"))).toBe(false);
-      expect((await getCustomerLeads(won.customerId!)).every((l) => l.expectedValue == null)).toBe(true);
+      expect((await getCustomerLeads(won.customerId!)).every((l) => !("expectedValue" in l))).toBe(true);
     });
 
-    it("the CRM Excel download has no expected values for them", async () => {
-      current = crmClerk;
+    it("the CRM Excel download has no Expected value, Expected close or Assigned to column, for anybody (issue #35)", async () => {
       const { GET } = await import("@/app/api/crm/export/route");
-      const res = await GET(new Request("http://localhost/api/crm/export"));
-      expect(res.status).toBe(200);
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
-      const ws = wb.worksheets[0];
-      let col = 0;
-      let headerRow = 0;
-      ws.eachRow((row, n) => row.eachCell((c, i) => {
-        if (!col && String(c.value).startsWith("Expected value")) [col, headerRow] = [i, n];
-      }));
-      expect(col).toBeGreaterThan(0);
-      const values: unknown[] = [];
-      ws.eachRow((row, n) => {
-        if (n > headerRow) values.push(row.getCell(col).value);
-      });
-      expect(values.length).toBeGreaterThan(3);
-      expect(values.every((v) => v == null || v === "")).toBe(true);
+      for (const who of [crmClerk, sales]) {
+        current = who;
+        const res = await GET(new Request("http://localhost/api/crm/export"));
+        expect(res.status).toBe(200);
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
+        const ws = wb.worksheets[0];
+        const headers: string[] = [];
+        ws.getRow(1).eachCell((c) => headers.push(String(c.value)));
+        expect(headers).toContain("Enquiry no.");
+        expect(headers.join(" | ")).not.toMatch(/expected|assign/i);
+        let rows = 0;
+        ws.eachRow((_row, n) => {
+          if (n > 1) rows++;
+        });
+        expect(rows).toBeGreaterThan(3);
+      }
     });
 
     it("editing an enquiry keeps its value; quick add and import don't set one", async () => {
@@ -128,15 +135,21 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       const [lead] = await db.select().from(s.leads).where(isNotNull(s.leads.expectedValue)).limit(1);
       const values = formValuesFromDetail((await getLeadDetail(lead.id))!);
       expect(values.expectedValue).toBe(""); // they never saw it
-      const r = await updateLeadAction(lead.id, { ...values, title: `${values.title} (checked)` });
+      const r = await updateLeadAction(lead.id, { ...values, title: `${values.title} (checked)` }, "Checking the edit");
       expect(r.ok).toBe(true);
       const [after] = await db.select().from(s.leads).where(eq(s.leads.id, lead.id));
       expect(after.title.endsWith("(checked)")).toBe(true);
       expect(after.expectedValue).toBe(lead.expectedValue);
+      // The same for the expected close date (issue #35): not on the form any more, and an edit leaves a saved date as it is.
+      expect(values).not.toHaveProperty("expectedCloseDate");
+      await db.update(s.leads).set({ expectedCloseDate: "2026-12-31" }).where(eq(s.leads.id, lead.id));
+      const again = await updateLeadAction(lead.id, { ...values, title: `${values.title} (again)` }, "Checking the edit again");
+      expect(again.ok).toBe(true);
+      expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].expectedCloseDate).toBe("2026-12-31");
 
       const [stage] = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder).limit(1);
       const [source] = await db.select().from(s.crmSources).limit(1);
-      const q = await quickAddLeadAction({ stageId: stage.id, sourceId: source.id, title: "Clerk quick add", companyName: "Clerk Co", contactName: "A Person", mobileOrEmail: "9822012399", expectedValue: "75000" });
+      const q = await quickAddLeadAction({ stageId: stage.id, sourceId: source.id, title: "Clerk quick add", companyName: "Clerk Co", contactName: "A Person", mobile: "9822012399", email: "clerk@clerk.example" });
       expect(q.ok).toBe(true);
       const [qa] = await db.select().from(s.leads).where(eq(s.leads.title, "Clerk quick add"));
       expect(qa.expectedValue).toBeNull();
@@ -150,6 +163,29 @@ describe.skipIf(skip)("permissions on the server (database)", () => {
       expect(imp.ok).toBe(true);
       const [im] = await db.select().from(s.leads).where(eq(s.leads.title, "Clerk import"));
       expect(im.expectedValue).toBeNull();
+    });
+  });
+
+  describe("deleting enquiries needs crm.delete (issue #24)", () => {
+    it("Sales and a CRM clerk can edit enquiries but cannot delete one or undo a delete; Admin can do both", async () => {
+      const { deleteLeadsAction, restoreLeadsAction } = await import("@/lib/actions/crm");
+      const deleted = async (leadId: string) => (await db.select({ at: s.leads.deletedAt }).from(s.leads).where(eq(s.leads.id, leadId)))[0].at;
+      const [lead] = await db.select().from(s.leads).where(isNull(s.leads.deletedAt)).limit(1);
+      for (const who of [sales, crmClerk]) {
+        current = who;
+        expect((await deleteLeadsAction([lead.id], "Checking who may delete")).ok).toBe(false);
+        expect((await restoreLeadsAction([lead.id])).ok).toBe(false);
+      }
+      expect(await deleted(lead.id)).toBeNull();
+      current = person("Admin", { roles: ["Admin"] });
+      expect((await deleteLeadsAction([lead.id], "Checking who may delete")).ok).toBe(true);
+      expect(await deleted(lead.id)).not.toBeNull();
+      // Sales cannot undo it either; Admin can.
+      current = sales;
+      expect((await restoreLeadsAction([lead.id])).ok).toBe(false);
+      current = person("Admin", { roles: ["Admin"] });
+      expect((await restoreLeadsAction([lead.id])).ok).toBe(true);
+      expect(await deleted(lead.id)).toBeNull();
     });
   });
 

@@ -34,6 +34,7 @@ import { ensureAdminPlatformAccess } from "../db/payadv/platform-writer";
 import { paRoles } from "../db/schema-payadv";
 import * as s from "../db/schema";
 import { loadApprovalsLists } from "./demo-approvals";
+import { DemoRun } from "./demo-kit";
 import { scriptDb } from "./demo-data";
 import { ensureVenueHalls } from "../lib/venues/halls-seed";
 
@@ -199,7 +200,7 @@ async function main() {
     console.log(`3/5  Modules on: ${AUTOCLUSTER_GO_LIVE_ON.join(", ")} (and Settings).`);
 
     console.log("4/5  Approvals' starting lists and the Payment Desk organisation...");
-    await loadApprovalsLists(db);
+    await loadApprovalsLists(db, () => {}, new DemoRun(db, () => {}, { fresh: true })); // a new database: the lists follow the ERP's
     const org = await createOrganization(db, { name: orgName, code, address: orgAddress, email: orgEmail || null, phone: orgPhone || null, gstin: orgGstin || null });
 
     console.log("5/5  The first Admin...");

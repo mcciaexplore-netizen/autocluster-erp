@@ -7,8 +7,8 @@
 import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
-  | "crm" | "customers" | "quotations" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals";
+  | "crm" | "customers" | "quotations" | "projects" | "lab" | "orders" | "planning" | "inventory" | "ratecard"
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -21,7 +21,9 @@ export interface ModuleInfo {
 export const MODULES: ModuleInfo[] = [
   { key: "crm", label: "CRM", description: "Enquiries (website enquiries included), activities and follow-ups.", permissions: ["crm.", "insights.crm"] },
   { key: "customers", label: "Customers", description: "The customer list.", permissions: ["customers."] },
-  { key: "quotations", label: "Quotations", description: "Quotations for lab work.", permissions: ["quotes."] },
+  { key: "quotations", label: "Quotations", description: "ACDRI's quotation sheet made from an enquiry, revisions, rate cards and discounts, the customer history, and the automatic Test Request Form.", permissions: ["quotes."] },
+  { key: "projects", label: "Projects", description: "The Project board: a confirmed enquiry moves from Material in to Payment, with one timeline per project, the inward register, each department's plan, challans for outsourced jobs, and delivery.", permissions: ["projects."] },
+  { key: "lab", label: "Lab work", description: "Feasibility forms, job cards, raw data sheets and test reports (one per sample), with sample retention, the outbox and each form's document-control details.", permissions: ["lab."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },
@@ -34,6 +36,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "hr", label: "HR", description: "HR Studio: employees, leave, attendance and payroll.", permissions: ["hr."] },
   { key: "attendance", label: "Attendance", description: "Check in and out from the phone (office location), leave, work from home, time sheets and HR's attendance screens.", permissions: ["attendance."] },
   { key: "audio", label: "Audio Translation", description: "Meeting recordings to transcripts, minutes and translations.", permissions: ["audio."] },
+  { key: "organisation", label: "Organisation", description: "Department heads, the AGM and MD, ACDRI's 13 authority levels, who approves what (the approval table) and My approvals, where requests are decided.", permissions: ["org."] },
   { key: "meals", label: "Meals", description: "A link to the meal management app.", permissions: ["meals."] },
 ];
 
@@ -63,6 +66,29 @@ export const PRESETS: { key: string; label: string; description: string; on: Mod
   { key: "all", label: "Everything on", description: "Every module on.", on: MODULE_KEYS },
 ];
 export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
+
+/**
+ * Modules that go live together (decision 5, 19 Dec 2026): the first can't be on without the second. Quotations asks for approvals (a special
+ * rate, a discount, a revised quotation) and they are decided in Organisation's My approvals, so with Organisation off nobody could decide them.
+ */
+export const MODULE_NEEDS: Partial<Record<ModuleKey, ModuleKey>> = { quotations: "organisation", lab: "projects" };
+
+const labelOf = (k: string) => MODULES.find((m) => m.key === k)?.label ?? k;
+
+/**
+ * A plain-words refusal when this set of switched-on modules breaks a MODULE_NEEDS rule, otherwise null. `wasOn` is what is saved now: it tells
+ * whether the person switched the needed module off (while the other is on) or the other one on (while the needed one is off).
+ */
+export function moduleDependencyProblem(on: readonly ModuleKey[], wasOn: readonly ModuleKey[] = []): string | null {
+  for (const [mod, needs] of Object.entries(MODULE_NEEDS) as [ModuleKey, ModuleKey][]) {
+    if (!on.includes(mod) || on.includes(needs)) continue;
+    const m = labelOf(mod);
+    const n = labelOf(needs);
+    if (wasOn.includes(mod) && wasOn.includes(needs)) return `${n} can't be switched off while ${m} is on: ${m} asks for approvals, and they are decided in ${n}. Switch ${m} off first.`;
+    return `${m} can't be switched on while ${n} is off: approval requests would be raised and nobody could decide them. Switch ${n} on first, or leave ${m} off.`;
+  }
+  return null;
+}
 
 /**
  * The public website API: which modules each endpoint serves (by its path after /api/public/v1). The endpoint is refused

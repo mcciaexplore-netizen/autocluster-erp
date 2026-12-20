@@ -114,7 +114,7 @@ function SheetTitle({
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "text-xl font-semibold text-primary",
+        "text-xl font-semibold text-primary wrap-anywhere",
         className
       )}
       {...props}
@@ -129,7 +129,7 @@ function SheetDescription({
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
-      className={cn("text-base text-muted-foreground", className)}
+      className={cn("text-base text-muted-foreground wrap-anywhere", className)}
       {...props}
     />
   )

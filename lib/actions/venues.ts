@@ -14,6 +14,8 @@ import { allow, denyMessage } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { HOLIDAY_KIND, HOLIDAY_KINDS, type HolidayInput, type HolidayKind } from "@/lib/venues/holidays";
+import { mayTurnOnOnlinePayments } from "@/lib/venues/booking-rules";
+import { gateway } from "@/lib/venues/razorpay";
 import { slabText, venuePaymentsSchema, venueSettingsSchema, type DayControlInput, type HallInput, type VenuePaymentsInput, type VenueSettingsInput } from "@/lib/venues/rules";
 import { z } from "zod";
 import { VENUE_EMAIL_DEFAULTS, VENUE_EMAIL_KINDS, type VenueEmailKind, type VenueEmailTemplate } from "@/lib/venues/emails";
@@ -90,6 +92,10 @@ export async function saveVenuePaymentsAction(input: VenuePaymentsInput): Promis
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Some details need a second look." };
   const v = parsed.data;
   const [before] = await db.select({ online: settings.venueOnlinePayments }).from(settings).where(eq(settings.id, 1));
+  // Switching ON waits for ACDRI's Razorpay keys (saving other changes while it is already on, or leaving it off, is always fine).
+  if (v.venueOnlinePayments && !before?.online && !mayTurnOnOnlinePayments(gateway().mode)) {
+    return { ok: false, message: "Online payments can't be switched on yet: ACDRI's Razorpay keys are not set up on the server. Until then, bookings stay requests paid by bank transfer, UPI or cheque." };
+  }
   await db
     .update(settings)
     .set({

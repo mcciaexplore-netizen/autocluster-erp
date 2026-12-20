@@ -15,6 +15,7 @@ import { hrRequestInput, smallExpenditureInput } from "@/lib/approvals/request-s
 import { getStoredFile, putChunk, startUpload, checkFilesReady } from "@/lib/approvals/files";
 import { syncApprovalsLists } from "@/lib/shared-lists/approvals-sync";
 import { loadApprovalsDemo, loadApprovalsLists } from "@/scripts/demo-approvals";
+import { DemoRun } from "@/scripts/demo-kit";
 import { freshDemoData, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -59,7 +60,7 @@ describe.skipIf(skip)("approvals: saving, approval levels, files", () => {
     await person("spend", "Sona Spend", ["approvals.spend_approve"], ["requester", "approver"]);
     await person("final", "Farah Final", ["approvals.final"], ["requester", "dg"]);
     await person("admin", "Aditi Admin", ["approvals.setup"], ["requester", "viewer", "approvals_admin"]);
-    await loadApprovalsLists(db);
+    await loadApprovalsLists(db, () => {}, new DemoRun(db, () => {}, { fresh: true })); // a database just emptied: the lists follow the ERP's
   });
   afterAll(async () => pool.end());
 
@@ -151,6 +152,7 @@ describe.skipIf(skip)("approvals: saving, approval levels, files", () => {
     // Only loads into an empty Approvals: clear the requests made above (events first: they are never deleted by the app).
     await db.delete(apr.aprApprovalEvents);
     await db.delete(apr.aprRequests);
+    await db.delete(apr.aprCounters); // numbering starts again, as on an empty Approvals (the loader never lowers a counter itself)
     await loadApprovalsDemo(db);
     const rows = await db.select().from(apr.aprRequests).orderBy(apr.aprRequests.requestedAt);
     expect(rows.map((r) => [r.type, r.status])).toEqual([

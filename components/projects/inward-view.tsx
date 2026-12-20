@@ -1,0 +1,154 @@
+"use client";
+
+import { ArrowDownToLine, Info, Plus } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { DateRangeFilter } from "@/components/common/date-range-filter";
+import { EmptyState } from "@/components/common/empty-state";
+import { HistoryButton } from "@/components/common/history-button";
+import { useAskReason } from "@/components/common/reason-dialog";
+import { Labelled, selectCls, textareaCls } from "@/components/quotations/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cancelInwardAction, recordInwardAction } from "@/lib/actions/project-material";
+import { inRange, type DateRange } from "@/lib/date-ranges";
+import { formatDate } from "@/lib/format";
+import type { InwardData } from "@/lib/projects-data";
+import { blankItem, ItemsEditor, toLines, type ItemDraft } from "./project-material-panel";
+import { FormDialog, Tag, useAct } from "./ui";
+
+/** The inward register: everything received for projects, newest first, with its inward number. Material Planning and Store record it. */
+export function InwardView({ data }: { data: InwardData }) {
+  const { pending, run } = useAct();
+  const [dialog, askReason] = useAskReason();
+  const [range, setRange] = useState<DateRange | null>(null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const [receivedOn, setReceivedOn] = useState(data.today);
+  const [receivedBy, setReceivedBy] = useState("");
+  const [note, setNote] = useState("");
+  const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return data.rows.filter((r) => inRange(r.receivedOn, range) && (!s || `${r.number} ${r.ref} ${r.company}`.toLowerCase().includes(s)));
+  }, [data.rows, range, q]);
+  const cancel = async (id: string, number: string) => {
+    const reason = await askReason({ title: `Cancel inward entry ${number}`, description: "The number stays used and is never given again.", confirmLabel: "Cancel entry" });
+    if (reason) run(() => cancelInwardAction(id, reason), "The entry was cancelled.");
+  };
+  return (
+    <div className="flex flex-col gap-5">
+      {dialog}
+      {data.notice ? (
+        <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{data.notice}</span>
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border bg-card p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <Labelled label="Find" className="w-64">
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Number, project or company" className="h-11" />
+          </Labelled>
+          <DateRangeFilter label="Date received" value={range} onChange={setRange} />
+        </div>
+        {data.canRecord ? (
+          <Button type="button" onClick={() => setOpen(true)}>
+            <Plus aria-hidden /> Record material in
+          </Button>
+        ) : null}
+      </div>
+      {!rows.length ? (
+        <EmptyState icon={ArrowDownToLine} title="No entries" description={data.rows.length ? "No entry matches these filters." : "Nothing has been received yet."} />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((r) => (
+            <li key={r.id} className="rounded-2xl border bg-card p-4 text-sm">
+              <p className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-base font-semibold text-primary">
+                  {r.number} {r.cancelled ? <Tag tone="cancelled">Cancelled</Tag> : null}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatDate(r.receivedOn)} · received by {r.receivedByName}
+                </span>
+              </p>
+              <p>
+                <Link href={`/projects/${r.projectId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  Project {r.ref}
+                </Link>{" "}
+                - {r.company}
+                {r.deptCode ? ` (${r.deptCode})` : ""}
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {r.items.map((i, k) => (
+                  <li key={k}>
+                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} {i.returnable ? <Tag tone="info">Returnable</Tag> : <span className="text-muted-foreground">(not returned)</span>}
+                  </li>
+                ))}
+              </ul>
+              {r.note ? <p className="mt-1 text-muted-foreground">{r.note}</p> : null}
+              {r.cancelReason ? <p className="text-muted-foreground">Cancelled: {r.cancelReason}</p> : null}
+              <div className="mt-1 flex gap-1">
+                <HistoryButton kind="inward_entry" id={r.id} name={`Inward ${r.number}`} />
+                {data.canRecord && !r.cancelled ? (
+                  <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => cancel(r.id, r.number)}>
+                    Cancel entry
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormDialog
+        open={open}
+        onOpenChange={setOpen}
+        wide
+        title="Record material in"
+        description="What the customer sent, and for which project. The inward number is given when you save."
+        pending={pending}
+        submitLabel={data.notice ? "Not set up yet" : "Save and give an inward number"}
+        onSubmit={() => {
+          if (data.notice) return;
+          run(() => recordInwardAction({ projectId, receivedOn, receivedBy: receivedBy || null, note, items: toLines(items) }), "Material recorded.", () => {
+            setOpen(false);
+            setItems([blankItem()]);
+            setNote("");
+          });
+        }}
+      >
+        {data.notice ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{data.notice}</p> : null}
+        <Labelled label="Project">
+          <select className={selectCls} value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
+            <option value="">Choose the project</option>
+            {data.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.ref} - {p.company}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Labelled label="Date received">
+            <Input type="date" value={receivedOn} max={data.today} onChange={(e) => setReceivedOn(e.target.value)} className="h-11" required />
+          </Labelled>
+          <Labelled label="Received by" hint="Leave as it is if it was you.">
+            <select className={selectCls} value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)}>
+              <option value="">Me</option>
+              {data.people.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+        </div>
+        <ItemsEditor items={items} onChange={setItems} showReturnable />
+        <Labelled label="A note (optional)">
+          <textarea className={textareaCls} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        </Labelled>
+      </FormDialog>
+    </div>
+  );
+}

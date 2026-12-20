@@ -87,7 +87,7 @@ async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
     <>
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <h1 className="font-title text-3xl text-primary md:text-4xl">{c.companyName}</h1>
+          <h1 className="font-title text-3xl text-primary wrap-anywhere md:text-4xl">{c.companyName}</h1>
           <div className="mt-3 flex flex-wrap gap-2">
             <CategoryBadge category={c.category} />
             {c.isMcciaMember ? <MemberBadge /> : null}
@@ -127,13 +127,13 @@ async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
         </TabsList>
 
         <TabsContent value="details" className="flex flex-col gap-6">
-          <div className="grid gap-6 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
             <Card className="lg:col-span-3">
               <CardHeader>
                 <CardTitle>Company and contact</CardTitle>
               </CardHeader>
               <CardContent>
-                <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-[12rem_1fr]">
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-4 wrap-anywhere sm:grid-cols-[12rem_minmax(0,1fr)]">
                   {rows.map(([k, v]) => (
                     <div key={k} className="contents">
                       <dt className="text-sm font-medium text-muted-foreground sm:pt-0.5">{k}</dt>
@@ -169,7 +169,7 @@ async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
             </CardHeader>
             <CardContent>
               {theirServices.length ? (
-                <ul className="grid gap-3 md:grid-cols-2">
+                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {theirServices.map((s) => {
                     // Rates are hidden (null) for people who may not see prices.
                     const r = s.rateMsme == null || s.rateOem == null ? null : customerRate({ ...s, rateMsme: s.rateMsme, rateOem: s.rateOem }, priceType);
@@ -278,7 +278,6 @@ async function CustomerEnquiries({ id }: { id: string }) {
               </span>
             </span>
             <StagePill name={l.stageName} color={l.stageColor} />
-            <span className="w-28 text-right font-semibold tabular-nums">{l.expectedValue != null ? formatINRShort(l.expectedValue) : "—"}</span>
           </Link>
         </li>
       ))}
@@ -338,7 +337,7 @@ function DetailSkeleton() {
       <Skeleton className="h-10 w-2/3" />
       <Skeleton className="h-7 w-1/2" />
       <Skeleton className="h-12 w-60" />
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Skeleton className="h-96 rounded-2xl lg:col-span-3" />
         <Skeleton className="h-48 rounded-2xl lg:col-span-2" />
       </div>

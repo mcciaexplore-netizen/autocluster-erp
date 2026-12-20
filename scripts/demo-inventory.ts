@@ -50,10 +50,10 @@ function mulberry32(seed: number) {
 
 // ---- suppliers and items -------------------------------------------------------------------------
 const SUPPLIERS = {
-  DRP: { name: "Deccan Resins & Polymers", contactName: "Mr. Sanjay Kale", phone: "9822011111", email: "sales@deccanresins.example", gstin: "27AAFCD2345K1Z8", address: "Shed 14, Bhosari MIDC, Pune 411026", bill: "DRP" },
-  PMS: { name: "Pune Metal Stockists", contactName: "Mr. Imran Shaikh", phone: "9881022222", email: "orders@punemetal.example", gstin: "27AAGFP6789L1Z3", address: "Gultekdi Market Yard, Pune 411037", bill: "PMS" },
-  LCS: { name: "LabChem Supplies Pune", contactName: "Ms. Kavita Rao", phone: "9970033333", email: "kavita@labchempune.example", gstin: "27AAHCL3456M1Z1", address: "Office 7, Shivajinagar, Pune 411005", bill: "LCS" },
-  PTM: { name: "Precision Tools Mart", contactName: "Mr. Vikram Jain", phone: "9823044444", email: "sales@precisiontools.example", gstin: "27AAJFP7890N1Z6", address: "Kasarwadi, Pune-Mumbai Road, Pune 411034", bill: "PTM" },
+  DRP: { name: "Deccan Resins & Polymers", contactName: "Mr. Sanjay Kale", phone: "9000100024", email: "sales@deccanresins.example", gstin: "27AAFCD2345K1Z8", address: "Shed 14, Bhosari MIDC, Pune 411026", bill: "DRP" },
+  PMS: { name: "Pune Metal Stockists", contactName: "Mr. Imran Shaikh", phone: "9000100025", email: "orders@punemetal.example", gstin: "27AAGFP6789L1Z3", address: "Gultekdi Market Yard, Pune 411037", bill: "PMS" },
+  LCS: { name: "LabChem Supplies Pune", contactName: "Ms. Kavita Rao", phone: "9000100026", email: "kavita@labchempune.example", gstin: "27AAHCL3456M1Z1", address: "Office 7, Shivajinagar, Pune 411005", bill: "LCS" },
+  PTM: { name: "Precision Tools Mart", contactName: "Mr. Vikram Jain", phone: "9000100027", email: "sales@precisiontools.example", gstin: "27AAJFP7890N1Z6", address: "Kasarwadi, Pune-Mumbai Road, Pune 411034", bill: "PTM" },
 } as const;
 type Sup = keyof typeof SUPPLIERS;
 
@@ -139,7 +139,7 @@ const NEW_CUSTOMERS = [
     companyName: "Chakan EV Motors Pvt Ltd", category: "MSME" as const, udyamNo: "UDYAM-MH-26-0078901",
     addressLine1: "Plot B-12, Chakan MIDC Phase 2", addressLine2: null, city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "410501",
     gstin: "27AAKCC4567P1Z9", pan: "AAKCC4567P", tan: null,
-    pocName: "Neha Bhosale", pocDesignation: "R&D Engineer", pocPhone: "9850012345", pocEmail: "neha.b@chakanev.example",
+    pocName: "Neha Bhosale", pocDesignation: "R&D Engineer", pocPhone: "9000100028", pocEmail: "neha.b@chakanev.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2023/06111", depts: ["RPT", "ENV"],
     services: ["SLA - imported resin", "SLA - local resin", "Origin 1 SLA", "SLS", "Figure 4 Standalone Pro, black", "Dust spray chamber", "Mini salt spray chamber"],
   },
@@ -147,7 +147,7 @@ const NEW_CUSTOMERS = [
     companyName: "Bharat Plastomers Pvt Ltd", category: "TIER2" as const, udyamNo: null,
     addressLine1: "Gat No. 402, Talawade", addressLine2: "Dehu-Alandi Road", city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "411062",
     gstin: "27AAJCB8901Q1Z4", pan: "AAJCB8901Q", tan: "PNEB89012C",
-    pocName: "Suresh Iyer", pocDesignation: "Lab Manager", pocPhone: "9960012345", pocEmail: "suresh.iyer@bharatplastomers.example",
+    pocName: "Suresh Iyer", pocDesignation: "Lab Manager", pocPhone: "9000100029", pocEmail: "suresh.iyer@bharatplastomers.example",
     isMcciaMember: false, mcciaMembershipId: null, depts: ["RPL"],
     services: ["UTM", "Xenon test chamber", "QUV Weather-Ometer", "FTIR", "DSC"],
   },
@@ -155,13 +155,13 @@ const NEW_CUSTOMERS = [
     companyName: "Talegaon Precision Castings", category: "MSME" as const, udyamNo: "UDYAM-MH-26-0091234",
     addressLine1: "Plot 77, Talegaon MIDC", addressLine2: null, city: "Talegaon Dabhade", state: "Maharashtra", stateCode: "27", pincode: "410507",
     gstin: "27AAFFT2345R1Z7", pan: "AAFFT2345R", tan: null,
-    pocName: "Ganesh More", pocDesignation: "Works Manager", pocPhone: "9604012345", pocEmail: "ganesh.more@talegaoncastings.example",
+    pocName: "Ganesh More", pocDesignation: "Works Manager", pocPhone: "9000100030", pocEmail: "ganesh.more@talegaoncastings.example",
     isMcciaMember: true, mcciaMembershipId: "MCCIA/2021/05733", depts: ["RPT", "PPF"],
     services: ["SLA - imported resin", "SLA - local resin", "SLS", "Origin 1 SLA", "Figure 4 Standalone Pro, black", "5-axis machining", "3+1 axis machining"],
   },
 ];
 
-/** 41 past jobs: [days ago, service, customer, quantity]. Story customers (Sahyadri, Western Drive) are left out. */
+/** 41 past jobs: [days ago, service, customer, quantity]. Story customers (Demo Auto Components, Western Drive) are left out. */
 const NASHIK = "Nashik Precision Tools";
 const INDUS = "Indus Forge Tier One Pvt Ltd";
 const KAVERI = "Kaveri Mobility Parts Pvt Ltd";

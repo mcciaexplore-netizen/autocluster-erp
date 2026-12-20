@@ -1,0 +1,66 @@
+/**
+ * Test reports: statuses, the number of pages, the annexure list, the sample retention date and the plain words around them.
+ */
+import type { OtherAnnex, ReportContent } from "./types";
+
+export const REPORT_STATUSES = ["DRAFT", "IN_REVIEW", "REVIEWED", "AUTHORISED", "ISSUED", "AMENDING", "CANCELLED"] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
+  DRAFT: "Draft",
+  IN_REVIEW: "Waiting for review",
+  REVIEWED: "Reviewed, waiting for authorisation",
+  AUTHORISED: "Authorised",
+  ISSUED: "Issued",
+  AMENDING: "Being amended",
+  CANCELLED: "Cancelled",
+};
+
+/** The stored status, and for a report waiting on row 9: Reviewed once the Assistant Manager has approved and it waits for the HOD. */
+export function shownStatus(status: string, flowStage: string | null): ReportStatus {
+  if (status === "IN_REVIEW" && flowStage === "FINAL") return "REVIEWED";
+  return (REPORT_STATUSES as readonly string[]).includes(status) ? (status as ReportStatus) : "DRAFT";
+}
+
+/** Who may change the content: only a draft, or a report being amended after an approved edit request. Nothing else, ever. */
+export const isEditable = (status: string) => status === "DRAFT" || status === "AMENDING";
+
+/** The report may be downloaded as a PDF only once it is issued (or issued again after an amendment). */
+export const pdfAllowed = (status: string) => status === "ISSUED";
+
+export const amendmentText = (n: number) => (n > 0 ? `Amendment ${n}` : "");
+
+export const PHOTOS_PER_PAGE = 4;
+
+/** The pages of a report: the first page, the first annexure, and each other annexure (photos four to a page, text on one page). */
+export function reportPageCount(c: ReportContent): number {
+  let pages = 1;
+  if (c.annex1Included) pages += 1 + Math.max(0, Math.ceil(c.annex1.setupPhotos.length / PHOTOS_PER_PAGE) - 1);
+  for (const a of c.annexures) if (a.included) pages += annexPages(a);
+  return pages;
+}
+export const annexPages = (a: OtherAnnex) => (a.kind === "PHOTOS" ? Math.max(1, Math.ceil(a.photos.length / PHOTOS_PER_PAGE)) : 1);
+
+/** The list of annexures on the first page, each with its tick: "Annexure 1: equipment used, test specification, test photos". */
+export function annexureList(c: ReportContent): { no: number; title: string; included: boolean }[] {
+  const list: { no: number; title: string; included: boolean }[] = [{ no: 1, title: "Equipment used, test specification, test set-up photo and test observation", included: c.annex1Included }];
+  c.annexures.forEach((a, i) => list.push({ no: i + 2, title: a.title || `Annexure ${i + 2}`, included: a.included }));
+  return list;
+}
+
+// ---- Sample retention ------------------------------------------------------------------------------------------------------------------
+
+/** The report date plus whole months (a day that does not exist in the later month moves to its last day). YYYY-MM-DD in and out. */
+export function addMonths(date: string, months: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const total = (m - 1) + months;
+  const ny = y + Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${ny}-${String(nm + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+export const retentionDueOn = (reportDate: string, months: number) => addMonths(reportDate, Math.max(0, months));
+
+/** A sample is due for disposal on or after its retention date, when it has not been recorded as disposed. */
+export const disposalDue = (reportDate: string | null, months: number, today: string, disposed: boolean) => !!reportDate && !disposed && retentionDueOn(reportDate, months) <= today;

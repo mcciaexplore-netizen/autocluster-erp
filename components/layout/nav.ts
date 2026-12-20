@@ -1,20 +1,25 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { AudioLines, Building2, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, BadgeCheck, Building2, Contact, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
-export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup"];
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings"];
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
  * the rest are under "More" there. The sidebar shows all of them in this order. One entry per module, for daily work:
  * each module's set-up screens are under Settings.
  */
-export const NAV: { href: string; label: string; short?: string; icon: LucideIcon; bar?: boolean; perms: Permission[] }[] = [
+export const NAV: { href: string; label: string; short?: string; icon: LucideIcon; bar?: boolean; perms: Permission[]; /** Not shown to anyone who holds one of these (they have a fuller screen of their own). */ hideWith?: Permission[] }[] = [
   { href: "/", label: "Home", icon: Home, bar: true, perms: [] },
   { href: "/crm", label: "CRM", icon: Handshake, bar: true, perms: ["crm.view"] },
+  // Skill Development and others who only need to look up a company or contact: companies and contact people, nothing else.
+  { href: "/customer-list", label: "Customer list", short: "Customers", icon: Contact, perms: ["crm.customer_list"], hideWith: ["crm.view"] },
   { href: "/customers", label: "Customers", icon: Users, perms: ["customers.view"] },
   { href: "/quotations", label: "Quotations", icon: FileText, perms: ["quotes.view"] },
+  { href: "/projects", label: "Projects", icon: FolderKanban, perms: ["projects.view"] },
+  { href: "/lab", label: "Lab work", icon: FlaskConical, perms: ["lab.view"] },
+  { href: "/my-approvals", label: "My approvals", short: "Approvals", icon: BadgeCheck, perms: ["org.requests"] },
   { href: "/orders", label: "Orders & Billing", short: "Orders", icon: SquareKanban, bar: true, perms: ["orders.view"] },
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
@@ -38,7 +43,7 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
 
 /** The menu for someone with these grants: only the areas they can view, without the modules that are switched off. */
 export function navFor(grants: Grants, hidden: readonly string[] = []): string[] {
-  return NAV.filter((n) => !hidden.includes(n.href) && (!n.perms.length || n.perms.some((p) => can({ grants }, p)))).map((n) => n.href);
+  return NAV.filter((n) => !hidden.includes(n.href) && (!n.perms.length || n.perms.some((p) => can({ grants }, p))) && !n.hideWith?.some((p) => can({ grants }, p))).map((n) => n.href);
 }
 
 export function isActive(pathname: string, href: string) {

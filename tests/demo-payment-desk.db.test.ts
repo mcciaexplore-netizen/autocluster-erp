@@ -4,6 +4,7 @@ import * as s from "@/db/schema";
 import * as pa from "@/db/schema-payadv";
 import { demoEmail } from "@/db/demo-users";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
+import { DemoRun } from "@/scripts/demo-kit";
 import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
 import { testDb } from "./helpers";
 
@@ -24,7 +25,8 @@ describe.skipIf(skip)("Payment Desk demo (database)", () => {
       const [tm] = await db.insert(s.teamMembers).values({ name, email: demoEmail(name), isActive: true }).returning();
       await db.insert(s.appUsers).values({ teamMemberId: tm.id, fullName: name, email: demoEmail(name), canSignIn: true });
     }
-    const { orgId } = await loadPaymentDeskDemo(db);
+    const { orgId: made } = await loadPaymentDeskDemo(db, () => {}, new DemoRun(db, () => {}, { fresh: true })); // a database just emptied
+    const orgId = made!;
 
     const [org] = await db.select().from(pa.paOrganizations).where(eq(pa.paOrganizations.id, orgId));
     expect(org).toMatchObject({ name: "Demo Manufacturing Co., Pune", code: "DEMO" });

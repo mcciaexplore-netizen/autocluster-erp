@@ -51,6 +51,7 @@ function PlanBody({ plan, team, onClose, onDone }: { plan: PlanFor; team: { id: 
   const [dueTime, setDueTime] = useState("");
   const [note, setNote] = useState("");
   const [assignedTo, setAssignedTo] = useState(plan.assignedTo ?? "");
+  const [remindOthers, setRemindOthers] = useState(true);
   const [pending, start] = useTransition();
   const [touched, setTouched] = useState(false);
   const dateError = !dueDate ? "Please choose the due date." : dueDate < today ? "The due date can't be in the past." : undefined;
@@ -71,7 +72,7 @@ function PlanBody({ plan, team, onClose, onDone }: { plan: PlanFor; team: { id: 
         setTouched(true);
         if (dateError) return;
         start(async () => {
-          const r = await planActivityAction({ leadId: plan.leadId, type, dueDate, dueTime: dueTime || null, note: note || null, assignedTo: assignedTo || null });
+          const r = await planActivityAction({ leadId: plan.leadId, type, dueDate, dueTime: dueTime || null, note: note || null, assignedTo: assignedTo || null, remindOthers: type === "FOLLOW_UP" && remindOthers });
           if (!r.ok) return void toast.error(r.message);
           toast.success(`${ACTIVITY_TYPES[type]} planned`);
           onDone();
@@ -153,6 +154,15 @@ function PlanBody({ plan, team, onClose, onDone }: { plan: PlanFor; team: { id: 
           </Select>
         )}
       </Field>
+      {type === "FOLLOW_UP" ? (
+        <label className="flex min-h-11 items-start gap-3 rounded-xl border bg-secondary/40 px-3 py-2.5">
+          <input type="checkbox" className="mt-1 size-4 accent-[var(--primary)]" checked={remindOthers} onChange={(e) => setRemindOthers(e.target.checked)} />
+          <span>
+            Also remind the quotation person and the department head
+            <span className="block text-sm text-muted-foreground">They each get a reminder for this follow-up on the due date.</span>
+          </span>
+        </label>
+      ) : null}
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>

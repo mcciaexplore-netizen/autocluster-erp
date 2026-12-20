@@ -1,0 +1,149 @@
+"use server";
+
+/**
+ * Settings > Quotations (Module 4): the sheet's header and footer, the number pattern, tax and lead time, discount values and the
+ * maximum, terms per department, TRF settings, the facility lists, and the sign-off lines. Needs the same permission as the other
+ * settings ("settings.edit"). Nothing here has a fixed number: a value left empty stays empty.
+ */
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
+import { UserFacingError } from "@/db/quote-writer";
+import { files, quoteDeptSettings, quoteDiscountKinds, quoteFacilities, quoteSignoffs, settings } from "@/db/schema";
+import { runAction, uuid } from "@/lib/actions/run-action";
+import { logActivity } from "@/lib/activity";
+import { isApproverToken } from "@/lib/org/approval-table";
+import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
+import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
+
+const optNum = (max: number, what: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : Number(v)))
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max), { message: `${what} must be a number from 0 to ${max}, or empty.` });
+const optInt = (max: number, what: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : Number(v)))
+    .refine((v) => v === null || (Number.isInteger(v) && v >= 0 && v <= max), { message: `${what} must be a whole number from 0 to ${max}, or empty.` });
+
+const general = z.object({
+  numberPattern: z.string().trim(),
+  numberPrefix: z.string().trim().max(30),
+  /** "" = not chosen yet. Nothing is chosen for ACDRI. */
+  counterScope: z.string().max(20).refine((x) => x === "" || isCounterScope(x), { message: "Please choose how the running number counts." }),
+  counterReset: z.string().max(20).refine((x) => x === "" || isCounterReset(x), { message: "Please choose when the running number starts again." }),
+  isoLine: z.string().trim().max(300),
+  letterhead: z.string().trim().max(500),
+  website: z.string().trim().max(200),
+  registeredOffice: z.string().trim().max(500),
+  cin: z.string().trim().max(60),
+  chequePayee: z.string().trim().max(200),
+  sacCode: z.string().trim().max(40),
+  taxRate: optNum(100, "The tax rate"),
+  leadTimeDays: optInt(1000, "The lead time"),
+  maxDiscountPct: optNum(100, "The maximum discount"),
+  defaultTerms: z.string().max(6000),
+  trfReminderDays: optInt(365, "The reminder days"),
+  trfTerms: z.string().max(6000),
+  discounts: z.array(z.object({ key: z.string().max(20), pct: optNum(100, "A discount percentage") })).max(10),
+});
+
+export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
+  return runAction("settings.edit", async () => {
+    const v = general.parse(input);
+    const problem = patternProblem(v.numberPattern);
+    if (problem) throw new UserFacingError(problem);
+    const counterProblem = counterPatternProblem(v.numberPattern, v.counterScope || null, v.counterReset || null);
+    if (counterProblem) throw new UserFacingError(counterProblem);
+    await ensureQuoteDefaults(db);
+    await db.transaction(async (tx) => {
+      await tx
+        .update(settings)
+        .set({
+          quoteNumberPattern: v.numberPattern,
+          quoteNumberPrefix: v.numberPrefix,
+          quoteCounterScope: v.counterScope || null,
+          quoteCounterReset: v.counterReset || null,
+          quoteIsoLine: v.isoLine,
+          quoteLetterhead: v.letterhead,
+          quoteWebsite: v.website,
+          quoteRegisteredOffice: v.registeredOffice,
+          quoteCin: v.cin,
+          quoteChequePayee: v.chequePayee,
+          quoteSacCode: v.sacCode,
+          quoteTaxRate: v.taxRate != null ? String(v.taxRate) : null,
+          quoteLeadTimeDays: v.leadTimeDays,
+          quoteMaxDiscountPct: v.maxDiscountPct != null ? String(v.maxDiscountPct) : null,
+          quoteDefaultTerms: v.defaultTerms,
+          trfReminderDays: v.trfReminderDays,
+          trfTerms: v.trfTerms,
+        })
+        .where(eq(settings.id, 1));
+      for (const d of v.discounts) {
+        if (!DISCOUNT_KINDS.some((k) => k.key === d.key)) continue;
+        await tx.update(quoteDiscountKinds).set({ pct: d.pct != null ? String(d.pct) : null }).where(eq(quoteDiscountKinds.key, d.key));
+      }
+    });
+    await logActivity({ area: "Settings", action: "changed", summary: "Changed the quotation settings (sheet, numbers, tax, discounts, terms and the Test Request Form).", entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
+
+const dept = z.object({ deptCode: z.string().min(1).max(10), terms: z.string().max(6000), trfIntro: z.string().max(1000), trfExtraQuestions: z.string().max(3000) });
+
+export async function saveDeptQuoteSettingsAction(input: z.input<typeof dept>) {
+  return runAction("settings.edit", async () => {
+    const v = dept.parse(input);
+    await db
+      .insert(quoteDeptSettings)
+      .values({ deptCode: v.deptCode, terms: v.terms.trim() || null, trfIntro: v.trfIntro.trim() || null, trfExtraQuestions: v.trfExtraQuestions.trim() || null })
+      .onConflictDoUpdate({ target: quoteDeptSettings.deptCode, set: { terms: v.terms.trim() || null, trfIntro: v.trfIntro.trim() || null, trfExtraQuestions: v.trfExtraQuestions.trim() || null } });
+    await logActivity({ area: "Settings", action: "changed", summary: `Changed the terms and Test Request Form wording of ${v.deptCode}.`, entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
+
+const facility = z.object({
+  id: uuid.nullish(),
+  deptCode: z.string().min(1).max(10),
+  name: z.string().trim().min(2, { message: "Please write the facility name." }).max(200),
+  rate: z.string().trim().transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
+  active: z.boolean(),
+});
+
+export async function saveFacilityAction(input: z.input<typeof facility>) {
+  return runAction("settings.edit", async () => {
+    const v = facility.parse(input);
+    const rate = v.rate != null ? v.rate.toFixed(2) : null;
+    if (v.id) {
+      await db.update(quoteFacilities).set({ name: v.name, ratePerHour: rate, isActive: v.active }).where(eq(quoteFacilities.id, v.id));
+    } else {
+      const dup = await db.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, v.deptCode), eq(quoteFacilities.name, v.name)));
+      if (dup.length) throw new UserFacingError("This facility is already on the list.");
+      await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, isActive: v.active });
+    }
+    await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}${rate ? ` at Rs ${rate} per hour` : " (rate not set yet)"}.`, entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
+
+const signoff = z.object({ position: z.number().int().min(1).max(3), label: z.string().trim().min(2).max(60), token: z.string().trim().min(1).max(60), signatureFileId: uuid.nullable() });
+
+export async function saveSignoffAction(input: z.input<typeof signoff>) {
+  return runAction("settings.edit", async () => {
+    const v = signoff.parse(input);
+    if (!isApproverToken(v.token)) throw new UserFacingError("Please choose a role from the list.");
+    if (v.signatureFileId) {
+      const [f] = await db.select({ mime: files.mime }).from(files).where(eq(files.id, v.signatureFileId));
+      if (!f || !/^image\/(png|jpeg)$/.test(f.mime)) throw new UserFacingError("The signature must be a PNG or JPG picture.");
+    }
+    await ensureQuoteDefaults(db);
+    await db.update(quoteSignoffs).set({ label: v.label, token: v.token, signatureFileId: v.signatureFileId }).where(eq(quoteSignoffs.position, v.position));
+    await logActivity({ area: "Settings", action: "changed", summary: `Changed the quotation sign-off line "${v.label}".`, entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
