@@ -62,9 +62,13 @@ function Party({ title, p }: { title: string; p: InvoiceParty }) {
   );
 }
 
-function OrgHead({ org, logo }: { org: PdfOrg; logo: string | null }) {
-  const text = (
-    <View style={{ flex: 1 }}>
+/**
+ * The institute's name and details. Without a logo the lines go straight into the box. (They must NOT sit in a `flex: 1` view then: in a
+ * plain column that has no height of its own, a flexible child collapses to nothing and its lines print over the boxes below it.)
+ */
+export function OrgHead({ org, logo }: { org: PdfOrg; logo: string | null }) {
+  const lines = (
+    <>
       {org.isoLine ? <Text style={s.small}>{org.isoLine}</Text> : null}
       <Text style={s.orgName}>{org.name}</Text>
       {org.address ? <Text>{org.address}</Text> : null}
@@ -73,14 +77,14 @@ function OrgHead({ org, logo }: { org: PdfOrg; logo: string | null }) {
         {[org.gstin ? `GSTIN: ${org.gstin}` : "", org.pan ? `PAN: ${org.pan}` : "", org.cin ? `CIN: ${org.cin}` : "", org.homeStateName ? `State: ${org.homeStateName}` : ""].filter(Boolean).join("   ")}
       </Text>
       <Text style={s.small}>{[org.phone, org.email, org.website].filter(Boolean).join("   ")}</Text>
-    </View>
+    </>
   );
-  if (!logo) return <View style={s.orgBox}>{text}</View>;
+  if (!logo) return <View style={s.orgBox}>{lines}</View>;
   return (
     <View style={[s.orgBox, { flexDirection: "row", alignItems: "center" }]}>
       {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
       <Image src={logo} style={{ width: 54, height: 54, objectFit: "contain", marginRight: 8 }} />
-      {text}
+      <View style={{ flex: 1 }}>{lines}</View>
     </View>
   );
 }
