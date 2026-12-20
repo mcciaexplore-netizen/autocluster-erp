@@ -137,6 +137,8 @@ const NEEDS: Record<string, Need[]> = {
     // Lab work: the four kinds of document
     { any: ["lab.view"], args: ["lab_feasibility", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_job_card", "00000000-0000-4000-8000-000000000000"] },
     { any: ["lab.view"], args: ["lab_sheet", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_report", "00000000-0000-4000-8000-000000000000"] },
+    // Purchase: a vendor's history
+    { any: ["purchase.view"], args: ["pur_vendor", "00000000-0000-4000-8000-000000000000"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
@@ -206,8 +208,9 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["orders.billing"], args: [{ kind: "INVOICE" }] },
     { any: ["inventory.receive"], args: [{ kind: "BILL" }] },
     { any: ["planning.book", "planning.operate"], args: [{ kind: "JOB" }] },
-    // Enquiry files, and the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box.
-    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings"], args: [{ kind: "CRM" }] },
+    // Enquiry files, the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box, and what Purchase keeps (a vendor agreement, request and quotation files, inspection reports).
+    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn"],
+args: [{ kind: "CRM" }] },
   ],
   // Planning
   saveJobDetailsAction: p("planning.book"), bulkJobsAction: p("planning.book"), bulkMarkDoneAction: p("planning.book"), bookTimeAction: p("planning.book"), bookSlotAction: p("planning.book"),
@@ -225,6 +228,8 @@ const NEEDS: Record<string, Need[]> = {
   receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), adjustStockAction: p("inventory.adjust"), reverseDocumentAction: p("inventory.adjust"),
   startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
   markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"),
+  // Purchase (Module 8): vendors
+  savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
   // Auto-refresh
   changedSinceAction: [{ any: ["crm.view"], args: ["crm", null] }, { any: ["orders.view"], args: ["orders", null] }, { any: ["inventory.view"], args: ["inventory", null] }],
   // Users, roles, shared devices, PINs

@@ -1,0 +1,49 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCan } from "@/components/auth/permissions-provider";
+import { Tag } from "@/components/projects/ui";
+import type { Permission } from "@/lib/auth/permissions";
+import { VENDOR_STATE_LABEL, type VendorState } from "@/lib/purchase/vendors";
+import { cn } from "@/lib/utils";
+
+/** The Purchase tabs, in the order of the work: a request, its quotations, the order, the receipt, and the vendors. */
+const TABS: { href: string; label: string; perm: Permission }[] = [
+  { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
+];
+
+/** The row of tabs on top of every Purchase page. Scrolls sideways inside itself on a phone, never the page. */
+export function PurchaseTabs() {
+  const path = usePathname();
+  const can = useCan();
+  const tabs = TABS.filter((t) => can(t.perm));
+  return (
+    <nav aria-label="Purchase" className="mb-6 -mx-1 flex gap-1 overflow-x-auto border-b px-1 print:hidden">
+      {tabs.map((t) => {
+        const active = path === t.href || path.startsWith(`${t.href}/`) || (t.href === "/purchase/requests" && path === "/purchase");
+        return (
+          <Link
+            key={t.href}
+            href={t.href}
+            aria-current={active ? "page" : undefined}
+            className={cn("-mb-px shrink-0 border-b-2 px-3 py-2.5 text-base font-medium whitespace-nowrap transition-colors", active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
+          >
+            {t.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+const VENDOR_TONE: Record<VendorState, "plain" | "info" | "ok" | "late" | "soon"> = { NONE: "plain", DRAFT: "plain", ASKED: "soon", APPROVED: "ok", REJECTED: "late" };
+
+export function VendorStateTag({ state, active = true }: { state: VendorState; active?: boolean }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Tag tone={VENDOR_TONE[state]}>{VENDOR_STATE_LABEL[state]}</Tag>
+      {active ? null : <Tag tone="cancelled">Inactive</Tag>}
+    </span>
+  );
+}

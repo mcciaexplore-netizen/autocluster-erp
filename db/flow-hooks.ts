@@ -11,6 +11,7 @@
  *   plan_change     a change to a department's plan (rows 6 and 7): approved = the change is made
  *   lab_report      a test report: row 9 (final review) authorises it, row 8 (edit after authorisation) opens it for one amendment
  *   sales_order_cancel / invoice_doc_cancel   cancelling a confirmed sales order or a raised tax invoice (row 5): approved = it is cancelled
+ *   purchase_vendor a vendor's registration or a change of its services (row 16): approved = the vendor may be sent orders
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -22,6 +23,8 @@ import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEn
 import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
 import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
+import { VENDOR_SUBJECT } from "./purchase-common";
+import { applyVendorApproved, vendorRequestEnded } from "./purchase-vendor-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
 
 registerFlowHook("quote_rate", {
@@ -107,4 +110,10 @@ registerFlowHook(REPORT_SUBJECT, {
   onApproved: async (tx, r) => applyReportApproved(tx, r),
   onRejected: async (tx, r) => reportRequestEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => reportRequestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(VENDOR_SUBJECT, {
+  onApproved: async (tx, r) => applyVendorApproved(tx, r),
+  onRejected: async (tx, r) => vendorRequestEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => vendorRequestEnded(tx, r, "withdrawn"),
 });

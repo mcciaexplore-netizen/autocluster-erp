@@ -470,3 +470,22 @@ export const purGrnLines = pgTable(
     check("pur_grn_lines_rate_ck", sql`${t.rate} >= 0`),
   ],
 );
+
+// ---- Row types -----------------------------------------------------------------------------------------------------------------------
+
+export type PurSettings = typeof purSettings.$inferSelect;
+export type PurNumberSeries = typeof purNumberSeries.$inferSelect;
+export type PurBand = typeof purBands.$inferSelect;
+export type PurVendorProfile = typeof purVendorProfiles.$inferSelect;
+export type PurVendorService = typeof purVendorServices.$inferSelect;
+export type PurRequest = typeof purRequests.$inferSelect;
+export type PurRequestLine = typeof purRequestLines.$inferSelect;
+export type PurQuote = typeof purQuotes.$inferSelect;
+export type PurPcs = typeof purPcs.$inferSelect;
+export type PurOrder = typeof purOrders.$inferSelect;
+export type PurOrderLine = typeof purOrderLines.$inferSelect;
+export type PurOrderVersion = typeof purOrderVersions.$inferSelect;
+export type PurOrderAmendment = typeof purOrderAmendments.$inferSelect;
+export type PurOutbox = typeof purOutbox.$inferSelect;
+export type PurGrn = typeof purGrns.$inferSelect;
+export type PurGrnLine = typeof purGrnLines.$inferSelect;

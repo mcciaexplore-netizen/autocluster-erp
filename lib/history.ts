@@ -42,6 +42,8 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   invoice_setting: { perms: ["invoicing.settings"], label: "Invoicing setting" },
   sales_order: { perms: ["invoicing.view"], label: "Sales order" },
   invoice_doc: { perms: ["invoicing.view"], label: "Invoice" },
+  // Purchase (Module 8).
+  pur_vendor: { perms: ["purchase.view"], label: "Vendor" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

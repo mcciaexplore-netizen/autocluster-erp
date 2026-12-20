@@ -10,6 +10,7 @@ import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoic
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
+import { mayOpenPurchaseFile } from "@/lib/purchase/file-access";
 
 type Me = { id: string; grants: Grants; teamMemberId: string };
 
@@ -85,12 +86,13 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab, onInvoicing] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
     labFilePermissions(db, fileId),
     invoicingFilePermissions(db, fileId),
+    mayOpenPurchaseFile(db, me, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
@@ -100,6 +102,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onLab.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Invoicing: the seal and signature pictures (invoicing.settings), a sales order's customer PO (invoicing.view).
   if (onInvoicing.some((perm) => can(me, perm))) return true;
+  // Uploaded with the same box but kept by Purchase (a vendor agreement, a request's files, ...): the Purchase rule decides (lib/purchase/file-access.ts).
+  if (onPurchase === true) return true;
   if (!can(me, "crm.view")) return false;
   const [onLead] = await db
     .select({ id: leadFiles.leadId })
