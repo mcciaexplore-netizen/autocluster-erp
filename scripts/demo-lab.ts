@@ -2,7 +2,11 @@
  * Demo data for Lab work (Module 6): made-up projects, each with a job card; a salt spray raw data sheet; test reports in every state
  * (draft, in review, reviewed, authorised, issued, amended); three samples (A, B and C) on one job; one machine whose calibration date
  * has passed; a feasibility form at each stage. Every company and person is made up. Run from loadModuleDemos (scripts/demo-modules.ts),
- * after the Projects demo. Safe to run again: it does nothing when a job card exists.
+ * after the Projects demo.
+ *
+ * Safe to run again (see scripts/demo-kit.ts): each demo job, enquiry and its forms are found by the title of the enquiry and added only when
+ * missing (the old check, "does any job card exist", skipped everything on a database with even one job card). The report numbering, each
+ * form's document-control line and each machine's ID are filled only while empty; a test is added only when its name is not on the list.
  *
  * The report number choices are set here as a DEMO choice so the demo reports can be numbered. A real database leaves them empty
  * until ACDRI decides (Settings > Lab work), and the screens say so. The same goes for the form numbers typed below: made up.
@@ -27,6 +31,7 @@ import * as s from "../db/schema";
 import { packEquipment } from "../lib/lab/sheet";
 import type { ReportContent } from "../lib/lab/types";
 import { addDays, todayInIndia } from "../lib/tickets";
+import { DemoRun, runFor } from "./demo-kit";
 
 const userId = async (db: DB, name: string) => (await db.select({ id: s.appUsers.id }).from(s.appUsers).where(eq(s.appUsers.fullName, name)))[0]?.id ?? null;
 
@@ -36,9 +41,9 @@ interface Made {
   dept: string;
 }
 
-export async function loadLabDemo(db: DB, log: (m: string) => void) {
-  const [have] = await db.select({ id: s.labJobCards.id }).from(s.labJobCards).limit(1);
-  if (have) return void log("Lab work demo data already there");
+export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRun) {
+  const kit = runFor(db, log, run);
+  const from = { ...kit.counts };
   const poStage = (await db.select().from(s.crmStages).where(eq(s.crmStages.key, "receipt_of_po")))[0];
   const feasStage = (await db.select().from(s.crmStages).where(eq(s.crmStages.key, "feasibility")))[0];
   const kavita = await userId(db, "Kavita Rao");
@@ -46,37 +51,66 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
   const sanjay = await userId(db, "Sanjay More");
   // Feasibility forms are filled in by Level 2 (Quotation), 4 or 5; the Execution team prepares job cards, sheets and reports.
   const neha = await userId(db, "Neha Kulkarni");
-  if (!poStage || !feasStage || !kavita || !rohan || !sanjay || !neha) return void log("Lab work demo skipped: the demo users or ACDRI's stages are missing");
+  const acdriMissing = kit.stateOf("crm:acdri-stages") === "would-add";
+  if ((!poStage || !feasStage) && !acdriMissing) return void kit.skip("lab:all", "Lab work demo", "ACDRI's stages are missing");
+  if (!kavita || !rohan || !sanjay || !neha) return void kit.skip("lab:all", "Lab work demo", "the demo users are missing");
   const today = todayInIndia();
   const dir = await loadDirectory(db);
   const head = (d: string) => dir.heads.get(d)?.[0] ?? null;
   const assistant = (d: string) => dir.assistants.get(d)?.find((u) => u !== head(d)) ?? dir.members.get(d)?.find((u) => u !== head(d) && u !== rohan) ?? null;
   const agm = dir.agm[0];
-  if (!head("ENV") || !head("RPL") || !assistant("ENV") || !assistant("RPL") || !agm) return void log("Lab work demo skipped: the demo departments have no head or assistant");
+  if (!head("ENV") || !head("RPL") || !assistant("ENV") || !assistant("RPL") || !agm) return void kit.skip("lab:all", "Lab work demo", "the demo departments have no head or assistant");
 
-  await ensureLabDefaults(db);
-  // A DEMO choice so the demo reports can be numbered. A real database leaves these empty until ACDRI decides (Settings > Lab work).
-  await saveNumbering(db, { reportPrefix: "", reportPattern: "{prefix}/{dept}/{mm}{yy}/{seq4}", reportScope: "DEPARTMENT", reportReset: "MONTH", sampleRetentionMonths: 1, placeOfIssue: "Pune" });
+  // The module's own starting rows (forms, lists, templates): added the way the module adds them at first use. A dry run only looks.
+  if (!kit.dryRun) await ensureLabDefaults(db);
+  // A DEMO choice so the demo reports can be numbered. A real database leaves these empty until ACDRI decides (Settings > Lab work):
+  // made only while none of them has been chosen, and never replacing one that has.
+  const [cur] = await db.select().from(s.labSettings).where(eq(s.labSettings.id, 1));
+  const numberingChosen = !!cur && !!((cur.reportScope ?? "").trim() || (cur.reportReset ?? "").trim() || (cur.placeOfIssue ?? "").trim());
+  await kit.piece("lab:numbering", `report numbering choices (${numberingChosen ? "already chosen, left as they are" : "none chosen yet"})`, async () => numberingChosen, async () => {
+    await saveNumbering(db, { reportPrefix: cur?.reportPrefix ?? "", reportPattern: cur?.reportPattern || "{prefix}/{dept}/{mm}{yy}/{seq4}", reportScope: "DEPARTMENT", reportReset: "MONTH", sampleRetentionMonths: cur?.sampleRetentionMonths ?? 1, placeOfIssue: "Pune" });
+  });
   const control = (formNo: string) => ({ formNo, issueNo: "01", issueDate: addDays(today, -300), amendNo: "00", amendDate: "" });
-  await saveFormControl(db, "feasibility", control("DEMO/F-10"));
-  await saveFormControl(db, "job_card", control("DEMO/F-12"));
-  await saveFormControl(db, "report", control("DEMO/F-11"));
+  const forms = await db.select().from(s.labForms);
+  for (const [key, no] of [["feasibility", "DEMO/F-10"], ["job_card", "DEMO/F-12"], ["report", "DEMO/F-11"]] as const) {
+    const f = forms.find((x) => x.formKey === key);
+    await kit.piece(`lab:form:${key}`, `document-control line of the ${key.replace("_", " ")} form`, async () => !!(f?.formNo ?? "").trim(), async () => {
+      await saveFormControl(db, key, control(no));
+    });
+  }
   const saltTpl = (await db.select().from(s.labTemplates).where(eq(s.labTemplates.code, "salt_spray")))[0];
   const generalTpl = (await db.select().from(s.labTemplates).where(eq(s.labTemplates.code, "general")))[0];
-  if (saltTpl) await saveTemplate(db, { id: saltTpl.id, name: saltTpl.name, deptCode: "ENV", isGeneral: false, control: control("DEMO/F-19"), definition: saltTpl.definition, active: true });
-  await saveTest(db, { deptCode: "ENV", name: "Salt spray test", standard: "ASTM B117", templateId: saltTpl?.id ?? null, active: true });
-  await saveTest(db, { deptCode: "ENV", name: "Thermal shock test", standard: "IEC 60068-2-14", templateId: generalTpl?.id ?? null, active: true });
-  await saveTest(db, { deptCode: "RPL", name: "Compression set test", standard: "ISO 815-1", templateId: generalTpl?.id ?? null, active: true });
+  if (saltTpl) {
+    await kit.piece("lab:template:salt_spray", "document-control line of the salt spray data sheet", async () => !!(saltTpl.formNo ?? "").trim(), async () => {
+      await saveTemplate(db, { id: saltTpl.id, name: saltTpl.name, deptCode: "ENV", isGeneral: false, control: control("DEMO/F-19"), definition: saltTpl.definition, active: true });
+    });
+  }
+  const haveTests = new Set((await db.select({ d: s.labTests.deptCode, n: s.labTests.name }).from(s.labTests)).map((x) => `${x.d}|${x.n}`));
+  for (const [dept, name, standard, tpl] of [["ENV", "Salt spray test", "ASTM B117", saltTpl], ["ENV", "Thermal shock test", "IEC 60068-2-14", generalTpl], ["RPL", "Compression set test", "ISO 815-1", generalTpl]] as const) {
+    await kit.piece(`lab:test:${dept}:${name}`, `test "${name}" (${dept}) on the list`, async () => haveTests.has(`${dept}|${name}`), async () => {
+      await saveTest(db, { deptCode: dept, name, standard, templateId: tpl?.id ?? null, active: true });
+    });
+  }
 
-  // Machines: the salt spray chamber is in date, the thermal shock chamber's calibration date has passed.
+  // Machines: the salt spray chamber is in date, the thermal shock chamber's calibration date has passed. A machine that already has an ID is left alone.
   const facility = async (dept: string, name: string) => (await db.select().from(s.quoteFacilities).where(and(eq(s.quoteFacilities.deptCode, dept), eq(s.quoteFacilities.name, name))))[0];
   const salt = await facility("ENV", "Salt spray chamber");
   const shock = await facility("ENV", "Thermal shock chamber");
-  if (salt) await saveFacilityMachine(db, salt.id, { machineCode: "ENV-SS-01", calibrationDueOn: addDays(today, 40) });
-  if (shock) await saveFacilityMachine(db, shock.id, { machineCode: "ENV-TS-02", calibrationDueOn: addDays(today, -12) });
+  for (const [f, code, due] of [[salt, "ENV-SS-01", 40], [shock, "ENV-TS-02", -12]] as const) {
+    if (!f) continue;
+    // The Projects demo of this same run may have just set this machine's ID and a date in the future: that value is the demo's own, so the
+    // Lab demo moves the shock chamber's date to the one that has passed (its story needs it). A value set by anyone else is never touched.
+    const justSetByDemo = kit.stateOf(`projects:machine:${code}`) === "added";
+    await kit.piece(`lab:machine:${code}`, `machine ID ${code} on ${f.name}`, async () => !!(f.machineCode ?? "").trim() && !(justSetByDemo && due < 0), async () => {
+      await saveFacilityMachine(db, f.id, { machineCode: code, calibrationDueOn: addDays(today, due) });
+    });
+  }
 
   const companies = await db.select().from(s.crmCompanies).where(isNull(s.crmCompanies.deletedAt)).orderBy(asc(s.crmCompanies.name));
-  if (!companies.length) return void log("Lab work demo skipped: there are no demo companies");
+  if (!companies.length && !kit.dryRun) return void kit.skip("lab:all", "Lab work demo", "there are no demo companies");
+  const haveLeads = new Set((await db.select({ t: s.leads.title }).from(s.leads).where(isNull(s.leads.deletedAt))).map((x) => x.t));
+  /** One demo job or enquiry with its forms: found by the title of its enquiry; the story is written only when no enquiry has that title. */
+  const story = (title: string, write: () => Promise<void>) => kit.piece(`lab:${title}`, `"${title}"`, async () => haveLeads.has(title), write);
   let n = 4;
   const lead = async (title: string, dept: string, stageId: string, confirm: boolean) => {
     const c = companies[n++ % companies.length];
@@ -86,7 +120,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
   };
   /** A confirmed enquiry with a project, material in, a plan, and the test started and ended. */
   const job = async (title: string, dept: string, facilityId: string | undefined, ended: boolean): Promise<Made> => {
-    const leadId = await lead(title, dept, poStage.id, true);
+    const leadId = await lead(title, dept, poStage!.id, true);
     const { id: projectId } = await openProject(db, leadId, kavita);
     await recordInward(db, { projectId, receivedOn: addDays(today, -9), receivedBy: sanjay, note: "", items: [{ description: "Test samples", quantity: 3, unit: "nos", returnable: true }] }, sanjay, today);
     await changePlanDirect(db, { projectId, deptCode: dept }, { op: "ADD", facilityId: facilityId ?? null, activity: "Run the test", planDate: today, startsAt: "09:00", endsAt: "17:00" }, head(dept)!, "First plan for this project", today);
@@ -120,10 +154,6 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
     if (how === "approved") await approveFeasibility(db, id, head(dept)!);
     return id;
   };
-  const feasOnly1 = await lead("Demo enquiry: corrosion test of brackets (feasibility stage)", "ENV", feasStage.id, false);
-  const feasOnly2 = await lead("Demo enquiry: compression set of seals (feasibility stage)", "RPL", feasStage.id, false);
-  await feas(feasOnly1, "ENV", "draft");
-  await feas(feasOnly2, "RPL", "checked");
 
   /** The job card: filled by the Execution team, checked by the Assistant Manager, approved by the head. */
   const card = async (m: Made, testName: string, how: "draft" | "approved") => {
@@ -208,64 +238,86 @@ export async function loadLabDemo(db: DB, log: (m: string) => void) {
     return requestId;
   };
 
+
+  await story("Demo enquiry: corrosion test of brackets (feasibility stage)", async () => {
+    const feasOnly1 = await lead("Demo enquiry: corrosion test of brackets (feasibility stage)", "ENV", feasStage!.id, false);
+    await feas(feasOnly1, "ENV", "draft");
+  });
+  await story("Demo enquiry: compression set of seals (feasibility stage)", async () => {
+    const feasOnly2 = await lead("Demo enquiry: compression set of seals (feasibility stage)", "RPL", feasStage!.id, false);
+    await feas(feasOnly2, "RPL", "checked");
+  });
+
   // 1. Three samples on one job: A issued, B waiting for the Assistant Manager's review, C a draft.
-  const j1 = await job("Demo job: salt spray test of fasteners (three samples)", "ENV", salt?.id, true);
-  await feas(j1.leadId, "ENV", "approved");
-  const c1 = await card(j1, "Salt spray test", "approved");
-  const sh1 = saltTpl ? await sheet(c1, j1, saltTpl.id, "Salt spray test", salt?.id, "approved") : null;
-  const repA = await createReport(db, c1, rohan, sh1);
-  await fill(repA.id, "Salt spray test", "ASTM B117");
-  await review(repA.id, "ENV", "final");
-  await issueReport(db, repA.id, rohan);
-  const repB = await createReport(db, c1, rohan, sh1);
-  await fill(repB.id, "Salt spray test", "ASTM B117");
-  await sendReportForReview(db, repB.id, rohan);
-  await createReport(db, c1, rohan, sh1);
+  await story("Demo job: salt spray test of fasteners (three samples)", async () => {
+    const j1 = await job("Demo job: salt spray test of fasteners (three samples)", "ENV", salt?.id, true);
+    await feas(j1.leadId, "ENV", "approved");
+    const c1 = await card(j1, "Salt spray test", "approved");
+    const sh1 = saltTpl ? await sheet(c1, j1, saltTpl.id, "Salt spray test", salt?.id, "approved") : null;
+    const repA = await createReport(db, c1, rohan, sh1);
+    await fill(repA.id, "Salt spray test", "ASTM B117");
+    await review(repA.id, "ENV", "final");
+    await issueReport(db, repA.id, rohan);
+    const repB = await createReport(db, c1, rohan, sh1);
+    await fill(repB.id, "Salt spray test", "ASTM B117");
+    await sendReportForReview(db, repB.id, rohan);
+    await createReport(db, c1, rohan, sh1);
+  });
 
   // 2. A report that was reviewed and waits for the head's authorisation.
-  const j2 = await job("Demo job: salt spray test of painted panels", "ENV", salt?.id, true);
-  const c2 = await card(j2, "Salt spray test", "approved");
-  const sh2 = saltTpl ? await sheet(c2, j2, saltTpl.id, "Salt spray test", salt?.id, "approved") : null;
-  const rep2 = await createReport(db, c2, rohan, sh2);
-  await fill(rep2.id, "Salt spray test", "ASTM B117");
-  await review(rep2.id, "ENV", "first");
+  await story("Demo job: salt spray test of painted panels", async () => {
+    const j2 = await job("Demo job: salt spray test of painted panels", "ENV", salt?.id, true);
+    const c2 = await card(j2, "Salt spray test", "approved");
+    const sh2 = saltTpl ? await sheet(c2, j2, saltTpl.id, "Salt spray test", salt?.id, "approved") : null;
+    const rep2 = await createReport(db, c2, rohan, sh2);
+    await fill(rep2.id, "Salt spray test", "ASTM B117");
+    await review(rep2.id, "ENV", "first");
+  });
 
   // 3. Authorised, not yet issued: the thermal shock chamber's calibration date has passed, so the head recorded why it may go ahead.
-  const j3 = await job("Demo job: thermal shock test of a control box", "ENV", shock?.id, true);
-  const c3 = await card(j3, "Thermal shock test", "approved");
-  const sh3 = generalTpl ? await sheet(c3, j3, generalTpl.id, "Thermal shock test", shock?.id, "approved") : null;
-  const rep3 = await createReport(db, c3, rohan, sh3);
-  await fill(rep3.id, "Thermal shock test", "IEC 60068-2-14", { conclusion: "The control box worked normally after 50 cycles." });
-  const { requestId: req3 } = await sendReportForReview(db, rep3.id, rohan);
-  await decideFlow(db, req3, assistant("ENV")!, "APPROVE", "Checked.");
-  await recordCalibrationReason(db, rep3.id, head("ENV")!, "The chamber's own recorder was checked against a reference thermometer on the test day; the formal calibration visit is booked.");
-  await decideFlow(db, req3, head("ENV")!, "APPROVE", "Authorised.");
+  await story("Demo job: thermal shock test of a control box", async () => {
+    const j3 = await job("Demo job: thermal shock test of a control box", "ENV", shock?.id, true);
+    const c3 = await card(j3, "Thermal shock test", "approved");
+    const sh3 = generalTpl ? await sheet(c3, j3, generalTpl.id, "Thermal shock test", shock?.id, "approved") : null;
+    const rep3 = await createReport(db, c3, rohan, sh3);
+    await fill(rep3.id, "Thermal shock test", "IEC 60068-2-14", { conclusion: "The control box worked normally after 50 cycles." });
+    const { requestId: req3 } = await sendReportForReview(db, rep3.id, rohan);
+    await decideFlow(db, req3, assistant("ENV")!, "APPROVE", "Checked.");
+    await recordCalibrationReason(db, rep3.id, head("ENV")!, "The chamber's own recorder was checked against a reference thermometer on the test day; the formal calibration visit is booked.");
+    await decideFlow(db, req3, head("ENV")!, "APPROVE", "Authorised.");
+  });
 
   // 4. Issued, then changed: Amendment 1 (the approved request, then the saved change).
-  const j4 = await job("Demo job: compression set test of gasket material", "RPL", undefined, true);
-  const c4 = await card(j4, "Compression set test", "approved");
-  const sh4 = generalTpl ? await sheet(c4, j4, generalTpl.id, "Compression set test", undefined, "approved") : null;
-  const rep4 = await createReport(db, c4, rohan, sh4);
-  await fill(rep4.id, "Compression set test", "ISO 815-1", { conclusion: "The compression set was 18% after 22 hours at 70 degrees C." });
-  await review(rep4.id, "RPL", "final");
-  await issueReport(db, rep4.id, rohan);
-  const req4 = (await askReportEdit(db, rep4.id, rohan, "The customer's PO number was written wrongly in the request reference.")).requestId;
-  await decideFlow(db, req4, head("RPL")!, "APPROVE", "Agreed.");
-  await decideFlow(db, req4, agm, "APPROVE", "Agreed.");
-  const [r4] = await db.select().from(s.labReports).where(eq(s.labReports.id, rep4.id));
-  await saveAmendment(db, rep4.id, { ...r4.content, requestRef: "Customer email with the corrected PO number" }, rohan);
+  await story("Demo job: compression set test of gasket material", async () => {
+    const j4 = await job("Demo job: compression set test of gasket material", "RPL", undefined, true);
+    const c4 = await card(j4, "Compression set test", "approved");
+    const sh4 = generalTpl ? await sheet(c4, j4, generalTpl.id, "Compression set test", undefined, "approved") : null;
+    const rep4 = await createReport(db, c4, rohan, sh4);
+    await fill(rep4.id, "Compression set test", "ISO 815-1", { conclusion: "The compression set was 18% after 22 hours at 70 degrees C." });
+    await review(rep4.id, "RPL", "final");
+    await issueReport(db, rep4.id, rohan);
+    const req4 = (await askReportEdit(db, rep4.id, rohan, "The customer's PO number was written wrongly in the request reference.")).requestId;
+    await decideFlow(db, req4, head("RPL")!, "APPROVE", "Agreed.");
+    await decideFlow(db, req4, agm, "APPROVE", "Agreed.");
+    const [r4] = await db.select().from(s.labReports).where(eq(s.labReports.id, rep4.id));
+    await saveAmendment(db, rep4.id, { ...r4.content, requestRef: "Customer email with the corrected PO number" }, rohan);
+  });
 
   // 5. A job still being tested: the job card and the data sheet are drafts, no report yet.
-  const j5 = await job("Demo job: salt spray test, still running", "ENV", salt?.id, false);
-  const c5 = await card(j5, "Salt spray test", "draft");
-  if (saltTpl) await sheet(c5, j5, saltTpl.id, "Salt spray test", salt?.id, "draft");
+  await story("Demo job: salt spray test, still running", async () => {
+    const j5 = await job("Demo job: salt spray test, still running", "ENV", salt?.id, false);
+    const c5 = await card(j5, "Salt spray test", "draft");
+    if (saltTpl) await sheet(c5, j5, saltTpl.id, "Salt spray test", salt?.id, "draft");
+  });
 
   // An old issued report whose sample is past its keeping time (it shows in the list of samples due for disposal).
-  const j6 = await job("Demo job: compression set test of rubber seals (old)", "RPL", undefined, true);
-  const c6 = await card(j6, "Compression set test", "approved");
-  const rep6 = await createReport(db, c6, rohan, null);
-  await fill(rep6.id, "Compression set test", "ISO 815-1", { reportDate: addDays(today, -45) });
-  await review(rep6.id, "RPL", "final");
-  await issueReport(db, rep6.id, rohan);
-  log("Lab work demo data loaded: job cards, data sheets and test reports in every state");
+  await story("Demo job: compression set test of rubber seals (old)", async () => {
+    const j6 = await job("Demo job: compression set test of rubber seals (old)", "RPL", undefined, true);
+    const c6 = await card(j6, "Compression set test", "approved");
+    const rep6 = await createReport(db, c6, rohan, null);
+    await fill(rep6.id, "Compression set test", "ISO 815-1", { reportDate: addDays(today, -45) });
+    await review(rep6.id, "RPL", "final");
+    await issueReport(db, rep6.id, rohan);
+  });
+  log(kit.summary("Lab work", from));
 }

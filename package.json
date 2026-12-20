@@ -14,6 +14,7 @@
     "test:pages": "tsx scripts/check-pages.ts",
     "typecheck": "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=8192\" tsc --noEmit",
     "db:reset": "tsx scripts/reset.ts",
+    "demo:load": "tsx scripts/demo-load.ts",
     "db:backup": "tsx scripts/db-backup.ts",
     "website:import": "tsx scripts/website-import.ts",
     "website:check": "tsx scripts/website-check.ts",

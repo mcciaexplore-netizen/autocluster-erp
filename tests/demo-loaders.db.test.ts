@@ -1,0 +1,176 @@
+/**
+ * The module demo loaders (issue #49): safe to run again on a database that already holds data, with a dry run.
+ *  - applied twice: the second run adds nothing and changes NOT ONE row of any table (a before/after fingerprint of every table);
+ *  - a dry run writes nothing (it runs on a read-only session here) and says what it would add;
+ *  - it never changes a row it did not make, never overwrites a setting that has a value, never lowers a running number;
+ *  - the Quotations demo finds its companies and enquiries by NAME and title: a database loaded under the demo's former company names
+ *    and a different enquiry-number prefix (what the shared Preview database has) gets its quotations instead of a "skipped".
+ * Runs on the local test database only (tests/db-setup.ts); use your own TEST_DATABASE_URL name when other work shares acdri_test.
+ */
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createDb, createPool, type DB } from "@/db/client";
+import { setUpDemoUsers } from "@/db/demo-users";
+import { ensureFoundation } from "@/db/org-writer";
+import * as s from "@/db/schema";
+import * as apr from "@/db/schema-approvals";
+import { createAuth } from "@/lib/auth/better-auth";
+import { loadDemoData, wipe } from "@/scripts/demo-data";
+import { loadApprovalsLists } from "@/scripts/demo-approvals";
+import { DEMO_LEAD_LIGHTS, loadCrm3Demo } from "@/scripts/demo-crm3";
+import { DemoRun } from "@/scripts/demo-kit";
+import { loadModuleDemos } from "@/scripts/demo-modules";
+import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
+import { TEST_DB_URL, testDb } from "./helpers";
+
+const skip = !!process.env.SKIP_DB_TESTS;
+const { db, pool } = testDb();
+vi.mock("@/db", () => ({ db }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("@/lib/auth/server", () => ({ auth: { api: {} } }));
+vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => null }));
+
+/** A second connection that can only read: every connection is made read-only before anything runs on it. */
+const roPool = createPool(TEST_DB_URL, 2);
+roPool.on("connect", (client) => void client.query("set default_transaction_read_only = on"));
+const roDb: DB = createDb(roPool);
+
+/** A fingerprint of every table: its row count and a hash of all its rows. Equal fingerprints mean not one row changed. */
+async function fingerprint(d: DB): Promise<Record<string, string>> {
+  const tables = (await d.execute<{ tablename: string }>(sql`select tablename from pg_tables where schemaname = 'public' order by 1`)).rows;
+  const out: Record<string, string> = {};
+  for (const { tablename } of tables) {
+    const r = await d.execute<{ n: string; h: string }>(sql.raw(`select count(*)::text as n, md5(coalesce(string_agg(x::text, ',' order by x::text), '')) as h from "${tablename}" x`));
+    out[tablename] = `${r.rows[0].n}|${r.rows[0].h}`;
+  }
+  return out;
+}
+const changedTables = (a: Record<string, string>, b: Record<string, string>) => Object.keys(b).filter((k) => a[k] !== b[k]);
+const quiet = () => {};
+/** The test database has no hrstudio schema (db/manual/2026-12-hrstudio.sql), so HR Studio is skipped there; nothing else may be. */
+const notHrSkips = (lines: string[]) => lines.filter((l) => /skipped/i.test(l) && !/HR Studio/.test(l));
+const count = async (table: string) => Number((await db.execute<{ n: string }>(sql.raw(`select count(*)::text as n from "${table}"`))).rows[0].n);
+
+async function coreWithUsers() {
+  process.env.DEMO_MODE = "true";
+  await db.transaction(async (tx) => {
+    await wipe(tx);
+    await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
+  });
+  await setUpDemoUsers(db, createAuth(db), { now: new Date("2026-12-20T06:00:00Z") });
+}
+
+afterAll(async () => {
+  delete process.env.DEMO_MODE;
+  await roPool.end();
+  await pool.end();
+});
+
+describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (issue #49)", () => {
+  beforeAll(async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN; // never upload from tests
+    await coreWithUsers();
+  }, 300_000);
+  let loaded: Record<string, string>;
+
+  it("a dry run on a database without the module demos writes nothing, and says what it would add (the Quotations demo included)", async () => {
+    const before = await fingerprint(db);
+    const lines: string[] = [];
+    const run = await loadModuleDemos(roDb, TEST_DB_URL, (m) => lines.push(m), { dryRun: true });
+    expect(await fingerprint(db)).toEqual(before);
+    expect(run.counts.added).toBe(0);
+    expect(run.counts.wouldAdd).toBeGreaterThan(30);
+    // The Quotations demo is planned after the CRM demo's pieces in the same run, so it reads "would add", not "skipped".
+    expect(run.stateOf("quotes:quotation:lights")).toBe("would-add");
+    expect(lines.some((l) => /WOULD ADD .*quotation for Demo Auto Lights/.test(l))).toBe(true);
+    expect(lines.join("\n")).not.toMatch(/Quotations demo skipped/);
+  }, 120_000);
+
+  it("a first load on a database just emptied adds everything", async () => {
+    const run = await loadModuleDemos(db, TEST_DB_URL, quiet, { fresh: true });
+    expect(run.counts.added).toBeGreaterThan(30);
+    expect(await count("quotations")).toBeGreaterThanOrEqual(2);
+    expect(await count("projects")).toBeGreaterThanOrEqual(13);
+    expect(await count("lab_job_cards")).toBeGreaterThan(0);
+    expect(await count("pa_requests")).toBe(6);
+    expect(await count("apr_requests")).toBe(6);
+  }, 300_000);
+
+  it("run again (top-up): nothing is added and not one row of any table changes, even beside rows that are not the demo's", async () => {
+    // Things a real user made, which the loaders must leave exactly as they are.
+    const [co] = await db.insert(s.crmCompanies).values({ name: "Zeta Test Works", addressLine1: "9 Real Road", stateCode: "27", gstin: "27AAAAA0000A1Z5", gstRegistered: true }).returning();
+    await db.update(s.settings).set({ quoteIsoLine: "Our own line", quoteWebsite: "" }).where(sql`${s.settings.id} = 1`);
+    loaded = await fingerprint(db);
+    const lines: string[] = [];
+    const run = await loadModuleDemos(db, TEST_DB_URL, (m) => lines.push(m), {});
+    const after = await fingerprint(db);
+    // The one allowed difference: the empty website setting is filled (an empty setting is filled, a setting with a value never is).
+    expect(changedTables(loaded, after)).toEqual(["settings"]);
+    const [set] = await db.select().from(s.settings).where(sql`${s.settings.id} = 1`);
+    expect(set.quoteWebsite).toBe("www.institute.example");
+    expect(set.quoteIsoLine).toBe("Our own line");
+    expect(run.counts.added).toBe(1); // the one setting group, nothing else
+    expect(notHrSkips(lines)).toEqual([]);
+    const [same] = await db.select().from(s.crmCompanies).where(sql`${s.crmCompanies.id} = ${co.id}`);
+    expect(same).toEqual(co);
+    loaded = after;
+    // And once more: now nothing at all changes.
+    const again = await loadModuleDemos(db, TEST_DB_URL, quiet, {});
+    expect(again.counts.added).toBe(0);
+    expect(await fingerprint(db)).toEqual(loaded);
+  }, 300_000);
+
+  it("a dry run on the loaded database finds nothing to add and writes nothing", async () => {
+    const run = await loadModuleDemos(roDb, TEST_DB_URL, quiet, { dryRun: true });
+    expect(run.counts.wouldAdd).toBe(0);
+    expect(await fingerprint(db)).toEqual(loaded);
+  }, 120_000);
+
+  it("a running number is never lowered: the sample requests come back above the counter", async () => {
+    await db.delete(apr.aprApprovalEvents);
+    await db.delete(apr.aprRequests);
+    await db.execute(sql`update apr_counters set last_value = last_value + 50`);
+    const before = new Map((await db.select().from(apr.aprCounters)).map((c) => [c.key, c.lastValue]));
+    expect(before.size).toBeGreaterThan(0);
+    const run = await loadModuleDemos(db, TEST_DB_URL, quiet, {});
+    expect(run.counts.added).toBeGreaterThanOrEqual(6);
+    for (const c of await db.select().from(apr.aprCounters)) expect(c.lastValue).toBeGreaterThan(before.get(c.key) ?? 0 - 1); // went up by the numbers used; never down
+    const nos = (await db.select({ n: apr.aprRequests.requestNo }).from(apr.aprRequests)).map((r) => r.n).filter(Boolean) as string[];
+    expect(new Set(nos).size).toBe(nos.length); // no number used twice
+  }, 300_000);
+});
+
+describe.skipIf(skip)("the Quotations demo on a database loaded under the demo's former names (what the shared Preview database has)", () => {
+  beforeAll(async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    await coreWithUsers();
+  }, 300_000);
+  it("finds the companies by name or former name and the enquiries by title, and adds its quotations instead of skipping", async () => {
+    // The state the shared database is in: the CRM demo loaded earlier, under the former company names and a different enquiry-number prefix, and no
+    // quotations, projects or lab work yet. (Only the first loaders run here; the Quotations demo is what the second, top-up run adds.)
+    const first = new DemoRun(db, quiet, { fresh: true });
+    await ensureFoundation(db);
+    await loadPaymentDeskDemo(db, quiet, first);
+    await loadApprovalsLists(db, quiet, first);
+    await loadCrm3Demo(db, quiet, first);
+    await db.update(s.crmCompanies).set({ name: "Lumen Auto Lights Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Auto Lights Pvt Ltd'`);
+    await db.update(s.crmCompanies).set({ name: "Pune Precision Moulds Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Precision Moulds Pvt Ltd'`);
+    await db.execute(sql`update leads set lead_no = replace(lead_no, 'DMC/EN', 'ACDRI/EN')`);
+    const quotesBefore = await count("quotations");
+    const companiesBefore = await count("crm_companies");
+    const [lightsLead] = await db.select().from(s.leads).where(sql`${s.leads.title} = ${DEMO_LEAD_LIGHTS}`);
+
+    const lines: string[] = [];
+    const run = await loadModuleDemos(db, TEST_DB_URL, (m) => lines.push(m), {});
+    expect(notHrSkips(lines)).toEqual([]);
+    expect(run.stateOf("quotes:quotation:lights")).toBe("added");
+    expect(run.stateOf("quotes:quotation:western")).toBe("added");
+    expect(await count("crm_companies")).toBe(companiesBefore); // no second "Demo Auto Lights" next to the former name
+    expect(await count("quotations")).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
+    expect((await db.select().from(s.quotations)).some((q) => q.leadId === lightsLead.id)).toBe(true); // on the enquiry found by its title
+    expect(await count("quote_rates")).toBeGreaterThanOrEqual(3);
+    // Applied twice: nothing more.
+    const again = await loadModuleDemos(db, TEST_DB_URL, quiet, {});
+    expect(again.counts.added).toBe(0);
+  }, 300_000);
+});
