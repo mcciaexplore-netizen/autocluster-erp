@@ -294,7 +294,7 @@ function Timeline({ data }: { data: ProjectPage }) {
       {!data.timeline.length ? (
         <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
       ) : (
-        <ol className="flex max-h-[34rem] flex-col gap-3 overflow-y-auto pr-1">
+        <ol className="flex flex-col gap-3">
           {data.timeline.map((t, i) => (
             <li key={`${t.at}-${i}`} className={cn("rounded-xl border-l-4 bg-secondary/40 py-2 pr-3 pl-3", t.source === "CRM" ? "border-sky-400" : "border-primary", t.special && "border-red-500 bg-red-50")}>
               <p className="flex flex-wrap items-center gap-2 text-sm">
