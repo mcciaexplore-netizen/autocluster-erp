@@ -1,46 +1,243 @@
 /**
- * The invoice PDF's heading: the box with the institute's name and details must be as tall as its lines. It once collapsed (to the
- * height of its padding) when no logo was set, so the name and details printed over the boxes below. react-pdf writes a box's outline as
- * a path in the page's content (one thin strip for each edge), so the test reads how far the right edge reaches.
+ * The layout of the invoice, proforma, credit/debit note and sales order PDFs, checked on the rendered page: where the text and the pictures
+ * went (lib/pdf/pdf-read.ts reads them back), not just that a PDF came out. Made-up values only.
  */
 import { createElement } from "react";
-import { Document, Page, Text, renderToBuffer } from "@react-pdf/renderer";
-import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
-import { describe, expect, it } from "vitest";
-import type { PdfOrg } from "@/lib/invoicing/pdf-model";
-import { OrgHead } from "./invoicing-pdf";
+import { renderToBuffer } from "@react-pdf/renderer";
+import QRCode from "qrcode";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrderLine } from "@/db/schema";
+import { buildInvoiceModel, buildSalesOrderModel, type InvoicePdfModel, type PdfOrg, type PdfPictures, type SalesOrderPdfModel } from "@/lib/invoicing/pdf-model";
+import type { InvoiceParty } from "@/lib/invoicing/types";
+import { FRAME, InvoicePdf, RULE, SalesOrderPdf } from "./invoicing-pdf";
+import { overlapping, readPdf, type PdfRead, type Picture, type TextRun } from "./pdf-read";
 
-const ORG = { name: "Demo Org", address: "Demo address line", letterhead: "", isoLine: "Demo ISO line", gstin: "27AAAAA0000A1Z5", pan: "", cin: "", homeStateName: "Demo State", phone: "020 0000 0000", email: "info@demo.example", website: "" } as PdfOrg;
-/** A one-pixel PNG, as a data address: what the loader hands the heading. */
-const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+/** A one-pixel PNG, as a data address: what the loader hands the layout for a logo, a seal or a signature. */
+const PNG1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const IRN = "ab12".repeat(16);
 
-/** The height (in points) of the box on the page: how far its right-hand edge runs. */
-async function firstBoxHeight(logo: string | null): Promise<number> {
-  const el = createElement(Document, null, createElement(Page, { size: "A4", style: { padding: 30 } }, createElement(OrgHead, { org: ORG, logo }), createElement(Text, null, "Next block")));
-  const pdf = await PDFDocument.load(await renderToBuffer(el as Parameters<typeof renderToBuffer>[0]));
-  const page = pdf.getPage(0);
-  const contents = page.node.Contents();
-  const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
-  for (const r of refs) {
-    const stream = page.doc.context.lookup(r);
-    if (!(stream instanceof PDFRawStream)) continue;
-    const text = Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
-    const points = [...text.matchAll(/^\s*([\d.]+) ([\d.]+) [ml]$/gm)].map((m) => [Number(m[1]), Number(m[2])] as const).filter(([x]) => x < 590);
-    if (!points.length) continue;
-    const right = Math.max(...points.map(([x]) => x));
-    const ys = points.filter(([x]) => Math.abs(x - right) < 0.01).map(([, y]) => y);
-    return Math.max(...ys) - Math.min(...ys);
-  }
-  throw new Error("no box outline found on the page");
-}
+const party = (name: string): InvoiceParty => ({ name, addressLines: ["Plot 1, Demo Estate"], city: "Pune", pincode: "411019", stateCode: "27", stateName: "Maharashtra", gstin: "27AAAAA0000A1Z5", pan: "", gstRegistered: true });
+const org: PdfOrg = { name: "Demo Institute", address: "1 Demo Road, Pune", gstin: "27AAAAA0000A1Z5", phone: "020 0000 0000", email: "info@demo.example", pan: "ABCDE1234F", cin: "", isoLine: "", letterhead: "", website: "", registeredOffice: "", homeStateName: "Maharashtra" };
+const st = { copies: ["Original for Recipient"], wordsOnly: true, showPlaceOfSupply: true, showEway: false, showTransport: false, taxNote: "", declarationText: "", certificateText: "", computerGeneratedText: "Computer generated document", footerLine: "", signatoryLabel: "Authorised Signatory", bankAccountName: "Demo", bankName: "Demo Bank", bankBranch: "Demo Branch", bankAccountNo: "000011112222", bankIfsc: "ABCD0123456" } as unknown as InvoiceSettings;
+const stateName = (c: string) => (c === "27" ? "Maharashtra" : null);
+const line = (no: number, over: Partial<InvoiceDocLine> = {}): InvoiceDocLine => ({ id: `l${no}`, docId: "d", lineNo: no, salesOrderLineId: null, description: `Demo test ${no}`, hsnSac: "998346", uom: "Hours", qty: "10.000", unitPrice: "1000.00", discountPct: "10.00", gstPct: "18.00", taxable: "9000.00", tax: "1620.00", total: "10620.00", ...over });
+const doc = (over: Partial<InvoiceDoc> = {}): InvoiceDoc =>
+  ({
+    id: "d", kind: "TAX", number: "ENV/202600001", status: "RAISED", docDate: "2026-12-20", salesOrderId: null, billTo: party("Demo Buyer"), shipTo: party("Demo Consignee"), placeOfSupplyCode: "27", taxMode: "CGST_SGST", unregisteredBuyer: false,
+    kindAttention: "", buyerRef: "PO-1", buyerRefDate: "2026-12-01", internalRef: "SOD202600001", internalRefDate: "2026-12-10", paymentTerms: "30 days", deliveryTerms: "", notes: "", creditDays: 30, dueDate: "2027-01-19",
+    subtotal: "20000.00", discountTotal: "2000.00", taxableTotal: "18000.00", cgst: "1620.00", sgst: "1620.00", igst: "0.00", roundOff: "0.00", grandTotal: "21240.00",
+    irn: IRN, ackNo: "112010000123456", ackAt: new Date("2026-12-20T08:35:00Z"), signedQr: "DEMO-SIGNED-QR", ewayNo: null, ewayAt: null, transportMode: null, ...over,
+  }) as unknown as InvoiceDoc;
 
-describe("the invoice PDF heading", () => {
-  it("is as tall as its lines with no logo (it used to collapse and print over the boxes below)", async () => {
-    // six short lines at 7.5 to 12 points, plus padding: well over 50 points; the collapsed box was about 14
-    expect(await firstBoxHeight(null)).toBeGreaterThan(50);
+let pics: PdfPictures;
+beforeAll(async () => {
+  pics = { logo: PNG1, seal: PNG1, signature: PNG1, qr: await QRCode.toDataURL("DEMO-SIGNED-QR", { margin: 1, width: 120 }) };
+});
+
+const invoiceModel = (d: InvoiceDoc, lines = [line(1), line(2, { qty: "4.000" })], p: Partial<PdfPictures> = {}, over: Partial<InvoiceSettings> = {}): InvoicePdfModel =>
+  buildInvoiceModel({ doc: d, lines, org, st: { ...st, ...over } as InvoiceSettings, salesOrderNumber: "SOD202600001", stateName, pictures: { ...pics, ...p } });
+const renderInvoice = async (m: InvoicePdfModel): Promise<PdfRead> => readPdf(new Uint8Array(await renderToBuffer(createElement(InvoicePdf, { model: m }) as Parameters<typeof renderToBuffer>[0])));
+
+const so = { id: "s", number: "SOD202600001", status: "CONFIRMED", soDate: "2026-12-20", billTo: party("Demo Buyer"), shipTo: party("Demo Consignee"), placeOfSupplyCode: "27", taxMode: "CGST_SGST", kindAttention: "Asha Demo", paymentTerms: "30 days", deliveryTerms: "", otherReference: "", dispatchThrough: "", destination: "", narration: "Quotation DEMO/QT/0001", poNumber: "PO-1", poDate: "2026-12-01", poAmount: "20000.00", subtotal: "20000.00", discountTotal: "2000.00", taxableTotal: "18000.00", cgst: "1620.00", sgst: "1620.00", igst: "0.00", roundOff: "0.00", grandTotal: "21240.00" } as unknown as SalesOrder;
+const soLine = (n: number): SalesOrderLine => ({ id: `x${n}`, salesOrderId: "s", lineNo: n, description: `Demo test ${n}`, hsnSac: "998346", dueOn: "2026-12-30", qty: "10.000", uom: "Hours", unitPrice: "1000.00", discountPct: "10.00", gstPct: "18.00", taxable: "9000.00", tax: "1620.00", total: "10620.00" }) as unknown as SalesOrderLine;
+const orderModel = (): SalesOrderPdfModel => buildSalesOrderModel({ so, lines: [soLine(1), soLine(2)], org, st, quotationNo: "DEMO/QT/0001", stateName, pictures: pics });
+const renderOrder = async (m: SalesOrderPdfModel): Promise<PdfRead> => readPdf(new Uint8Array(await renderToBuffer(createElement(SalesOrderPdf, { model: m }) as Parameters<typeof renderToBuffer>[0])));
+
+/** The QR picture: square, about 70 points, in the top right box and to the left of the logo. */
+const isQr = (p: Picture, r: PdfRead) => p.page === 0 && p.x > r.width / 2 && p.x < 420 && p.y < 140 && p.w >= 60 && p.w <= 80 && Math.abs(p.w - p.h) < 1;
+
+/** The first run with exactly this text (page 1). */
+const find = (r: PdfRead, text: string, page = 0): TextRun => {
+  const hit = r.runs.find((x) => x.page === page && x.text.trim() === text);
+  if (!hit) throw new Error(`"${text}" was not printed on page ${page + 1}. Printed: ${r.runs.filter((x) => x.page === page).map((x) => x.text).join(" | ")}`);
+  return hit;
+};
+const centre = (r: TextRun) => r.x + r.w / 2;
+
+describe("the tax invoice layout", () => {
+  let r: PdfRead;
+  beforeAll(async () => {
+    r = await renderInvoice(invoiceModel(doc()));
   }, 60_000);
 
-  it("is as tall as its lines with a logo too", async () => {
-    expect(await firstBoxHeight(TINY_PNG)).toBeGreaterThan(50);
+  it("has the title centred in a bar across the top, with the name of the copy at the right", () => {
+    const title = find(r, "TAX INVOICE");
+    expect(Math.abs(centre(title) - r.width / 2)).toBeLessThan(5);
+    expect(title.y).toBeLessThan(FRAME + 22);
+    const copy = find(r, "Original for Recipient");
+    expect(copy.x + copy.w).toBeGreaterThan(r.width - FRAME - 12);
+    expect(copy.x).toBeGreaterThan(title.x + title.w);
+  });
+
+  it("has a frame round the page", () => {
+    const near = (a: number, b: number) => Math.abs(a - b) < 1;
+    const corner = (x: number, y: number) => r.points.some((p) => p.page === 0 && near(p.x, x) && near(p.y, y));
+    expect(corner(FRAME, FRAME)).toBe(true);
+    expect(corner(r.width - FRAME, FRAME)).toBe(true);
+    expect(corner(FRAME, r.height - FRAME)).toBe(true);
+    expect(corner(r.width - FRAME, r.height - FRAME)).toBe(true);
+  });
+
+  it("stacks Bill to and Ship to on the left, with the document's boxes on the right", () => {
+    const bill = find(r, "Bill to party");
+    const ship = find(r, "Ship to party");
+    expect(Math.abs(bill.x - ship.x)).toBeLessThan(1);
+    expect(ship.y).toBeGreaterThan(bill.y + 30);
+    expect(bill.x + bill.w).toBeLessThan(r.width / 2);
+    expect(find(r, "Invoice no").x).toBeGreaterThan(r.width / 2 - 20);
+    expect(find(r, "Dated").x).toBeGreaterThan(find(r, "Invoice no").x);
+  });
+
+  it("has the QR code in the header at the top right and the IRN last on the page, above the footer line", () => {
+    expect(r.pictures.some((p) => isQr(p, r))).toBe(true);
+    const irn = find(r, IRN);
+    const footer = find(r, "Computer generated document");
+    const content = r.runs.filter((x) => x.page === 0 && x !== irn && x !== footer && x.text.trim() !== "IRN :");
+    expect(irn.y).toBeGreaterThan(Math.max(...content.map((x) => x.y)));
+    expect(irn.y).toBeLessThan(footer.y);
+    expect(irn.y).toBeGreaterThan(r.height - 120);
+    expect(find(r, "IRN :").y).toBeLessThan(irn.y);
+  });
+
+  it("puts the logo at the top right, the seal beside the bank details and the signature in the signature box", () => {
+    expect(r.pictures.some((p) => p.page === 0 && p.x > 450 && p.y < 140)).toBe(true);
+    const bank = find(r, "Bank details");
+    expect(r.pictures.some((p) => p.page === 0 && p.x < r.width / 2 && Math.abs(p.y - bank.y) < 40)).toBe(true);
+    const signatory = find(r, "Authorised Signatory");
+    expect(r.pictures.some((p) => p.page === 0 && p.x > r.width / 2 && p.y < signatory.y && p.y > signatory.y - 60)).toBe(true);
+  });
+
+  it("puts the acknowledgement number and date under the QR code, with the date as dd-mm-yyyy", () => {
+    const ack = r.runs.find((x) => x.text.startsWith("ACK NO : 112010000123456"));
+    expect(ack?.text).toContain("ACK DT : 20-12-2026 14:05");
+  });
+
+  it("prints every date as dd-mm-yyyy and none in another style", () => {
+    const text = r.runs.map((x) => x.text).join("\n");
+    expect(text).toContain("20-12-2026");
+    expect(text).toContain("01-12-2026");
+    expect(text).toContain("19-01-2027");
+    expect(text).not.toMatch(/\b\d{4}-\d{2}-\d{2}\b/);
+    expect(text).not.toMatch(/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b/);
+  });
+
+  it("has separate UOM and Qty columns and a TOTAL row, straight after the last line, with the total quantity", () => {
+    const uom = find(r, "UOM");
+    const qty = find(r, "Qty");
+    expect(uom.x).toBeLessThan(qty.x);
+    expect(Math.abs(uom.y - qty.y)).toBeLessThan(1);
+    const total = find(r, "TOTAL");
+    const sum = r.runs.find((x) => x.page === 0 && x.text.trim() === "14" && Math.abs(x.y - total.y) < 1);
+    expect(sum).toBeDefined();
+    // the total's own column: under UOM, and the quantity under Qty
+    expect(Math.abs(centre(total) - centre(uom))).toBeLessThan(14);
+    expect(sum!.x + sum!.w).toBeGreaterThan(qty.x);
+    const lastLine = r.runs.filter((x) => x.page === 0 && x.text === "Demo test 2")[0];
+    expect(total.y - lastLine.y).toBeLessThan(26); // no filler rows between
+  });
+
+  it("does not print the tax summary on the sample-matching sheet", () => {
+    expect(r.runs.some((x) => /tax summary/i.test(x.text))).toBe(false);
+    expect(r.runs.filter((x) => x.text.trim() === "HSN / SAC")).toHaveLength(1);
+  });
+
+  it("draws one thin rule width everywhere (the frame and every cell edge), so no line is doubled or heavier than the rest", () => {
+    expect(new Set(r.ruleWidths.map((w) => Math.round(w * 100) / 100))).toEqual(new Set([RULE * 2]));
+  });
+
+  it("prints no text over other text", () => {
+    expect(overlapping(r.runs).map(([a, b]) => `${a.text} / ${b.text}`)).toEqual([]);
+  });
+});
+
+describe("the layout when there are no pictures, or no e-invoice", () => {
+  it("prints no text over other text without a logo, a seal or a signature", async () => {
+    const r = await renderInvoice(invoiceModel(doc(), undefined, { logo: null, seal: null, signature: null, qr: null }));
+    expect(overlapping(r.runs)).toEqual([]);
+    expect(r.pictures).toEqual([]);
   }, 60_000);
+
+  it("prints neither the IRN nor the acknowledgement until they are typed in, and no QR picture", async () => {
+    const r = await renderInvoice(invoiceModel(doc({ irn: null, ackNo: null, ackAt: null, signedQr: null }), undefined, { qr: null }));
+    expect(r.runs.some((x) => x.text.includes("IRN") || x.text.includes("ACK"))).toBe(false);
+    expect(r.pictures.some((p) => isQr(p, r))).toBe(false);
+  }, 60_000);
+
+  it("a proforma invoice has the same frame and title and no e-invoice block", async () => {
+    const r = await renderInvoice(invoiceModel(doc({ kind: "PROFORMA", number: "PF202600001", irn: null, ackNo: null, ackAt: null, signedQr: null })));
+    expect(Math.abs(centre(find(r, "PROFORMA INVOICE")) - r.width / 2)).toBeLessThan(5);
+    expect(find(r, "Proforma no")).toBeDefined();
+    expect(r.runs.some((x) => x.text.includes("IRN"))).toBe(false);
+  }, 60_000);
+
+  it("a credit note names the invoice it is against, with that invoice's date as dd-mm-yyyy", async () => {
+    const m = { ...invoiceModel(doc({ kind: "CREDIT", number: "CN202600001" })), refInvoice: { number: "ENV/202600001", date: "2026-12-05" } };
+    const r = await renderInvoice(m);
+    expect(Math.abs(centre(find(r, "CREDIT NOTE")) - r.width / 2)).toBeLessThan(5);
+    expect(find(r, "Against invoice")).toBeDefined();
+    expect(find(r, "05-12-2026")).toBeDefined();
+  }, 60_000);
+
+  it("keeps the frame and the table header on the next page when the lines run over, and the IRN last on the last page", async () => {
+    const many = Array.from({ length: 34 }, (_, i) => line(i + 1));
+    const r = await renderInvoice(invoiceModel(doc(), many));
+    expect(r.pages).toBeGreaterThanOrEqual(2);
+    const onEveryPage = (text: string) => new Set(r.runs.filter((x) => x.text.trim() === text).map((x) => x.page)).size === r.pages;
+    expect(onEveryPage("Particulars")).toBe(true);
+    expect(onEveryPage("TAX INVOICE")).toBe(true);
+    expect(onEveryPage("Computer generated document")).toBe(true);
+    const irn = find(r, IRN, r.pages - 1);
+    expect(irn.y).toBeGreaterThan(r.height - 120);
+    expect(overlapping(r.runs)).toEqual([]);
+  }, 60_000);
+});
+
+describe("the checks themselves", () => {
+  it("notice text printed over other text, and pictures that are not where they are expected", async () => {
+    const { Document, Page, Text, View } = await import("@react-pdf/renderer");
+    const { registerFonts } = await import("./quotation-pdf");
+    registerFonts();
+    const over = createElement(Document, null, createElement(Page, { size: "A4", style: { fontFamily: "Outfit", fontSize: 10 } }, createElement(Text, null, "First line of text"), createElement(View, { style: { position: "absolute", top: 3, left: 10 } }, createElement(Text, null, "Printed on top"))));
+    const r = await readPdf(new Uint8Array(await renderToBuffer(over as Parameters<typeof renderToBuffer>[0])));
+    expect(r.runs.map((x) => x.text)).toEqual(["First line of text", "Printed on top"]);
+    expect(overlapping(r.runs)).toHaveLength(1);
+    expect(r.pictures).toEqual([]);
+  }, 60_000);
+});
+
+describe("the sales order layout", () => {
+  let r: PdfRead;
+  beforeAll(async () => {
+    r = await renderOrder(orderModel());
+  }, 60_000);
+
+  it("has the title centred, the logo at the top left, and a frame round the page", () => {
+    const title = find(r, "SALES ORDER");
+    expect(Math.abs(centre(title) - r.width / 2)).toBeLessThan(5);
+    expect(r.pictures.some((p) => p.page === 0 && p.x < 140 && p.y < 70)).toBe(true);
+    expect(r.points.some((p) => Math.abs(p.x - FRAME) < 1 && Math.abs(p.y - FRAME) < 1)).toBe(true);
+  });
+
+  it("stacks Bill to and Ship to on the left, with the order's boxes on the right", () => {
+    const bill = find(r, "Bill to party");
+    const ship = find(r, "Ship to party");
+    expect(Math.abs(bill.x - ship.x)).toBeLessThan(1);
+    expect(ship.y).toBeGreaterThan(bill.y + 30);
+    expect(find(r, "Sales order no").x).toBeGreaterThan(r.width / 2 - 10);
+  });
+
+  it("has Qty then UOM as separate columns, a TOTAL row with the total quantity, and dates as dd-mm-yyyy", () => {
+    expect(find(r, "Qty").x).toBeLessThan(find(r, "UOM").x);
+    const total = find(r, "TOTAL");
+    expect(r.runs.some((x) => x.text.trim() === "20" && Math.abs(x.y - total.y) < 1)).toBe(true);
+    const text = r.runs.map((x) => x.text).join("\n");
+    expect(text).toContain("20-12-2026");
+    expect(text).toContain("30-12-2026");
+    expect(text).not.toMatch(/\b\d{4}-\d{2}-\d{2}\b/);
+  });
+
+  it("uses one thin rule width and prints no text over other text", () => {
+    expect(new Set(r.ruleWidths.map((w) => Math.round(w * 100) / 100))).toEqual(new Set([RULE * 2]));
+    expect(overlapping(r.runs)).toEqual([]);
+  });
 });

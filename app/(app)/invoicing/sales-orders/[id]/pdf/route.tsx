@@ -1,7 +1,7 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { routeAllow } from "@/lib/auth/guard";
 import { getSalesOrderPdfModel } from "@/lib/invoicing-pdf-data";
-import { SalesOrderPdf } from "@/lib/pdf/invoicing-pdf";
+import { FOOTER_STAMP, SalesOrderPdf } from "@/lib/pdf/invoicing-pdf";
 import { stampPageNumbers } from "@/lib/pdf/page-numbers";
 
 /** A sales order as a PDF (PDF only: there is no Word version). A draft is stamped DRAFT; a cancelled one CANCELLED. */
@@ -13,7 +13,7 @@ export async function GET(request: Request, ctx: RouteContext<"/invoicing/sales-
   const model = await getSalesOrderPdfModel(id);
   if (!model) return new Response("This sales order could not be found.", { status: 404 });
   const rendered = await renderToBuffer(<SalesOrderPdf model={model} />);
-  const pdf = await stampPageNumbers(new Uint8Array(rendered), model.number || "Draft");
+  const pdf = await stampPageNumbers(new Uint8Array(rendered), model.number || "Draft", FOOTER_STAMP);
   const download = new URL(request.url).searchParams.get("download") === "1";
   const filename = `Sales-order-${(model.number || "draft").replaceAll("/", "-")}.pdf`;
   return new Response(new Blob([pdf as BlobPart], { type: "application/pdf" }), {

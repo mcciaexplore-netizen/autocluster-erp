@@ -1,7 +1,7 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { PDFDocument } from "pdf-lib";
 import type { InvoicePdfModel } from "@/lib/invoicing/pdf-model";
-import { InvoicePdf } from "./invoicing-pdf";
+import { FOOTER_STAMP, InvoicePdf } from "./invoicing-pdf";
 import { stampPageNumbers } from "./page-numbers";
 
 /**
@@ -14,7 +14,7 @@ export async function renderInvoicePdf(model: InvoicePdfModel): Promise<Uint8Arr
   const out = await PDFDocument.create();
   for (const copy of copies) {
     const one = await renderToBuffer(<InvoicePdf model={{ ...model, copies: [copy] }} />);
-    const numbered = await PDFDocument.load(await stampPageNumbers(new Uint8Array(one), label));
+    const numbered = await PDFDocument.load(await stampPageNumbers(new Uint8Array(one), label, FOOTER_STAMP));
     for (const page of await out.copyPages(numbered, numbered.getPageIndices())) out.addPage(page);
   }
   out.setTitle(`${model.title} ${model.number}`.trim());

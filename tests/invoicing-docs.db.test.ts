@@ -938,7 +938,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       return (await PDFDocument.load(buf)).getPageCount();
     };
 
-    it("a raised tax invoice prints every copy and the tax summary, and nothing of the e-invoice details until the IRN is typed in", async () => {
+    it("a raised tax invoice prints every copy, works out the tax summary (the sample-matching sheet does not draw it) and nothing of the e-invoice details until the IRN is typed in", async () => {
       const o = await confirmedOrder();
       const d = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       const r = await raiseInvoiceDoc(db, d.id, rita.id);
@@ -1003,13 +1003,13 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       await raiseInvoiceDoc(db, d.id, rita.id);
       await saveEinvoiceDetails(db, d.id, { ...einv, ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id);
       let m = (await getInvoicePdfModel(d.id))!;
-      expect(m.einvoice).toMatchObject({ state: "ENTERED", irn: IRN, ackNo: "112010000123456", ackAt: "2026-12-20 14:05", barcodeText: IRN });
+      expect(m.einvoice).toMatchObject({ state: "ENTERED", irn: IRN, ackNo: "112010000123456", ackAt: "20-12-2026 14:05", barcodeText: IRN });
       expect((m.einvoice as { qr: string | null }).qr).toMatch(/^data:image\/png;base64,/);
-      expect(m.ewayLine).toBeNull();
+      expect(m).toMatchObject({ ewayNo: null, ewayDate: null });
       expect(m.transportMode).toBeNull();
       await saveInvoiceSettings(db, { ...BASE_SETTINGS, showEway: true, showTransport: true, showPlaceOfSupply: false } as never);
       m = (await getInvoicePdfModel(d.id))!;
-      expect(m.ewayLine).toBe("123456789012 dated 2026-12-21 09:00");
+      expect(m).toMatchObject({ ewayNo: "123456789012", ewayDate: "21-12-2026 09:00" });
       expect(m.transportMode).toBe("Road");
       expect(m.placeOfSupply).toBeNull();
       expect(await pages(createElement(InvoicePdf, { model: m }))).toBeGreaterThanOrEqual(3);

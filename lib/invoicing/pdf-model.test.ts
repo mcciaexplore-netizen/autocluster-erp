@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrderLine } from "@/db/schema";
-import { buildInvoiceModel, buildSalesOrderModel, copiesOf, einvoiceBlock, qtyText, type PdfOrg } from "./pdf-model";
+import { buildInvoiceModel, buildSalesOrderModel, copiesOf, einvoiceBlock, pdfDate, pdfDateTime, qtyText, totalQtyOf, type PdfOrg } from "./pdf-model";
 import type { InvoiceParty } from "./types";
 
 // Made-up values only.
@@ -59,9 +59,9 @@ describe("the invoice PDF model", () => {
   it("the place of supply, e-way bill and transport mode print only when the settings say so", () => {
     const d = doc({ ewayNo: "123456789012", ewayAt: new Date("2026-12-21T03:30:00Z"), transportMode: "Road" });
     const off = build(d, [line(1)], { showPlaceOfSupply: false });
-    expect(off).toMatchObject({ placeOfSupply: null, ewayLine: null, transportMode: null });
+    expect(off).toMatchObject({ placeOfSupply: null, ewayNo: null, ewayDate: null, transportMode: null });
     const on = build(d, [line(1)], { showEway: true, showTransport: true });
-    expect(on.ewayLine).toBe("123456789012 dated 2026-12-21 09:00");
+    expect(on).toMatchObject({ ewayNo: "123456789012", ewayDate: "21-12-2026 09:00" });
     expect(on.transportMode).toBe("Road");
   });
 
@@ -70,12 +70,34 @@ describe("the invoice PDF model", () => {
     expect(einvoiceBlock(doc({ unregisteredBuyer: true }), null)).toEqual({ state: "UNREGISTERED", text: "Unregistered buyer" });
     expect(einvoiceBlock(doc({ kind: "PROFORMA" }), null)).toEqual({ state: "NOT_APPLICABLE" });
     const irn = "ab12".repeat(16);
-    expect(einvoiceBlock(doc({ irn, ackNo: "112010000123456", ackAt: new Date("2026-12-20T08:35:00Z") }), "data:image/png;base64,AAAA")).toEqual({ state: "ENTERED", irn, ackNo: "112010000123456", ackAt: "2026-12-20 14:05", qr: "data:image/png;base64,AAAA", barcodeText: irn });
+    expect(einvoiceBlock(doc({ irn, ackNo: "112010000123456", ackAt: new Date("2026-12-20T08:35:00Z") }), "data:image/png;base64,AAAA")).toEqual({ state: "ENTERED", irn, ackNo: "112010000123456", ackAt: "20-12-2026 14:05", qr: "data:image/png;base64,AAAA", barcodeText: irn });
   });
 
   it("the quantity prints without trailing zeros", () => {
     expect(qtyText("10.000")).toBe("10");
     expect(qtyText("2.500")).toBe("2.5");
+  });
+
+  it("dates print as dd-mm-yyyy, with the time as hh:mm; anything that is not a date is left as it is", () => {
+    expect(pdfDate("2026-12-20")).toBe("20-12-2026");
+    expect(pdfDate("2027-01-05")).toBe("05-01-2027");
+    expect(pdfDate("2026-12-20T14:05")).toBe("20-12-2026");
+    expect(pdfDateTime("2026-12-20T14:05")).toBe("20-12-2026 14:05");
+    expect(pdfDateTime("2026-12-20 14:05")).toBe("20-12-2026 14:05");
+    expect(pdfDateTime("2026-12-20")).toBe("20-12-2026");
+    expect(pdfDate("")).toBe("");
+    expect(pdfDate(null)).toBe("");
+    expect(pdfDate("not a date")).toBe("not a date");
+  });
+
+  it("the TOTAL row adds the quantities when every line has the same unit, and leaves the total empty when the units differ", () => {
+    expect(totalQtyOf([{ qty: "10.000", uom: "Hours" }, { qty: "4.000", uom: "hours " }])).toBe("14");
+    expect(totalQtyOf([{ qty: "0.100", uom: "Nos" }, { qty: "0.200", uom: "Nos" }])).toBe("0.3");
+    expect(totalQtyOf([{ qty: "2.500", uom: "Nos" }])).toBe("2.5");
+    expect(totalQtyOf([{ qty: "10.000", uom: "Hours" }, { qty: "2.000", uom: "Nos" }])).toBeNull();
+    expect(totalQtyOf([])).toBeNull();
+    expect(build(doc(), [line(1), line(2, { qty: "4.000" })]).totalQty).toBe("14");
+    expect(build(doc(), [line(1), line(2, { uom: "Nos" })]).totalQty).toBeNull();
   });
 });
 
@@ -87,6 +109,7 @@ describe("the sales order PDF model", () => {
     const m = buildSalesOrderModel({ so, lines: [sl], org, st, quotationNo: "DEMO/QT/0001", stateName, pictures });
     expect(m).toMatchObject({ number: "SOD202600001", mark: null, poNumber: "PO-1", poAmountPaise: 2000000, quotationNo: "DEMO/QT/0001" });
     expect(m.lines[0].dueOn).toBe("2026-12-30");
+    expect(m.totalQty).toBe("10");
     expect(m.totals.grandPaise).toBe(1062000);
   });
 
