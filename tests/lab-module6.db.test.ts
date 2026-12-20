@@ -527,24 +527,24 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       // The customer and the test name come from the job; the report date and the conclusion are for the person to write.
       await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow(/Please fill in the report date and the test conclusion before sending the report for review/);
       expect((await reportRow(j.reportId)).status).toBe("DRAFT");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       await expect(sendReportForReview(db, j.reportId, exec)).resolves.toHaveProperty("requestId");
     });
 
     it("every text has a limit and a photo has to be an uploaded picture", async () => {
       const j = await jobWithReport("Report limits");
-      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "x".repeat(4001) }))).rejects.toThrow(/under 4,000 characters/);
+      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "x".repeat(4001) }), exec)).rejects.toThrow(/under 4,000 characters/);
       const [pdf] = await db.insert(s.files).values({ kind: "CRM", blobPath: "local/doc.pdf", fileName: "doc.pdf", size: 10, mime: "application/pdf" }).returning({ id: s.files.id });
-      await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: pdf.id, caption: "" }] } }))).rejects.toThrow(/Photos must be pictures/);
-      await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: "00000000-0000-4000-8000-0000000000aa", caption: "" }] } }))).rejects.toThrow(/photo could not be found/);
+      await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: pdf.id, caption: "" }] } }), exec)).rejects.toThrow(/Photos must be pictures/);
+      await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: "00000000-0000-4000-8000-0000000000aa", caption: "" }] } }), exec)).rejects.toThrow(/photo could not be found/);
     });
 
     it("runs through the Assistant Manager and the HOD, is Authorised, then Issued only by choice, with every step in History", async () => {
       const j = await jobWithReport("Full run");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       const { requestId } = await sendReportForReview(db, j.reportId, exec);
       expect((await reportRow(j.reportId)).status).toBe("IN_REVIEW");
-      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "Changed while in review." }))).rejects.toThrow(/not a draft any more/);
+      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "Changed while in review." }), exec)).rejects.toThrow(/not a draft any more/);
       await expect(decideFlow(db, requestId, exec2, "APPROVE", "I am not an approver.")).rejects.toThrow();
       await decideFlow(db, requestId, asst, "APPROVE", "Readings match the sheet.");
       expect((await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId)))[0]).toMatchObject({ status: "WAITING", stage: "FINAL" });
@@ -567,7 +567,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("a rejected review sends the report back to a draft with the reason, and it can be sent again", async () => {
       const j = await jobWithReport("Rejected once");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       const { requestId } = await sendReportForReview(db, j.reportId, exec);
       await decideFlow(db, requestId, asst, "REJECT", "The conclusion does not match the readings.");
       expect(await reportRow(j.reportId)).toMatchObject({ status: "DRAFT", reviewRequestId: null });
@@ -578,9 +578,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("only a draft is cancelled, and a report that is authorised or issued can never be edited in place", async () => {
       const j = await jobWithReport("Cannot edit in place");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
-      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "Sneaky change" }))).rejects.toThrow(/not a draft any more.*asking for an amendment/);
+      await expect(saveReport(db, j.reportId, contentOf({ conclusion: "Sneaky change" }), exec)).rejects.toThrow(/not a draft any more.*asking for an amendment/);
       expect((await reportRow(j.reportId)).content.conclusion).toBe("The samples passed the 96 hour test.");
       await expect(cancelReport(db, j.reportId, exec, "Not wanted any more.")).rejects.toThrow(/Only a draft/);
       await expect(issueReport(db, "00000000-0000-4000-8000-000000000000", hod)).rejects.toThrow(/could not be found/);
@@ -592,7 +592,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("a machine with a valid calibration date lets the report go through; its name, machine ID and date are read from the facility list", async () => {
       const j = await jobWithReport("Calibration fine");
-      await saveReport(db, j.reportId, withMachines(okMachine));
+      await saveReport(db, j.reportId, withMachines(okMachine), exec);
       await authorise(j.reportId);
       const r = await reportRow(j.reportId);
       expect(r.status).toBe("AUTHORISED");
@@ -601,7 +601,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("a machine with no date, or one that expired before the test, stops the final approval until the authoriser records the reason", async () => {
       const j = await jobWithReport("Calibration missing");
-      await saveReport(db, j.reportId, withMachines(okMachine, noDateMachine, expiredMachine));
+      await saveReport(db, j.reportId, withMachines(okMachine, noDateMachine, expiredMachine), exec);
       const { requestId } = await sendReportForReview(db, j.reportId, exec);
       await decideFlow(db, requestId, asst, "APPROVE", "Checked.");
       await expect(decideFlow(db, requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised yet: .*Humidity chamber \(HC-02\) has no calibration due date.*Thermal shock chamber \(TS-03\) was due for calibration/);
@@ -619,7 +619,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     /** An authorised (not issued) report whose change is approved by the HOD and then the AGM: it is open for one amendment. */
     async function openForAmendment(title: string, first: ReturnType<typeof withMachines>) {
       const j = await jobWithReport(title);
-      await saveReport(db, j.reportId, first);
+      await saveReport(db, j.reportId, first, exec);
       await authorise(j.reportId);
       const { requestId } = await askReportEdit(db, j.reportId, exec, "A machine on the set-up changed.");
       await decideFlow(db, requestId, hod, "APPROVE", "Yes.");
@@ -654,7 +654,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await saveCalibrationRule(db, false);
       try {
         const j = await jobWithReport("Calibration switch off");
-        await saveReport(db, j.reportId, withMachines(noDateMachine));
+        await saveReport(db, j.reportId, withMachines(noDateMachine), exec);
         const { requestId } = await sendReportForReview(db, j.reportId, exec);
         await decideFlow(db, requestId, asst, "APPROVE", "Checked.");
         await expect(decideFlow(db, requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised: .*Humidity chamber \(HC-02\) has no calibration due date.*switched off in Settings > Lab work/);
@@ -673,7 +673,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("no reason is taken when every machine is fine, and a rejected review clears a reason recorded before", async () => {
       const j = await jobWithReport("Calibration reason not needed");
-      await saveReport(db, j.reportId, withMachines(okMachine));
+      await saveReport(db, j.reportId, withMachines(okMachine), exec);
       const { requestId } = await sendReportForReview(db, j.reportId, exec);
       await expect(recordCalibrationReason(db, j.reportId, hod, "Not needed really.")).rejects.toThrow(/no reason is needed/);
       await decideFlow(db, requestId, asst, "REJECT", "Please re-check the set-up photo.");
@@ -684,7 +684,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   describe("changing a report after it is authorised (approval row 8): Execution team asks, the HOD and the AGM approve, every version is kept", () => {
     it("needs a reason to ask; the amendment is allowed only once approved; the old version stays; the number does not change", async () => {
       const j = await jobWithReport("Amend me");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
       await issueReport(db, j.reportId, support);
       await expect(askReportEdit(db, j.reportId, exec, "")).rejects.toThrow(/reason/i);
@@ -711,7 +711,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     it("a request that is refused leaves the report as it was, and a draft cannot be asked about", async () => {
       const j = await jobWithReport("Refused amendment");
       await expect(askReportEdit(db, j.reportId, exec, "Too early.")).rejects.toThrow(/Only an authorised or issued report/);
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
       const { requestId } = await askReportEdit(db, j.reportId, exec, "Change the conclusion.");
       await decideFlow(db, requestId, hod, "REJECT", "The conclusion is right.");
@@ -723,7 +723,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   describe("the outbox, sample retention and the reminder", () => {
     it("an email with the report is queued only once the report is issued; nothing is sent (email is not connected)", async () => {
       const j = await jobWithReport("Outbox test");
-      await saveReport(db, j.reportId, contentOf());
+      await saveReport(db, j.reportId, contentOf(), exec);
       const mail = { toEmail: "customer@lab-test.example", subject: `Test report ${j.number}`, body: "Please find the report attached." };
       await expect(queueReportEmail(db, j.reportId, support, mail)).rejects.toThrow(/Only an issued report/);
       await authorise(j.reportId);
@@ -737,7 +737,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("a sample is due for disposal one month after the report date, is reminded once, and stops being due when it is recorded as disposed", async () => {
       const j = await jobWithReport("Retention test");
-      await saveReport(db, j.reportId, contentOf({ reportDate: addDays(today, -45) }));
+      await saveReport(db, j.reportId, contentOf({ reportDate: addDays(today, -45) }), exec);
       await authorise(j.reportId);
       await issueReport(db, j.reportId, support);
       const first = await sendDisposalReminders(db);
@@ -753,7 +753,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("a sample whose retention has not come yet is not reminded about, and a draft's sample cannot be disposed of", async () => {
       const j = await jobWithReport("Not yet due");
-      await saveReport(db, j.reportId, contentOf({ reportDate: today }));
+      await saveReport(db, j.reportId, contentOf({ reportDate: today }), exec);
       await authorise(j.reportId);
       const before = await reportRow(j.reportId);
       await sendDisposalReminders(db);
@@ -829,9 +829,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(sign(po)).rejects.toThrow(/PNG or JPG/);
       const j = await jobWithReport("Files a lab form refuses");
       const photo = (fileId: string) => contentOf({ annex1: { setupPhotos: [{ fileId, caption: "" }] } });
-      await expect(saveReport(db, j.reportId, photo(nda))).rejects.toThrow(/NDA or certificate/);
-      await expect(saveReport(db, j.reportId, photo(cert))).rejects.toThrow(/NDA or certificate/);
-      await expect(saveReport(db, j.reportId, photo(po))).rejects.toThrow(/photo could not be found/);
+      await expect(saveReport(db, j.reportId, photo(nda), exec)).rejects.toThrow(/NDA or certificate/);
+      await expect(saveReport(db, j.reportId, photo(cert), exec)).rejects.toThrow(/NDA or certificate/);
+      await expect(saveReport(db, j.reportId, photo(po), exec)).rejects.toThrow(/photo could not be found/);
       const card = { ...cardInput("Salt spray"), files: [{ fileId: nda, label: "Drawing" }] };
       await expect(saveJobCard(db, j.cardId, card, exec)).rejects.toThrow(/NDA or certificate/);
       await expect(saveJobCard(db, j.cardId, { ...card, files: [{ fileId: po, label: "Drawing" }] }, exec)).rejects.toThrow(/could not be found/);
