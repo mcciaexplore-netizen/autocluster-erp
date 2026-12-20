@@ -70,6 +70,9 @@ async function main() {
     "/settings/users/[id]": await one(sql`select id from app_users limit 1`),
     "/settings/roles/[id]": await one(sql`select id::text as id from roles limit 1`),
     "/soon/[slug]": COMING_SOON[0]?.slug,
+    // Invoicing (Module 7): a real order and invoice when the database has them (the demo makes some), otherwise an id that matches nothing.
+    "/invoicing/sales-orders/[id]": (await one(sql`select id from sales_orders limit 1`)) ?? NONE,
+    "/invoicing/invoices/[id]": (await one(sql`select id from invoice_docs limit 1`)) ?? NONE,
     // The merged modules. Records a module has no demo of (Approvals has no storage yet; no demo refund or edit link) open with an id
     // that matches nothing: the page must answer "not found", not fail.
     "/payment-desk/approvals/refund/[id]": (await one(sql`select id from pa_refund_requests limit 1`)) ?? NONE,

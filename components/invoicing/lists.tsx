@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { InvoiceListData, SalesOrderListData } from "@/lib/invoicing-docs-data";
-import { KIND_TAG, Notice, StatusTag, rs } from "./doc-parts";
+import { Notice, StatusTag } from "./doc-parts";
+import { KIND_TAG, rs } from "./format";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 const inputCls = "h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";

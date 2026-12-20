@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, createPool, type DB } from "@/db/client";
 import { setUpDemoUsers } from "@/db/demo-users";
+import { listDues } from "@/db/invoicing-pay-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import * as s from "@/db/schema";
 import * as apr from "@/db/schema-approvals";
@@ -19,8 +20,10 @@ import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadApprovalsLists } from "@/scripts/demo-approvals";
 import { DEMO_LEAD_LIGHTS, loadCrm3Demo } from "@/scripts/demo-crm3";
 import { DemoRun } from "@/scripts/demo-kit";
+import { ageing } from "@/lib/invoicing/dues";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
+import { addDays, todayInIndia } from "@/lib/tickets";
 import { TEST_DB_URL, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -96,6 +99,28 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     expect(await count("apr_requests")).toBe(6);
   }, 300_000);
 
+  it("the Invoicing demo made its orders, invoices, payments, a credit note and an email, and the dues are aged as planned", async () => {
+    expect(await count("sales_orders")).toBe(7);
+    expect(await count("invoice_docs")).toBe(8); // 5 tax invoices (one a draft), a proforma, a credit note, a debit note draft
+    expect((await db.select({ r: s.payments.reference }).from(s.payments)).filter((p) => /^DEMO-U(TR|PI)-/.test(p.r ?? "")).length).toBe(3); // the Orders demo has payments of its own
+    expect(await count("invoice_outbox")).toBe(1);
+    const dues = await listDues(db);
+    expect(dues.map((d) => d.number)).toHaveLength(3); // the paid one and the drafts are not owed
+    const a = ageing(dues, todayInIndia());
+    expect(a.totals.NOT_DUE).toBeGreaterThan(0); // the invoice dated 5 days ago
+    expect(a.totals.D0_30).toBeGreaterThan(0); // the one 15 days late
+    expect(a.totals.D61_90).toBeGreaterThan(0); // the one 70 days late
+    expect(a.totals.D31_60 + a.totals.OVER_90).toBe(0);
+    const [late] = dues.filter((d) => d.dueDate === addDays(todayInIndia(), -15));
+    expect(late.creditPaise).toBeGreaterThan(0);
+    expect(late.tdsPaise).toBe(50_000);
+    const rules = await db.select().from(s.invoiceNumberRules);
+    expect(rules.every((r) => !!r.pattern.trim())).toBe(true);
+    // Nothing real: every demo email ends in .example.
+    const mails = await db.select({ to: s.invoiceOutbox.toEmail }).from(s.invoiceOutbox);
+    expect(mails.every((m) => m.to.endsWith(".example"))).toBe(true);
+  }, 120_000);
+
   it("run again (top-up): nothing is added and not one row of any table changes, even beside rows that are not the demo's", async () => {
     // Things a real user made, which the loaders must leave exactly as they are.
     const [co] = await db.insert(s.crmCompanies).values({ name: "Zeta Test Works", addressLine1: "9 Real Road", stateCode: "27", gstin: "27AAAAA0000A1Z5", gstRegistered: true }).returning();
@@ -165,8 +190,10 @@ describe.skipIf(skip)("the Quotations demo on a database loaded under the demo's
     expect(notHrSkips(lines)).toEqual([]);
     expect(run.stateOf("quotes:quotation:lights")).toBe("added");
     expect(run.stateOf("quotes:quotation:western")).toBe("added");
-    expect(await count("crm_companies")).toBe(companiesBefore); // no second "Demo Auto Lights" next to the former name
-    expect(await count("quotations")).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
+    const invoicingCompanies = (await db.select({ n: s.crmCompanies.name }).from(s.crmCompanies)).filter((c) => c.n === "Demo Invoicing Works Pvt Ltd" || c.n === "Demo Gujarat Fabricators Pvt Ltd").length; // the Invoicing demo's own two, added in the same run
+    expect((await count("crm_companies")) - invoicingCompanies).toBe(companiesBefore); // no second "Demo Auto Lights" next to the former name
+    const invoicingQuotes = (await db.select({ no: s.quotations.quoteNo }).from(s.quotations)).filter((q) => q.no.startsWith("DEMO/INV/")).length; // the Invoicing demo's own, added in the same run
+    expect((await count("quotations")) - invoicingQuotes).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
     expect((await db.select().from(s.quotations)).some((q) => q.leadId === lightsLead.id)).toBe(true); // on the enquiry found by its title
     expect(await count("quote_rates")).toBeGreaterThanOrEqual(3);
     // Applied twice: nothing more.

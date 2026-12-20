@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { DuesPageData } from "@/lib/invoicing-docs-data";
 import { AGE_BUCKETS, daysOverdue } from "@/lib/invoicing/dues";
-import { Notice, rupees } from "./doc-parts";
+import { Notice } from "./doc-parts";
+import { rupees } from "./format";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 

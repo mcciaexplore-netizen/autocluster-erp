@@ -13,11 +13,11 @@ import { PARTY_LIMIT } from "@/lib/invoicing/parties";
 import type { Preview } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { INDIAN_STATES } from "@/lib/india";
-import { formatINR } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { rupees } from "./format";
 
-export const rupees = (paise: number) => formatINR(paise);
-export const rs = (s: string | number | null | undefined) => formatINR(Math.round(Number(s ?? 0) * 100));
+// Shared with the server screens, so they live in ./format (a server component cannot call a function from this client file).
+export { KIND_TAG, rs, rupees } from "./format";
 
 export const STATUS_WORDS: Record<string, { label: string; tone: "plain" | "info" | "ok" | "cancelled" }> = {
   DRAFT: { label: "Draft", tone: "plain" },
@@ -30,8 +30,6 @@ export function StatusTag({ status }: { status: string }) {
   const s = STATUS_WORDS[status] ?? STATUS_WORDS.DRAFT;
   return <Tag tone={s.tone}>{s.label}</Tag>;
 }
-
-export const KIND_TAG: Record<string, string> = { TAX: "Tax invoice", PROFORMA: "Proforma invoice", CREDIT: "Credit note", DEBIT: "Debit note" };
 
 export function Notice({ tone = "warn", children }: { tone?: "warn" | "info"; children: React.ReactNode }) {
   return <p className={cn("rounded-xl border p-3 text-sm wrap-anywhere", tone === "warn" ? "border-amber-300 bg-amber-50 text-amber-900" : "border-sky-300 bg-sky-50 text-sky-900")}>{children}</p>;

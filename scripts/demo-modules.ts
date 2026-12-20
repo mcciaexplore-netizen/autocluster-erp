@@ -13,6 +13,7 @@ import { ensureFoundation } from "../db/org-writer";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadHrDemo } from "./demo-hr";
+import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
 import { loadLabDemo } from "./demo-lab";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
@@ -35,5 +36,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadProjectsDemo(db, log, run);
   // Lab work (Module 6): job cards, data sheets and test reports in every state. After the Projects demo.
   await loadLabDemo(db, log, run);
+  // Invoicing (Module 7): sales orders, invoices of every age, payments, a credit note, the outbox. After the demo users exist.
+  await loadInvoicingDemo(db, log, run);
   return run;
 }
