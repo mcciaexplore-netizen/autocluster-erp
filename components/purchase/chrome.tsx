@@ -5,11 +5,13 @@ import { usePathname } from "next/navigation";
 import { useCan } from "@/components/auth/permissions-provider";
 import { Tag } from "@/components/projects/ui";
 import type { Permission } from "@/lib/auth/permissions";
+import { REQUEST_STATUS_LABEL, URGENCY_LABEL, isRequestStatus, isUrgency, type RequestStatus } from "@/lib/purchase/requests";
 import { VENDOR_STATE_LABEL, type VendorState } from "@/lib/purchase/vendors";
 import { cn } from "@/lib/utils";
 
 /** The Purchase tabs, in the order of the work: a request, its quotations, the order, the receipt, and the vendors. */
 const TABS: { href: string; label: string; perm: Permission }[] = [
+  { href: "/purchase/requests", label: "Requests", perm: "purchase.view" },
   { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
 ];
 
@@ -46,4 +48,15 @@ export function VendorStateTag({ state, active = true }: { state: VendorState; a
       {active ? null : <Tag tone="cancelled">Inactive</Tag>}
     </span>
   );
+}
+
+const REQUEST_TONE: Record<RequestStatus, "plain" | "info" | "ok" | "late" | "soon" | "closed"> = { DRAFT: "plain", ASKED: "soon", APPROVED: "ok", REJECTED: "late", CONVERTED: "closed" };
+
+export function RequestStateTag({ status }: { status: string }) {
+  return isRequestStatus(status) ? <Tag tone={REQUEST_TONE[status]}>{REQUEST_STATUS_LABEL[status]}</Tag> : <Tag>{status}</Tag>;
+}
+
+/** Only an urgent request is marked: Normal is the usual case and needs no tag. */
+export function UrgencyTag({ urgency }: { urgency: string }) {
+  return isUrgency(urgency) && urgency === "URGENT" ? <Tag tone="late">{URGENCY_LABEL.URGENT}</Tag> : null;
 }

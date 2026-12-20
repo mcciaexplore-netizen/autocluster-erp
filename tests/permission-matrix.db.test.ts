@@ -138,7 +138,8 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["lab.view"], args: ["lab_feasibility", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_job_card", "00000000-0000-4000-8000-000000000000"] },
     { any: ["lab.view"], args: ["lab_sheet", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_report", "00000000-0000-4000-8000-000000000000"] },
     // Purchase: a vendor's history
-    { any: ["purchase.view"], args: ["pur_vendor", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["purchase.view"], args: ["pur_vendor", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_request", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["purchase.settings"], args: ["pur_setting", "limits"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
@@ -231,6 +232,9 @@ args: [{ kind: "CRM" }] },
   // Purchase (Module 8): vendors
   savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
   previewItemMasterAction: p("purchase.import"), importItemMasterAction: p("purchase.import"),
+  // Purchase (Module 8): requests (department-scoped inside) and Settings > Purchase
+  saveRequestAction: p("purchase.request"), askRequestAction: p("purchase.request"),
+  savePurchaseNumberAction: p("purchase.settings"), savePurchaseLimitsAction: p("purchase.settings"), savePurchaseEmergencyLimitAction: p("purchase.settings"), savePurchaseBandsAction: p("purchase.settings"),
   // Auto-refresh
   changedSinceAction: [{ any: ["crm.view"], args: ["crm", null] }, { any: ["orders.view"], args: ["orders", null] }, { any: ["inventory.view"], args: ["inventory", null] }],
   // Users, roles, shared devices, PINs

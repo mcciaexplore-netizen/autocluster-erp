@@ -4,5 +4,5 @@ import { redirect } from "next/navigation";
 export const instant = false;
 
 export default function PurchasePage() {
-  redirect("/purchase/vendors");
+  redirect("/purchase/requests");
 }

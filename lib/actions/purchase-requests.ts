@@ -1,0 +1,66 @@
+"use server";
+
+/**
+ * Purchase, Requests (Module 8): write a request for the departments the person works in, send it for approval (row 12). A scoped
+ * permission only works for the person's own departments (Admin and the Purchase team are not limited).
+ */
+import "@/db/flow-hooks";
+import { z } from "zod";
+import { db } from "@/db";
+import { askRequest, requestDept, saveRequest } from "@/db/purchase-request-writer";
+import { UserFacingError } from "@/db/quote-writer";
+import { runAction, uuid } from "@/lib/actions/run-action";
+import { deptRefusal } from "@/lib/purchase/access";
+import type { RequestInput } from "@/lib/purchase/requests";
+
+const text = z.string().max(4000);
+const line = z.object({ itemId: uuid.nullable().optional(), description: z.string().max(1000), quantity: z.string().max(30), unit: z.string().max(100) });
+const requestInput = z.object({
+  deptCode: z.string().max(20),
+  title: z.string().max(1000),
+  reason: text,
+  urgency: z.string().max(20),
+  requiredBy: z.string().max(20),
+  estimated: z.string().max(40),
+  link: z.string().max(200),
+  lines: z.array(line).max(300),
+  fileIds: z.array(uuid).max(50),
+});
+const why = z.string().max(2000);
+
+/** Writes a new request (id empty) or changes a draft. The person must be allowed to ask for purchases for that department. */
+export async function saveRequestAction(id: string | null, input: z.input<typeof requestInput>) {
+  return runAction(
+    "purchase.request",
+    async (me) => {
+      const rid = id ? uuid.parse(id) : null;
+      const data = requestInput.parse(input) as Partial<RequestInput>;
+      const refusal = deptRefusal(me, String(data.deptCode ?? ""));
+      if (refusal) throw new UserFacingError(refusal);
+      if (rid) {
+        const was = await requestDept(db, rid);
+        if (!was) throw new UserFacingError("This purchase request could not be found.");
+        const old = deptRefusal(me, was);
+        if (old) throw new UserFacingError(old);
+      }
+      return saveRequest(db, rid, data, me.id);
+    },
+    { module: "purchase" },
+  );
+}
+
+/** Sends a draft request for approval (row 12). */
+export async function askRequestAction(id: string, reason: string) {
+  return runAction(
+    "purchase.request",
+    async (me) => {
+      const rid = uuid.parse(id);
+      const dept = await requestDept(db, rid);
+      if (!dept) throw new UserFacingError("This purchase request could not be found.");
+      const refusal = deptRefusal(me, dept);
+      if (refusal) throw new UserFacingError(refusal);
+      return askRequest(db, rid, me.id, why.parse(reason));
+    },
+    { module: "purchase" },
+  );
+}
