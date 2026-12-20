@@ -203,7 +203,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
 
     it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code", async () => {
       for (const f of await db.select().from(s.labForms)) expect([f.formNo, f.issueNo, f.issueDate, f.amendNo, f.amendDate], f.formKey).toEqual([null, null, null, null, null]);
-      for (const t of await db.select().from(s.labTemplates)) expect([t.formNo, t.issueNo, t.issueDate], t.code).toEqual([null, null, null]);
+      for (const t of await db.select().from(s.labTemplates)) expect([t.formNo, t.issueNo, t.issueDate], String(t.code)).toEqual([null, null, null]);
       const [set] = await db.select().from(s.labSettings);
       expect([set.reportScope, set.reportReset, set.reportPrefix, set.placeOfIssue]).toEqual([null, null, null, null]);
       expect(set.sampleRetentionMonths).toBe(1);
@@ -810,7 +810,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   });
 
   describe("the files a lab form keeps: the rule for a company's NDA and certificate files (Issue #28) is not changed", () => {
-    const upload = async (name: string, kind = "CRM", mime = "image/png") => (await db.insert(s.files).values({ kind, blobPath: `local/${name}`, fileName: name, size: 10, mime }).returning({ id: s.files.id }))[0].id;
+    const upload = async (name: string, kind: typeof s.files.$inferInsert["kind"] = "CRM", mime = "image/png") => (await db.insert(s.files).values({ kind, blobPath: `local/${name}`, fileName: name, size: 10, mime }).returning({ id: s.files.id }))[0].id;
     const as = (roleName: string) => {
       const r = DEFAULT_ROLES.find((x) => x.name === roleName)!;
       return { id: "00000000-0000-4000-8000-0000000000ee", teamMemberId: "t", grants: buildGrants([{ scopeOwnDepartments: !!r.scopeOwnDepartments, permissions: r.permissions as string[] }], { allDepartments: true, departments: [] }) };
@@ -835,7 +835,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       const card = { ...cardInput("Salt spray"), files: [{ fileId: nda, label: "Drawing" }] };
       await expect(saveJobCard(db, j.cardId, card, exec)).rejects.toThrow(/NDA or certificate/);
       await expect(saveJobCard(db, j.cardId, { ...card, files: [{ fileId: po, label: "Drawing" }] }, exec)).rejects.toThrow(/could not be found/);
-      await expect(saveFeasibility(db, (await openFeasibility(db, j.leadId, exec)).id, { ...FEAS, rows: [{ ...FEAS.rows[0], drawingFileId: cert }] }, exec)).rejects.toThrow(/NDA or certificate/);
+      await expect(saveFeasibility(db, (await openFeasibility(db, j.lead.id, exec)).id, { ...FEAS, rows: [{ ...FEAS.rows[0], drawingFileId: cert }] }, exec)).rejects.toThrow(/NDA or certificate/);
     });
 
     it("what a lab form keeps opens for whoever may see Lab work; a company's NDA or certificate stays a company document even if a lab form also holds it", async () => {
