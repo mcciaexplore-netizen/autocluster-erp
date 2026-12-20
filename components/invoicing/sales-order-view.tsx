@@ -28,6 +28,8 @@ const linkCls = "font-medium text-primary underline-offset-2 hover:underline wra
 export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; uploadEnv: BlobEnv }) {
   const { d, can, rounding, wordsOnly } = data;
   const so = d.so;
+  /** Nothing is left on any line: starting an invoice would only be refused, so the buttons are not offered. */
+  const allBilled = d.lines.length > 0 && d.lines.every((l) => Number(l.leftQty) <= 0.0005);
   const router = useRouter();
   const { pending, run } = useAct();
   const [reasonDialog, askReason] = useAskReason();
@@ -381,7 +383,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
             ) : (
               <p className="mb-3 text-sm text-muted-foreground">Nothing has been billed on this order yet.</p>
             )}
-            {can.raise ? (
+            {can.raise && !allBilled ? (
               <div className="flex flex-wrap gap-2">
                 <Button type="button" disabled={pending} onClick={() => run(() => startInvoiceAction(so.id, "TAX"), undefined, (r) => router.push(`/invoicing/invoices/${r.id}`))}>
                   Make a tax invoice
@@ -391,7 +393,9 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
                 </Button>
               </div>
             ) : null}
-            <p className="mt-2 text-sm text-muted-foreground">An invoice starts with everything not yet billed. Lower the quantity on a line to bill only part of the order.</p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {allBilled ? "Everything on this order has been billed, so there is nothing left to make an invoice for." : "An invoice starts with everything not yet billed. Lower the quantity on a line to bill only part of the order."}
+            </p>
           </Panel>
 
           {can.cancel ? (
