@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useCan } from "@/components/auth/permissions-provider";
-import { SETTINGS_TABS as TABS } from "@/lib/settings-tabs";
+import { SETTINGS_TABS as TABS, tabOpens } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
 
@@ -25,7 +25,7 @@ export function SettingsTabs({ paSetup = false, hidden = [] }: { paSetup?: boole
     const t = on.getBoundingClientRect();
     if (t.left < b.left || t.right > b.right) box.scrollLeft += t.left - b.left - (b.width - t.width) / 2;
   }, [pathname]);
-  const tabs = TABS.filter((t) => !hidden.includes(t.href) && (can(t.perm) || (paSetup && t.href === "/settings/payment-desk")));
+  const tabs = TABS.filter((t) => !hidden.includes(t.href) && (tabOpens(t, (p) => can(p)) || (paSetup && t.href === "/settings/payment-desk")));
   if (tabs.length < 2) return null;
   const active = (href: string) => (href === "/settings" ? pathname === "/settings" : pathname === href || pathname.startsWith(`${href}/`));
   return (

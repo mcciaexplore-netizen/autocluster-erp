@@ -5,7 +5,10 @@
  */
 import type { Permission } from "@/lib/auth/permissions";
 
-export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] = [
+/** A tab opens for anyone who holds its permission, or any one of them when it lists several. */
+export type SettingsTab = { href: string; label: string; perm: Permission | Permission[] };
+
+export const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings", label: "General", perm: "settings.edit" },
   { href: "/settings/users", label: "Users", perm: "users.manage" },
   { href: "/settings/roles", label: "Roles", perm: "users.manage" },
@@ -20,6 +23,8 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
   { href: "/settings/projects", label: "Projects", perm: "settings.edit" },
   { href: "/settings/lab", label: "Lab work", perm: "lab.settings" },
   { href: "/settings/invoicing", label: "Invoicing", perm: "invoicing.settings" },
+  // Purchase: the numbers, limits and bands (purchase.settings) and the item master import (purchase.import, also Store).
+  { href: "/settings/purchase", label: "Purchase", perm: ["purchase.settings", "purchase.import"] },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
   { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
   // One tab per module, holding its set-up screens.
@@ -35,7 +40,11 @@ export const SETTINGS_TABS: { href: string; label: string; perm: Permission }[] 
  * Where /settings should send someone who may not open General: their first tab, e.g. Job openings for HR, Website for
  * Marketing, Venues for a Venue manager. Null when they may open General (or no tab at all).
  */
+export function tabOpens(tab: SettingsTab, may: (p: Permission) => boolean): boolean {
+  return ([] as Permission[]).concat(tab.perm).some(may);
+}
+
 export function settingsLanding(may: (p: Permission) => boolean): string | null {
   if (may("settings.edit")) return null;
-  return SETTINGS_TABS.find((t) => t.href !== "/settings" && may(t.perm))?.href ?? null;
+  return SETTINGS_TABS.find((t) => t.href !== "/settings" && tabOpens(t, may))?.href ?? null;
 }

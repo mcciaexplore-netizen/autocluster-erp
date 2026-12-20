@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildGrants, can } from "@/lib/auth/can";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { SETTINGS_PERMS } from "@/components/layout/nav";
-import { SETTINGS_TABS, settingsLanding } from "./settings-tabs";
+import { SETTINGS_TABS, settingsLanding, tabOpens } from "./settings-tabs";
 
 const asRole = (name: string) => {
   const r = DEFAULT_ROLES.find((x) => x.name === name)!;
@@ -21,7 +21,7 @@ describe("Settings landing (/settings)", () => {
   it("Settings > Attendance is for whoever runs Attendance as HR (attendance.admin): Admin and HR, nobody else", () => {
     const tab = SETTINGS_TABS.find((t) => t.href === "/settings/attendance")!;
     expect(tab.perm).toBe("attendance.admin");
-    const who = DEFAULT_ROLES.filter((r) => asRole(r.name)(tab.perm)).map((r) => r.name).sort();
+    const who = DEFAULT_ROLES.filter((r) => tabOpens(tab, asRole(r.name))).map((r) => r.name).sort();
     expect(who).toEqual(["Admin", "HR"]);
     // HR holds no General permission, so Attendance must be one of the tabs that opens Settings for them.
     expect(SETTINGS_PERMS).toContain("attendance.admin");
@@ -30,7 +30,7 @@ describe("Settings landing (/settings)", () => {
   it("Settings > Organisation is for whoever sets up the organisation (org.setup): the Admin, nobody else (not even the AGM or MD levels)", () => {
     const tab = SETTINGS_TABS.find((t) => t.href === "/settings/organisation")!;
     expect(tab.perm).toBe("org.setup");
-    const who = DEFAULT_ROLES.filter((r) => asRole(r.name)(tab.perm)).map((r) => r.name);
+    const who = DEFAULT_ROLES.filter((r) => tabOpens(tab, asRole(r.name))).map((r) => r.name);
     expect(who).toEqual(["Admin"]);
     expect(SETTINGS_PERMS).toContain("org.setup");
   });
@@ -39,7 +39,7 @@ describe("Settings landing (/settings)", () => {
     const tab = SETTINGS_TABS.find((t) => t.href === "/settings/crm")!;
     expect(tab.label).toBe("CRM");
     expect(tab.perm).toBe("settings.edit");
-    const who = DEFAULT_ROLES.filter((r) => asRole(r.name)(tab.perm)).map((r) => r.name);
+    const who = DEFAULT_ROLES.filter((r) => tabOpens(tab, asRole(r.name))).map((r) => r.name);
     expect(who).toContain("Admin");
     expect(SETTINGS_TABS.filter((t) => t.href === "/settings/crm")).toHaveLength(1);
   });
@@ -57,12 +57,12 @@ describe("Settings landing (/settings)", () => {
       if (!SETTINGS_PERMS.some(may)) continue;
       const href = settingsLanding(may) ?? "/settings";
       const tab = SETTINGS_TABS.find((t) => t.href === href)!;
-      expect(may(tab.perm), `${r.name} lands on ${href}`).toBe(true);
+      expect(tabOpens(tab, may), `${r.name} lands on ${href}`).toBe(true);
     }
   });
 
   it("every permission that shows the Settings menu has a tab of its own", () => {
-    const tabPerms = new Set(SETTINGS_TABS.map((t) => t.perm));
+    const tabPerms = new Set(SETTINGS_TABS.flatMap((t) => ([] as string[]).concat(t.perm)));
     expect(SETTINGS_PERMS.filter((p) => !tabPerms.has(p))).toEqual([]);
   });
 });

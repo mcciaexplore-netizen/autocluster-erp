@@ -7,13 +7,14 @@ import { asc, eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor, mayAsk } from "@/db/flow-writer";
+import { masterChoices } from "@/db/purchase-item-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { files, invCategories, invSuppliers, vendors } from "@/db/schema";
 import { purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { emptyVendorInput, type VendorState, type VendorStatus } from "@/lib/purchase/vendors";
-import type { VendorListView, VendorView } from "@/lib/purchase/views";
+import type { PurchaseSettingsView, VendorListView, VendorView } from "@/lib/purchase/views";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -94,4 +95,12 @@ export async function getVendorPage(id: string): Promise<VendorView | null> {
     suppliers,
     can: { edit: canEdit, ask: canEdit && (await mayAsk(db, "vendor_registration", me.id)) },
   };
+}
+
+// ---- Settings > Purchase ----------------------------------------------------------------------------------------------------------------
+
+export async function getPurchaseSettingsPage(): Promise<PurchaseSettingsView> {
+  await connection();
+  const me = await need(["purchase.settings", "purchase.import"]);
+  return { can: { settings: can(me, "purchase.settings"), import: can(me, "purchase.import") }, choices: await masterChoices(db) };
 }

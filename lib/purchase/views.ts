@@ -39,3 +39,9 @@ export interface VendorView {
   suppliers: { id: string; name: string }[];
   can: { edit: boolean; ask: boolean };
 }
+
+/** Settings > Purchase: what the person may do there, and the lists the item import offers. */
+export interface PurchaseSettingsView {
+  can: { settings: boolean; import: boolean };
+  choices: { categories: { id: string; name: string }[]; units: { id: string; name: string }[]; departments: { code: string; name: string }[] };
+}

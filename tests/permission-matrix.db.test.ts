@@ -230,6 +230,7 @@ args: [{ kind: "CRM" }] },
   markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"),
   // Purchase (Module 8): vendors
   savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
+  previewItemMasterAction: p("purchase.import"), importItemMasterAction: p("purchase.import"),
   // Auto-refresh
   changedSinceAction: [{ any: ["crm.view"], args: ["crm", null] }, { any: ["orders.view"], args: ["orders", null] }, { any: ["inventory.view"], args: ["inventory", null] }],
   // Users, roles, shared devices, PINs
