@@ -1,5 +1,6 @@
 /** What the Maintenance screens are given (plain data: safe to send to the browser). Dates are yyyy-mm-dd, times are ISO strings. */
 import type { BlobEnv } from "@/lib/files";
+import type { AmcStatus } from "./amc";
 import type { CalStatus } from "./calibration";
 import type { EquipmentStatus } from "./states";
 
@@ -100,6 +101,7 @@ export interface EquipmentDetailView {
   history: HistoryRow[];
   openRequests: number;
   requests: RequestRow[];
+  amcs: MachineAmcRow[];
   downtime: DowntimeRow[];
   pm: PmRow[];
   nowLocal: string;
@@ -278,4 +280,108 @@ export interface NewRequestView {
   machines: { id: string; equipmentId: string; name: string; deptCode: string; deptName: string; status: string }[];
   preselect: string | null;
   nowLocal: string;
+}
+
+// ---- AMC contracts ----------------------------------------------------------------------------------------------------------------------------
+
+export interface AmcMachine {
+  id: string;
+  equipmentId: string;
+  name: string;
+  deptCode: string;
+  deptName: string;
+  status: string;
+}
+
+export interface AmcRow {
+  id: string;
+  contractNo: string;
+  vendorName: string;
+  startsOn: string;
+  endsOn: string;
+  frequency: string;
+  location: string;
+  st: AmcStatus;
+  machines: number;
+  deptCodes: string[];
+  deptNames: string[];
+  lastVisitOn: string | null;
+  /** The amount in rupees: only for those who may open the contract itself (maintenance.amc). */
+  amount: string | null;
+}
+
+export interface AmcListView {
+  rows: AmcRow[];
+  depts: DeptOption[];
+  leadDays: number;
+  today: string;
+  counts: { endingSoon: number; active: number; ended: number; cancelled: number };
+  can: { manage: boolean };
+}
+
+export interface AmcVisitRow {
+  id: string;
+  visitedOn: string;
+  done: string;
+  report: FileRef | null;
+  by: string;
+  at: string;
+}
+
+export interface AmcDetailView {
+  amc: {
+    id: string;
+    contractNo: string;
+    vendorId: string;
+    vendorName: string;
+    vendorPhone: string | null;
+    vendorEmail: string | null;
+    startsOn: string;
+    endsOn: string;
+    frequency: string;
+    location: string;
+    amount: string | null;
+    notes: string | null;
+    status: string;
+    cancelReason: string | null;
+    contract: FileRef | null;
+  };
+  st: AmcStatus;
+  machines: AmcMachine[];
+  visits: AmcVisitRow[];
+  history: HistoryRow[];
+  leadDays: number;
+  today: string;
+  uploadEnv: BlobEnv;
+  /** Opens the amount, the notes and the files, and may change the contract and add visits (maintenance.amc). */
+  can: { manage: boolean };
+}
+
+export interface AmcFormView {
+  vendors: VendorOption[];
+  machines: AmcMachine[];
+  amc: {
+    id: string;
+    contractNo: string;
+    vendorId: string;
+    startsOn: string;
+    endsOn: string;
+    frequency: string;
+    location: string;
+    amount: string;
+    notes: string;
+    contract: FileRef | null;
+    machineIds: string[];
+  } | null;
+  uploadEnv: BlobEnv;
+  today: string;
+}
+
+/** An AMC that covers a machine, as shown on the machine's page. */
+export interface MachineAmcRow {
+  id: string;
+  vendorName: string;
+  startsOn: string;
+  endsOn: string;
+  st: AmcStatus;
 }

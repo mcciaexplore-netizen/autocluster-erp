@@ -10,10 +10,11 @@ import { getMntSettings } from "@/db/maintenance-common";
 import { PSM_DEPT } from "@/db/maintenance-notices";
 import { MNT_SETTINGS_ENTITY } from "@/db/maintenance-settings-writer";
 import { loadDirectory } from "@/db/org-writer";
-import { appUsers, departments, files, mntCalibrations, mntDowntime, mntEquipment, mntHistory, mntPmSchedules, mntRequests, quoteFacilities, vendors } from "@/db/schema";
+import { appUsers, departments, files, mntAmcMachines, mntAmcVisits, mntAmcs, mntCalibrations, mntDowntime, mntEquipment, mntHistory, mntPmSchedules, mntRequests, quoteFacilities, vendors } from "@/db/schema";
 import { blobEnv } from "@/lib/blob";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { AMC_ORDER, amcStatus } from "@/lib/maintenance/amc";
 import { CAL_ORDER, calibrationStatus } from "@/lib/maintenance/calibration";
 import { LIMIT } from "@/lib/maintenance/limits";
 import { nextEquipmentId } from "@/lib/maintenance/equipment-id";
@@ -21,7 +22,7 @@ import type { ImportContext } from "@/lib/maintenance/import";
 import { istLocal } from "@/lib/maintenance/ist";
 import { isEquipmentStatus, isOpenRequest } from "@/lib/maintenance/states";
 import { deptsFor } from "@/lib/maintenance/access";
-import type { CalibrationRow, DeptOption, DowntimeRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
+import type { AmcDetailView, AmcFormView, AmcListView, AmcMachine, AmcRow, CalibrationRow, DeptOption, DowntimeRow, MachineAmcRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
 import { todayInIndia } from "@/lib/tickets";
 
 export const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -101,7 +102,7 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
   const m = row.m;
   const s = await getMntSettings(db);
   const today = todayInIndia();
-  const [cals, hist, depts, facilities, open, vendorList, requests, downtime, pm] = await Promise.all([
+  const [cals, hist, depts, facilities, open, vendorList, requests, downtime, pm, amcRows] = await Promise.all([
     db.select().from(mntCalibrations).where(eq(mntCalibrations.equipmentId, id)).orderBy(desc(mntCalibrations.calibratedOn), desc(mntCalibrations.createdAt)),
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "equipment"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
     deptOptions(),
@@ -111,7 +112,15 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
     requestRows(eq(mntRequests.equipmentId, id), 10),
     downtimeRows(id),
     pmRows(id),
+    db
+      .select({ a: mntAmcs, vendorName: vendors.name })
+      .from(mntAmcMachines)
+      .innerJoin(mntAmcs, eq(mntAmcs.id, mntAmcMachines.amcId))
+      .innerJoin(vendors, eq(vendors.id, mntAmcs.vendorId))
+      .where(eq(mntAmcMachines.equipmentId, id))
+      .orderBy(desc(mntAmcs.endsOn)),
   ]);
+  const amcs: MachineAmcRow[] = amcRows.map(({ a, vendorName }) => ({ id: a.id, vendorName, startsOn: a.startsOn, endsOn: a.endsOn, st: amcStatus(a, today, s.amcLeadDays) }));
   const fileIds = [m.photoFileId, ...cals.map((c) => c.certificateFileId)].filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
   const status = isEquipmentStatus(m.status) ? m.status : "IN_SERVICE";
@@ -163,6 +172,7 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
     history,
     openRequests: open[0]?.n ?? 0,
     requests,
+    amcs,
     downtime,
     pm,
     nowLocal: istLocal(new Date()),
@@ -471,4 +481,143 @@ export async function getNewRequest(preselect?: string | null): Promise<NewReque
     .orderBy(asc(mntEquipment.equipmentId));
   const machines = rows.filter((m) => allowed.has(m.deptCode));
   return { machines, preselect: preselect && machines.some((m) => m.id === preselect) ? preselect : null, nowLocal: istLocal(new Date()) };
+}
+
+// ---- AMC contracts ----------------------------------------------------------------------------------------------------------------------------
+
+async function amcMachines(amcId: string): Promise<AmcMachine[]> {
+  const rows = await db
+    .select({ id: mntEquipment.id, equipmentId: mntEquipment.equipmentId, name: mntEquipment.name, deptCode: mntEquipment.deptCode, deptName: departments.name, status: mntEquipment.status })
+    .from(mntAmcMachines)
+    .innerJoin(mntEquipment, eq(mntEquipment.id, mntAmcMachines.equipmentId))
+    .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
+    .where(eq(mntAmcMachines.amcId, amcId))
+    .orderBy(asc(mntEquipment.equipmentId));
+  return rows;
+}
+
+/**
+ * The AMC contracts. Anyone who may see Maintenance sees which machines a contract covers and when it ends; the amount, the notes and the
+ * files are part of the contract itself and are only for those who may change AMCs (maintenance.amc).
+ */
+export async function getAmcList(): Promise<AmcListView> {
+  const me = await need("maintenance.view");
+  const money = can(me, "maintenance.amc");
+  const s = await getMntSettings(db);
+  const today = todayInIndia();
+  const [rows, covered, visits, depts] = await Promise.all([
+    db.select({ a: mntAmcs, vendorName: vendors.name }).from(mntAmcs).innerJoin(vendors, eq(vendors.id, mntAmcs.vendorId)),
+    db
+      .select({ amcId: mntAmcMachines.amcId, deptCode: mntEquipment.deptCode, deptName: departments.name })
+      .from(mntAmcMachines)
+      .innerJoin(mntEquipment, eq(mntEquipment.id, mntAmcMachines.equipmentId))
+      .innerJoin(departments, eq(departments.code, mntEquipment.deptCode)),
+    db.select({ amcId: mntAmcVisits.amcId, last: sql<string>`max(${mntAmcVisits.visitedOn})` }).from(mntAmcVisits).groupBy(mntAmcVisits.amcId),
+    deptOptions(),
+  ]);
+  const last = new Map(visits.map((v) => [v.amcId, v.last]));
+  const list: AmcRow[] = rows
+    .map(({ a, vendorName }) => {
+      const mine = covered.filter((c) => c.amcId === a.id);
+      const deptNames = new Map(mine.map((c) => [c.deptCode, c.deptName]));
+      return {
+        id: a.id,
+        contractNo: a.contractNo,
+        vendorName,
+        startsOn: a.startsOn,
+        endsOn: a.endsOn,
+        frequency: a.frequency,
+        location: a.location,
+        st: amcStatus(a, today, s.amcLeadDays),
+        machines: mine.length,
+        deptCodes: [...deptNames.keys()].sort(),
+        deptNames: [...deptNames.values()].sort(),
+        lastVisitOn: last.get(a.id) ?? null,
+        amount: money ? a.amount : null,
+      };
+    })
+    .sort((x, y) => AMC_ORDER[x.st.state] - AMC_ORDER[y.st.state] || x.endsOn.localeCompare(y.endsOn) || x.vendorName.localeCompare(y.vendorName));
+  const n = (state: string) => list.filter((r) => r.st.state === state).length;
+  return { rows: list, depts, leadDays: s.amcLeadDays, today, counts: { endingSoon: n("ENDING_SOON"), active: n("ACTIVE") + n("NOT_STARTED"), ended: n("ENDED"), cancelled: n("CANCELLED") }, can: { manage: money } };
+}
+
+/** One contract: the machines it covers (its departments follow), the visits and History. Not found (404) for an unknown id. */
+export async function getAmcDetail(id: string): Promise<AmcDetailView> {
+  const me = await need("maintenance.view");
+  if (!isUuid(id)) notFound();
+  const [row] = await db
+    .select({ a: mntAmcs, vendorName: vendors.name, phone: vendors.phone, email: vendors.email })
+    .from(mntAmcs)
+    .innerJoin(vendors, eq(vendors.id, mntAmcs.vendorId))
+    .where(eq(mntAmcs.id, id));
+  if (!row) notFound();
+  const manage = can(me, "maintenance.amc");
+  const s = await getMntSettings(db);
+  const today = todayInIndia();
+  const [machines, visits, hist] = await Promise.all([
+    amcMachines(id),
+    db.select().from(mntAmcVisits).where(eq(mntAmcVisits.amcId, id)).orderBy(desc(mntAmcVisits.visitedOn), desc(mntAmcVisits.createdAt)),
+    db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "amc"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
+  ]);
+  const fileIds = manage ? [row.a.fileId, ...visits.map((v) => v.reportFileId)].filter((x): x is string => !!x) : [];
+  const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
+  const a = row.a;
+  return {
+    amc: {
+      id: a.id,
+      contractNo: a.contractNo,
+      vendorId: a.vendorId,
+      vendorName: row.vendorName,
+      vendorPhone: row.phone,
+      vendorEmail: row.email,
+      startsOn: a.startsOn,
+      endsOn: a.endsOn,
+      frequency: a.frequency,
+      location: a.location,
+      amount: manage ? a.amount : null,
+      notes: manage ? a.notes : null,
+      status: a.status,
+      cancelReason: a.cancelReason,
+      contract: manage ? fileRef(a.fileId, names) : null,
+    },
+    st: amcStatus(a, today, s.amcLeadDays),
+    machines,
+    visits: visits.map((v) => ({ id: v.id, visitedOn: v.visitedOn, done: v.done, report: manage ? fileRef(v.reportFileId, names) : null, by: v.createdByName, at: iso(v.createdAt) })),
+    history: hist.map((h) => ({ id: h.id, action: h.action, detail: h.detail, reason: h.reason, by: h.byName, at: iso(h.at) })),
+    leadDays: s.amcLeadDays,
+    today,
+    uploadEnv: blobEnv(),
+    can: { manage },
+  };
+}
+
+/** The contract form (new, or an existing one to change): the vendors and the machines to choose from. */
+export async function getAmcForm(id?: string): Promise<AmcFormView> {
+  await need("maintenance.amc");
+  const [vendorList, machines] = await Promise.all([
+    vendorOptions(),
+    db
+      .select({ id: mntEquipment.id, equipmentId: mntEquipment.equipmentId, name: mntEquipment.name, deptCode: mntEquipment.deptCode, deptName: departments.name, status: mntEquipment.status })
+      .from(mntEquipment)
+      .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
+      .orderBy(asc(mntEquipment.equipmentId)),
+  ]);
+  let amc: AmcFormView["amc"] = null;
+  if (id) {
+    if (!isUuid(id)) notFound();
+    const [a] = await db.select().from(mntAmcs).where(eq(mntAmcs.id, id));
+    if (!a || a.status === "CANCELLED") notFound();
+    const covered = await db.select({ e: mntAmcMachines.equipmentId }).from(mntAmcMachines).where(eq(mntAmcMachines.amcId, id));
+    const [f] = a.fileId ? await db.select({ id: files.id, name: files.fileName }).from(files).where(eq(files.id, a.fileId)) : [];
+    amc = { id: a.id, contractNo: a.contractNo, vendorId: a.vendorId, startsOn: a.startsOn, endsOn: a.endsOn, frequency: a.frequency, location: a.location, amount: a.amount ?? "", notes: a.notes, contract: f ? { id: f.id, name: f.name } : null, machineIds: covered.map((c) => c.e) };
+  }
+  const covered = new Set(amc?.machineIds ?? []);
+  return {
+    vendors: vendorList,
+    // A retired machine cannot be added to a contract; one already on it stays so it can be taken off.
+    machines: machines.filter((m) => m.status !== "RETIRED" || covered.has(m.id)),
+    amc,
+    uploadEnv: blobEnv(),
+    today: todayInIndia(),
+  };
 }

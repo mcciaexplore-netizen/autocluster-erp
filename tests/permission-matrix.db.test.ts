@@ -214,6 +214,8 @@ const NEEDS: Record<string, Need[]> = {
   raiseRequestAction: p("maintenance.request"), cancelRequestAction: p("maintenance.manage", "maintenance.request"),
   assignRequestAction: p("maintenance.manage"), saveRequestActionAction: p("maintenance.manage"), completeRequestAction: p("maintenance.manage"),
   startDowntimeAction: p("maintenance.manage"), endDowntimeAction: p("maintenance.manage"), savePmScheduleAction: p("maintenance.manage"),
+  // AMC contracts: the contract carries the amount, so every change is maintenance.amc
+  saveAmcAction: p("maintenance.amc"), cancelAmcAction: p("maintenance.amc"), addAmcVisitAction: p("maintenance.amc"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),

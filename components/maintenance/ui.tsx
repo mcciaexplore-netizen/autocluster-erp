@@ -4,6 +4,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Tag } from "@/components/projects/ui";
+import type { AmcStatus } from "@/lib/maintenance/amc";
 import { CAL_TONE, type CalStatus } from "@/lib/maintenance/calibration";
 import { EQUIPMENT_STATUS_LABEL, EQUIPMENT_STATUS_TONE, REQUEST_KIND_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, URGENCY_LABEL, type EquipmentStatus, type RequestKind, type RequestStatus, type Urgency } from "@/lib/maintenance/states";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,7 @@ export const RequestStatusTag = ({ status }: { status: string }) => (
 export const UrgencyTag = ({ urgency }: { urgency: string }) => (urgency === "URGENT" ? <Tag tone="late">{URGENCY_LABEL.URGENT}</Tag> : urgency === "LOW" ? <Tag tone="plain">{URGENCY_LABEL.LOW}</Tag> : null);
 export const kindLabel = (k: string) => REQUEST_KIND_LABEL[k as RequestKind] ?? k;
 export const urgencyLabel = (u: string) => URGENCY_LABEL[u as Urgency] ?? u;
+export const AmcTag = ({ st }: { st: AmcStatus }) => <Tag tone={st.tone}>{st.label}</Tag>;
 export const CalTag = ({ cal }: { cal: CalStatus }) => <Tag tone={CAL_TONE[cal.state]}>{cal.label}</Tag>;
 
 /** A label with its value, for the facts of a record. An empty value shows a dash. */

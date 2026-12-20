@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 import { lasted } from "@/lib/maintenance/ist";
 import type { EquipmentDetailView, PmRow } from "@/lib/maintenance/views";
 import { DowntimeDialog, PmDialog } from "./request-dialogs";
-import { RequestStatusTag, Section, UrgencyTag, kindLabel } from "./ui";
+import { AmcTag, RequestStatusTag, Section, UrgencyTag, kindLabel } from "./ui";
 
 /** A machine's requests, its maintenance periods and its preventive tasks, on the machine's page. */
 export function MachineUpkeep({ data }: { data: EquipmentDetailView }) {
@@ -110,6 +110,26 @@ export function MachineUpkeep({ data }: { data: EquipmentDetailView }) {
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">The machine has not been out of use.</p>
+        )}
+      </Section>
+
+      <Section title="AMC cover" hint="The annual maintenance contracts that cover this machine.">
+        {data.amcs.length ? (
+          <ul className="flex flex-col divide-y rounded-xl border">
+            {data.amcs.map((c) => (
+              <li key={c.id} className="p-3 text-sm">
+                <Link href={`/maintenance/amcs/${c.id}`} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-primary wrap-anywhere">{c.vendorName}</span>
+                  <AmcTag st={c.st} />
+                  <span className="text-muted-foreground">
+                    {formatDate(c.startsOn)} to {formatDate(c.endsOn)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No AMC covers this machine.</p>
         )}
       </Section>
 
