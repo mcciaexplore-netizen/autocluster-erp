@@ -12,6 +12,7 @@ import type { DB } from "../db/client";
 import { ensureFoundation } from "../db/org-writer";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
+import { loadDashboardDemo } from "./demo-dashboard";
 import { loadHrDemo } from "./demo-hr";
 import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
@@ -44,5 +45,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadPurchaseDemo(db, log, run);
   // Maintenance and calibration (Module 9): made-up machines in every status, requests, preventive tasks and two AMCs. After the Lab demo (its rate-card machines).
   await loadMaintenanceDemo(db, log, run);
+  // Management dashboard (Module 11): made-up targets and budgets (not ACDRI's), and a payment advice linked to the demo order. After the Purchase and Payment Desk demos.
+  await loadDashboardDemo(db, log, run);
   return run;
 }

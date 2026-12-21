@@ -15,6 +15,9 @@ import { listDues } from "@/db/invoicing-pay-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import * as s from "@/db/schema";
 import * as apr from "@/db/schema-approvals";
+import { dashFigures } from "@/db/schema-dashboard";
+import * as pa from "@/db/schema-payadv";
+import { purPaymentLinks } from "@/db/schema-purchase";
 import { createAuth } from "@/lib/auth/better-auth";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadApprovalsLists } from "@/scripts/demo-approvals";
@@ -110,6 +113,17 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     const [stock] = (await db.execute<{ q: string }>(sql`select qty_on_hand::text as q from inv_items where name = 'Demo Purchase Bolt M8'`)).rows;
     expect(Number(stock.q)).toBe(60); // the receipt of 60 bolts went into Inventory
   }, 300_000);
+
+  it("the Dashboard demo made its six figures (every reason says they are made up) and linked one paid advice, so Purchase spend shows something", async () => {
+    const figs = await db.select().from(dashFigures);
+    expect(figs).toHaveLength(6);
+    expect(figs.every((f) => f.narration.startsWith("Demo figure"))).toBe(true);
+    expect(await count("dash_history")).toBe(6);
+    expect(await count("pur_payment_links")).toBe(1);
+    const [link] = await db.select().from(purPaymentLinks);
+    const [adv] = await db.select({ paid: pa.paRequests.paymentDoneAt }).from(pa.paRequests).where(sql`${pa.paRequests.id} = ${link.paymentRequestId}`);
+    expect(adv.paid).not.toBeNull();
+  }, 60_000);
 
   it("the Invoicing demo made its orders, invoices, payments, a credit note and an email, and the dues are aged as planned", async () => {
     expect(await count("sales_orders")).toBe(7);

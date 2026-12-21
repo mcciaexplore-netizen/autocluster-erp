@@ -74,6 +74,27 @@ describe.skipIf(skip)("the Management dashboard: targets, budgets, revenue and s
     await loadModuleDemos(db, TEST_DB_URL, () => {}, { fresh: true });
   }, 400_000);
 
+  describe("the demo data as the loader leaves it (scripts/demo-dashboard.ts)", () => {
+    // The tests after this one start from no figures and no payment links, as they were written; the demo's own are cleared when this one is done.
+    afterAll(async () => {
+      await db.execute(sql`delete from dash_figures`);
+      await db.execute(sql`delete from dash_history`);
+      await db.execute(sql`delete from pur_payment_links`);
+    });
+
+    it("has figures to compare with and a paid advice linked to the order, so the cards are not empty on a demo", async () => {
+      const rev = await load("revenue", "Vikram Shah");
+      const c = cmp(rev, /Revenue against target/);
+      expect(c.rows.find((r) => r.label === "ACDRI as a whole")?.target).toBe(6_00_00_000);
+      expect(c.rows.find((r) => /Environmental|ENV/i.test(r.label))?.target).toBe(1_20_00_000);
+      const spend = await load("spend", "Vikram Shah");
+      expect(stat(spend, /Purchase spend/)).not.toBe(formatINRShort(0));
+      const budgets = cmp(spend, /against the budget/);
+      expect(budgets.rows.some((r) => r.target === 12_00_000)).toBe(true);
+      expect(budgets.rows.some((r) => r.target === 18_00_000)).toBe(true);
+    });
+  });
+
   describe("setting and changing a figure", () => {
     it("starts empty; the Admin role and Finance (Level 11) may set figures, the MD, a head of department and the execution team may not", async () => {
       const { getTargetsPage } = await import("@/lib/dashboard-data");
