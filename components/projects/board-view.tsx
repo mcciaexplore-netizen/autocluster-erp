@@ -110,7 +110,7 @@ export function BoardView({ data }: { data: BoardData }) {
       ) : !data.cards.length ? (
         <EmptyState icon={FolderKanban} title="No projects yet" description="A project opens when a customer confirms an enquiry with a PO, an email or an advance." />
       ) : (
-        <div data-board-scroll className="flex w-full max-w-full min-w-0 gap-4 overflow-x-auto overscroll-x-contain pb-3" role="list" aria-label="Project board columns">
+        <div data-board-scroll className="relative flex w-full max-w-full min-w-0 gap-4 overflow-x-auto overscroll-x-contain pb-3" role="list" aria-label="Project board columns">
           {data.columns.map((col) => {
             const cards = byColumn(col.key);
             return (

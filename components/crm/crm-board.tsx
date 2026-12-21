@@ -278,8 +278,12 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
 
           {/* Desktop: drag and drop board */}
           <DndContext id="crm-board" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-            {/* Only this box scrolls sideways (Issue #51): the page header, the filters and the side menu stay where they are. */}
-            <div data-board-scroll className="hidden w-full max-w-full min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3 lg:flex" aria-busy={pending}>
+            {/*
+              Only this box scrolls sideways (Issue #51): the page header, the filters and the side menu stay where they are.
+              `relative` makes the box the parent of anything absolutely positioned inside it (the screen-reader-only text on a card, such as
+              "Details missing"). Without it that text is not clipped by the box, sits far to the right, and stretches the whole page sideways.
+            */}
+            <div data-board-scroll className="relative hidden w-full max-w-full min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3 lg:flex" aria-busy={pending}>
               {stages.map((s) =>
                 isFolded(s) ? (
                   <FoldedColumn key={s.id} stage={s} count={inStage(s.id).length} onUnfold={() => fold(s, false)} dragging={!!dragging} />

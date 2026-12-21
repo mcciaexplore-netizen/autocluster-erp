@@ -32,6 +32,14 @@ describe("only the board scrolls sideways (issue #51)", () => {
     expect(l).toContain("min-w-0");
   });
 
+  it("both board boxes are the positioning parent of what is inside them, so hidden screen-reader text on a card cannot stretch the page", () => {
+    // Text such as "Details missing" on a card is absolutely positioned (sr-only). A scroll box clips such text only when the box is
+    // positioned itself; otherwise the text sits far to the right of the visible part and makes the WHOLE PAGE scroll sideways.
+    for (const file of ["components/crm/crm-board.tsx", "components/projects/board-view.tsx"]) {
+      expect(lineWith(read(file), "data-board-scroll"), file).toMatch(/[\s"]relative[\s"]/);
+    }
+  });
+
   it("the CRM loading placeholder is clipped, so five wide boxes cannot widen the page", () => {
     const text = read("components/crm/crm-skeleton.tsx");
     const row = lineWith(text, "Array.from({ length: 5 })");
