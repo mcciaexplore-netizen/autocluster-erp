@@ -24,6 +24,7 @@ Last checked: 19 December 2026. Update this file whenever any of it changes.
    - **During a round, retesting a fixed Issue** (labelled `retest`) needs only the quick checks: lint, typecheck, the tests for that area, and a hand test of what changed (see "Retesting one fixed Issue" below). If it passes, he closes the Issue; if not, he takes off `retest` and comments what still fails.
    - **Once per round, just before merging:** the full checks, including the page check (about 3 hours in all). He starts them **in the morning** and tests by hand on the Preview link while they run.
    - Also before merging: the GitHub "Docker and S3 check" on `preview` must pass. It runs by itself only on `main`, so start it by hand: GitHub → Actions → "Docker and S3 check" → Run workflow → branch `preview`. It builds the AWS image and sets up a fresh empty database (`npm run setup:fresh`). A run started by hand never sends anything to AWS.
+   - **Right before merging: a Neon backup of `production`**, the test ERP's database. The merge's Vercel build applies the round's new `db/manual` files to it. Neon console → Branches → Create branch, from `production`, named `before-<round>-merge-<date>` (for example `before-round2-merge-21dec`). The "keep the 3 newest" rule below applies.
 4. When the round's full checks and the Docker and S3 check pass and no `blocker` Issue is open, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app. The merge starts the Docker and S3 check on `main` by itself (see "Put X live").
 5. **Pratik** checks the test ERP and says what goes live on AWS ("put X live").
 
@@ -46,6 +47,7 @@ All Preview links (`preview` and every branch) share one Neon database: project 
 - **Before any one-time query** on it:
   1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
   2. post the query on its GitHub Issue first, with what it changes in plain words.
+- **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the test ERP's database) or `preview`.
 - **The test ERP and live never get a query run by hand.** Their changes always come as `db/manual` files (applied by the Vercel build for the test ERP, and at "put X live" for AWS), or through a screen in the app, like the stage mapping in Settings > CRM.
 
 ## Running the full checks on a new computer
