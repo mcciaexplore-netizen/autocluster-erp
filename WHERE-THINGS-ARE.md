@@ -41,7 +41,7 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 
 All Preview links (`preview` and every branch) **and the test ERP** (https://autocluster-erp.vercel.app, Vercel Production) share one Neon database: project `round-haze-87539605`, branch `preview`. They show the same data. It holds demo and test data only. The test ERP has used it since 21 Dec 2026. Both also share one file store (Vercel Blob `autocluster-files`), so attachments open on both. The test ERP files new uploads under `live/`, Preview under `preview/`.
 
-The test ERP's old database, Neon branch **`production`**, is a **frozen copy**: nothing uses it, and nothing changes or deletes it. It is what live (AWS) is closest to, so new `db/manual` files are tried on a copy of it before a live install ("Put X live", step 3).
+The test ERP's old database, Neon branch **`production`**, is a **frozen copy**: nothing uses it, and nothing changes or deletes it. It is **not** the rehearsal base for live installs: it already has round 1's `db/manual` files, which live (AWS) doesn't.
 
 Preview's rules below apply to the test ERP too, because it is the same database:
 
@@ -51,6 +51,7 @@ Preview's rules below apply to the test ERP too, because it is the same database
 - **Before any one-time query** on it:
   1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
   2. post the query on its GitHub Issue first, with what it changes in plain words.
+- **Never delete the two 18 Dec backups** (`before-main-merge-2026-12-18`, `before-demo-roles-2026-12-18`) until the live rehearsal base is chosen ("Put X live", step 3).
 - **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the frozen copy) or `preview` (the shared test database).
 - **Live never gets a query run by hand, and the frozen `production` branch is never changed.** Live's changes always come as `db/manual` files (at "put X live"), or through a screen in the app, like the stage mapping in Settings > CRM.
 
@@ -150,11 +151,18 @@ When Pratik says "put X live":
 
 1. Show Pratik what will change: the modules on now and on after, and the database changes. Wait for Pratik's OK.
 2. Back up the database: an RDS snapshot of `erpone-db`.
-3. **First, try the new `db/manual` files on a fresh copy of the frozen `production` branch:**
-   - In Neon, create a branch from `production`, named `try-live-<date>`.
-   - Run the files that are not yet on AWS on it with `psql -v ON_ERROR_STOP=1 -f <file>`, in `ORDER.txt` order.
-   - **Install only if every file applies cleanly.** If one fails, stop: fix it in a new file on `preview`, and try again on a new copy.
-   - Delete the `try-live-<date>` branch afterwards.
+3. **First, rehearse: try the new `db/manual` files on a copy whose database has exactly the same `db/manual` files applied as live**, and install only if every file applies cleanly.
+   - **The rehearsal base is not chosen yet.** Checked on 21 Dec 2026, read-only: live runs `de6fa90`, and its database has no `db_manual_applied` table, so the comparison was by schema. **No saved Neon copy matches live:**
+     - `before-main-merge-2026-12-18` is older: it lacks 75 of live's tables.
+     - `before-demo-roles-2026-12-18` has all of live's tables, plus 32 more. They come from `2026-12-attendance.sql`, `2026-12-events.sql`, and Recruitment/HR tables from an earlier branch.
+     - The frozen `production` has round 1's files.
+
+     **Until Pratik chooses the base, ask Pratik before any live install that adds `db/manual` files.**
+   - Once the base is chosen, the rehearsal is:
+     - make a branch from it named `try-live-<date>`;
+     - run the files not yet on AWS with `psql -v ON_ERROR_STOP=1 -f <file>`, in `ORDER.txt` order;
+     - if one fails, stop, fix it in a new file on `preview`, and try again on a new copy;
+     - delete the `try-live-<date>` branch afterwards. Never delete the base.
 
    Then apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
