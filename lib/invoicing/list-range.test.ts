@@ -27,6 +27,13 @@ describe("the date range of an Invoicing list, kept in the page address", () => 
     expect(listRange(sp, TODAY, "due")).toMatchObject({ kind: "custom", from: "2026-12-01", to: "2026-12-31" });
   });
 
+  it("the invoice date and the due date can both be in one address without clashing", () => {
+    const link = { ...rangeQuery(rangeFor("month", "2026-12-05")), ...rangeQuery(rangeFor("week", "2026-12-21"), "due") };
+    expect(Object.keys(link).sort()).toEqual(["dueOn", "dueRange", "on", "range"]);
+    expect(listRange(link, TODAY)).toMatchObject({ kind: "month", from: "2026-12-01" });
+    expect(listRange(link, TODAY, "due")).toMatchObject({ kind: "week", from: "2026-12-21", to: "2026-12-27" });
+  });
+
   it("what is written in the address reads back as the same range, and none takes every field out", () => {
     const month = rangeFor("month", "2026-12-05");
     expect(listRange(rangeQuery(month), TODAY)).toEqual(month);

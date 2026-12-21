@@ -17,7 +17,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
   const { ageing: a, rows, today, credits } = data;
   const creditOf = (companyId: string) => credits.companies.find((c) => c.companyId === companyId)?.creditPaise ?? 0;
   // Going to one customer, or back to everyone, keeps the invoice dates that were asked for.
-  const kept = rangeQuery(data.range);
+  const kept = { ...rangeQuery(data.range), ...rangeQuery(data.dueRange, "due") };
   const dues = (extra: Record<string, string> = {}) => {
     const q = new URLSearchParams({ ...extra, ...kept }).toString();
     return q ? `/invoicing/dues?${q}` : "/invoicing/dues";
@@ -37,7 +37,10 @@ export function DuesView({ data }: { data: DuesPageData }) {
           </Button>
         </div>
       ) : null}
-      <ListDateFilter label="Invoice date" value={data.range} />
+      <div className="flex flex-wrap gap-4">
+        <ListDateFilter label="Invoice date" value={data.range} />
+        <ListDateFilter label="Due date" value={data.dueRange} prefix="due" />
+      </div>
       {data.remindersOn ? null : <Notice tone="info">Payment reminders are switched off in Settings, so nobody is reminded automatically.</Notice>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -177,7 +180,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
           </section>
         </>
       ) : (
-        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range ? "Nothing is waiting to be paid on invoices of these dates." : "Nothing is waiting to be paid."}</p>
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range || data.dueRange ? "Nothing is waiting to be paid on invoices of these dates." : "Nothing is waiting to be paid."}</p>
       )}
 
       {credits.companies.length ? (

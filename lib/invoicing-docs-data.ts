@@ -350,6 +350,8 @@ export interface DuesPageData {
   remindersOn: boolean;
   /** The invoice dates asked for (null: all dates). */
   range: DateRange | null;
+  /** The due dates asked for (null: all due dates). */
+  dueRange: DateRange | null;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -364,13 +366,14 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   const [allRows, allCreditRows, st] = await Promise.all([listDues(db, { companyId }), listCredits(db, { companyId }), getInvoiceSettings(db)]);
   const today = todayInIndia();
   const range = listRange(sp, today);
+  const dueRange = listRange(sp, today, "due");
   const mine = allRows.filter((r) => seesDept(depts, r.deptCode));
   const myCredits = allCreditRows.filter((r) => seesDept(depts, r.deptCode));
   // The customer's name is kept in the heading even when the dates asked for leave nothing of theirs on the screen.
   const first = mine[0] ?? myCredits[0];
-  const rows = keepByDates(mine, range, null);
-  const creditRows = keepByDates(myCredits, range, null);
-  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, range };
+  const rows = keepByDates(mine, range, dueRange);
+  const creditRows = keepByDates(myCredits, range, dueRange);
+  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, range, dueRange };
 }
 
 // ---- The outbox -----------------------------------------------------------------------------------------------------------------------
