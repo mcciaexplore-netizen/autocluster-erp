@@ -1,6 +1,6 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import { checklistOf, PHOTOS_PER_PAGE } from "@/lib/lab/report";
-import { coverLabel, dotDate, PAGES_SUFFIX, SIGN_LINE_INDEX, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
+import { boldParts, coverLabel, dotDate, PAGES_SUFFIX, SIGN_LINE_INDEX, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportEquipment, ReportTest } from "@/lib/lab/types";
 import type { ReportView, SignView } from "@/lib/lab/views";
 import { registerFonts } from "./quotation-pdf";
@@ -15,7 +15,7 @@ import { registerFonts } from "./quotation-pdf";
 const LINE = "#404040";
 const s = StyleSheet.create({
   // No lineHeight on the page: with one, the PDF library does not draw the footer's "Page x of N" (checked while building this).
-  page: { fontFamily: "Outfit", fontSize: 9, color: "#0F172A", paddingTop: 28, paddingBottom: 118, paddingHorizontal: 36 },
+  page: { fontFamily: "Outfit", fontSize: 9, color: "#0F172A", paddingTop: 28, paddingBottom: 110, paddingHorizontal: 36 },
   headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   logoCol: { width: 86, alignItems: "center" },
   logo: { width: 56, height: 56, borderRadius: 28, objectFit: "contain" },
@@ -33,7 +33,8 @@ const s = StyleSheet.create({
   tvalue: { width: "62%", padding: 3.5 },
   between: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
   para: { fontSize: 7.5, marginTop: 6, textAlign: "justify" },
-  paraHead: { fontWeight: 600 },
+  notice: { borderWidth: 0.8, borderTopWidth: 0, borderColor: LINE, padding: 4 },
+  noticeHead: { fontWeight: 600, fontSize: 8.5, textAlign: "center", marginTop: 3 },
   box: { borderWidth: 0.8, borderColor: LINE, marginTop: 10 },
   boxTitle: { fontWeight: 600, fontSize: 10.5, textAlign: "center", padding: 3, borderBottomWidth: 0.6, borderBottomColor: LINE, backgroundColor: "#F1F5F9" },
   brow: { flexDirection: "row", borderBottomWidth: 0.6, borderBottomColor: LINE },
@@ -41,10 +42,10 @@ const s = StyleSheet.create({
   bvalue: { width: "66%", padding: 3 },
   th: { fontWeight: 600, padding: 3, fontSize: 7.5, borderRightWidth: 0.6, borderRightColor: LINE, backgroundColor: "#F1F5F9" },
   td: { padding: 3, fontSize: 8, borderRightWidth: 0.6, borderRightColor: LINE, minHeight: 16 },
-  signs: { flexDirection: "row", justifyContent: "space-between", marginTop: 18 },
+  signs: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
   sign: { width: "44%" },
   signImg: { height: 42, justifyContent: "flex-end" },
-  end: { textAlign: "center", fontWeight: 600, marginTop: 14, letterSpacing: 1 },
+  end: { textAlign: "center", marginTop: 10 },
   foot: { position: "absolute", bottom: 22, left: 36, right: 36, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", borderTopWidth: 0.8, borderTopColor: LINE, paddingTop: 4 },
   seal: { width: 62, height: 62, objectFit: "contain" },
   footText: { flex: 1, alignItems: "flex-end" },
@@ -81,7 +82,7 @@ function Header({ r, images }: { r: ReportView; images: ReportImages }) {
         <View style={s.orgCol}>
           {l.orgName ? <Text style={s.org}>{l.orgName}</Text> : null}
           {l.supportLine ? <Text style={s.support}>{l.supportLine}</Text> : null}
-          {l.website || l.email ? <Text style={s.contact}>{[l.website, l.email].filter(Boolean).join("   |   ")}</Text> : null}
+          {l.website || l.email ? <Text style={s.contact}>{[l.website ? `Web Site: ${l.website}` : "", l.email ? `Email: ${l.email}` : ""].filter(Boolean).join("   ")}</Text> : null}
         </View>
         <View style={{ width: 86 }} />
       </View>
@@ -102,8 +103,13 @@ function Foot({ r, images, withSeal }: { r: ReportView; images: ReportImages; wi
       </View>
       <View style={s.footText}>
         <Text style={[s.footLine, { fontWeight: 600 }]} render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} fixed />
-        {l.cin ? <Text style={s.footLine}>CIN: {l.cin}</Text> : null}
-        {l.registeredOffice ? <Text style={s.footLine}>Registered office: {l.registeredOffice}</Text> : null}
+        {l.cin ? <Text style={s.footLine}>CIN. {l.cin}</Text> : null}
+        {l.registeredOffice ? (
+          <Text style={s.footLine}>
+            <Text style={{ fontWeight: 600 }}>Regd. Office: </Text>
+            {l.registeredOffice}
+          </Text>
+        ) : null}
         {lines(l.phoneLines).map((p, i) => (
           <Text key={i} style={s.footLine}>
             {p}
@@ -208,13 +214,7 @@ function CoverTable({ r, pages, skip }: { r: ReportView; pages: number; skip?: C
               {i + 1}. {coverLabel(k, r.layout.format)}
             </Text>
             <View style={s.tvalue}>
-              {k === "sampleDescription"
-                ? lines(v).map((x, j) => (
-                    <Text key={j} style={j === 0 ? { fontWeight: 600 } : {}}>
-                      {x}
-                    </Text>
-                  ))
-                : <Text>{v}</Text>}
+              <Text>{v}</Text>
             </View>
           </View>
         );
@@ -223,11 +223,44 @@ function CoverTable({ r, pages, skip }: { r: ReportView; pages: number; skip?: C
   );
 }
 
-function PlaceAndDate({ r }: { r: ReportView }) {
+function PlaceAndDate({ r, bold, flush }: { r: ReportView; bold?: boolean; flush?: boolean }) {
+  const look = bold ? { fontWeight: 600 as const, fontSize: 8 } : {};
   return (
-    <View style={s.between}>
-      <Text>Place of Issue: {r.content.placeOfIssue}</Text>
-      <Text>Date of Issue: {dotDate(r.issuedOn)}</Text>
+    <View style={[s.between, flush ? { marginTop: 0 } : {}]}>
+      <Text style={look}>Place of Issue: {r.content.placeOfIssue}</Text>
+      <Text style={look}>Date of Issue: {dotDate(r.issuedOn)}</Text>
+    </View>
+  );
+}
+
+/** A paragraph of the settings, with the words the admin put between two stars printed bold. */
+function Rich({ text, style }: { text: string; style: object }) {
+  return (
+    <Text style={style}>
+      {boldParts(text).map((p, i) => (p.bold ? (
+        <Text key={i} style={{ fontWeight: 600 }}>
+          {p.text}
+        </Text>
+      ) : (
+        p.text
+      )))}
+    </Text>
+  );
+}
+
+/** Under the cover table of the sample-wise report, in one box: the place and date of issue, the DISCLAIMER and the sample-keeping paragraph. */
+function Notice({ r }: { r: ReportView }) {
+  const l = r.layout;
+  return (
+    <View style={s.notice}>
+      <PlaceAndDate r={r} bold flush />
+      {l.disclaimer ? (
+        <>
+          <Text style={s.noticeHead}>DISCLAIMER</Text>
+          <Rich text={l.disclaimer} style={s.para} />
+        </>
+      ) : null}
+      {l.keepingText ? <Rich text={l.keepingText} style={[s.para, { marginTop: 8 }]} /> : null}
     </View>
   );
 }
@@ -310,7 +343,6 @@ function TestBox({ t }: { t: ReportTest }) {
 // ---- The documents -------------------------------------------------------------------------------------------------------------
 
 function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages; pages: number }) {
-  const l = r.layout;
   const c = r.content;
   return (
     <>
@@ -318,21 +350,14 @@ function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages;
         <Header r={r} images={images} />
         <Text style={s.title}>TEST REPORT</Text>
         <CoverTable r={r} pages={pages} />
-        <PlaceAndDate r={r} />
-        {l.disclaimer ? (
-          <Text style={s.para}>
-            <Text style={s.paraHead}>DISCLAIMER: </Text>
-            {l.disclaimer}
-          </Text>
-        ) : null}
-        {l.keepingText ? <Text style={s.para}>{l.keepingText}</Text> : null}
+        <Notice r={r} />
         <Foot r={r} images={images} withSeal />
       </Page>
       <Page size="A4" style={s.page}>
         <View fixed>
           <Header r={r} images={images} />
           <View style={{ marginTop: 6 }}>
-            <Text>Test Report No: {r.number}</Text>
+            <Text>Test Report No.: {r.number}</Text>
             <Text>Date of Report: {dotDate(c.reportDate)}</Text>
             <Text>Sample Condition: {c.sampleCondition}</Text>
           </View>
@@ -341,8 +366,10 @@ function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages;
           <TestBox key={i} t={t} />
         ))}
         {r.calibrationNote ? <Text style={s.note}>Note: {r.calibrationNote}</Text> : null}
-        <Signs r={r} />
-        <Text style={s.end}>* * *  End of Report  * * *</Text>
+        <View wrap={false}>
+          <Signs r={r} />
+          <Text style={s.end}>****************End of Report****************</Text>
+        </View>
         <Foot r={r} images={images} withSeal />
       </Page>
     </>
@@ -371,7 +398,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
             <Tick on={a.included} />
             <Text style={{ flex: 1 }}>
               Annexure {a.no}
-              {a.title && a.title !== `Annexure ${a.no}` ? `: ${a.title}` : ""}
+              {a.no > 1 && a.title && a.title !== `Annexure ${a.no}` ? `: ${a.title}` : ""}
             </Text>
           </View>
         ))}

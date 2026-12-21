@@ -143,10 +143,10 @@ export function ReportLayoutSettings({ data, uploadEnv }: { data: LabSettingsDat
           <Labelled label="Phone and fax lines of the footer" hint="One line each. Printed at the foot of every page, under the CIN and the registered office.">
             <textarea className={textareaCls} rows={3} maxLength={1000} value={v.phone} onChange={(e) => set("phone", e.target.value)} />
           </Labelled>
-          <Labelled label="Disclaimer paragraph" hint="Printed on the first page of a sample-wise report under the word DISCLAIMER, which is added for you. Print it exactly as written here.">
+          <Labelled label="Disclaimer paragraph" hint="Printed on the first page of a sample-wise report under the word DISCLAIMER, which is added for you. Print it exactly as written here. Put two stars on each side of words that must print bold: **like this**.">
             <textarea className={textareaCls} rows={5} maxLength={8000} value={v.disclaimer} onChange={(e) => set("disclaimer", e.target.value)} />
           </Labelled>
-          <Labelled label="Sample-keeping paragraph" hint="Write {months} where the number of months goes: it is taken from Settings > Lab work > Report numbers (Keep samples for).">
+          <Labelled label="Sample-keeping paragraph" hint="Write {months} where the number of months goes: it is taken from Settings > Lab work > Report numbers (Keep samples for). Words between two stars print bold: **like this**. Text typed here without {months} is printed as written.">
             <textarea className={textareaCls} rows={5} maxLength={2000} value={v.keepingText} onChange={(e) => set("keepingText", e.target.value)} />
           </Labelled>
           <Labelled label="Sample condition (a new sample-wise report starts with it)">

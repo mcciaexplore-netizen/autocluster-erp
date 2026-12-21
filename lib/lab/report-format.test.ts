@@ -11,6 +11,7 @@ import {
   dotDate,
   isFieldOn,
   isFixedField,
+  boldParts,
   keepingText,
   minimalChoices,
   REPORT_FORMATS,
@@ -41,7 +42,7 @@ describe("the two layouts of a test report (Issue #52)", () => {
       "Sample Received on Date",
       "Sample Description",
       "Test Requested",
-      "Sample Pre-Conditioning",
+      "Sample Pre - Conditioning",
       "Environmental Condition",
       "Number of samples",
       "Number of pages",
@@ -107,6 +108,19 @@ describe("the two layouts of a test report (Issue #52)", () => {
     expect(keepingText("Samples are kept for {months} month(s).", 1)).toBe("Samples are kept for 1 month(s).");
     expect(keepingText("{months} and {months}", 3)).toBe("3 and 3");
     expect(keepingText("No placeholder.", 3)).toBe("No placeholder.");
+  });
+
+  it("words between two stars print bold, and a lone star is left as typed", () => {
+    expect(boldParts("kept for **one month** from the date, and **three years** after")).toEqual([
+      { text: "kept for ", bold: false },
+      { text: "one month", bold: true },
+      { text: " from the date, and ", bold: false },
+      { text: "three years", bold: true },
+      { text: " after", bold: false },
+    ]);
+    expect(boldParts("no marks")).toEqual([{ text: "no marks", bold: false }]);
+    expect(boldParts("a lone ** star")).toEqual([{ text: "a lone ** star", bold: false }]);
+    expect(boldParts("")).toEqual([]);
   });
 
   it("each layout has two signature blocks with their own default labels, taken from the stored Tested, Checked and Checked-and-approved lines", () => {

@@ -1,0 +1,113 @@
+import { createElement } from "react";
+import { renderToBuffer } from "@react-pdf/renderer";
+import { describe, expect, it } from "vitest";
+import { coverFields, SIGN_LABEL_DEFAULTS, type ReportFormat } from "@/lib/lab/report-format";
+import { emptyAnnex1, emptyReportContent, type ObsTable, type ReportEquipment } from "@/lib/lab/types";
+import type { ReportView } from "@/lib/lab/views";
+import { ReportPdf } from "./lab-report-pdf";
+
+/**
+ * The test report PDF is drawn here without a database, from a report made up for the test (Issue #52). Only the parts of the view the PDF
+ * reads are filled in. The page count is read from the drawn file: a page of its own for "End of Report" is exactly what this guards against.
+ */
+const table = (rows: number): ObsTable => ({
+  columns: [
+    { key: "a", label: "Specimen", unit: "" },
+    { key: "b", label: "Thickness", unit: "mm" },
+    { key: "c", label: "Result", unit: "MPa" },
+  ],
+  rows: Array.from({ length: rows }, (_, i) => ({ a: `S${i + 1}`, b: "2.0", c: String(18 + i) })),
+});
+
+const machine: ReportEquipment = { facilityId: null, name: "Demo testing machine", machineCode: "DEMO/MC/01", calibrationDueOn: "2027-03-31", details: "50 kN" };
+
+function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: string; tests?: number } = {}): ReportView {
+  const content = emptyReportContent();
+  content.reportDate = "2026-12-21";
+  content.customerName = "Demo Customer Pvt Ltd";
+  content.customerAddress = "1 Demo Road, Demo City";
+  content.sampleDescription = "Demo strip\n25 mm wide\n2 mm thick";
+  content.testRequested = "Tensile test, hardness test";
+  content.sampleCondition = "Properly packed";
+  content.sampleCount = "1 Nos";
+  content.tests = Array.from({ length: over.tests ?? 2 }, (_, i) => ({
+    name: `Demo test ${i + 1}`,
+    method: "DEMO 123:2020",
+    date: "2026-12-10",
+    equipment: [machine],
+    settings: [{ parameter: "Speed of testing", value: "50 mm/min" }],
+    table: table(i === 0 ? 6 : 3),
+    sheetId: null,
+  }));
+  if (format === "CONSOLIDATED") {
+    content.annex1Included = true;
+    content.annex1 = { ...emptyAnnex1(), testName: "Demo test", equipment: [machine], spec: [{ parameter: "Duration", value: "96 h" }], table: table(3) };
+  }
+  const layout = {
+    format,
+    fields: coverFields(format, {}),
+    orgName: "Demo Institute",
+    isoLine: "ISO DEMO CERTIFIED",
+    supportLine: "Supported by a demo body",
+    website: "www.demo.example",
+    email: "lab@demo.example",
+    phoneLines: "Tel: 90001 03333",
+    cin: "DEMO-CIN-0001",
+    registeredOffice: "1 Demo Road, Demo City",
+    disclaimer: over.disclaimer ?? "",
+    keepingText: over.keepingText ?? "",
+    sampleConditionDefault: "",
+    trfDateLabel: "Request dated",
+    signLabels: SIGN_LABEL_DEFAULTS[format],
+    logoFileId: null,
+    sealFileId: null,
+  };
+  return {
+    number: "DEMO/LAB/1226/0001",
+    inwardNo: "DEMO/IN/0001",
+    materialIn: "2026-12-05",
+    issuedOn: "2026-12-21",
+    content,
+    layout,
+    control: { formNo: "DEMO/F-1", issueNo: null, issueDate: null, amendNo: null, amendDate: null },
+    signs: [
+      { label: "Tested by", name: "Demo Tester", signature: null, at: null, designation: "Technician" },
+      { label: "Checked by", name: "Demo Reviewer", signature: null, at: null, designation: "Sr Technician" },
+      { label: "Approved by", name: "Demo Manager", signature: null, at: null, designation: "Sr Manager" },
+    ],
+    calibrationNote: null,
+  } as unknown as ReportView;
+}
+
+const pagesOf = (pdf: Uint8Array) => (Buffer.from(pdf).toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+
+async function draw(r: ReportView, pages: number): Promise<Uint8Array> {
+  return new Uint8Array(await renderToBuffer(createElement(ReportPdf, { r, photos: {}, images: { logo: null, seal: null }, pages })));
+}
+
+// A paragraph as long as the real disclaimer (about 1,400 characters), made up for the test.
+const LONG_DISCLAIMER = Array.from({ length: 12 }, (_, i) => `This is demo sentence number ${i + 1} of a made-up disclaimer that only has to be as long as a real one.`).join(" ");
+
+describe("the test report PDF", () => {
+  it("a sample-wise report with two tests is two pages: the sign-off and End of Report stay together on the results page", async () => {
+    const pdf = await draw(view("SAMPLE_WISE"), 2);
+    expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+    expect(pagesOf(pdf)).toBe(2);
+  });
+
+  it("a full-length disclaimer and sample-keeping paragraph (with bold words) still fit on the cover page", async () => {
+    const r = view("SAMPLE_WISE", { disclaimer: LONG_DISCLAIMER, keepingText: "Samples are kept for **one month**. Papers are kept for **three years** after the report." });
+    expect(pagesOf(await draw(r, 2))).toBe(2);
+  });
+
+  it("three tests need a second results page, and the sign-off with End of Report moves there together (never End of Report alone)", async () => {
+    const pdf = await draw(view("SAMPLE_WISE", { tests: 3 }), 3);
+    expect(pagesOf(pdf)).toBe(3);
+  });
+
+  it("the consolidated report draws its first page and its annexure", async () => {
+    const pdf = await draw(view("CONSOLIDATED"), 2);
+    expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+    expect(pagesOf(pdf)).toBeGreaterThanOrEqual(2);
+  });
+});

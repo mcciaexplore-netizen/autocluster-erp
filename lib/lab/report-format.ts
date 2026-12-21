@@ -70,7 +70,7 @@ export const COVER_FIELDS: Record<CoverKey, CoverField> = {
   testRequested: { label: same("Test Requested"), on: { SAMPLE_WISE: true, CONSOLIDATED: false } },
   testName: { label: same("Test Name"), on: { SAMPLE_WISE: false, CONSOLIDATED: true } },
   testStandard: { label: same("Test Standard"), on: { SAMPLE_WISE: false, CONSOLIDATED: true } },
-  preConditioning: { label: same("Sample Pre-Conditioning"), on: { SAMPLE_WISE: true, CONSOLIDATED: false } },
+  preConditioning: { label: same("Sample Pre - Conditioning"), on: { SAMPLE_WISE: true, CONSOLIDATED: false } },
   envCondition: { label: same("Environmental Condition"), on: yes },
   sampleCount: { label: { SAMPLE_WISE: "Number of samples", CONSOLIDATED: "Number of Test Samples" }, on: yes },
   pageCount: { label: { SAMPLE_WISE: "Number of pages", CONSOLIDATED: "Number of Test Report pages" }, on: yes, fixed: true },
@@ -142,6 +142,23 @@ export const SIGN_LINE_INDEX: Record<ReportFormat, { left: number; right: number
 
 /** The sample-keeping paragraph: {months} is replaced by the retention period of Settings > Lab work. */
 export const keepingText = (text: string, months: number) => text.replace(/\{months\}/g, String(months));
+
+/**
+ * A paragraph with words to print bold: write two stars on each side of them (**one month**). Only matched pairs count; a lone "**" stays
+ * as typed, so a stray star never swallows the rest of the paragraph.
+ */
+export function boldParts(text: string): { text: string; bold: boolean }[] {
+  const out: { text: string; bold: boolean }[] = [];
+  const re = /\*\*([^*\n]+?)\*\*/g;
+  let at = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), bold: false });
+    out.push({ text: m[1], bold: true });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), bold: false });
+  return out;
+}
 
 /** What the "Number of pages" row prints after the count (the sample-wise form writes "2 Nos"). */
 export const PAGES_SUFFIX: Record<ReportFormat, string> = { SAMPLE_WISE: " Nos", CONSOLIDATED: "" };
