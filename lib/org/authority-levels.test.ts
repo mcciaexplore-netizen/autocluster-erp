@@ -109,7 +109,9 @@ describe("ACDRI's 13 authority levels", () => {
     expect(inv(11)).toEqual(["invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override"]);
     expect(inv(4)).toEqual(["invoicing.view", "invoicing.cancel"]); // the HOD sees their department's documents and may ask to cancel one
     for (const n of [12, 13]) expect(inv(n), `level ${n}`).toEqual(["invoicing.view"]); // Management only looks
-    for (const n of [1, 2, 5, 6, 7, 8, 9, 10]) expect(inv(n), `level ${n}`).toEqual([]);
+    expect(inv(1)).toEqual(["invoicing.view", "invoicing.send"]); // Customer Support sends the invoice with the test reports (Pratik's answers 3 and 4)
+    expect(inv(5)).toEqual(["invoicing.view"]); // the Assistant Manager sees their own department's invoices (answer 3)
+    for (const n of [2, 6, 7, 8, 9, 10]) expect(inv(n), `level ${n}`).toEqual([]);
     // Only Finance enters e-invoice details, records payments and makes credit and debit notes.
     for (const p of ["invoicing.einvoice", "invoicing.payments", "invoicing.notes"]) {
       expect(levelRoles.filter((r) => r.permissions.includes(p as never)).map((r) => r.authorityLevel), p).toEqual([11]);
