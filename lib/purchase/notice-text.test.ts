@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grnAcceptedNotice, inspectionNotice } from "./notice-text";
+import { contractEndingNotice, contractWarning, grnAcceptedNotice, inspectionNotice } from "./notice-text";
 
 describe("the notice to Accounts when goods are accepted", () => {
   it("names the receipt, the vendor, the value before tax and the order", () => {
@@ -30,5 +30,22 @@ describe("the notice when an inspection fails", () => {
 
   it("a very long remark is cut so the notice fits the bell", () => {
     expect(inspectionNotice({ grnNo: "G", vendor: "V", result: "FAILED", remark: "x".repeat(2000) }).body.length).toBeLessThanOrEqual(480);
+  });
+});
+
+describe("the notice before a vendor agreement ends", () => {
+  it("says how many days are left, and today and tomorrow in words", () => {
+    const n = (daysLeft: number) => contractEndingNotice({ vendor: "Demo Supplies", title: "Yearly service", daysLeft, endsOnText: "18 Jan 2027" });
+    expect(n(28).title).toBe("Agreement ending: Demo Supplies");
+    expect(n(28).body).toBe('The agreement "Yearly service" with Demo Supplies ends in 28 days (18 Jan 2027). Renew it or look for another vendor before then.');
+    expect(n(1).body).toContain("ends tomorrow");
+    expect(n(0).body).toContain("ends today");
+  });
+
+  it("is told at 30 days and again at 7 days: the warning an agreement is at", () => {
+    expect([31, 40].map(contractWarning)).toEqual([null, null]);
+    expect([30, 29, 8].map(contractWarning)).toEqual([30, 30, 30]);
+    expect([7, 6, 1, 0].map(contractWarning)).toEqual([7, 7, 7, 7]);
+    expect(contractWarning(-1)).toBeNull();
   });
 });

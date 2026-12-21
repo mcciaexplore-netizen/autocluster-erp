@@ -21,7 +21,7 @@ import { saveSeries } from "@/db/purchase-settings-writer";
 import { askVendorApproval, saveVendorProfile } from "@/db/purchase-vendor-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
-import { purGrns, purOrderLines, purOrders, purRequests, purSettings } from "@/db/schema-purchase";
+import { purGrns, purOrderLines, purOrders, purRequests, purSettings, purVendorContracts } from "@/db/schema-purchase";
 import { emptyGrnInput } from "@/lib/purchase/grn";
 import { emptyOrderInput, type OrderLineInput } from "@/lib/purchase/orders";
 import { emptyRequestInput } from "@/lib/purchase/requests";
@@ -302,6 +302,56 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       await grnOf(order, "FAILED", "Cracked.");
       expect(await holders()).toEqual([c.purchase, c.purchase2].sort());
       await db.update(s.appUsers).set({ deactivatedAt: null }).where(eq(s.appUsers.id, c.hod));
+    });
+  });
+
+  describe("a vendor agreement is about to end (MOM: 30 and 7 days before)", () => {
+    const agreement = (title: string, validTo: string, over: Partial<typeof purVendorContracts.$inferInsert> = {}) =>
+      db.insert(purVendorContracts).values({ vendorId: vendor, deptCode: "ENV", title, validFrom: "2026-01-01", validTo, status: "ACTIVE", ...over }).returning({ id: purVendorContracts.id }).then((r) => r[0].id);
+    const endings = async () => (await purchaseNotices()).filter((n) => n.title.startsWith("Agreement ending: "));
+
+    it("tells the Purchase desk and the head of its department at 30 days, once, with the days left", async () => {
+      await db.delete(purVendorContracts);
+      await clear();
+      await agreement("Demo yearly service", "2027-01-18"); // 28 days after TODAY
+      const r = await sendPurchaseNotices(db, MORNING);
+      expect(r.endingContracts).toBe(1);
+      expect([...new Set((await endings()).map((n) => n.userId))].sort()).toEqual([c.hod, c.purchase, c.purchase2].sort());
+      for (const n of await endings()) {
+        expect(n.link).toBe("/purchase/contracts");
+        expect(n.body).toMatch(/^The agreement "Demo yearly service" with Demo Notice Supplies ends in 28 days \(.*2027\)\./);
+      }
+      const first = (await endings()).length;
+      await sendPurchaseNotices(db, new Date(MORNING.getTime() + 3 * 3_600_000)); // the same day again
+      await sendPurchaseNotices(db, NEXT_DAY); // 27 days left: still the 30-day warning, not a new one
+      expect(await endings()).toHaveLength(first);
+    });
+
+    it("tells again at 7 days (once), and the last day says it ends today", async () => {
+      const before = (await endings()).length;
+      await sendPurchaseNotices(db, new Date(MORNING.getTime() + 21 * 86_400_000)); // 2027-01-11: 7 days left
+      expect(await endings()).toHaveLength(before * 2);
+      const again = (await endings()).length;
+      await sendPurchaseNotices(db, new Date(MORNING.getTime() + 22 * 86_400_000)); // 6 days left: the same 7-day warning
+      expect(await endings()).toHaveLength(again);
+      await sendPurchaseNotices(db, new Date(MORNING.getTime() + 28 * 86_400_000)); // 2027-01-18, the last day
+      expect((await endings()).some((n) => /ends today/.test(n.body))).toBe(false); // already told at 7 days: no new notice on the last day
+    });
+
+    it("is not sent for an agreement that is far off, over, waiting for approval, ended early or withdrawn; an agreement for every department has no head to tell", async () => {
+      await db.delete(purVendorContracts);
+      await clear();
+      await agreement("Far off", "2027-03-01");
+      await agreement("Already over", "2026-12-20");
+      await agreement("Waiting", "2027-01-05", { status: "WAITING" });
+      await agreement("Ended early", "2027-01-05", { status: "ENDED", endedReason: "Not needed any more." });
+      await agreement("Withdrawn", "2027-01-05", { status: "CANCELLED" });
+      expect((await sendPurchaseNotices(db, MORNING)).endingContracts).toBe(0);
+      expect(await endings()).toHaveLength(0);
+      await agreement("For every department", "2026-12-24", { deptCode: null }); // 3 days left
+      expect((await sendPurchaseNotices(db, MORNING)).endingContracts).toBe(1);
+      expect([...new Set((await endings()).map((n) => n.userId))].sort()).toEqual([c.purchase, c.purchase2].sort());
+      expect((await endings())[0].body).toMatch(/ends in 3 days/);
     });
   });
 

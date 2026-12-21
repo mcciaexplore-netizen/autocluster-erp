@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const lab = (await moduleOn("lab")) ? await sendDisposalReminders(db, now) : { reminded: 0 };
   // Invoicing: payment reminders before and after an invoice's due date (Settings > Invoicing), once each, from 9 in the morning India time.
   const invoices = (await moduleOn("invoicing")) ? await sendInvoiceReminders(db, now) : { reminded: 0 };
-  // Purchase: a late delivery and a request that waits too long, on the bell (not before 09:00 India time, once a day each).
+  // Purchase: a late delivery, a request that waits too long and a vendor agreement about to end, on the bell (not before 09:00 India time).
   const purchase = (await moduleOn("purchase"))
     ? await sendPurchaseNotices(db, now).catch((e) => {
         console.error("[cron] Purchase reminders failed:", e instanceof Error ? e.message : "unknown error");
