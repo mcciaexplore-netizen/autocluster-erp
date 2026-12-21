@@ -178,6 +178,15 @@ describe("the layout when there are no pictures, or no e-invoice", () => {
     expect(find(r, "05-12-2026")).toBeDefined();
   }, 60_000);
 
+  it("a debit note has the same frame, its own title and number label, and names the invoice it is against", async () => {
+    const m = { ...invoiceModel(doc({ kind: "DEBIT", number: "DN202600001" })), refInvoice: { number: "ENV/202600001", date: "2026-12-05" } };
+    const r = await renderInvoice(m);
+    expect(Math.abs(centre(find(r, "DEBIT NOTE")) - r.width / 2)).toBeLessThan(5);
+    expect(find(r, "Debit note no")).toBeDefined();
+    expect(find(r, "Against invoice")).toBeDefined();
+    expect(find(r, "Particulars")).toBeDefined(); // the tax invoice's table
+  }, 60_000);
+
   it("keeps the frame and the table header on the next page when the lines run over, and the IRN last on the last page", async () => {
     const many = Array.from({ length: 34 }, (_, i) => line(i + 1));
     const r = await renderInvoice(invoiceModel(doc(), many));

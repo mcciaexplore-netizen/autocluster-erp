@@ -44,6 +44,14 @@ describe("the invoice PDF model", () => {
     expect(copiesOf({ copies: [] })).toEqual([""]);
   });
 
+  it("the four kinds print the same layout under their own title and number label", () => {
+    const by = Object.fromEntries((["TAX", "PROFORMA", "CREDIT", "DEBIT"] as const).map((kind) => [kind, build(doc({ kind }))]));
+    expect(by.TAX).toMatchObject({ title: "Tax Invoice", numberLabel: "Invoice no" });
+    expect(by.PROFORMA).toMatchObject({ title: "Proforma Invoice", numberLabel: "Proforma no" });
+    expect(by.CREDIT).toMatchObject({ title: "Credit Note", numberLabel: "Credit note no" });
+    expect(by.DEBIT).toMatchObject({ title: "Debit Note", numberLabel: "Debit note no" });
+  });
+
   it("a draft, a cancelled invoice and a proforma are single sheets; a draft and a cancelled one are marked", () => {
     expect(build(doc({ status: "DRAFT", number: null }))).toMatchObject({ mark: "DRAFT", copies: [""], number: "" });
     expect(build(doc({ status: "CANCELLED" }))).toMatchObject({ mark: "CANCELLED", copies: [""] });
