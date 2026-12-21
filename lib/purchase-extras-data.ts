@@ -10,9 +10,10 @@ import { flowLineFor, mayAsk } from "@/db/flow-writer";
 import { departments, files, vendors } from "@/db/schema";
 import { paOrganizations, paRequests } from "@/db/schema-payadv";
 import { purDeptMargins, purGrnLines, purGrns, purOrders, purPaymentLinks, purVendorContracts, purVendorProfiles } from "@/db/schema-purchase";
-import { can } from "@/lib/auth/can";
+import { can, canAny } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { isUuid } from "@/lib/purchase-data";
+import { TEAM_PERMISSIONS } from "@/lib/purchase/access";
 import { paymentState } from "@/lib/purchase/payments";
 import { vendorFlags, type VendorStats } from "@/lib/purchase/vendor-history";
 import { isContractStatus } from "@/lib/purchase/contracts";
@@ -148,7 +149,8 @@ export async function getVendorHistory(vendorId: string): Promise<VendorHistoryV
     inactiveReason: v.inactiveReason ?? null,
     postAuditScore: v.score == null ? null : Number(v.score),
   };
-  const money = can(me, "purchase.po");
+  // The amounts are for the Purchase team, and Store is part of it: Purchase and Store are one department at ACDRI (Pratik, 2026-12-22).
+  const money = canAny(me, TEAM_PERMISSIONS);
   const recent = [
     ...orders.slice(0, 5).map((o) => ({ kind: "order" as const, no: o.poNo, href: `/purchase/orders/${o.id}`, status: o.status, on: o.at.toISOString(), note: o.closedReason })),
     ...receipts.slice(0, 5).map((r) => ({ kind: "receipt" as const, no: r.grnNo, href: `/purchase/grn/${r.id}`, status: r.status, on: `${r.receivedOn}T00:00:00.000Z`, note: r.inspection === "NOT_DONE" || r.inspection === "PASSED" ? null : `Inspection: ${r.inspection.toLowerCase()}` })),
