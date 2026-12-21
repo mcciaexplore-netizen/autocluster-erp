@@ -635,8 +635,8 @@ describe.skipIf(skip)("Maintenance: requests, downtime and preventive tasks (dat
       expect(d.vendors).toEqual([]);
       await as(asstEnv);
       expect((await getRequestDetail(r.id)).can).toEqual({ manage: false, cancel: false }); // same department, but not the one who raised it
-      await as(hodPpf);
-      expect((await getRequestDetail(r.id)).can).toEqual({ manage: false, cancel: false });
+      await as(hodPpf); // a head of department sees only their own departments' requests: another department's is "not found" (Pratik's answer 2)
+      await expect(getRequestDetail(r.id)).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
       await as(agm);
       expect((await getRequestDetail(r.id)).can).toEqual({ manage: false, cancel: false });
       await expect(getRequestDetail("00000000-0000-4000-8000-000000000000")).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });

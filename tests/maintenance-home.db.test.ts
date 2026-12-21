@@ -77,8 +77,8 @@ describe.skipIf(skip)("the Maintenance home page", () => {
     expect((await getMaintenanceHome()).can).toEqual({ add: true, raise: false }); // Purchase adds machines and works requests, it does not raise them
     await as("Suresh Nair"); // HOD
     expect((await getMaintenanceHome()).can).toEqual({ add: true, raise: true });
-    await as("Priya Shah"); // Assistant Manager: raises, does not add machines
-    expect((await getMaintenanceHome()).can).toEqual({ add: false, raise: true });
+    await as("Priya Shah"); // Assistant Manager: raises, and adds machines of their own department (Pratik's answer 4)
+    expect((await getMaintenanceHome()).can).toEqual({ add: true, raise: true });
     await as("Rohan Deshpande"); // Execution team: sees only
     const view = await getMaintenanceHome();
     expect(view.can).toEqual({ add: false, raise: false });

@@ -224,19 +224,31 @@ describe.skipIf(skip)("Maintenance: the equipment register (database)", () => {
       expect((await updateEquipmentAction(ppf.data.id, { ...FORM, equipmentId: "HOD-3", deptCode: "PPF", name: "Ppf machine renamed" })).ok).toBe(true);
     });
 
-    it("the Assistant Manager, Customer Support and the AGM cannot add or change machines; the AGM and the Assistant Manager can look", async () => {
+    it("Customer Support and the AGM cannot add or change machines; an Assistant Manager can, for their own department only (Pratik's answer 4); the AGM can look", async () => {
       const { createEquipmentAction, updateEquipmentAction, retireEquipmentAction, previewEquipmentImportAction } = await import("@/lib/actions/maintenance-equipment");
       const { getEquipmentList } = await import("@/lib/maintenance-data");
       const [m] = await db.select().from(s.mntEquipment).limit(1);
-      for (const who of [asstEnv, support, agm]) {
+      for (const who of [support, agm]) {
         await as(who);
         expect(await createEquipmentAction({ ...FORM, equipmentId: "NO-1" }), who).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission/) });
         expect(await updateEquipmentAction(m.id, { ...FORM, equipmentId: m.equipmentId }), who).toMatchObject({ ok: false });
         expect(await retireEquipmentAction(m.id, "Not allowed to do this"), who).toMatchObject({ ok: false });
         expect(await previewEquipmentImportAction(csvFile("Name,Department\nx,ENV")), who).toMatchObject({ ok: false });
       }
+      // The Assistant Manager of ENV: adds and changes ENV machines (like a head of department), nothing in another department.
+      await as(hodPpf);
+      const other = await createEquipmentAction({ ...FORM, equipmentId: "ASM-OTHER", deptCode: "PPF", name: "Ppf machine of another department" });
+      if (!other.ok) throw new Error("setup");
       await as(asstEnv);
-      expect((await getEquipmentList()).can).toEqual({ add: false, import: false });
+      expect((await getEquipmentList()).can).toEqual({ add: true, import: true });
+      const mine = await createEquipmentAction({ ...FORM, equipmentId: "ASM-1", deptCode: "ENV", name: "Assistant Manager's machine" });
+      expect(mine.ok).toBe(true);
+      if (!mine.ok) throw new Error("setup");
+      expect((await updateEquipmentAction(mine.data.id, { ...FORM, equipmentId: "ASM-1", deptCode: "ENV", name: "Assistant Manager's machine, renamed" })).ok).toBe(true);
+      const denied = /^You can only do this in your own departments/;
+      expect(await createEquipmentAction({ ...FORM, equipmentId: "ASM-2", deptCode: "PPF", name: "Ppf machine" })).toMatchObject({ ok: false, message: expect.stringMatching(denied) });
+      expect(await updateEquipmentAction(other.data.id, { ...FORM, equipmentId: "ASM-OTHER", deptCode: "PPF", name: "Changed" })).toMatchObject({ ok: false, message: expect.stringMatching(denied) });
+      expect(await retireEquipmentAction(other.data.id, "Not their machine at all")).toMatchObject({ ok: false, message: expect.stringMatching(denied) });
       await as(agm);
       expect((await getEquipmentList()).rows.length).toBeGreaterThan(3);
       await as(support);
@@ -381,10 +393,12 @@ describe.skipIf(skip)("Maintenance: the equipment register (database)", () => {
 
     it("the template download is for people who may add machines, and not while Maintenance is off", async () => {
       const { GET } = await import("@/app/api/maintenance/import-template/route");
-      for (const who of [support, agm, asstEnv]) {
+      for (const who of [support, agm]) {
         await as(who);
         expect((await GET()).status, who).toBe(403);
       }
+      await as(asstEnv); // an Assistant Manager may add machines since Pratik's answer 4, so the template is theirs too
+      expect((await GET()).status).toBe(200);
       await as(null);
       expect((await GET()).status).toBe(401);
       await as(hodEnv);

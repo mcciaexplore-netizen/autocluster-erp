@@ -10,9 +10,12 @@ import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 
 const structure = readFileSync("db/manual/2026-12-maintenance-module.sql", "utf8").replace(/\r/g, "");
 const grants = readFileSync("db/manual/2026-12-maintenance-permissions.sql", "utf8").replace(/\r/g, "");
+// Pratik's answers added one grant in a file of its own (the permissions file is already applied and never edited): Level 5 may add machines.
+const answers = readFileSync("db/manual/2026-12-maintenance-answers.sql", "utf8").replace(/\r/g, "");
 const codeOf = (s: string) => s.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").replace(/ON DELETE (CASCADE|SET NULL|RESTRICT)/g, "");
 const code = codeOf(structure);
 const grantCode = codeOf(grants);
+const answersCode = codeOf(answers);
 const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 describe("db/manual/2026-12-maintenance-module.sql (the structure)", () => {
@@ -89,12 +92,14 @@ describe("db/manual/2026-12-maintenance-permissions.sql (the grants)", () => {
   });
 
   it("matches the default roles in the app (permissions.ts and the authority levels), so a new install and an updated one agree", () => {
-    const part = (perm: string) => grantCode.split("INSERT INTO").find((p) => p.includes(`'${perm}'`)) ?? "";
+    const parts = (perm: string) => `${grantCode}\n${answersCode}`.split("INSERT INTO").filter((p) => p.includes(`'${perm}'`));
     const sqlHolders = (perm: string) => {
-      const p = part(perm);
-      const names = (p.match(/r\.name IN \(([^)]*)\)/)?.[1] ?? p.match(/r\.name = '([^']*)'/)?.[1] ?? "").split(",").map((x) => x.trim().replace(/'/g, "")).filter(Boolean);
-      const lv = p.match(/r\.authority_level IN \(([^)]*)\)/)?.[1] ?? p.match(/r\.authority_level = (\d+)/)?.[1] ?? "";
-      return [...names, ...lv.split(",").map((x) => x.trim()).filter(Boolean).map((n) => DEFAULT_ROLES.find((r) => r.authorityLevel === Number(n))!.name)].sort();
+      const holders = parts(perm).flatMap((p) => {
+        const names = (p.match(/r\.name IN \(([^)]*)\)/)?.[1] ?? p.match(/r\.name = '([^']*)'/)?.[1] ?? "").split(",").map((x) => x.trim().replace(/'/g, "")).filter(Boolean);
+        const lv = p.match(/r\.authority_level IN \(([^)]*)\)/)?.[1] ?? p.match(/r\.authority_level = (\d+)/)?.[1] ?? "";
+        return [...names, ...lv.split(",").map((x) => x.trim()).filter(Boolean).map((n) => DEFAULT_ROLES.find((r) => r.authorityLevel === Number(n))!.name)];
+      });
+      return [...new Set(holders)].sort();
     };
     for (const perm of PERMS) {
       const inApp = DEFAULT_ROLES.filter((r) => (r.permissions as string[]).includes(perm)).map((r) => r.name).sort();
