@@ -3,7 +3,7 @@
  * default role, and the reading of a record's History. Not a test itself. Each test file mocks the database and the signed-in person
  * (vi.mock) and calls setupPurchase() in beforeAll.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
@@ -16,6 +16,19 @@ import { loadDemoData, wipe } from "@/scripts/demo-data";
 export const everywhere = { allDepartments: true, departments: [] as string[] };
 /** What the app says when a reason is missing or too short (lib/reason.ts). */
 export const NEEDS_REASON = /write why, in at least 5 letters/i;
+
+export type NumberedSeries = "REQUEST" | "PCS" | "PO" | "GRN";
+
+/**
+ * Settings > Purchase as a test wants it: the numbering of these kinds of document is not set up and their running numbers are back at
+ * nothing. Test files share one database, so a number set up by another file would otherwise still be there (Issue #63).
+ */
+export async function clearNumbering(db: DB, ...series: NumberedSeries[]) {
+  for (const x of series) {
+    await db.execute(sql`DELETE FROM pur_number_series WHERE series = ${x}`);
+    await db.execute(sql`DELETE FROM pur_counters WHERE key LIKE ${`${x}|%`}`);
+  }
+}
 
 export interface PurchaseCast {
   logReader: { userId: string; name: string; teamMemberId: string };
@@ -59,6 +72,10 @@ export async function setupPurchase(db: DB): Promise<PurchaseCast> {
     await wipe(tx);
     await loadDemoData(tx, { quiet: true });
   });
+  // Settings > Purchase starts empty for every file: nothing numbered, no limits, no bands (another file in the same database may have set them).
+  await clearNumbering(db, "REQUEST", "PCS", "PO", "GRN");
+  await db.execute(sql`DELETE FROM pur_settings`);
+  await db.execute(sql`DELETE FROM pur_bands`);
   await ensureDefaultRoles(db);
   await ensureFoundation(db);
   const [lm] = await db.insert(s.teamMembers).values({ name: "Lena Log-Reader" }).returning({ id: s.teamMembers.id });

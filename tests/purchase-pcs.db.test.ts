@@ -31,7 +31,7 @@ import { emptyPcsInput, emptyQuoteInput, type PcsInput, type QuoteInput } from "
 import { emptyRequestInput } from "@/lib/purchase/requests";
 import { emptyVendorInput } from "@/lib/purchase/vendors";
 import { testDb } from "./helpers";
-import { crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+import { clearNumbering, crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -91,6 +91,7 @@ describe.skipIf(skip)("Purchase: quotations and PCS", () => {
   beforeAll(async () => {
     c = await setupPurchase(db);
     await saveSeries(db, "REQUEST", SERIES, c.admin);
+    await saveSeries(db, "PCS", { ...SERIES, prefix: "PCS" }, c.admin); // the other tests make PCSs; the numbering test below clears it and sets it again
     v1 = await approvedVendor("Demo Alpha Supplies");
     v2 = await approvedVendor("Demo Beta Traders");
     v3 = await approvedVendor("Demo Gamma Works");
@@ -101,6 +102,7 @@ describe.skipIf(skip)("Purchase: quotations and PCS", () => {
     it("the PCS is not numbered until Settings > Purchase has the PCS number, and the notice says where", async () => {
       const req = await approvedRequest();
       await saveQuote(db, req, null, quoteForm(v1), c.purchase);
+      await clearNumbering(db, "PCS"); // this test sets up its own Settings > Purchase value: the PCS number is not set, and its running number starts at 1
       await expect(savePcs(db, req, pcsForm(), c.purchase)).rejects.toThrow(/PCS number is not set up yet.*Settings > Purchase/);
       expect(await pcsOf(req)).toBeUndefined();
       await saveSeries(db, "PCS", { ...SERIES, prefix: "PCS" }, c.admin);

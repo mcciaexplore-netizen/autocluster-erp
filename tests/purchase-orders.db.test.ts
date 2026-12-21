@@ -34,7 +34,7 @@ import { emptyRequestInput } from "@/lib/purchase/requests";
 import { emptyVendorInput } from "@/lib/purchase/vendors";
 import { EMPTY_ITEM_FORM } from "@/lib/validation/inventory";
 import { testDb } from "./helpers";
-import { historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+import { clearNumbering, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -131,6 +131,7 @@ describe.skipIf(skip)("Purchase: purchase orders", () => {
   beforeAll(async () => {
     c = await setupPurchase(db);
     await saveSeries(db, "REQUEST", SERIES, c.admin);
+    await saveSeries(db, "PO", { ...SERIES, prefix: "PO" }, c.admin); // the other tests make orders; the numbering test below clears it and sets it again
     v1 = await approvedVendor("Demo Order Supplies");
     v2 = await approvedVendor("Demo Order Traders");
   }, 240_000);
@@ -139,6 +140,7 @@ describe.skipIf(skip)("Purchase: purchase orders", () => {
   describe("numbering", () => {
     it("an order is not numbered until Settings > Purchase has the PO number, and the notice says where", async () => {
       const req = await approvedRequest();
+      await clearNumbering(db, "PO"); // this test sets up its own Settings > Purchase value: the PO number is not set, and its running number starts at 1
       await expect(createOrder(db, req, orderForm(v1), c.purchase)).rejects.toThrow(/purchase order number is not set up yet.*Settings > Purchase/);
       expect(await db.select().from(purOrders)).toHaveLength(0);
       await saveSeries(db, "PO", { ...SERIES, prefix: "PO" }, c.admin);

@@ -26,7 +26,7 @@ import { mayOpenFile } from "@/lib/file-access";
 import { EMPTY_ITEM_FORM } from "@/lib/validation/inventory";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
 import { testDb } from "./helpers";
-import { crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+import { clearNumbering, crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -80,6 +80,7 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
 
   describe("numbering", () => {
     it("nothing is saved until the number is set up in Settings > Purchase, and the notice says where", async () => {
+      await clearNumbering(db, "REQUEST"); // this test sets up its own Settings > Purchase values: the request number is not set, and its running number starts at 1
       await expect(draft()).rejects.toThrow(/purchase request number is not set up yet.*Settings > Purchase/);
       expect(await db.select().from(purRequests)).toHaveLength(0);
       expect(await db.select().from(purCounters)).toHaveLength(0);

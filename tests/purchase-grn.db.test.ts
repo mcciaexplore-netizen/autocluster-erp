@@ -36,7 +36,7 @@ import { emptyVendorInput } from "@/lib/purchase/vendors";
 import { todayInIndia } from "@/lib/tickets";
 import { EMPTY_ITEM_FORM } from "@/lib/validation/inventory";
 import { testDb } from "./helpers";
-import { crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+import { clearNumbering, crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -131,6 +131,7 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
     c = await setupPurchase(db);
     await saveSeries(db, "REQUEST", SERIES, c.admin);
     await saveSeries(db, "PO", { ...SERIES, prefix: "PO" }, c.admin);
+    await saveSeries(db, "GRN", { ...SERIES, prefix: "GRN" }, c.admin); // the other tests receive goods; the numbering test below clears it and sets it again
     const [cat] = await db.select().from(s.invCategories).limit(1);
     const [unit] = await db.select().from(s.invUnits).limit(1);
     const make = async (name: string, over: Partial<typeof EMPTY_ITEM_FORM> = {}) => (await createItem(db, { ...EMPTY_ITEM_FORM, name, categoryId: cat.id, unitId: unit.id, ...over })).id;
@@ -146,6 +147,7 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
     it("a receipt is not numbered until Settings > Purchase has the goods receipt number, and the notice says where", async () => {
       const order = await approvedOrder();
       const ols = await orderLines(order);
+      await clearNumbering(db, "GRN"); // this test sets up its own Settings > Purchase value: the receipt number is not set, and its running number starts at 1
       await expect(createGrn(db, grnForm(order, [line({ orderLineId: ols[0].id, receivedQty: "4" })]), c.store)).rejects.toThrow(/goods receipt number is not set up yet.*Settings > Purchase/);
       expect(await db.select().from(purGrns)).toHaveLength(0);
       await saveSeries(db, "GRN", { ...SERIES, prefix: "GRN" }, c.admin);
