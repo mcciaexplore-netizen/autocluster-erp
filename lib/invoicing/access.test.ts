@@ -8,9 +8,22 @@ const level = (no: number) => AUTHORITY_LEVELS.find((l) => l.no === no)!;
 const who = (no: number, depts: string[] | "all") => ({ grants: buildGrants([{ scopeOwnDepartments: level(no).scopeOwnDepartments, permissions: level(no).permissions }], depts === "all" ? { allDepartments: true, departments: [] } : { allDepartments: false, departments: depts }) });
 
 describe("who may do what in Invoicing", () => {
-  it("making a sales order, raising an invoice and cancelling are rights for a department; viewing is not", () => {
-    for (const p of ["invoicing.so", "invoicing.raise", "invoicing.cancel"] as const) expect(isScoped(p), p).toBe(true);
-    for (const p of ["invoicing.view", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.settings", "invoicing.override"] as const) expect(isScoped(p), p).toBe(false);
+  it("viewing, making a sales order, raising an invoice and cancelling are rights for a department; the rest are not", () => {
+    // Viewing is for a department too since Pratik's answers: a head of department or an Assistant Manager sees only their own departments' invoices.
+    for (const p of ["invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.cancel"] as const) expect(isScoped(p), p).toBe(true);
+    for (const p of ["invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.settings", "invoicing.override"] as const) expect(isScoped(p), p).toBe(false);
+  });
+
+  it("Customer Support (Level 1) sees invoices everywhere (it sends them with the test reports); the Assistant Manager (Level 5) sees their own department's only; neither changes anything", () => {
+    const support = who(1, "all");
+    const asst = who(5, ["ENV"]);
+    for (const dept of ["ENV", "PPF"]) expect(can(support, "invoicing.view", { dept }), `Level 1 ${dept}`).toBe(true);
+    expect(can(asst, "invoicing.view", { dept: "ENV" })).toBe(true);
+    expect(can(asst, "invoicing.view", { dept: "PPF" })).toBe(false);
+    for (const p of ["invoicing.so", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.settings", "invoicing.override"] as const) {
+      expect(can(support, p, { dept: "ENV" }), `Level 1 ${p}`).toBe(false);
+      expect(can(asst, p, { dept: "ENV" }), `Level 5 ${p}`).toBe(false);
+    }
   });
 
   it("Level 3 (ERP / Sales Order) makes sales orders and raises invoices for every department", () => {
