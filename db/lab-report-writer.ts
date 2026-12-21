@@ -34,6 +34,7 @@ import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import {
+  appUsers,
   flowRequests,
   flowSteps,
   labJobCards,
@@ -257,11 +258,18 @@ export async function saveReport(db: DB, id: string, raw: unknown, userId: strin
 
 // ---- Review and authorisation (approval row 9) -----------------------------------------------------------------------------------------
 
-/** The Execution team sends a draft for review. The Assistant Manager reviews, then the HOD authorises (the approval table says who). */
-export async function sendReportForReview(db: DB, id: string, userId: string) {
+/**
+ * The Execution team sends a draft for review. The Assistant Manager reviews, then the HOD authorises (the approval table says who).
+ * The person printed as "Reviewed By" is picked here (MOM, Issue #52); left empty, it is whoever entered the results (the person who made the
+ * report). The person who gives the review approval in the approval flow is unchanged and is not the same thing.
+ */
+export async function sendReportForReview(db: DB, id: string, userId: string, reviewerUserId?: string | null) {
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
     if (r.status !== "DRAFT") throw new UserFacingError("Only a draft goes for review.");
+    const reviewerId = reviewerUserId || r.testedBy || userId;
+    const [reviewer] = await tx.select({ id: appUsers.id, name: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).where(eq(appUsers.id, reviewerId));
+    if (!reviewer || (reviewer.off && reviewerId !== r.testedBy)) throw new UserFacingError("Please choose who reviewed the report.");
     const dept = await deptReportSettings(tx, r.deptCode);
     const missing = missingForReview(normaliseReportContent(r.content), dept.format, dept.choices);
     if (missing.length) throw new UserFacingError(`Please fill in ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]} before sending the report for review.`);
@@ -279,7 +287,7 @@ export async function sendReportForReview(db: DB, id: string, userId: string) {
       payload: { kind: "REVIEW" },
       requestedBy: userId,
     });
-    await tx.update(labReports).set({ status: "IN_REVIEW", content, reviewRequestId: req.id, testedBy: userId, testedByName: by, updatedAt: new Date() }).where(eq(labReports.id, id));
+    await tx.update(labReports).set({ status: "IN_REVIEW", content, reviewRequestId: req.id, testedBy: userId, testedByName: by, reviewedBy: reviewer.id, reviewedByName: reviewer.name, reviewedAt: null, updatedAt: new Date() }).where(eq(labReports.id, id));
     await labLog(tx, { type: REPORT_ENTITY, id }, "sent for review", `${by} sent test report ${r.number} for review.`);
     return { requestId: req.id };
   });
@@ -358,8 +366,9 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
     .set({
       status: "AUTHORISED",
       content,
-      reviewedBy: reviewer?.userId ?? null,
-      reviewedByName: reviewer ? await nameOf(tx, reviewer.userId) : null,
+      // The person picked when the report was sent for review stays "Reviewed By"; a report sent before that choice existed falls back to the first reviewer.
+      reviewedBy: r.reviewedBy ?? reviewer?.userId ?? null,
+      reviewedByName: r.reviewedBy ? r.reviewedByName : reviewer ? await nameOf(tx, reviewer.userId) : null,
       reviewedAt: reviewer?.at ?? now,
       authorisedBy: a.last?.userId ?? null,
       authorisedByName: a.last ? await nameOf(tx, a.last.userId) : null,

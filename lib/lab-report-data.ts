@@ -3,7 +3,7 @@
  * Same rules as lib/lab-data.ts: the signed-in person is checked first, and a switched-off module refuses every loader.
  */
 import "server-only";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
@@ -34,7 +34,9 @@ import {
   leads,
   projectDeliveries,
   projects,
+  rolePermissions,
   settings,
+  userRoles,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -96,6 +98,17 @@ export async function getReportPage(id: string, version?: string | null): Promis
     r.deptCode,
   );
   const designations = await designationsOf(db, [r.testedBy, r.reviewedBy, r.authorisedBy]);
+  // Who may be printed as "Reviewed By": people who hold the review right for this department (and the person already chosen, or who made the report).
+  const reviewerRows = await db
+    .selectDistinct({ id: appUsers.id, name: appUsers.fullName })
+    .from(appUsers)
+    .innerJoin(userRoles, eq(userRoles.userId, appUsers.id))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+    .where(and(eq(rolePermissions.permission, "lab.review"), isNull(appUsers.deactivatedAt)))
+    .orderBy(asc(appUsers.fullName));
+  const keep = [r.reviewedBy, r.testedBy].filter((x): x is string => !!x && !reviewerRows.some((p) => p.id === x));
+  const kept = keep.length ? await db.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers).where(inArray(appUsers.id, keep)) : [];
+  const reviewerChoices = [...reviewerRows, ...kept].sort((a, b) => a.name.localeCompare(b.name));
   const people = [r.testedBy, r.reviewedBy, r.authorisedBy];
   const signed = signs.map((s, i) => ({ ...s, designation: (people[i] && designations.get(people[i]!)) || "" }));
   const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
@@ -124,6 +137,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
     materialOut: r.issuedAt ? r.outwardOn : out?.d ?? r.outwardOn,
     pages: reportPageCount(content, layout.format),
     testedByName: r.testedByName,
+    reviewerChoices,
+    reviewerDefault: r.reviewedBy ?? r.testedBy ?? null,
     signs: signed,
     calibrationProblems: problems,
     calibrationNote: r.calibrationNote,

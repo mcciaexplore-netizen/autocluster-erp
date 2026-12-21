@@ -65,13 +65,13 @@ export async function saveReportAction(id: string, content: unknown) {
   );
 }
 
-export async function sendReportForReviewAction(id: string) {
+export async function sendReportForReviewAction(id: string, reviewerUserId?: string | null) {
   return runAction(
     "lab.prepare",
     async (me) => {
       const rid = uuid.parse(id);
       inDept(me, "lab.prepare", await reportDept(db, rid));
-      return sendReportForReview(db, rid, me.id);
+      return sendReportForReview(db, rid, me.id, reviewerUserId ? uuid.parse(reviewerUserId) : null);
     },
     { module: "lab" },
   );

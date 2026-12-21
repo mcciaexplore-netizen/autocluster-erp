@@ -556,6 +556,19 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: "00000000-0000-4000-8000-0000000000aa", caption: "" }] } }), exec)).rejects.toThrow(/photo could not be found/);
     });
 
+    it("Reviewed By is the person picked when the report is sent for review (default: whoever entered the results), and the approvers do not change it", async () => {
+      const j = await jobWithReport("Reviewer pick");
+      await saveReport(db, j.reportId, contentOf(), exec);
+      await expect(sendReportForReview(db, j.reportId, exec, "00000000-0000-4000-8000-0000000000ee")).rejects.toThrow(/choose who reviewed the report/);
+      expect((await reportRow(j.reportId)).status).toBe("DRAFT");
+      const { requestId } = await sendReportForReview(db, j.reportId, exec, exec2);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "IN_REVIEW", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", reviewedAt: null, testedBy: exec });
+      await decideFlow(db, requestId, asst, "APPROVE", "Readings match the sheet.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", authorisedByName: "Hari HOD-Lab" });
+      expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();
+    });
+
     it("runs through the Assistant Manager and the HOD, is Authorised, then Issued only by choice, with every step in History", async () => {
       const j = await jobWithReport("Full run");
       await saveReport(db, j.reportId, contentOf(), exec);
@@ -567,8 +580,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId)))[0]).toMatchObject({ status: "WAITING", stage: "FINAL" });
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
       const r = await reportRow(j.reportId);
-      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Anita Asst-Lab" });
-      // "Reviewed at" is when the Assistant Manager approved, not the time the HOD authorised it.
+      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Esha Exec-Lab" });
+      // "Reviewed By" is whoever entered the results unless another person was picked when the report was sent; "Reviewed at" is when the
+      // Assistant Manager approved, not the time the HOD authorised it.
       const [firstStep] = await db.select().from(s.flowSteps).where(and(eq(s.flowSteps.requestId, requestId), eq(s.flowSteps.stage, "FIRST"), eq(s.flowSteps.action, "APPROVE")));
       expect(r.reviewedAt?.getTime()).toBe(firstStep.at.getTime());
       await expect(issueReport(db, j.reportId, support)).resolves.toMatchObject({ number: j.number });

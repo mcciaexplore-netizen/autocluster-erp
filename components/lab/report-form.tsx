@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
-import { FormDialog, Tag, useAct } from "@/components/projects/ui";
+import { FormDialog, Tag, fieldCls, useAct } from "@/components/projects/ui";
 import { textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,8 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const [reasonDialog, askReason] = useAskReason();
   const [c, setC] = useState<ReportContent>(data.content);
   const [mailOpen, setMailOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewer, setReviewer] = useState(data.reviewerDefault ?? "");
   const [mail, setMail] = useState({ toEmail: data.customerEmail, subject: `Test report ${data.number}`, body: `Dear ${data.content.kindAttention || "Sir/Madam"},\n\nPlease find the test report ${data.number} attached.\n\nRegards` });
   const readOnly = data.viewingVersion !== null || !(data.can.edit || data.can.amend);
   const testDate = c.annex1.date ?? c.reportDate ?? indiaToday();
@@ -58,7 +60,9 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
     run(async () => {
       const saved = await saveReportAction(data.id, c);
       if (!saved.ok) return saved;
-      return sendReportForReviewAction(data.id);
+      const sent = await sendReportForReviewAction(data.id, reviewer || null);
+      if (sent.ok) setReviewOpen(false);
+      return sent;
     }, "Sent for review.");
 
   async function ask(title: string, description: string, confirmLabel: string, fn: (reason: string) => Promise<ActionResult<unknown>>, ok: string) {
@@ -168,7 +172,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           </Button>
         ) : null}
         {data.can.send ? (
-          <Button type="button" variant="secondary" disabled={pending} onClick={sendForReview}>
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => setReviewOpen(true)}>
             Send for review
           </Button>
         ) : null}
@@ -302,6 +306,26 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         <label className="flex flex-col gap-1.5 text-base font-medium">
           Message
           <textarea className={textareaCls} rows={6} maxLength={LIMIT.text} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} />
+        </label>
+      </FormDialog>
+      <FormDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        title="Send the report for review"
+        description="Choose who is printed as Reviewed By on the report. It starts as the person who entered the results."
+        pending={pending}
+        submitLabel="Send for review"
+        onSubmit={sendForReview}
+      >
+        <label className="flex flex-col gap-1.5 text-base font-medium">
+          Reviewed by
+          <select className={fieldCls} value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+            {data.reviewerChoices.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
         </label>
       </FormDialog>
       {reasonDialog}

@@ -235,6 +235,9 @@ export interface ReportView {
   materialOut: string | null;
   pages: number;
   testedByName: string;
+  /** Who may be printed as "Reviewed By" (the dialog when the report is sent for review) and who is chosen to begin with. */
+  reviewerChoices: { id: string; name: string }[];
+  reviewerDefault: string | null;
   signs: SignView[];
   calibrationProblems: string[];
   calibrationNote: string | null;
