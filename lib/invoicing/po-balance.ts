@@ -25,3 +25,19 @@ export function poOrdersProblem(x: { poNumber: string; poAmountPaise: number; ot
   if (x.thisPaise <= room) return null;
   return `This sales order (${formatINR(x.thisPaise)}) would take the orders on PO ${x.poNumber} to ${formatINR(x.othersPaise + x.thisPaise)}, more than the PO amount of ${formatINR(x.poAmountPaise)}. The other confirmed orders on it come to ${formatINR(x.othersPaise)}.`;
 }
+
+/** What History says after a tax invoice is raised on a PO (the invoice itself is already counted in `raisedPaise`). */
+export function poBalanceNote(x: { poNumber: string; poAmountPaise: number; raisedPaise: number }): string {
+  const left = x.poAmountPaise - x.raisedPaise;
+  const tail = left >= 0 ? `${formatINR(left)} is left on it.` : `The invoices are ${formatINR(-left)} above the PO amount.`;
+  return `PO ${x.poNumber}: ${formatINR(x.raisedPaise)} of ${formatINR(x.poAmountPaise)} is now invoiced. ${tail}`;
+}
+
+/** What History says after a sales order is confirmed on a PO (`thisPaise` is the order just confirmed, `othersPaise` the other confirmed orders). */
+export function poOrdersNote(x: { poNumber: string; poAmountPaise: number; othersPaise: number; thisPaise: number }): string {
+  const total = x.othersPaise + x.thisPaise;
+  const room = x.poAmountPaise - total;
+  const tail = room >= 0 ? `${formatINR(room)} is left to order.` : `The orders are ${formatINR(-room)} above the PO amount.`;
+  return `PO ${x.poNumber}: the confirmed sales orders on it now come to ${formatINR(total)} of the PO amount of ${formatINR(x.poAmountPaise)}. ${tail}`;
+}
+

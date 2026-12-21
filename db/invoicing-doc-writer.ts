@@ -9,7 +9,7 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { dueDateOf, toRupeeString } from "@/lib/invoicing/calc";
-import { OVERRIDE_HINT, poBalanceProblem } from "@/lib/invoicing/po-balance";
+import { OVERRIDE_HINT, poBalanceNote, poBalanceProblem } from "@/lib/invoicing/po-balance";
 import { buyerGate } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, creditDaysProblem, docDateProblem, isIsoDay, normalizeLines, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
 import { einvoiceProviderFor, type EinvoiceInput } from "@/lib/invoicing/einvoice";
@@ -411,8 +411,10 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     const priced = await price(tx, c);
     // An invoice cannot be for more than what is left on its PO, unless someone with invoicing.override says why.
     let overridden: Override | null = null;
+    let lockedPo: { id: string; poNumber: string; poAmountPaise: number } | null = null;
     if (d.kind === "TAX" && poId) {
       const po = await lockPurchaseOrder(tx, poId);
+      lockedPo = po;
       const problem = poBalanceProblem({ poNumber: po.poNumber, poAmountPaise: po.poAmountPaise, raisedPaise: await raisedOnPoPaise(tx, po.id), thisPaise: priced.totals.grandPaise });
       if (problem) {
         if (!override) throw new UserFacingError(`${problem} ${OVERRIDE_HINT}`);
@@ -435,6 +437,8 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
     await invLog(tx, { type: DOC_ENTITY, id }, "raised", `${await personName(tx, userId)} raised ${KIND_WORDS[d.kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)}.`);
+    // The PO balance after this invoice is kept in History (the invoice is raised by now, so it is part of what is counted).
+    if (lockedPo) await invLog(tx, { type: DOC_ENTITY, id }, "PO balance", poBalanceNote({ poNumber: lockedPo.poNumber, poAmountPaise: lockedPo.poAmountPaise, raisedPaise: await raisedOnPoPaise(tx, lockedPo.id) }));
     if (overridden) await invLog(tx, { type: DOC_ENTITY, id }, "past the PO balance", withReason(`${await personName(tx, userId)} raised invoice ${taken.number} for more than what was left on the PO (override).`, overridden.reason));
     return { number: taken.number, invoiceId };
   });

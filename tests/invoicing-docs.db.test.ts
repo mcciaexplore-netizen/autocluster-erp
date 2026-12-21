@@ -765,8 +765,10 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(d).toMatchObject({ status: "RAISED", number: raised.number, overrideReason: REASON, overrideBy: fiona.id });
       expect(d.overrideAt).toBeInstanceOf(Date);
       const h = await history("invoice_doc", id);
-      expect(h.map((x) => x.action)).toEqual(["created", "raised", "past the PO balance"]);
+      expect(h.map((x) => x.action)).toEqual(["created", "raised", "PO balance", "past the PO balance"]);
       expect(h.at(-1)!.summary).toContain(REASON);
+      // the balance of the PO after this invoice is kept in History, and an overbilled PO says by how much (never a negative amount)
+      expect(h[2].summary).toBe("PO PO/LIM/1: ₹16,994.12 of ₹10,000.00 is now invoiced. The invoices are ₹6,994.12 above the PO amount.");
       // what is left on the PO shows as over, not hidden
       expect((await poPositions(db, { purchaseOrderId: (await getSo(o.id)).purchaseOrderId! }))[0]).toMatchObject({ invoiced: "16994.12", balance: "-6994.12" });
     });
@@ -779,6 +781,9 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       await raiseInvoiceDoc(db, id, rita.id);
       expect((await getDoc(id)).overrideReason).toBeNull();
+      // History keeps what is left on the PO after the invoice: the proforma did not count, this one fills the PO exactly
+      expect((await history("invoice_doc", id)).find((x) => x.action === "PO balance")!.summary).toBe("PO PO/FIT/1: ₹16,994.12 of ₹16,994.12 is now invoiced. ₹0.00 is left on it.");
+      expect((await history("invoice_doc", proforma.id)).map((x) => x.action)).not.toContain("PO balance");
       // cancelled: the room is back
       const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
       await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer name is wrong");
@@ -802,6 +807,9 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(so2).toMatchObject({ status: "CONFIRMED", number: done.number, overrideReason: REASON, overrideBy: fiona.id });
       expect((await getSo(first.id)).overrideReason).toBeNull();
       expect((await history("sales_order", second.id)).map((x) => x.action)).toContain("past the PO amount");
+      // History keeps what the orders on the PO come to when each one is confirmed
+      expect((await history("sales_order", second.id)).find((x) => x.action === "PO balance")!.summary).toBe("PO PO/TWO/1: the confirmed sales orders on it now come to ₹33,988.24 of the PO amount of ₹20,000.00. The orders are ₹13,988.24 above the PO amount.");
+      expect((await history("sales_order", first.id)).find((x) => x.action === "PO balance")!.summary).toBe("PO PO/TWO/1: the confirmed sales orders on it now come to ₹16,994.12 of the PO amount of ₹20,000.00. ₹3,005.88 is left to order.");
       // a cancelled order no longer counts against the PO
       await db.update(s.salesOrders).set({ status: "CANCELLED" }).where(eq(s.salesOrders.id, second.id));
       const third = await orderOnPo(c, po, cleanOverride(REASON));

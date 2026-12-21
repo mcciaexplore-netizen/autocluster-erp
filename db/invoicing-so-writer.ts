@@ -8,7 +8,7 @@
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { toRupeeString, toPaise } from "@/lib/invoicing/calc";
-import { OVERRIDE_HINT, poOrdersProblem } from "@/lib/invoicing/po-balance";
+import { OVERRIDE_HINT, poOrdersNote, poOrdersProblem } from "@/lib/invoicing/po-balance";
 import { partyFromCompany } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, docDateProblem, normalizeLines, purchaseOrderProblem, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
 import type { Rounding } from "@/lib/invoicing/settings";
@@ -328,9 +328,12 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string, over
     }
     // The orders on one PO cannot come to more than the PO amount, unless someone with invoicing.override says why.
     let overridden: Override | null = null;
+    let poNote: string | null = null;
     if (purchaseOrderId) {
       const locked = await lockPurchaseOrder(tx, purchaseOrderId);
-      const problem = poOrdersProblem({ poNumber: locked.poNumber, poAmountPaise: locked.poAmountPaise, othersPaise: await otherOrdersOnPoPaise(tx, locked.id, id), thisPaise: toPaise(so.grandTotal) });
+      const figures = { poNumber: locked.poNumber, poAmountPaise: locked.poAmountPaise, othersPaise: await otherOrdersOnPoPaise(tx, locked.id, id), thisPaise: toPaise(so.grandTotal) };
+      poNote = poOrdersNote(figures);
+      const problem = poOrdersProblem(figures);
       if (problem) {
         if (!override) throw new UserFacingError(`${problem} ${OVERRIDE_HINT}`);
         overridden = override;
@@ -338,6 +341,7 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string, over
     }
     await tx.update(salesOrders).set({ number: taken.number, status: "CONFIRMED", confirmedAt: new Date(), confirmedBy: userId, purchaseOrderId, updatedAt: new Date(), ...(overridden ? overrideColumns(overridden, userId) : {}) }).where(eq(salesOrders.id, id));
     await invLog(tx, { type: SO_ENTITY, id }, "confirmed", `${await personName(tx, userId)} confirmed sales order ${taken.number}.`);
+    if (poNote) await invLog(tx, { type: SO_ENTITY, id }, "PO balance", poNote);
     if (overridden) await invLog(tx, { type: SO_ENTITY, id }, "past the PO amount", withReason(`${await personName(tx, userId)} confirmed sales order ${taken.number} although the orders on the PO come to more than the PO amount (override).`, overridden.reason));
     return { number: taken.number };
   });
