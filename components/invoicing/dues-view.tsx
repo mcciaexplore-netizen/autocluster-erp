@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { DuesPageData } from "@/lib/invoicing-docs-data";
-import { AGE_BUCKETS, daysOverdue } from "@/lib/invoicing/dues";
+import { AGE_BUCKETS, daysOverdue, daysSince } from "@/lib/invoicing/dues";
 import { Notice } from "./doc-parts";
 import { rupees } from "./format";
 
@@ -19,7 +19,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
       <div>
         <h1 className="text-2xl font-semibold">Dues{data.company ? `: ${data.company.name}` : ""}</h1>
         <p className="text-muted-foreground">
-          What is still to be paid on raised tax invoices, after credit and debit notes, payments and TDS. The age is counted from the due date: &quot;0-30 days&quot; is due today up to 30 days late.
+          What is still to be paid on raised tax invoices, after credit and debit notes, payments and TDS. The age is counted from the due date: &quot;0-30 days&quot; is due today up to 30 days late. The list also shows how many days have passed since the invoice date.
         </p>
       </div>
       {data.company ? (
@@ -127,7 +127,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
                   </div>
                   <p className="wrap-anywhere">{r.company}</p>
                   <p className="text-xs text-muted-foreground">
-                    Due {formatDate(r.dueDate)} · {lateText(daysOverdue(r.dueDate, today))} · invoice total {rupees(r.grandPaise)}
+                    Due {formatDate(r.dueDate)} · {lateText(daysOverdue(r.dueDate, today))} · {daysSince(r.docDate, today)} {daysSince(r.docDate, today) === 1 ? "day" : "days"} since the invoice · invoice total {rupees(r.grandPaise)}
                   </p>
                 </li>
               ))}
@@ -139,6 +139,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
                   <th className="py-2 pr-2">Customer</th>
                   <th className="py-2 pr-2">Due on</th>
                   <th className="py-2 pr-2">Late by</th>
+                  <th className="py-2 pr-2">Days since invoice</th>
                   <th className="py-2 pr-2 text-right">Invoice total</th>
                   <th className="py-2 text-right">Still to be paid</th>
                 </tr>
@@ -156,6 +157,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
                       <td className="py-2 pr-2 wrap-anywhere">{r.company}</td>
                       <td className="py-2 pr-2 whitespace-nowrap">{formatDate(r.dueDate)}</td>
                       <td className="py-2 pr-2 whitespace-nowrap">{late > 0 ? `${late} ${late === 1 ? "day" : "days"}` : late === 0 ? "Due today" : "Not yet due"}</td>
+                      <td className="py-2 pr-2 whitespace-nowrap tabular-nums">{daysSince(r.docDate, today)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{rupees(r.grandPaise)}</td>
                       <td className="py-2 text-right font-semibold tabular-nums">{rupees(r.balancePaise)}</td>
                     </tr>

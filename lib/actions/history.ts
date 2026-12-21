@@ -6,12 +6,14 @@
  */
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { invoiceDocs, salesOrders } from "@/db/schema";
 import { purGrns, purOrders, purPcs, purRequests } from "@/db/schema-purchase";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { allow, CHANGE_PASSWORD_FIRST, signedInUser } from "@/lib/auth/guard";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { UserFacingError } from "@/db/quote-writer";
 import { HISTORY_KINDS, isHistoryKind, type HistoryEntry } from "@/lib/history";
+import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
 
 const MAX_ENTRIES = 100;
@@ -42,6 +44,13 @@ export async function historyAction(entityType: string, entityId: string): Promi
     if (!me || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityId)) return { ok: false, message: "There is no history to show for this." };
     const [req] = await db.select({ deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy }).from(purRequests).where(eq(purRequests.id, entityId));
     if (!req || !mayViewRequest(requestScopeOf(me), req)) return { ok: false, message: "There is no history to show for this." };
+  }
+  // Sales orders and invoices: only the ones of the departments the person sees (a head of department: their own).
+  if (entityType === "sales_order" || entityType === "invoice_doc") {
+    const me = await signedInUser();
+    if (!me || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityId)) return { ok: false, message: "There is no history to show for this." };
+    const [rec] = entityType === "sales_order" ? await db.select({ dept: salesOrders.deptCode }).from(salesOrders).where(eq(salesOrders.id, entityId)) : await db.select({ dept: invoiceDocs.deptCode }).from(invoiceDocs).where(eq(invoiceDocs.id, entityId));
+    if (!rec || !seesDept(viewDepts(me), rec.dept)) return { ok: false, message: "There is no history to show for this." };
   }
   // A PCS follows its request.
   if (entityType === "pur_pcs") {

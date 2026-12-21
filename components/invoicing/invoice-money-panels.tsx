@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { FileText, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,6 +8,7 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { addInvoiceFollowUpAction, queueInvoiceEmailAction, recordReceiptAction, removeReceiptAction, startNoteAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
@@ -74,7 +75,12 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
                     {p.reference}
                     {p.notes ? <span className="block text-xs text-muted-foreground">{p.notes}</span> : null}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 text-right whitespace-nowrap">
+                    {data.receipts ? (
+                      <a href={`/invoicing/invoices/${d.doc.id}/receipts/${p.id}/pdf`} target="_blank" rel="noreferrer" className={cn(linkCls, "mr-2 inline-flex items-center gap-1 text-sm")}>
+                        <FileText className="size-4" aria-hidden /> Receipt
+                      </a>
+                    ) : null}
                     {can.payment ? (
                       <Button
                         type="button"

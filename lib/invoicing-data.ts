@@ -85,6 +85,8 @@ export async function getInvoicingSettingsPage(): Promise<InvoicingSettingsData>
       showPlaceOfSupply: s.showPlaceOfSupply,
       showEway: s.showEway,
       showTransport: s.showTransport,
+      paymentReceipts: s.paymentReceipts,
+      showTaxSummary: s.showTaxSummary,
       gstRates: s.gstRates,
       copies: s.copies,
       defaultPaymentTerms: s.defaultPaymentTerms,

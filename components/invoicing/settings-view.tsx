@@ -277,6 +277,8 @@ function Printing({ data, s, setS, rates, setRates }: { data: InvoicingSettingsD
           <Toggle checked={s.showPlaceOfSupply} onChange={(v) => setS({ ...s, showPlaceOfSupply: v })} title="Print the place of supply." />
           <Toggle checked={s.showEway} onChange={(v) => setS({ ...s, showEway: v })} title="Print the e-way bill number and date." />
           <Toggle checked={s.showTransport} onChange={(v) => setS({ ...s, showTransport: v })} title="Print the transport mode." />
+          <Toggle checked={s.showTaxSummary} onChange={(v) => setS({ ...s, showTaxSummary: v })} title="Print the GST tax summary table (amount, rate and tax by HSN/SAC) under the lines. ACDRI's own invoice does not have it." />
+          <Toggle checked={s.paymentReceipts} onChange={(v) => setS({ ...s, paymentReceipts: v })} title="Offer a printable receipt for every payment received." />
         </div>
         <SaveSettings s={s} rates={rates} />
       </Panel>

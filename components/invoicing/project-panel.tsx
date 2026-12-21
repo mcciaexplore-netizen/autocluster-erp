@@ -23,9 +23,10 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
   const { pending, run } = useAct();
   const [dialog, confirm] = useConfirm();
   return (
-    <Panel title="Sales order and invoices" icon={Receipt} action={<Link href="/invoicing" className="text-sm font-medium text-primary underline-offset-2 hover:underline">All invoicing</Link>}>
+    <Panel title="Sales order and invoices" icon={Receipt} action={data.limited ? undefined : <Link href="/invoicing" className="text-sm font-medium text-primary underline-offset-2 hover:underline">All invoicing</Link>}>
       {dialog}
       <div className="flex flex-col gap-3 text-sm">
+        {data.limited ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Sales orders:</span>
           {data.orders.length ? (
@@ -41,6 +42,8 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
             <span className="text-muted-foreground">None yet. Make one from the accepted quotation.</span>
           )}
         </div>
+        )}
+        {data.limited ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Invoices:</span>
           {data.docs.length ? (
@@ -57,6 +60,7 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
             <span className="text-muted-foreground">None yet.</span>
           )}
         </div>
+        )}
         {data.docs.some((d) => d.kind === "TAX" && d.status === "RAISED") ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">Still to be paid:</span>
@@ -85,7 +89,7 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
                 </Button>
               </div>
             ) : null}
-            {!s.done && s.ready && !s.mayAct ? <Notice>The owner of this step marks it done from the steps above.</Notice> : null}
+            {!s.done && s.ready && !s.mayAct ? <Notice>The owner of this step marks it done here, once the work behind it is done.</Notice> : null}
           </div>
         ))}
       </div>

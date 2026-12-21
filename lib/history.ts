@@ -38,7 +38,7 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   lab_job_card: { perms: ["lab.view"], label: "Job card" },
   lab_sheet: { perms: ["lab.view"], label: "Data sheet" },
   lab_report: { perms: ["lab.view"], label: "Test report" },
-  // Invoicing (Module 7). Anyone who may open Invoicing sees every sales order and invoice (invoicing.view is not limited to a department), so no record-level check is needed.
+  // Invoicing (Module 7). A person limited to their own departments (a head of department) sees only those departments' sales orders and invoices: see lib/actions/history.ts.
   invoice_setting: { perms: ["invoicing.settings"], label: "Invoicing setting" },
   sales_order: { perms: ["invoicing.view"], label: "Sales order" },
   invoice_doc: { perms: ["invoicing.view"], label: "Invoice" },

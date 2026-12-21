@@ -66,9 +66,9 @@ describe("default roles (section 3.1)", () => {
     expect(has("Sales", "inventory.view")).toBe(false);
     expect(has("Viewer", "crm.edit") || has("Viewer", "orders.po") || has("Viewer", "inventory.receive")).toBe(false);
   });
-  it("only Planner, Operator and HOD (and levels 4, 5 and 6) are limited to their own departments; the only scoped viewing is enquiries", () => {
+  it("only Planner, Operator and HOD (and levels 4, 5 and 6) are limited to their own departments; the only scoped viewing is enquiries and invoices (a head of department sees their own departments' invoices)", () => {
     expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments).map((r) => r.name)).toEqual(["Planner", "Operator", "HOD", levelRole(4), levelRole(5), levelRole(6)]);
-    expect(ALL_PERMISSIONS.filter(isScoped).filter((p) => p.endsWith(".view"))).toEqual(["crm.view"]);
+    expect(ALL_PERMISSIONS.filter(isScoped).filter((p) => p.endsWith(".view"))).toEqual(["crm.view", "invoicing.view"]);
     // Planner, Operator and level 6 have no CRM, so the enquiry limit only reaches HODs (and levels 4 and 5).
     expect(DEFAULT_ROLES.filter((r) => r.scopeOwnDepartments && r.permissions.some((p) => p.startsWith("crm."))).map((r) => r.name)).toEqual(["HOD", levelRole(4), levelRole(5)]);
   });

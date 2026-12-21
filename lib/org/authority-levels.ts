@@ -48,7 +48,7 @@ const SEE_EVERYTHING: Permission[] = [
 
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(1, "Customer Support", "BDCO", "New enquiries, contacting customers and customer communication.", false,
-    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.send"]),
+    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.send", "invoicing.view", "invoicing.send"]),
   level(2, "Quotation", "BDCO", "Prepares and shares quotations, negotiates them and checks feasibility, in-house or outsourced.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.feasibility"]),
   level(3, "ERP / Sales Order", "BDCO", "Checks the customer's PO against the quotation amount and makes the sales order.", false,
@@ -58,7 +58,7 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
       "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", "projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run",
       "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request"]),
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "purchase.view", "maintenance.view", "maintenance.calibration", "maintenance.request"]),
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "invoicing.view", "purchase.view", "maintenance.view", "maintenance.calibration", "maintenance.request"]),
   level(6, "Execution Team", "Own department", "Sees the plan and schedule, runs the project, records output, quality checks and utilisation, and the cost of materials used.", true,
     ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare", "maintenance.view"]),
   level(7, "Material Planning", "Store", "Material planning and management: inward and outward dispatch.", false,

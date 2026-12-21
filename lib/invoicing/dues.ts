@@ -19,6 +19,11 @@ export type AgeBucket = (typeof AGE_BUCKETS)[number]["key"];
 
 const dayNumber = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86_400_000);
 
+/** Days since a date (the invoice date): 0 on the day itself. Shown next to the age from the due date. */
+export function daysSince(date: string, today: string): number {
+  return dayNumber(today) - dayNumber(date);
+}
+
 /** Days past the due date (negative: not due yet; 0: due today). */
 export function daysOverdue(dueDate: string, today: string): number {
   return dayNumber(today) - dayNumber(dueDate);

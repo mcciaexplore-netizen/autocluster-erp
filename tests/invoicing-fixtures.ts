@@ -38,6 +38,8 @@ export const BASE_SETTINGS = {
   showPlaceOfSupply: true,
   showEway: false,
   showTransport: false,
+  paymentReceipts: true,
+  showTaxSummary: false,
   gstRates: [0, 5, 12, 18, 28],
   copies: ["Original for Recipient", "Duplicate for Transporter", "Triplicate for Supplier"],
   defaultPaymentTerms: "",

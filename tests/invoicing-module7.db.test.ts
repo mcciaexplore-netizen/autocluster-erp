@@ -62,6 +62,8 @@ const FULL: InvoiceSettingsInput = {
   showPlaceOfSupply: true,
   showEway: false,
   showTransport: false,
+  paymentReceipts: true,
+  showTaxSummary: false,
   gstRates: [0, 5, 12, 18, 28],
   copies: [...DEFAULT_COPIES],
   defaultPaymentTerms: "",

@@ -910,6 +910,8 @@ CREATE TABLE "invoice_settings" (
 	"show_place_of_supply" boolean DEFAULT true NOT NULL,
 	"show_eway" boolean DEFAULT false NOT NULL,
 	"show_transport" boolean DEFAULT false NOT NULL,
+	"payment_receipts" boolean DEFAULT true NOT NULL,
+	"show_tax_summary" boolean DEFAULT false NOT NULL,
 	"gst_rates" jsonb DEFAULT '[0,5,12,18,28]'::jsonb NOT NULL,
 	"copies" jsonb DEFAULT '["Original for Recipient","Duplicate for Transporter","Triplicate for Supplier"]'::jsonb NOT NULL,
 	"default_payment_terms" text DEFAULT '' NOT NULL,

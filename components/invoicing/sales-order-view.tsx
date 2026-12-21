@@ -34,6 +34,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
   const { pending, run } = useAct();
   const [reasonDialog, askReason] = useAskReason();
   const [soDate, setSoDate] = useState(so.soDate);
+  const [placeReason, setPlaceReason] = useState("");
   const [billTo, setBillTo] = useState<InvoiceParty>(so.billTo);
   const [shipTo, setShipTo] = useState<InvoiceParty>(so.shipTo);
   const [sameShip, setSameShip] = useState(JSON.stringify(so.billTo) === JSON.stringify(so.shipTo));
@@ -47,7 +48,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
   const editing = can.edit;
   const ship = sameShip ? billTo : shipTo;
   const preview = previewDocument(lines, data.homeStateCode, place, rounding);
-  const form = () => ({ soDate, billTo, shipTo: ship, placeOfSupplyCode: place, texts, po: { number: po.number, date: po.date || null, amount: po.amount, fileId: po.fileId }, lines });
+  const form = () => ({ soDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, po: { number: po.number, date: po.date || null, amount: po.amount, fileId: po.fileId }, lines });
   const num = (k: keyof typeof texts, label: string, max = DOC_LIMIT.short) => (
     <Labelled label={label}>
       <Input value={texts[k]} maxLength={max} disabled={!editing} onChange={(e) => setTexts({ ...texts, [k]: e.target.value })} />
@@ -119,7 +120,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
                 <Input type="date" value={soDate} onChange={(e) => setSoDate(e.target.value)} />
               </Labelled>
               <Labelled label="Place of supply" hint={preview.mode ? (preview.mode === "IGST" ? `Another state than ${data.homeStateName || "the institute's"}: IGST is charged.` : `Same state as the institute: CGST and SGST are charged.`) : "The state the service is supplied in. It decides CGST and SGST or IGST."}>
-                <select className={selectCls} value={place} onChange={(e) => setPlace(e.target.value)}>
+                <select className={selectCls} value={place} disabled={!can.override} onChange={(e) => setPlace(e.target.value)}>
                   <option value="">Choose the state</option>
                   {INDIAN_STATES.map((s) => (
                     <option key={s.code} value={s.code}>
@@ -128,6 +129,11 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
                   ))}
                 </select>
               </Labelled>
+              {can.override && place && billTo.stateCode && place !== billTo.stateCode ? (
+                <Labelled label="Why is the place of supply different?" hint="It follows the bill-to company's state. Only Accounts can change it, and the reason is kept in the History.">
+                  <Input value={placeReason} maxLength={REASON_MAX} onChange={(e) => setPlaceReason(e.target.value)} />
+                </Labelled>
+              ) : null}
               {num("kindAttention", "Kind attention")}
               {num("otherReference", "Other reference")}
               {num("dispatchThrough", "Dispatched through")}
@@ -148,7 +154,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
 
           <Panel title="Customer">
             <div className="grid gap-3 lg:grid-cols-2">
-              <PartyFields title="Bill to" value={billTo} onChange={setBillTo} />
+              <PartyFields title="Bill to" value={billTo} onChange={(p) => { if (!place || place === billTo.stateCode) setPlace(p.stateCode); setBillTo(p); }} />
               <div className="flex min-w-0 flex-col gap-2">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={sameShip} onChange={(e) => setSameShip(e.target.checked)} /> Ship to is the same as bill to

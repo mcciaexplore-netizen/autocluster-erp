@@ -10,6 +10,7 @@ import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoic
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
+import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { mayOpenPurchaseFile } from "@/lib/purchase/file-access";
 
 type Me = { id: string; grants: Grants; teamMemberId: string };
@@ -91,7 +92,7 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
     labFilePermissions(db, fileId),
-    invoicingFilePermissions(db, fileId),
+    invoicingFilePermissions(db, me, fileId),
     mayOpenPurchaseFile(db, me, fileId),
     maintenanceFilePermissions(db, fileId),
   ]);
@@ -137,16 +138,18 @@ async function labFilePermissions(db: DB, fileId: string): Promise<("lab.view" |
 
 /**
  * What Invoicing keeps, uploaded with the same drag-and-drop box, and the permission that opens each: the logo, seal and signature pictures are
- * part of Settings > Invoicing ("invoicing.settings"); a sales order's customer PO follows the sales order pages ("invoicing.view").
+ * part of Settings > Invoicing ("invoicing.settings"); a sales order's customer PO follows the sales order pages ("invoicing.view", for the departments the person sees).
  */
-async function invoicingFilePermissions(db: DB, fileId: string): Promise<("invoicing.view" | "invoicing.settings")[]> {
+async function invoicingFilePermissions(db: DB, me: Me, fileId: string): Promise<("invoicing.view" | "invoicing.settings")[]> {
   // Settings > Modules: while Invoicing is switched off, its pictures and customer POs open for nobody through Invoicing.
   if (!(await moduleIsOn(db, "invoicing"))) return [];
   const [pictures, pos] = await Promise.all([
     db.select({ id: invoiceSettings.id }).from(invoiceSettings).where(or(eq(invoiceSettings.logoFileId, fileId), eq(invoiceSettings.sealFileId, fileId), eq(invoiceSettings.signatureFileId, fileId))).limit(1),
-    db.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)).limit(1),
+    db.select({ id: salesOrders.id, dept: salesOrders.deptCode }).from(salesOrders).where(eq(salesOrders.poFileId, fileId)),
   ]);
-  return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(pos.length ? (["invoicing.view"] as const) : [])];
+  // The customer PO follows the sales order, so a head of department opens only the POs of their own departments' orders.
+  const mayPo = pos.some((o) => seesDept(viewDepts(me), o.dept));
+  return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(mayPo ? (["invoicing.view"] as const) : [])];
 }
 
 /**

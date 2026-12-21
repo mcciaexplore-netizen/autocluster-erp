@@ -62,6 +62,10 @@ export interface InvoiceSettingsInput {
   showPlaceOfSupply: boolean;
   showEway: boolean;
   showTransport: boolean;
+  /** A printable receipt for each payment received. */
+  paymentReceipts: boolean;
+  /** Print the GST tax summary table (by rate and HSN/SAC) under the lines. */
+  showTaxSummary: boolean;
   gstRates: number[];
   copies: string[];
   defaultPaymentTerms: string;

@@ -30,6 +30,8 @@ const settingsSchema = z.object({
   showPlaceOfSupply: z.boolean(),
   showEway: z.boolean(),
   showTransport: z.boolean(),
+  paymentReceipts: z.boolean(),
+  showTaxSummary: z.boolean(),
   gstRates: z.array(z.number()).max(50),
   copies: z.array(text(400)).max(20),
   defaultPaymentTerms: text(3000),

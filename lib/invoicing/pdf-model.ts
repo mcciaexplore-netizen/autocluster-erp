@@ -2,7 +2,7 @@
  * What the sales order and the tax invoice PDFs print, worked out from the saved rows and the settings. Plain functions, no database and
  * no PDF library: the loader (lib/invoicing-pdf-data.ts) fetches the rows and the pictures, this decides what is printed, and
  * lib/pdf/invoicing-pdf.tsx only draws it. So the rules (copies, e-invoice block, "Unregistered buyer", draft marking, dates, total quantity)
- * can be tested without making a PDF. The tax summary is still worked out here (`summary`) but the sample-matching print does not draw it.
+ * can be tested without making a PDF. The tax summary is worked out here (`summary`); the print draws it only when Settings > Invoicing switches it on (`showSummary`, off by default because ACDRI's own invoice does not have it).
  */
 import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrderLine } from "@/db/schema";
 import { calcDocument, invoiceWords, taxSummary, toPaise, type TaxMode, type TaxSummaryRow } from "./calc";
@@ -100,6 +100,8 @@ export interface InvoicePdfModel {
   totalQty: string | null;
   totals: PdfTotals;
   summary: TaxSummaryRow[];
+  /** Print the tax summary table (Settings > Invoicing). Off unless Accounts switch it on: ACDRI's own invoice does not have it. */
+  showSummary: boolean;
   words: string;
   einvoice: EinvoiceBlock;
   paymentTerms: string;
@@ -252,6 +254,7 @@ export function buildInvoiceModel(i: {
       i.lines.map((l) => ({ hsnSac: l.hsnSac, gstPct: Number(l.gstPct) })),
       calc.lines,
     ),
+    showSummary: !!st.showTaxSummary,
     words: invoiceWords(totals.grandPaise, only(st)),
     einvoice: einvoiceBlock(doc, i.pictures.qr),
     paymentTerms: doc.paymentTerms,

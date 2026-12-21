@@ -50,6 +50,11 @@ describe("the invoice PDF model", () => {
     expect(build(doc({ kind: "PROFORMA" }))).toMatchObject({ title: "Proforma Invoice", mark: null, copies: [""], einvoice: { state: "NOT_APPLICABLE" } });
   });
 
+  it("the tax summary table is printed only when Settings > Invoicing switches it on (off by default)", () => {
+    expect(build(doc()).showSummary).toBe(false);
+    expect(build(doc(), [line(1)], { showTaxSummary: true }).showSummary).toBe(true);
+  });
+
   it("IGST is printed as one tax column", () => {
     const m = build(doc({ taxMode: "IGST", cgst: "0.00", sgst: "0.00", igst: "1620.00", grandTotal: "10620.00", placeOfSupplyCode: "29" }));
     expect(m.summary[0]).toMatchObject({ cgstPaise: 0, sgstPaise: 0, igstPaise: 162000 });

@@ -1,6 +1,8 @@
 import React from "react";
 import { Document, Image, Page, Rect, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import { code128Bars } from "@/lib/invoicing/code128";
+import type { TaxSummaryRow } from "@/lib/invoicing/calc";
+import type { ReceiptPdfModel } from "@/lib/invoicing/receipt-model";
 import { pdfDate, type EinvoiceBlock, type InvoicePdfModel, type PdfLine, type PdfOrg, type PdfPictures, type PdfTotals, type SalesOrderPdfModel } from "@/lib/invoicing/pdf-model";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { registerFonts } from "./quotation-pdf";
@@ -239,6 +241,33 @@ function sharedRate(lines: PdfLine[]): number | null {
   return rates.size === 1 ? [...rates][0] : null;
 }
 
+/** The GST tax summary under the lines (by rate and HSN/SAC). Only drawn when Settings > Invoicing says so. */
+function TaxSummaryTable({ rows, mode }: { rows: TaxSummaryRow[]; mode: "CGST_SGST" | "IGST" }) {
+  const heads = mode === "IGST" ? ["HSN/SAC", "Taxable value", "Rate", "IGST", "Total tax"] : ["HSN/SAC", "Taxable value", "Rate", "CGST", "SGST", "Total tax"];
+  const cells = (r: TaxSummaryRow): string[] =>
+    mode === "IGST" ? [r.hsnSac || "-", plain(r.taxablePaise), `${r.gstPct}%`, plain(r.igstPaise), plain(r.igstPaise)] : [r.hsnSac || "-", plain(r.taxablePaise), `${r.gstPct}%`, plain(r.cgstPaise), plain(r.sgstPaise), plain(r.cgstPaise + r.sgstPaise)];
+  return (
+    <View style={s.rule} wrap={false}>
+      <View style={{ flexDirection: "row", paddingVertical: 3, paddingHorizontal: 5 }}>
+        {heads.map((h) => (
+          <Text key={h} style={[s.th, { flexGrow: 1, flexBasis: 0 }]}>
+            {h}
+          </Text>
+        ))}
+      </View>
+      {rows.map((r, i) => (
+        <View key={`${r.hsnSac}-${r.gstPct}-${i}`} style={{ flexDirection: "row", paddingVertical: 1.5, paddingHorizontal: 5 }}>
+          {cells(r).map((c, j) => (
+            <Text key={j} style={[s.td, { flexGrow: 1, flexBasis: 0, textAlign: j === 0 ? "left" : "right" }]}>
+              {c}
+            </Text>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function TotalLine({ label, paise, bold, last }: { label: string; paise: number; bold?: boolean; last?: boolean }) {
   return (
     <View style={[{ flexDirection: "row" }, last ? {} : s.rule]}>
@@ -399,6 +428,7 @@ function InvoicePage({ m, copy }: { m: InvoicePdfModel; copy: string }) {
         ]}
       />
       <LinesTable cols={COLS_INVOICE} lines={m.lines} total={{ qty: m.totalQty, under: "UOM" }} />
+      {m.showSummary && m.summary.length ? <TaxSummaryTable rows={m.summary} mode={m.taxMode} /> : null}
       <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
         <View style={[s.vr, { width: "58%", padding: 5 }]}>
           {m.declaration ? (
@@ -494,6 +524,55 @@ export function SalesOrderPdf({ model: m }: { model: SalesOrderPdfModel }) {
         </View>
         <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
           <View style={[s.vr, { width: "58%", padding: 5 }]}>{m.certificate ? <Text>{m.certificate}</Text> : null}</View>
+          <SignBox p={m.pictures} label={m.signatoryLabel} org={m.org.name} />
+        </View>
+      </Page>
+    </Document>
+  );
+}
+
+// ---- The payment receipt ----------------------------------------------------------------------------------------------------------
+
+/** One receipt for one payment received (Settings > Invoicing can switch receipts off). A single page: who paid, against which invoice, how much, and what is still owed. */
+export function ReceiptPdf({ model: m }: { model: ReceiptPdfModel }) {
+  registerFonts();
+  const rows: { label: string; value: string; bold?: boolean }[] = [
+    { label: "Against invoice", value: `${m.invoiceNumber}  dated ${m.invoiceDate}` },
+    { label: "Mode of payment", value: m.mode },
+    ...(m.reference ? [{ label: "Reference", value: m.reference }] : []),
+    { label: "Amount received", value: plain(m.amountPaise), bold: true },
+    ...(m.tdsPaise > 0 ? [{ label: "TDS deducted by the customer", value: plain(m.tdsPaise) }, { label: "Total set against the invoice", value: plain(m.settledPaise), bold: true }] : []),
+    { label: "Invoice total (with its notes)", value: plain(m.invoicePaise) },
+    { label: "Still to be paid after this payment", value: plain(Math.max(0, m.balanceAfterPaise)), bold: true },
+    ...(m.balanceAfterPaise < 0 ? [{ label: "In credit with us", value: plain(-m.balanceAfterPaise) }] : []),
+  ];
+  return (
+    <Document title={`${m.title} ${m.number}`.trim()}>
+      <Page size="A4" style={s.page}>
+        <Chrome line={footerLine(m)} />
+        <TitleBar title={m.title.toUpperCase()} logo={m.pictures.logo} />
+        <Split
+          left={[<OrgBlock key="org" org={m.org} />, <Party key="from" title="Received with thanks from" p={m.receivedFrom} />]}
+          right={[<Fields key="no" items={[{ label: "Receipt no", value: m.number, bold: true }, { label: "Dated", value: m.date, bold: true }]} />]}
+        />
+        <View style={[s.rule, { padding: 5 }]}>
+          {rows.map((r) => (
+            <View key={r.label} style={{ flexDirection: "row", paddingVertical: 2 }}>
+              <Text style={{ width: 200 }}>{r.label}</Text>
+              <Text style={[{ flexGrow: 1, flexBasis: 0 }, r.bold ? s.bold : {}]}>{r.value}</Text>
+            </View>
+          ))}
+          <View style={{ marginTop: 5 }}>
+            <Text style={s.bold}>Amount received (in words)</Text>
+            <Text style={s.bold}>{m.words}</Text>
+          </View>
+          {m.note ? <Fact l="Note" v={m.note} /> : null}
+        </View>
+        <View style={[s.rule, { flexDirection: "row" }]} wrap={false}>
+          <View style={[s.vr, { width: "58%", padding: 5, justifyContent: "center", alignItems: "flex-start" }]}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+            {m.pictures.seal ? <Image src={m.pictures.seal} style={{ width: 62, height: 62, objectFit: "contain" }} /> : null}
+          </View>
           <SignBox p={m.pictures} label={m.signatoryLabel} org={m.org.name} />
         </View>
       </Page>

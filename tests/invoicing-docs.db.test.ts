@@ -83,6 +83,8 @@ const BASE_SETTINGS = {
   showPlaceOfSupply: true,
   showEway: false,
   showTransport: false,
+  paymentReceipts: true,
+  showTaxSummary: false,
   gstRates: [0, 5, 12, 18, 28],
   copies: ["Original for Recipient", "Duplicate for Transporter", "Triplicate for Supplier"],
   defaultPaymentTerms: "",
@@ -594,17 +596,17 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
   });
 
   describe("cancelling a raised tax invoice (approval table row 5)", () => {
-    it("the approval table is left as ACDRI wrote it (asked by Level 4); Invoicing lets Level 3 and Level 11 ask from its own permission checks; the reason is needed; nothing changes until it is approved", async () => {
+    it("the approval table says Levels 3, 4 and 11 can ask to cancel an invoice; Invoicing checks its own permission and department too; the reason is needed; nothing changes until it is approved", async () => {
       const o = await confirmedOrder();
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       const raised = await raiseInvoiceDoc(db, id, rita.id);
-      // Row 5 is NOT changed: it still says Level 4 asks, Finance approves first, then the AGM or the MD.
+      // Row 5 says Levels 3, 4 and 11 ask (Pratik's answer 1); Finance approves first, then the AGM or the MD.
       const [row5] = await db.select().from(s.approvalRules).where(eq(s.approvalRules.key, "invoice_or_order_cancel"));
-      expect(row5).toMatchObject({ requestedBy: ["level:4"], firstApprovers: ["level:11"], finalApprovers: ["agm", "md"] });
+      expect(row5).toMatchObject({ requestedBy: ["level:3", "level:4", "level:11"], firstApprovers: ["level:11"], finalApprovers: ["agm", "md"] });
       expect(await mayAsk(db, "invoice_or_order_cancel", hod.id)).toBe(true);
-      expect(await mayAsk(db, "invoice_or_order_cancel", rita.id)).toBe(false);
-      expect(await mayAsk(db, "invoice_or_order_cancel", fiona.id)).toBe(false);
-      // ...yet Level 3 asks from Invoicing (the action has already checked invoicing.cancel and the department), and so do Levels 4 and 11.
+      expect(await mayAsk(db, "invoice_or_order_cancel", rita.id)).toBe(true);
+      expect(await mayAsk(db, "invoice_or_order_cancel", fiona.id)).toBe(true);
+      // Invoicing asks from its own permission checks (the action has already checked invoicing.cancel and the department).
       await expect(askCancelInvoice(db, id, rita.id, "no")).rejects.toThrow(/at least 5 letters/);
       const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
       expect(await getDoc(id)).toMatchObject({ status: "RAISED", cancelRequestId: requestId });

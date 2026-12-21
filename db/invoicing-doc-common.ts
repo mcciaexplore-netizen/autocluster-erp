@@ -7,8 +7,9 @@ import { calcDocument, taxModeFor, totalsProblem, toRupeeString, type CalcTotals
 import type { DocLine } from "@/lib/invoicing/docs";
 import type { Rounding } from "@/lib/invoicing/settings";
 import type { DB, Tx } from "./client";
+import { invLog } from "./invoicing-common";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, invoiceDocs, invoiceTaxCodes, quotations, salesOrders, settings } from "./schema";
+import { appUsers, invoiceDocs, invoiceOutbox, invoiceTaxCodes, quotations, salesOrders, settings } from "./schema";
 
 export interface Home {
   homeStateCode: string;
@@ -61,6 +62,11 @@ export function totalsColumns(t: CalcTotals) {
   };
 }
 
+/** Keeps in the History why the place of supply is not the bill-to company's state. */
+export async function logPlaceOfSupply(db: DB | Tx, entity: { type: string; id: string }, userId: string, place: { reason: string; text: string }): Promise<void> {
+  await invLog(db, entity, "place of supply", `${await personName(db, userId)} set the place of supply to ${place.text}. Reason: ${place.reason}`);
+}
+
 export async function personName(db: DB | Tx, userId: string | null): Promise<string> {
   if (!userId) return "Someone";
   const [u] = await db.select({ n: appUsers.fullName }).from(appUsers).where(eq(appUsers.id, userId));
@@ -79,6 +85,12 @@ export async function deptOfSalesOrder(db: DB | Tx, id: string): Promise<string 
 
 export async function deptOfDoc(db: DB | Tx, id: string): Promise<string | undefined> {
   const [r] = await db.select({ d: invoiceDocs.deptCode }).from(invoiceDocs).where(eq(invoiceDocs.id, id));
+  return r?.d;
+}
+
+/** The department of the invoice a waiting email belongs to (undefined when the message is not there). */
+export async function deptOfOutbox(db: DB | Tx, id: string): Promise<string | undefined> {
+  const [r] = await db.select({ d: invoiceDocs.deptCode }).from(invoiceOutbox).innerJoin(invoiceDocs, eq(invoiceDocs.id, invoiceOutbox.docId)).where(eq(invoiceOutbox.id, id));
   return r?.d;
 }
 

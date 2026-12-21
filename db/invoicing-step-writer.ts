@@ -8,9 +8,23 @@ import { eq } from "drizzle-orm";
 import { isInvoicingStepKey, stepReadiness } from "@/lib/invoicing/steps";
 import type { DB } from "./client";
 import { projectInvoicingFacts } from "./invoicing-read";
+import { moduleIsOn } from "./module-switch";
 import { markStepDone, orderedStepsOf } from "./project-writer";
 import { UserFacingError } from "./quote-writer";
 import { projects } from "./schema";
+
+/**
+ * While Invoicing is switched on, Sales Order, Invoice and Payment Follow-up are ticked from the Invoicing side only (Pratik's answer 8),
+ * where the work behind the step is checked. Returns the step's name when the board's own "Mark done" must refuse it, else null. With
+ * Invoicing switched off the steps are ticked by hand on the board, as before.
+ */
+export async function stepTickedFromInvoicing(db: DB, projectId: string, stageId: string): Promise<string | null> {
+  if (!(await moduleIsOn(db, "invoicing"))) return null;
+  const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
+  if (!p) return null;
+  const step = (await orderedStepsOf(db, p)).find((s) => s.stageId === stageId);
+  return step && step.key && isInvoicingStepKey(step.key) ? step.name : null;
+}
 
 export async function markInvoicingStep(db: DB, projectId: string, key: string, userId: string, note?: string | null): Promise<void> {
   if (!isInvoicingStepKey(key)) throw new UserFacingError("This step is not one that Invoicing can tick.");

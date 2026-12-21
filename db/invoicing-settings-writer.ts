@@ -32,6 +32,8 @@ const FIELD_LABEL: Record<keyof InvoiceSettingsInput, string> = {
   showPlaceOfSupply: "place of supply",
   showEway: "e-way bill lines",
   showTransport: "transport mode",
+  paymentReceipts: "payment receipts",
+  showTaxSummary: "GST tax summary table",
   gstRates: "GST rates",
   copies: "copies",
   defaultPaymentTerms: "payment terms",

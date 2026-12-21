@@ -3469,6 +3469,10 @@ export const invoiceSettings = pgTable(
     showPlaceOfSupply: boolean("show_place_of_supply").notNull().default(true),
     showEway: boolean("show_eway").notNull().default(false),
     showTransport: boolean("show_transport").notNull().default(false),
+    /** A printable receipt for each payment received (Pratik's answer 6): on unless Accounts switch it off. */
+    paymentReceipts: boolean("payment_receipts").notNull().default(true),
+    /** The GST tax summary table under the invoice lines (by rate and HSN/SAC): off, because ACDRI's own invoice does not print it. */
+    showTaxSummary: boolean("show_tax_summary").notNull().default(false),
     /** The GST rates offered on a line (the default rate is the one in Settings > Quotations). */
     gstRates: jsonb("gst_rates").$type<number[]>().notNull().default(sql`'[0,5,12,18,28]'::jsonb`),
     /** The copies printed, in order: each is one page set labelled at the top right. */

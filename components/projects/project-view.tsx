@@ -254,6 +254,8 @@ function Steps({ data }: { data: ProjectPage }) {
                   <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => back(s.stageId, s.name)}>
                     <RotateCcw className="size-4" aria-hidden /> Move back to here
                   </Button>
+                ) : s.byInvoicing ? (
+                  <p className="text-sm text-muted-foreground">Ticked from the Invoicing section below.</p>
                 ) : (
                   <Button
                     type="button"
@@ -272,7 +274,7 @@ function Steps({ data }: { data: ProjectPage }) {
           ))}
         </ol>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Steps that later modules fill in (job card, reports, invoices, vendor purchases) are marked done here by their owner for now.</p>
+      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Sales Order, Invoice and Payment Follow-up are ticked from the Invoicing section while Invoicing is switched on; the other steps that later modules fill in (job card, reports, vendor purchases) are marked done here by their owner for now.</p>
       <FormDialog
         open={!!doing}
         onOpenChange={(o) => !o && setDoing(null)}

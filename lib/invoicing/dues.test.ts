@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { ageing, balanceOf, bucketOf, creditsOf, daysOverdue, reminderKind, reminderText, type DueRow, type ReminderLog } from "./dues";
+import { ageing, balanceOf, bucketOf, creditsOf, daysOverdue, daysSince, reminderKind, reminderText, type DueRow, type ReminderLog } from "./dues";
 
 const rules = { remindersOn: true, remindDaysBefore: 3, remindEveryDays: 7 };
 const none: ReminderLog = { BEFORE_DUE: null, OVERDUE: null };
+
+describe("days since the invoice (shown next to the age from the due date)", () => {
+  it("is zero on the invoice date and counts across month and year ends", () => {
+    expect(daysSince("2026-12-20", "2026-12-20")).toBe(0);
+    expect(daysSince("2026-12-20", "2027-01-19")).toBe(30);
+    expect(daysSince("2026-12-31", "2027-01-01")).toBe(1);
+  });
+});
 
 describe("days overdue and the age columns", () => {
   it("counts from the due date: negative before it, zero on it", () => {

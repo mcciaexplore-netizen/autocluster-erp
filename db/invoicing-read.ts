@@ -3,7 +3,8 @@
  * purchase order position (how much of a PO is invoiced, how much is left), and the accepted quotations still waiting for a sales order.
  * Plain reads: the permission checks are in lib/invoicing-docs-data.ts. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { deptsForSql } from "@/lib/invoicing/scope";
 import type { DB, Tx } from "./client";
 import { billedQtyByLine } from "./invoicing-doc-writer";
 import { followUpsOf, type FollowUpRow } from "./invoicing-followups";
@@ -68,8 +69,10 @@ export interface SalesOrderRow {
   invoiced: string;
 }
 
-export async function listSalesOrders(db: DB | Tx, opts: { status?: string; q?: string; limit?: number; offset?: number } = {}): Promise<{ total: number; rows: SalesOrderRow[] }> {
+/** `depts`: only these departments (a person limited to their own); null or left out: every department. */
+export async function listSalesOrders(db: DB | Tx, opts: { status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null } = {}): Promise<{ total: number; rows: SalesOrderRow[] }> {
   const where: SQL[] = [];
+  if (opts.depts) where.push(inArray(salesOrders.deptCode, deptsForSql(opts.depts)));
   if (opts.status) where.push(eq(salesOrders.status, opts.status));
   const q = (opts.q ?? "").trim();
   if (q) {
@@ -156,8 +159,10 @@ export interface DocRow {
   unregisteredBuyer: boolean;
 }
 
-export async function listInvoiceDocs(db: DB | Tx, opts: { kinds?: string[]; status?: string; q?: string; limit?: number; offset?: number } = {}): Promise<{ total: number; rows: DocRow[] }> {
+/** `depts`: only these departments (a person limited to their own); null or left out: every department. */
+export async function listInvoiceDocs(db: DB | Tx, opts: { kinds?: string[]; status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null } = {}): Promise<{ total: number; rows: DocRow[] }> {
   const where: SQL[] = [];
+  if (opts.depts) where.push(inArray(invoiceDocs.deptCode, deptsForSql(opts.depts)));
   if (opts.kinds?.length) where.push(sql`${invoiceDocs.kind} in (${sql.join(opts.kinds.map((k) => sql`${k}`), sql`, `)})`);
   if (opts.status) where.push(eq(invoiceDocs.status, opts.status));
   const q = (opts.q ?? "").trim();
@@ -321,7 +326,7 @@ export interface WaitingQuotation {
 }
 
 /** Accepted quotations that have no sales order yet (a cancelled one does not count). */
-export async function waitingQuotations(db: DB | Tx, limit = 30): Promise<WaitingQuotation[]> {
+export async function waitingQuotations(db: DB | Tx, limit = 30, depts: string[] | null = null): Promise<WaitingQuotation[]> {
   const rows = await db
     .select({ id: quotations.id, quoteNo: quotations.quoteNo, company: crmCompanies.name, deptCode: quotations.deptCode, quoteDate: quotations.quoteDate, grandTotal: quotations.grandTotal })
     .from(quotations)
@@ -330,6 +335,7 @@ export async function waitingQuotations(db: DB | Tx, limit = 30): Promise<Waitin
       and(
         eq(quotations.layout, "ACDRI"),
         eq(quotations.status, "ACCEPTED"),
+        depts ? inArray(quotations.deptCode, deptsForSql(depts)) : sql`true`,
         sql`${quotations.deletedAt} is null`,
         sql`${quotations.cancelledAt} is null`,
         sql`not exists (select 1 from sales_orders s where s.quotation_id = ${quotations.id} and s.status <> 'CANCELLED')`,

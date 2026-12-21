@@ -27,6 +27,7 @@ import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need, signedInUser } from "@/lib/auth/guard";
 import { ageing, creditsOf } from "@/lib/invoicing/dues";
+import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { instituteNotice, type Rounding } from "@/lib/invoicing/settings";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
@@ -87,14 +88,16 @@ export interface InvoicingHomeData {
 export async function getInvoicingHome(): Promise<InvoicingHomeData> {
   await connection();
   const me = await need("invoicing.view");
+  const depts = viewDepts(me);
   const [n, waiting, openPos, orders, invoices, draftOrders, draftInvoices] = await Promise.all([
     notices(),
-    waitingQuotations(db, 20),
-    poPositions(db, { onlyOpen: true, limit: 100 }),
-    listSalesOrders(db, { limit: 8 }),
-    listInvoiceDocs(db, { limit: 8 }),
-    listSalesOrders(db, { status: "DRAFT", limit: 1 }),
-    listInvoiceDocs(db, { status: "DRAFT", limit: 1 }),
+    waitingQuotations(db, 20, depts),
+    // A purchase order is the customer's, not a department's: a person limited to their own departments does not see the open balances.
+    depts ? Promise.resolve([] as PoPosition[]) : poPositions(db, { onlyOpen: true, limit: 100 }),
+    listSalesOrders(db, { limit: 8, depts }),
+    listInvoiceDocs(db, { limit: 8, depts }),
+    listSalesOrders(db, { status: "DRAFT", limit: 1, depts }),
+    listInvoiceDocs(db, { status: "DRAFT", limit: 1, depts }),
   ]);
   return { can: canOf(me), notices: n, waiting, openPos: openPos.slice(0, 20), orders: orders.rows, invoices: invoices.rows, drafts: { orders: draftOrders.total, invoices: draftInvoices.total } };
 }
@@ -146,7 +149,8 @@ export async function getSalesOrderList(sp: Params): Promise<SalesOrderListData>
   const status = ["DRAFT", "CONFIRMED", "CANCELLED"].includes(one(sp.status) ?? "") ? one(sp.status)! : "";
   const q = (one(sp.q) ?? "").slice(0, 80);
   const page = pageOf(sp);
-  const [list, n, waiting] = await Promise.all([listSalesOrders(db, { status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }), notices(), waitingQuotations(db, 20)]);
+  const depts = viewDepts(me);
+  const [list, n, waiting] = await Promise.all([listSalesOrders(db, { status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts }), notices(), waitingQuotations(db, 20, depts)]);
   return { can: canOf(me), notice: n.salesOrder, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, q, waiting };
 }
 
@@ -172,7 +176,7 @@ export async function getInvoiceList(sp: Params, scope: "INVOICES" | "NOTES" = "
   const kind = allowed.includes(one(sp.kind) ?? "") ? one(sp.kind)! : "";
   const q = (one(sp.q) ?? "").slice(0, 80);
   const page = pageOf(sp);
-  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : allowed, status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }), notices()]);
+  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : allowed, status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts: viewDepts(me) }), notices()]);
   return { can: canOf(me), notice: scope === "NOTES" ? (n.creditNote ?? n.debitNote) : n.taxInvoice, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, kind, q, scope };
 }
 
@@ -198,7 +202,8 @@ export async function getSalesOrderPage(id: string): Promise<SalesOrderPageData 
   await connection();
   const me = await need("invoicing.view");
   const d = await getSalesOrderDetail(db, id);
-  if (!d) return null;
+  // A sales order of another department is shown as "not found" to a person limited to their own departments.
+  if (!d || !seesDept(viewDepts(me), d.so.deptCode)) return null;
   const [n, st, [org]] = await Promise.all([notices(), getInvoiceSettings(db), db.select({ h: settings.homeStateCode }).from(settings).where(eq(settings.id, 1))]);
   const dept = d.so.deptCode;
   const draft = d.so.status === "DRAFT";
@@ -253,6 +258,8 @@ export interface InvoicePageData {
   wordsOnly: boolean;
   showEway: boolean;
   showTransport: boolean;
+  /** Settings > Invoicing: a printable receipt is offered for every payment received. */
+  receipts: boolean;
   homeStateCode: string;
   /** Today in India (yyyy-mm-dd): the default date of a payment. */
   today: string;
@@ -262,7 +269,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
   await connection();
   const me = await need("invoicing.view");
   const d = await getInvoiceDetail(db, id);
-  if (!d) return null;
+  if (!d || !seesDept(viewDepts(me), d.doc.deptCode)) return null;
   const [n, st, [org]] = await Promise.all([notices(), getInvoiceSettings(db), db.select({ h: settings.homeStateCode, name: settings.orgName }).from(settings).where(eq(settings.id, 1))]);
   const dept = d.doc.deptCode;
   const draft = d.doc.status === "DRAFT";
@@ -271,7 +278,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
   const isNote = d.doc.kind === "CREDIT" || d.doc.kind === "DEBIT";
   // A draft invoice is the sales side's (invoicing.raise, by department); a draft note is Finance's (invoicing.notes).
   const mayDraft = isNote ? can(me, "invoicing.notes") : can(me, "invoicing.raise", { dept });
-  const mayMail = can(me, "invoicing.raise") || can(me, "invoicing.payments");
+  const mayMail = can(me, "invoicing.raise") || can(me, "invoicing.payments") || can(me, "invoicing.send");
   let raiseNotice: string | null = null;
   if (draft) {
     raiseNotice = (tax ? n.taxInvoice : d.doc.kind === "CREDIT" ? n.creditNote : d.doc.kind === "DEBIT" ? n.debitNote : n.proforma) ?? null;
@@ -315,6 +322,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
     wordsOnly: st.wordsOnly,
     showEway: st.showEway,
     showTransport: st.showTransport,
+    receipts: st.paymentReceipts,
     homeStateCode: org?.h ?? "",
     today: todayInIndia(),
   };
@@ -342,7 +350,10 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   const me = await need("invoicing.view");
   const wanted = one(sp.company);
   const companyId = wanted && UUID_RE.test(wanted) ? wanted : undefined;
-  const [rows, creditRows, st] = await Promise.all([listDues(db, { companyId }), listCredits(db, { companyId }), getInvoiceSettings(db)]);
+  const depts = viewDepts(me);
+  const [allRows, allCreditRows, st] = await Promise.all([listDues(db, { companyId }), listCredits(db, { companyId }), getInvoiceSettings(db)]);
+  const rows = allRows.filter((r) => seesDept(depts, r.deptCode));
+  const creditRows = allCreditRows.filter((r) => seesDept(depts, r.deptCode));
   const today = todayInIndia();
   const first = rows[0] ?? creditRows[0];
   return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn };
@@ -360,6 +371,7 @@ export async function getOutboxPage(sp: Params): Promise<OutboxPageData> {
   await connection();
   const me = await need("invoicing.view");
   const status = one(sp.status) === "SENT" ? "SENT" : "WAITING";
-  const rows = await listOutbox(db, { status, limit: 100 });
-  return { can: { act: can(me, "invoicing.raise") || can(me, "invoicing.payments") }, status, rows };
+  const depts = viewDepts(me);
+  const rows = (await listOutbox(db, { status, limit: 100 })).filter((r) => seesDept(depts, r.deptCode));
+  return { can: { act: can(me, "invoicing.raise") || can(me, "invoicing.payments") || can(me, "invoicing.send") }, status, rows };
 }

@@ -44,6 +44,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   const [buyerRefDate, setBuyerRefDate] = useState(doc.buyerRefDate ?? "");
   const [internalRefDate, setInternalRefDate] = useState(doc.internalRefDate ?? "");
   const [overrideReason, setOverrideReason] = useState("");
+  const [placeReason, setPlaceReason] = useState("");
   const [lines, setLines] = useState<RawLine[]>(d.lines.map((l) => ({ salesOrderLineId: l.salesOrderLineId, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })));
 
   const editing = can.edit;
@@ -53,7 +54,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   const taxLike = doc.kind !== "PROFORMA";
   const ship = sameShip ? billTo : shipTo;
   const preview = previewDocument(lines, data.homeStateCode, place, rounding);
-  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
+  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
   const kindWord = KIND_TAG[doc.kind] ?? "Invoice";
   const heading = `${kindWord} ${doc.number ?? "(draft)"}`;
   const pdf = `/invoicing/invoices/${doc.id}/pdf`;
@@ -184,7 +185,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                 </Labelled>
               )}
               <Labelled label="Place of supply" hint={preview.mode ? (preview.mode === "IGST" ? "Another state: IGST is charged." : "Same state as the institute: CGST and SGST are charged.") : undefined}>
-                <select className={selectCls} value={place} onChange={(e) => setPlace(e.target.value)}>
+                <select className={selectCls} value={place} disabled={!can.override} onChange={(e) => setPlace(e.target.value)}>
                   <option value="">Choose the state</option>
                   {INDIAN_STATES.map((s) => (
                     <option key={s.code} value={s.code}>
@@ -193,6 +194,11 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
                   ))}
                 </select>
               </Labelled>
+              {can.override && place && billTo.stateCode && place !== billTo.stateCode ? (
+                <Labelled label="Why is the place of supply different?" hint="It follows the bill-to company's state. Only Accounts can change it, and the reason is kept in the History.">
+                  <Input value={placeReason} maxLength={REASON_MAX} onChange={(e) => setPlaceReason(e.target.value)} />
+                </Labelled>
+              ) : null}
               <Labelled label="Kind attention">
                 <Input value={texts.kindAttention} maxLength={DOC_LIMIT.short} onChange={(e) => setTexts({ ...texts, kindAttention: e.target.value })} />
               </Labelled>
@@ -236,7 +242,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
 
           <Panel title="Customer">
             <div className="grid gap-3 lg:grid-cols-2">
-              <PartyFields title="Invoice to (bill to)" value={billTo} onChange={setBillTo} />
+              <PartyFields title="Invoice to (bill to)" value={billTo} onChange={(p) => { if (!place || place === billTo.stateCode) setPlace(p.stateCode); setBillTo(p); }} />
               <div className="flex min-w-0 flex-col gap-2">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={sameShip} onChange={(e) => setSameShip(e.target.checked)} /> Consignee (ship to) is the same as bill to

@@ -85,6 +85,8 @@ export interface OutboxRow {
   docId: string;
   docNumber: string | null;
   docKind: string;
+  /** The department of the invoice: who sees the message follows who sees the invoice. */
+  deptCode: string;
   company: string;
   toEmail: string;
   subject: string;
@@ -99,14 +101,14 @@ export interface OutboxRow {
 export async function listOutbox(db: Conn, opts: { status?: string; docId?: string; limit?: number } = {}): Promise<OutboxRow[]> {
   const where = [opts.status ? eq(invoiceOutbox.status, opts.status) : undefined, opts.docId ? eq(invoiceOutbox.docId, opts.docId) : undefined].filter((x) => x !== undefined);
   const rows = await db
-    .select({ o: invoiceOutbox, docNumber: invoiceDocs.number, docKind: invoiceDocs.kind, company: crmCompanies.name })
+    .select({ o: invoiceOutbox, docNumber: invoiceDocs.number, docKind: invoiceDocs.kind, deptCode: invoiceDocs.deptCode, company: crmCompanies.name })
     .from(invoiceOutbox)
     .innerJoin(invoiceDocs, eq(invoiceDocs.id, invoiceOutbox.docId))
     .innerJoin(crmCompanies, eq(crmCompanies.id, invoiceDocs.companyId))
     .where(where.length ? and(...where) : undefined)
     .orderBy(desc(invoiceOutbox.createdAt))
     .limit(opts.limit ?? 100);
-  return rows.map((r) => ({ id: r.o.id, docId: r.o.docId, docNumber: r.docNumber, docKind: r.docKind, company: r.company, toEmail: r.o.toEmail, subject: r.o.subject, status: r.o.status, createdAt: r.o.createdAt, sentAt: r.o.sentAt, files: r.o.attachments.length, body: r.o.body, attachments: r.o.attachments }));
+  return rows.map((r) => ({ id: r.o.id, docId: r.o.docId, docNumber: r.docNumber, docKind: r.docKind, deptCode: r.deptCode, company: r.company, toEmail: r.o.toEmail, subject: r.o.subject, status: r.o.status, createdAt: r.o.createdAt, sentAt: r.o.sentAt, files: r.o.attachments.length, body: r.o.body, attachments: r.o.attachments }));
 }
 
 export async function getOutboxDetail(db: Conn, id: string) {

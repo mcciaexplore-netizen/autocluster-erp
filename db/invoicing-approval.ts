@@ -1,7 +1,8 @@
 /**
  * Asking to cancel an invoice or a sales order (approval table row 5), from Invoicing. The action has already checked invoicing.cancel and
- * the department, so the table's "asked by" column is not asked again (checkRequester: false): the table says Level 4, Invoicing also lets
- * Levels 3 and 11 ask. What is still checked here is that somebody other than the asker can approve (lib/invoicing/approvers.ts).
+ * the department, so the table's "asked by" column is not asked again (checkRequester: false): the table now lists Levels 3, 4 and 11 (Pratik's
+ * answer 1), but a role that is not one of the levels (Manager, Accounts, the HOD role) may hold invoicing.cancel too. What is still checked
+ * here is that somebody other than the asker can approve (lib/invoicing/approvers.ts).
  * Kept free of Next.js imports.
  */
 import { eq } from "drizzle-orm";

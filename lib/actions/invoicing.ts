@@ -9,7 +9,7 @@ import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
 import { addOrderToDraft, askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft, startTaxFromProforma } from "@/db/invoicing-doc-writer";
-import { deptOfDoc, deptOfQuotation, deptOfSalesOrder } from "@/db/invoicing-doc-common";
+import { deptOfDoc, deptOfOutbox, deptOfQuotation, deptOfSalesOrder, logPlaceOfSupply } from "@/db/invoicing-doc-common";
 import { addFollowUp } from "@/db/invoicing-followups";
 import { discardNoteDraft, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
@@ -21,7 +21,7 @@ import { runAction, uuid } from "@/lib/actions/run-action";
 import { can } from "@/lib/auth/can";
 import { denyMessage } from "@/lib/auth/guard";
 import { UserFacingError } from "@/db/quote-writer";
-import { needDept, overrideFrom } from "@/lib/invoicing-access";
+import { needDept, overrideFrom, placeReasonFrom } from "@/lib/invoicing-access";
 
 const OPTS = { module: "invoicing" } as const;
 const text = (max = 6000) => z.string().max(max);
@@ -69,6 +69,8 @@ const soForm = z.object({
   billTo: party,
   shipTo: party,
   placeOfSupplyCode: text(10),
+  /** Why the place of supply is not the bill-to company's state (only Accounts may change it). */
+  placeReason: z.string().max(1000).optional(),
   texts,
   po: z.object({ number: text(400), date: text(20).nullable(), amount: text(40), fileId: uuid.nullable() }),
   lines: z.array(line).max(200),
@@ -79,6 +81,7 @@ const invoiceForm = z.object({
   billTo: party,
   shipTo: party,
   placeOfSupplyCode: text(10),
+  placeReason: z.string().max(1000).optional(),
   texts,
   buyerRefDate: text(20).nullable(),
   internalRefDate: text(20).nullable(),
@@ -104,7 +107,10 @@ export async function saveSalesOrderAction(id: string, form: unknown) {
   return runAction("invoicing.so", async (me) => {
     const sid = uuid.parse(id);
     needDept(me, "invoicing.so", await deptOfSalesOrder(db, sid));
-    await saveSalesOrderDraft(db, sid, soForm.parse(form), me.id);
+    const f = soForm.parse(form);
+    const place = placeReasonFrom(me, f);
+    await saveSalesOrderDraft(db, sid, f, me.id);
+    if (place) await logPlaceOfSupply(db, { type: "sales_order", id: sid }, me.id, place);
     return {};
   }, OPTS);
 }
@@ -168,7 +174,10 @@ export async function saveInvoiceAction(id: string, form: unknown) {
   return runAction("invoicing.raise", async (me) => {
     const did = uuid.parse(id);
     needDept(me, "invoicing.raise", await deptOfDoc(db, did));
-    await saveInvoiceDraft(db, did, invoiceForm.parse(form), me.id);
+    const f = invoiceForm.parse(form);
+    const place = placeReasonFrom(me, f);
+    await saveInvoiceDraft(db, did, f, me.id);
+    if (place) await logPlaceOfSupply(db, { type: "invoice_doc", id: did }, me.id, place);
     return {};
   }, OPTS);
 }
@@ -303,28 +312,35 @@ export async function removeReceiptAction(paymentId: string, why: string) {
 // ---- The outbox -----------------------------------------------------------------------------------------------------------------------
 
 const mail = z.object({ toEmail: text(300), subject: text(500), body: text(8000) });
-const OUTBOX_PERMS = ["invoicing.raise", "invoicing.payments"] as const;
+/** Finance and the sales side, and Customer Support (which sends the invoice with the test reports, stage 25): each only for invoices they may see. */
+const OUTBOX_PERMS = ["invoicing.raise", "invoicing.payments", "invoicing.send"] as const;
 
 /** Puts the email with an invoice (and issued test reports of the same project) in the outbox. Nothing is sent: email is not connected. */
 export async function queueInvoiceEmailAction(docId: string, input: unknown, reportIds: string[]) {
   return runAction([...OUTBOX_PERMS], async (me) => {
     const reports = z.array(uuid).max(20).parse(reportIds);
+    const id = uuid.parse(docId);
+    needDept(me, "invoicing.view", await deptOfDoc(db, id));
     // A test report goes with the invoice only for someone who may open test reports too (both permissions).
     if (reports.length && !can(me, "lab.view")) throw new UserFacingError(denyMessage("lab.view"));
-    return queueInvoiceEmail(db, uuid.parse(docId), me.id, mail.parse(input), reports);
+    return queueInvoiceEmail(db, id, me.id, mail.parse(input), reports);
   }, OPTS);
 }
 
 export async function markOutboxSentAction(id: string) {
   return runAction([...OUTBOX_PERMS], async (me) => {
-    await markOutboxSent(db, uuid.parse(id), me.id);
+    const outboxId = uuid.parse(id);
+    needDept(me, "invoicing.view", await deptOfOutbox(db, outboxId));
+    await markOutboxSent(db, outboxId, me.id);
     return {};
   }, OPTS);
 }
 
 export async function removeOutboxAction(id: string) {
   return runAction([...OUTBOX_PERMS], async (me) => {
-    await removeOutbox(db, uuid.parse(id), me.id);
+    const outboxId = uuid.parse(id);
+    needDept(me, "invoicing.view", await deptOfOutbox(db, outboxId));
+    await removeOutbox(db, outboxId, me.id);
     return {};
   }, OPTS);
 }
