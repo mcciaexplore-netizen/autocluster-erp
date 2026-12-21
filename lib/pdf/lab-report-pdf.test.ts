@@ -130,6 +130,18 @@ describe("the test report PDF", () => {
     }
   }, 60_000);
 
+  it("the logo is drawn at the top left of the first page of both formats when there is one, and nothing is drawn when there is none", async () => {
+    // A 1 x 1 picture made up for the test: no real image is kept in the repository.
+    const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const images = (n: string) => (Buffer.from(n).toString("latin1").match(/\/Subtype\s*\/Image/g) ?? []).length;
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const without = new Uint8Array(await renderToBuffer(ReportPdf({ r: view(format), photos: {}, images: { logo: null, seal: null }, pages: 2 })));
+      const withLogo = new Uint8Array(await renderToBuffer(ReportPdf({ r: view(format), photos: {}, images: { logo: dot, seal: null }, pages: 2 })));
+      expect(images(Buffer.from(without).toString("latin1")), `${format} without a logo`).toBe(0);
+      expect(images(Buffer.from(withLogo).toString("latin1")), `${format} with a logo`).toBeGreaterThan(0);
+    }
+  }, 60_000);
+
   it("the Document No. line is printed only when the format's form number is set", async () => {
     for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
       const withNo = view(format);

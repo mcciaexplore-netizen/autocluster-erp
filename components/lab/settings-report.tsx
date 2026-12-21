@@ -157,7 +157,7 @@ export function ReportLayoutSettings({ data, uploadEnv }: { data: LabSettingsDat
           </Labelled>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <PictureField label="Logo" hint="Printed at the top left of every page, as a round picture." fileId={v.logoFileId} onChange={(id) => set("logoFileId", id)} uploadEnv={uploadEnv} id="lab-report-logo" />
+          <PictureField label="Logo" hint={v.logoFileId ? "Printed at the top left of every page, as a round picture." : r.fallbackLogo ? "Printed at the top left of every page, as a round picture. None is uploaded here, so the logo of Settings > Invoicing is printed." : "Printed at the top left of every page, as a round picture. None is uploaded here and Settings > Invoicing has none either, so no picture is printed."} fileId={v.logoFileId} onChange={(id) => set("logoFileId", id)} uploadEnv={uploadEnv} id="lab-report-logo" />
           <PictureField label="Seal" hint="Printed at the bottom left of every page of a sample-wise report." fileId={v.sealFileId} onChange={(id) => set("sealFileId", id)} uploadEnv={uploadEnv} id="lab-report-seal" />
         </div>
         <h3 className="mt-5 mb-2 text-sm font-semibold">Labels over the two signature blocks</h3>

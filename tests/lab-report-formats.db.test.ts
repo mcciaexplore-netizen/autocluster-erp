@@ -284,6 +284,25 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       await saveReportLayout(db, EMPTY_LAYOUT);
     });
 
+    it("the logo printed at the top left: the one uploaded in Settings > Lab work, else the institute's logo of Settings > Invoicing, else none", async () => {
+      const { companyLogoFileId } = await import("@/db/lab-report-format");
+      const [company] = await db.insert(s.files).values({ kind: "CRM", blobPath: "local/company-logo.png", fileName: "company-logo.png", size: 10, mime: "image/png" }).returning({ id: s.files.id });
+      try {
+        expect(await companyLogoFileId(db)).toBeNull();
+        expect((await getReportLayout(db, "ENV")).logoFileId).toBeNull(); // neither: no picture
+        await db.insert(s.invoiceSettings).values({ id: 1, logoFileId: company.id }).onConflictDoUpdate({ target: s.invoiceSettings.id, set: { logoFileId: company.id } });
+        expect(await companyLogoFileId(db)).toBe(company.id);
+        for (const dept of ["ENV", "RPL", null]) expect((await getReportLayout(db, dept)).logoFileId, String(dept)).toBe(company.id); // the company logo, for every department and both formats
+        await saveReportLayout(db, { ...EMPTY_LAYOUT, logoFileId: pngId });
+        expect((await getReportLayout(db, "ENV")).logoFileId).toBe(pngId); // the one uploaded for the report wins
+        await saveReportLayout(db, EMPTY_LAYOUT);
+        expect((await getReportLayout(db, "ENV")).logoFileId).toBe(company.id); // removing it goes back to the company logo
+      } finally {
+        await db.update(s.invoiceSettings).set({ logoFileId: null }).where(eq(s.invoiceSettings.id, 1));
+        await saveReportLayout(db, EMPTY_LAYOUT);
+      }
+    });
+
     it("saving is written to History", async () => {
       await saveReportLayout(db, { ...EMPTY_LAYOUT, supportLine: "History line" });
       const rows = await db.select().from(s.activityLog).where(eq(s.activityLog.entityType, "settings"));

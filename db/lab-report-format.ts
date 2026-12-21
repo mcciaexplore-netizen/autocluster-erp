@@ -11,7 +11,7 @@ import type { ReportLayout } from "@/lib/lab/views";
 import type { DB, Tx } from "./client";
 import { checkLabFiles, getLabSettings, labLog, SETTING_ENTITY } from "./lab-common";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, departments, designations, labDeptReportSettings, labSettings, settings } from "./schema";
+import { appUsers, departments, designations, invoiceSettings, labDeptReportSettings, labSettings, settings } from "./schema";
 
 const trimmed = (v: unknown) => String(v ?? "").replace(/\r\n/g, "\n").trim();
 
@@ -33,6 +33,15 @@ export async function deptReportSettings(db: DB | Tx, deptCode: string | null): 
 export async function allDeptReportSettings(db: DB | Tx): Promise<Record<string, DeptReport>> {
   const rows = await db.select().from(labDeptReportSettings);
   return Object.fromEntries(rows.map((r) => [r.deptCode, { email: r.email ?? "", format: asFormat(r.reportFormat), choices: cleanFieldChoices(r.fieldChoices) }]));
+}
+
+/**
+ * The institute's own logo picture (Settings > Invoicing > Logo, an uploaded PNG or JPG), used on the test report when no logo is uploaded
+ * in Settings > Lab work > Report layout. Null when there is none.
+ */
+export async function companyLogoFileId(db: DB | Tx): Promise<string | null> {
+  const [row] = await db.select({ id: invoiceSettings.logoFileId }).from(invoiceSettings).where(eq(invoiceSettings.id, 1));
+  return row?.id ?? null;
 }
 
 /** The layout and the words of one department's report. A Lab header line that is empty uses the Quotations header setting. */
@@ -57,7 +66,8 @@ export async function getReportLayout(db: DB | Tx, deptCode: string | null): Pro
     sampleConditionDefault: trimmed(lab.reportSampleCondition),
     trfDateLabel: trimmed(lab.reportTrfDateLabel),
     signLabels: { left: trimmed(own.left) || labels.left, right: trimmed(own.right) || labels.right },
-    logoFileId: lab.reportLogoFileId,
+    // The logo uploaded for the test report; without one, the institute's logo of Settings (Invoicing); without either, no picture.
+    logoFileId: lab.reportLogoFileId ?? (await companyLogoFileId(db)),
     sealFileId: lab.reportSealFileId,
   };
 }

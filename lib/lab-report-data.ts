@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { getLabSettings } from "@/db/lab-common";
-import { allDeptReportSettings, designationsOf, getReportLayout } from "@/db/lab-report-format";
+import { allDeptReportSettings, companyLogoFileId, designationsOf, getReportLayout } from "@/db/lab-report-format";
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
@@ -292,6 +292,8 @@ export interface LabSettingsData {
     signConsRight: string;
     fallbackOrgName: string;
     fallbackIsoLine: string;
+    /** Whether the institute's logo (Settings > Invoicing) exists: it prints at the top left while no logo is uploaded here. */
+    fallbackLogo: boolean;
   };
   deptReport: { code: string; name: string; email: string; format: ReportFormat; choices: FieldChoices }[];
 }
@@ -350,6 +352,7 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
       signConsRight: d(s.reportSignConsRight),
       fallbackOrgName: q?.orgName ?? "",
       fallbackIsoLine: q?.iso ?? "",
+      fallbackLogo: !!(await companyLogoFileId(db)),
     },
     deptReport: depts.map((x) => ({ code: x.code, name: x.name, email: deptReports[x.code]?.email ?? "", format: deptReports[x.code]?.format ?? DEFAULT_FORMAT, choices: deptReports[x.code]?.choices ?? {} })),
     signoffs: SIGN_FORMS.flatMap((form) => {
