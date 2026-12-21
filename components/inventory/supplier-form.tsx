@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { Field, FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ export function SupplierForm({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [reasonDialog, askReason] = useAskReason();
   const form = useForm<SupplierFormValues>({ resolver: zodResolver(supplierFormSchema), defaultValues: initial, mode: "onTouched" });
   const { register, control, handleSubmit, formState, setValue } = form;
   const e = formState.errors;
@@ -37,21 +39,28 @@ export function SupplierForm({
   const onSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
     ev.stopPropagation();
     return handleSubmit(
-      (v) =>
+      async (v) => {
+        // Changing a supplier needs a reason (kept in History); adding one does not.
+        const reason = supplierId ? await askReason({ title: "Save the changes to this supplier?", description: "Say why the supplier is being changed. It is kept in History.", confirmLabel: "Save changes" }) : undefined;
+        if (supplierId && !reason) return;
         start(async () => {
-          const r = await saveSupplierAction(supplierId, v);
+          const r = await saveSupplierAction(supplierId, v, reason ?? undefined);
           if (!r.ok) return void toast.error(r.message);
           form.reset(v);
           toast.success(supplierId ? "Supplier saved" : `Supplier “${r.data.name}” added`);
           if (onSaved) return onSaved(r.data);
           router.push(`/inventory/suppliers/${r.data.id}`);
           router.refresh();
-        }),
+        });
+      },
       () => toast.error("Some details need a second look. Please check the fields marked in red."),
     )(ev);
   };
 
   return (
+    <>
+      {/* the reason box is outside the form: its own submit must not reach this form */}
+      {reasonDialog}
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
       <FormSection title="Supplier" icon={<Store className="size-5" />}>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -104,5 +113,6 @@ export function SupplierForm({
         </Button>
       </div>
     </form>
+    </>
   );
 }

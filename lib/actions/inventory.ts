@@ -9,10 +9,18 @@ import { createItem, createSupplier, setServiceMaterials, updateItem, updateSupp
 import { UserFacingError } from "@/db/quote-writer";
 import { allow } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
+import { cleanReason, withReason } from "@/lib/reason";
 import { itemFormSchema, supplierFormSchema, type ItemFormValues, type SupplierFormValues } from "@/lib/validation/inventory";
 
 type Result<T> = { ok: true; data: T } | { ok: false; message: string };
 const id = z.string().uuid();
+
+/** Changing an item or a supplier needs a reason (ACDRI's rule everywhere, MOM): it is kept in History next to what changed. */
+function why(v: unknown): string {
+  const r = cleanReason(v);
+  if (!r.ok) throw new UserFacingError(r.message);
+  return r.reason;
+}
 
 async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Promise<Result<T>> {
   const g = await allow(perm);
@@ -29,12 +37,13 @@ async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Pr
   }
 }
 
-export async function saveItemAction(itemId: string | null, values: ItemFormValues, suggestedCode?: string) {
+export async function saveItemAction(itemId: string | null, values: ItemFormValues, suggestedCode?: string, reason?: string) {
   return run("inventory.items", async () => {
     const v = itemFormSchema.parse(values);
     if (itemId) {
+      const because = why(reason); // asked before anything is changed
       await updateItem(db, id.parse(itemId), v);
-      await logActivity({ area: "Inventory", action: "changed", summary: `Changed item ${v.code} ${v.name}`, entityType: "inv_item", entityId: itemId });
+      await logActivity({ area: "Inventory", action: "changed", summary: withReason(`Changed item ${v.code} ${v.name}.`, because), entityType: "inv_item", entityId: itemId, data: { reason: because } });
       return { id: itemId, code: v.code };
     }
     const item = await createItem(db, v, { suggestedCode });
@@ -43,12 +52,13 @@ export async function saveItemAction(itemId: string | null, values: ItemFormValu
   });
 }
 
-export async function saveSupplierAction(supplierId: string | null, values: SupplierFormValues) {
+export async function saveSupplierAction(supplierId: string | null, values: SupplierFormValues, reason?: string) {
   return run("inventory.suppliers", async () => {
     const v = supplierFormSchema.parse(values);
     if (supplierId) {
+      const because = why(reason); // asked before anything is changed
       await updateSupplier(db, id.parse(supplierId), v);
-      await logActivity({ area: "Inventory", action: "changed", summary: `Changed supplier ${v.name.trim()}`, entityType: "supplier", entityId: supplierId });
+      await logActivity({ area: "Inventory", action: "changed", summary: withReason(`Changed supplier ${v.name.trim()}.`, because), entityType: "supplier", entityId: supplierId, data: { reason: because } });
       // ERPOne: suppliers are also the Payment Desk's vendors.
       syncSharedListsAfter();
       return { id: supplierId, name: v.name.trim() };
