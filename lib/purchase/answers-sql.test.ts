@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 const file = "2026-12-purchase-answers.sql";
 const sql = readFileSync(`db/manual/${file}`, "utf8").replace(/\r/g, "");
-const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+// "ON DELETE CASCADE" on a foreign key is not a DELETE statement: leave those words out before looking for statements that remove or change rows.
+const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").replace(/ON DELETE (CASCADE|SET NULL|RESTRICT)/g, "");
 
 describe(`db/manual/${file}`, () => {
   it("is listed once in ORDER.txt, after Payment Desk (it points at pa_requests) and after the Purchase tables it extends", () => {
