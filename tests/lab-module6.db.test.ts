@@ -682,6 +682,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     });
 
     it("with the Settings switch off, a report with a machine out of date cannot be authorised or amended at all, and no reason is taken", async () => {
+      // Lab work's own switch rules only while Maintenance (Module 9) is off; with it on, Maintenance's policy decides instead
+      // (tests/maintenance-lab.db.test.ts), so this test switches Maintenance off for its duration.
+      await db.update(s.settings).set({ disabledModules: ["maintenance"] }).where(eq(s.settings.id, 1));
       await saveCalibrationRule(db, false);
       try {
         const j = await jobWithReport("Calibration switch off");
@@ -698,6 +701,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
         expect((await saveAmendment(db, k.reportId, withMachines(okMachine), exec)).amendNo).toBe(1);
       } finally {
         await saveCalibrationRule(db, true);
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
       }
       expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true);
     });
