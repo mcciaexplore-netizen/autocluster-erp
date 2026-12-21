@@ -20,7 +20,7 @@ const table = (rows: number): ObsTable => ({
 
 const machine: ReportEquipment = { facilityId: null, name: "Demo testing machine", machineCode: "DEMO/MC/01", calibrationDueOn: "2027-03-31", details: "50 kN" };
 
-function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: string; tests?: number } = {}): ReportView {
+function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: string; tests?: number; settings?: number; machines?: ReportEquipment[]; sampleAnnexure?: boolean } = {}): ReportView {
   const content = emptyReportContent();
   content.reportDate = "2026-12-21";
   content.customerName = "Demo Customer Pvt Ltd";
@@ -34,13 +34,14 @@ function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: s
     method: "DEMO 123:2020",
     date: "2026-12-10",
     equipment: [machine],
-    settings: [{ parameter: "Speed of testing", value: "50 mm/min" }],
+    settings: Array.from({ length: over.settings ?? 1 }, (_, k) => ({ parameter: k ? `Setting ${k + 1}` : "Speed of testing", value: "50 mm/min" })),
     table: table(i === 0 ? 6 : 3),
     sheetId: null,
   }));
   if (format === "CONSOLIDATED") {
     content.annex1Included = true;
-    content.annex1 = { ...emptyAnnex1(), testName: "Demo test", equipment: [machine], spec: [{ parameter: "Duration", value: "96 h" }], table: table(3) };
+    content.annex1 = { ...emptyAnnex1(), testName: "Demo test", equipment: over.machines ?? [machine], spec: [{ parameter: "Duration", value: "96 h" }], table: table(3) };
+    if (over.sampleAnnexure) content.annexures = [{ kind: "PHOTOS", title: "Test sample photo", included: true, text: "", photos: [] }];
   }
   const layout = {
     format,
@@ -108,5 +109,20 @@ describe("the test report PDF", () => {
     const pdf = await draw(view("CONSOLIDATED"), 2);
     expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
     expect(pagesOf(pdf)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a test box with no setting, one setting or three settings (so a lone pair in the last grid row) still draws its two pages", async () => {
+    for (const settings of [0, 1, 3]) {
+      expect(pagesOf(await draw(view("SAMPLE_WISE", { settings }), 2))).toBe(2);
+    }
+  });
+
+  it("Annexure 1 draws with no machine, one machine and five machines in columns, and the sample photo annexure gets its own page", async () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...machine, name: `Demo machine ${i + 1}`, machineCode: `DEMO/MC/0${i + 1}` }));
+    for (const machines of [[], [machine], many]) {
+      const pdf = await draw(view("CONSOLIDATED", { machines, sampleAnnexure: true }), 3);
+      expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+      expect(pagesOf(pdf)).toBe(3);
+    }
   });
 });

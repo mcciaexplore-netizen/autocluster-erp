@@ -1,8 +1,8 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { ComponentProps } from "react";
 import { checklistOf, PHOTOS_PER_PAGE } from "@/lib/lab/report";
-import { boldParts, coverLabel, dotDate, PAGES_SUFFIX, SIGN_LINE_INDEX, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
-import type { ObsTable, ReportEquipment, ReportTest } from "@/lib/lab/types";
+import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, SIGN_LINE_INDEX, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
+import type { ObsTable, ReportTest } from "@/lib/lab/types";
 import type { ReportView, SignView } from "@/lib/lab/views";
 import { registerFonts } from "./quotation-pdf";
 
@@ -37,10 +37,10 @@ const s = StyleSheet.create({
   notice: { borderWidth: 0.8, borderTopWidth: 0, borderColor: LINE, padding: 4 },
   noticeHead: { fontWeight: 600, fontSize: 8.5, textAlign: "center", marginTop: 3 },
   box: { borderWidth: 0.8, borderColor: LINE, marginTop: 10 },
-  boxTitle: { fontWeight: 600, fontSize: 10.5, textAlign: "center", padding: 3, borderBottomWidth: 0.6, borderBottomColor: LINE, backgroundColor: "#F1F5F9" },
+  boxTitle: { fontWeight: 600, fontSize: 10.5, textAlign: "left", padding: 3, borderBottomWidth: 0.6, borderBottomColor: LINE, backgroundColor: "#F1F5F9" },
   brow: { flexDirection: "row", borderBottomWidth: 0.6, borderBottomColor: LINE },
-  blabel: { width: "34%", padding: 3, borderRightWidth: 0.6, borderRightColor: LINE, fontWeight: 500 },
-  bvalue: { width: "66%", padding: 3 },
+  glabel: { width: "22%", padding: 3, borderRightWidth: 0.6, borderRightColor: LINE, fontWeight: 500 },
+  gvalue: { width: "28%", padding: 3, borderRightWidth: 0.6, borderRightColor: LINE },
   th: { fontWeight: 600, padding: 3, fontSize: 7.5, borderRightWidth: 0.6, borderRightColor: LINE, backgroundColor: "#F1F5F9" },
   td: { padding: 3, fontSize: 8, borderRightWidth: 0.6, borderRightColor: LINE, minHeight: 16 },
   signs: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
@@ -316,26 +316,31 @@ function Obs({ t, method, minRows }: { t: ObsTable; method?: string; minRows?: n
   );
 }
 
-const eqLines = (list: ReportEquipment[], pick: (e: ReportEquipment) => string) => list.map(pick).join("\n");
+/** A pair of cells (label, value) of the test box grid; the last value has no right edge. */
+function Pair({ cell, last }: { cell: BoxCell | null; last?: boolean }) {
+  return (
+    <>
+      <Text style={s.glabel}>{cell?.label ?? ""}</Text>
+      <Text style={[s.gvalue, last ? { borderRightWidth: 0 } : {}]}>{cell?.value ?? ""}</Text>
+    </>
+  );
+}
 
 function TestBox({ t }: { t: ReportTest }) {
-  const rowsOf: [string, string][] = [
-    ["Date of Testing", dotDate(t.date)],
-    ["Equipment Used", eqLines(t.equipment, (e) => e.name)],
-    ["Equipment ID", eqLines(t.equipment, (e) => e.machineCode)],
-    ["Calibration Due Date", eqLines(t.equipment, (e) => dotDate(e.calibrationDueOn) || "Not set")],
-    ...t.settings.map((p): [string, string] => [p.parameter, p.value]),
-  ];
+  const grid = testBoxGrid(t);
   return (
     <View style={s.box} wrap={false}>
       <Text style={s.boxTitle}>{t.name}</Text>
-      {rowsOf.map(([label, value], i) => (
+      {grid.rows.map(([left, right], i) => (
         <View key={i} style={s.brow}>
-          <Text style={s.blabel}>{label}</Text>
-          <Text style={s.bvalue}>{value}</Text>
+          <Pair cell={left} />
+          <Pair cell={right} last />
         </View>
       ))}
-      <Text style={{ fontWeight: 600, padding: 3, borderBottomWidth: 0.6, borderBottomColor: LINE }}>Observation</Text>
+      <View style={s.brow}>
+        <Text style={{ width: grid.atObservation ? "50%" : "100%", fontWeight: 600, padding: 3, borderRightWidth: grid.atObservation ? 0.6 : 0, borderRightColor: LINE }}>Observation</Text>
+        {grid.atObservation ? <Pair cell={grid.atObservation} last /> : null}
+      </View>
       <Obs t={t.table} method={t.method} />
     </View>
   );
@@ -380,8 +385,8 @@ function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages;
 function Consolidated({ r, images, photos, pages }: { r: ReportView; images: ReportImages; photos: Record<string, string>; pages: number }) {
   const c = r.content;
   const list = checklistOf(c);
-  const eq = c.annex1.equipment;
-  const eqRows: ReportEquipment[] = eq.length >= 3 ? eq : [...eq, ...Array.from({ length: 3 - eq.length }, () => ({ facilityId: null, name: "", machineCode: "", calibrationDueOn: null, details: "" }))];
+  const eqRows = equipmentRows(c.annex1.equipment);
+  const eqWidth = `${65 / eqRows[0].cells.length}%`;
   const spec = c.annex1.spec.length >= 8 ? c.annex1.spec : [...c.annex1.spec, ...Array.from({ length: 8 - c.annex1.spec.length }, () => ({ parameter: "", value: "" }))];
   return (
     <>
@@ -423,16 +428,15 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
                   </View>
                   <Text style={s.h}>Equipment Used</Text>
                   <View style={s.table}>
-                    <View style={[s.trow, { backgroundColor: "#F1F5F9" }]}>
-                      <Text style={[s.tlabel, { width: "36%", fontWeight: 600 }]}>Equipment name</Text>
-                      <Text style={[s.tlabel, { width: "20%", fontWeight: 600 }]}>Calibration due date</Text>
-                      <Text style={[s.tvalue, { width: "44%", fontWeight: 600 }]}>Equipment details</Text>
-                    </View>
-                    {eqRows.map((e, i) => (
+                    {eqRows.map((row, i) => (
                       <View key={i} style={s.trow} wrap={false}>
-                        <Text style={[s.tlabel, { width: "36%" }]}>{e.name ? `${e.name}${e.machineCode ? ` (${e.machineCode})` : ""}` : " "}</Text>
-                        <Text style={[s.tlabel, { width: "20%" }]}>{e.name ? dotDate(e.calibrationDueOn) || "Not set" : " "}</Text>
-                        <Text style={[s.tvalue, { width: "44%" }]}>{e.details || " "}</Text>
+                        <Text style={[s.tlabel, { width: "5%" }]}>{i + 1}</Text>
+                        <Text style={[s.tlabel, { width: "30%" }]}>{row.label}</Text>
+                        {row.cells.map((cell, j) => (
+                          <Text key={j} style={[s.tvalue, { width: eqWidth, borderRightWidth: j < row.cells.length - 1 ? 0.6 : 0, borderRightColor: LINE }]}>
+                            {cell || " "}
+                          </Text>
+                        ))}
                       </View>
                     ))}
                   </View>
@@ -479,10 +483,10 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
             <Page key={`an-${no}-${gi}`} size="A4" style={s.page}>
               <Header r={r} images={images} />
               <Text style={s.title}>
-                Annexure {no}
-                {a.title && a.title !== `Annexure ${no}` ? `: ${a.title}` : ""}
+                {annexureHeading(no, a.title).title}
                 {gi ? " (continued)" : ""}
               </Text>
+              {gi === 0 && annexureHeading(no, a.title).heading ? <Text style={[s.h, { marginTop: 0 }]}>{annexureHeading(no, a.title).heading}</Text> : null}
               {gi === 0 && a.text ? <Text style={{ marginBottom: 8 }}>{a.text}</Text> : null}
               {a.kind !== "TEXT" ? (
                 <View style={[s.photoRow, group.length ? {} : s.area]}>

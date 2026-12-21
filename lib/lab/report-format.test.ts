@@ -11,12 +11,15 @@ import {
   dotDate,
   isFieldOn,
   isFixedField,
+  annexureHeading,
   boldParts,
+  equipmentRows,
   keepingText,
   minimalChoices,
   REPORT_FORMATS,
   SIGN_LABEL_DEFAULTS,
   SIGN_LINE_INDEX,
+  testBoxGrid,
 } from "./report-format";
 import { emptyReportContent, emptyReportTest, normaliseReportContent, type OtherAnnex, type ReportContent } from "./types";
 
@@ -179,5 +182,73 @@ describe("pages and the checklist of the two layouts", () => {
     expect(n.tests).toEqual([]);
     expect(n.sampleDescription).toBe("");
     expect(n.annex1.table).toEqual({ columns: [], rows: [] });
+  });
+});
+
+// ---- The layout rules taken from ACDRI's sample (Issue #52) ----------------------------------------------------------------
+
+const MACH = { name: "Demo machine", machineCode: "DEMO/01", calibrationDueOn: "2027-03-31", details: "50 kN" };
+
+describe("the sample-wise test box grid", () => {
+  it("puts the date beside the test's own setting, the machine beside its ID, and the calibration date beside Observation", () => {
+    const g = testBoxGrid({ date: "2026-12-10", equipment: [MACH], settings: [{ parameter: "Speed of testing", value: "50 mm/min" }] });
+    expect(g.rows).toEqual([
+      [{ label: "Date of Testing", value: "10.12.2026" }, { label: "Speed of testing", value: "50 mm/min" }],
+      [{ label: "Equipment Used", value: "Demo machine" }, { label: "Equipment ID", value: "DEMO/01" }],
+    ]);
+    expect(g.atObservation).toEqual({ label: "Calibration Due Date", value: "31.03.2027" });
+  });
+
+  it("a test with no setting of its own prints the calibration date beside the date and nothing beside Observation", () => {
+    const g = testBoxGrid({ date: "2026-12-10", equipment: [MACH], settings: [] });
+    expect(g.rows[0]).toEqual([{ label: "Date of Testing", value: "10.12.2026" }, { label: "Calibration Due Date", value: "31.03.2027" }]);
+    expect(g.rows).toHaveLength(2);
+    expect(g.atObservation).toBeNull();
+  });
+
+  it("more settings follow two to a row, and an odd one stands alone", () => {
+    const s = (n: number) => ({ parameter: `P${n}`, value: `V${n}` });
+    const g = testBoxGrid({ date: null, equipment: [MACH], settings: [s(1), s(2), s(3), s(4)] });
+    expect(g.rows).toHaveLength(4);
+    expect(g.rows[0][0].value).toBe("");
+    expect(g.rows[2]).toEqual([{ label: "P2", value: "V2" }, { label: "P3", value: "V3" }]);
+    expect(g.rows[3]).toEqual([{ label: "P4", value: "V4" }, null]);
+  });
+
+  it("several machines are one to a line in each cell, and a machine with no date says so", () => {
+    const g = testBoxGrid({ date: null, equipment: [MACH, { name: "Second", machineCode: "DEMO/02", calibrationDueOn: null }], settings: [] });
+    expect(g.rows[1][0].value).toBe("Demo machine\nSecond");
+    expect(g.rows[1][1]?.value).toBe("DEMO/01\nDEMO/02");
+    expect(g.rows[0][1]?.value).toBe("31.03.2027\nNot set");
+  });
+});
+
+describe("Annexure 1 equipment rows", () => {
+  it("are the three rows of the sheet with one column for each machine", () => {
+    const rows = equipmentRows([MACH, { name: "Second", machineCode: "", calibrationDueOn: null, details: "" }]);
+    expect(rows.map((r) => r.label)).toEqual(["Equipment Name", "Equipment Calibration Due Date", "Equipment Details"]);
+    expect(rows[0].cells).toEqual(["Demo machine (DEMO/01)", "Second"]);
+    expect(rows[1].cells).toEqual(["31.03.2027", "Not set"]);
+    expect(rows[2].cells).toEqual(["50 kN", ""]);
+  });
+
+  it("with no machine there is still one empty column to write in", () => {
+    const rows = equipmentRows([]);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.cells.length === 1 && r.cells[0] === "")).toBe(true);
+  });
+});
+
+describe("the heading of an annexure page", () => {
+  it("the sample photo prints 'Test Sample Photo:' under the annexure number, however it was typed", () => {
+    for (const typed of ["Test sample photo", "TEST SAMPLE PHOTOS", "  test   sample photo "]) {
+      expect(annexureHeading(2, typed)).toEqual({ title: "Annexure 2", heading: "Test Sample Photo:" });
+    }
+  });
+
+  it("any other annexure keeps the title the department typed after its number", () => {
+    expect(annexureHeading(3, "Functionality check")).toEqual({ title: "Annexure 3: Functionality check", heading: null });
+    expect(annexureHeading(4, "")).toEqual({ title: "Annexure 4", heading: null });
+    expect(annexureHeading(5, "Annexure 5")).toEqual({ title: "Annexure 5", heading: null });
   });
 });

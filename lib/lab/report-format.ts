@@ -165,3 +165,64 @@ export const PAGES_SUFFIX: Record<ReportFormat, string> = { SAMPLE_WISE: " Nos",
 
 /** The checklist of the consolidated layout always lists this many annexures; the unused ones are simply not ticked. */
 export const CHECKLIST_MIN = 7;
+
+// ---- The sample-wise test box: a grid of label and value pairs, two pairs to a row -------------------------------------------
+
+export interface BoxCell {
+  label: string;
+  value: string;
+}
+/** What a test box prints: rows of two pairs, and (when the test has a setting of its own) the calibration date beside "Observation". */
+export interface TestBoxGrid {
+  rows: [BoxCell, BoxCell | null][];
+  atObservation: BoxCell | null;
+}
+interface BoxEquipment {
+  name: string;
+  machineCode: string;
+  calibrationDueOn: string | null;
+}
+/**
+ * The grid of ACDRI's results page: "Date of Testing" beside the test's first setting (for example the speed of testing), "Equipment
+ * Used" beside "Equipment ID", more settings two to a row, and the calibration date beside the "Observation" heading. A test with no
+ * setting of its own has nothing to put beside the date, so the calibration date takes that place. Several machines are one per line.
+ */
+export function testBoxGrid(t: { date: string | null; equipment: BoxEquipment[]; settings: { parameter: string; value: string }[] }): TestBoxGrid {
+  const lines = (pick: (e: BoxEquipment) => string) => t.equipment.map(pick).join("\n");
+  const calibration: BoxCell = { label: "Calibration Due Date", value: lines((e) => dotDate(e.calibrationDueOn) || "Not set") };
+  const [first, ...more] = t.settings;
+  const setting = (p: { parameter: string; value: string }): BoxCell => ({ label: p.parameter, value: p.value });
+  const rows: TestBoxGrid["rows"] = [
+    [{ label: "Date of Testing", value: dotDate(t.date) }, first ? setting(first) : calibration],
+    [{ label: "Equipment Used", value: lines((e) => e.name) }, { label: "Equipment ID", value: lines((e) => e.machineCode) }],
+  ];
+  for (let i = 0; i < more.length; i += 2) rows.push([setting(more[i]), more[i + 1] ? setting(more[i + 1]) : null]);
+  return { rows, atObservation: first ? calibration : null };
+}
+
+// ---- Annexure 1 of the consolidated report: the equipment as the sheet shows it ----------------------------------------------
+
+/** The three rows of the "Equipment Used" table: one column for each machine, the rows named as on ACDRI's sheet. */
+export const EQUIPMENT_ROW_LABELS = ["Equipment Name", "Equipment Calibration Due Date", "Equipment Details"] as const;
+export function equipmentRows(list: (BoxEquipment & { details: string })[]): { label: string; cells: string[] }[] {
+  const some = list.length ? list : [{ name: "", machineCode: "", calibrationDueOn: null, details: "" }];
+  const cells = [
+    some.map((e) => (e.name ? `${e.name}${e.machineCode ? ` (${e.machineCode})` : ""}` : "")),
+    some.map((e) => (e.name ? dotDate(e.calibrationDueOn) || "Not set" : "")),
+    some.map((e) => e.details),
+  ];
+  return EQUIPMENT_ROW_LABELS.map((label, i) => ({ label, cells: cells[i] }));
+}
+
+// ---- The page of an annexure ---------------------------------------------------------------------------------------------------
+
+/**
+ * The title line of an annexure page and, for the sample photo, the heading the sheet prints under it ("Test Sample Photo:"). Other
+ * annexures keep the title the department typed after the number.
+ */
+export function annexureHeading(no: number, title: string): { title: string; heading: string | null } {
+  const plain = `Annexure ${no}`;
+  const t = title.replace(/\s+/g, " ").trim();
+  if (/^test sample photos?$/i.test(t)) return { title: plain, heading: "Test Sample Photo:" };
+  return { title: t && t !== plain ? `${plain}: ${t}` : plain, heading: null };
+}
