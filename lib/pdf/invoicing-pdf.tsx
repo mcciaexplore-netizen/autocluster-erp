@@ -5,6 +5,7 @@ import type { TaxSummaryRow } from "@/lib/invoicing/calc";
 import type { ReceiptPdfModel } from "@/lib/invoicing/receipt-model";
 import { pdfDate, type EinvoiceBlock, type InvoicePdfModel, type PdfLine, type PdfOrg, type PdfPictures, type PdfTotals, type SalesOrderPdfModel } from "@/lib/invoicing/pdf-model";
 import type { InvoiceParty } from "@/lib/invoicing/types";
+import { breakLongWords } from "./break-long-words";
 import { registerFonts } from "./quotation-pdf";
 
 /**
@@ -18,6 +19,8 @@ export const FRAME = 14;
 /** The footer band inside the frame (the page number is stamped into it afterwards: lib/pdf/page-numbers.ts). */
 export const FOOTER = 18;
 export const RULE = 0.5;
+/** The size of the text in the line table (also used to cut a long word to fit its column). */
+const TD_SIZE = 8;
 /** Where the page number goes: inside the footer band, 6 points from the frame on the right, on the band's text line. */
 export const FOOTER_STAMP = { fromRight: FRAME + 6, fromBottom: FRAME + 6 };
 
@@ -37,7 +40,7 @@ const s = StyleSheet.create({
   bold: { fontWeight: 600 },
   field: { flexGrow: 1, flexBasis: 0, padding: 4, minHeight: 27 },
   th: { fontWeight: 600, fontSize: 7.5, textAlign: "center" },
-  td: { fontSize: 8 },
+  td: { fontSize: TD_SIZE },
   right: { textAlign: "right" },
   mark: { position: "absolute", top: 330, left: 60, fontSize: 80, fontWeight: 600, color: "#E2E8F0", transform: "rotate(-30deg)" },
   footer: { position: "absolute", bottom: FRAME, left: FRAME, right: FRAME, height: FOOTER, borderTopWidth: RULE, borderColor: LINE, justifyContent: "center", paddingHorizontal: 150 },
@@ -163,12 +166,19 @@ interface Col {
   head: string;
   w: string;
   align?: "right";
+  /** Free text that can hold a long word with no spaces (a part number): cut onto lines that fit, so it never runs into the next column (#68). */
+  wrapLong?: boolean;
   of: (l: PdfLine) => string;
 }
 
+/** The width of the table, and of a cell's text: the page less the frame on both sides, the column's share of it, less the cell's padding and its rule. */
+const TABLE_WIDTH = 595.28 - 2 * FRAME;
+const CELL_PADDING = 3 * 2;
+const cellTextWidth = (col: Col) => (parseFloat(col.w) / 100) * TABLE_WIDTH - CELL_PADDING - 2 * RULE - 0.5;
+
 const COLS_INVOICE: Col[] = [
   { head: "S.N", w: "4.5%", of: (l) => String(l.no) },
-  { head: "Particulars", w: "33%", of: (l) => l.description },
+  { head: "Particulars", w: "33%", wrapLong: true, of: (l) => l.description },
   { head: "HSN / SAC", w: "10%", of: (l) => l.hsnSac },
   { head: "UOM", w: "7%", of: (l) => l.uom },
   { head: "Qty", w: "8%", align: "right", of: (l) => l.qty },
@@ -180,7 +190,7 @@ const COLS_INVOICE: Col[] = [
 
 const COLS_ORDER: Col[] = [
   { head: "S.N", w: "4.5%", of: (l) => String(l.no) },
-  { head: "Particulars", w: "30%", of: (l) => l.description },
+  { head: "Particulars", w: "30%", wrapLong: true, of: (l) => l.description },
   { head: "HSN / SAC", w: "9%", of: (l) => l.hsnSac },
   { head: "Due on", w: "10%", of: (l) => (l.dueOn ? pdfDate(l.dueOn) : "") },
   { head: "Qty", w: "8%", align: "right", of: (l) => l.qty },
@@ -194,7 +204,7 @@ const COLS_ORDER: Col[] = [
 function Cell({ col, last, children, head }: { col: Col; last: boolean; children: string; head?: boolean }) {
   return (
     <View style={[{ width: col.w, paddingVertical: 3, paddingHorizontal: 3 }, last ? {} : s.vr]}>
-      <Text style={head ? s.th : col.align === "right" ? [s.td, s.right] : s.td}>{children}</Text>
+      <Text style={head ? s.th : col.align === "right" ? [s.td, s.right] : s.td}>{col.wrapLong && !head ? breakLongWords(children, TD_SIZE, cellTextWidth(col)) : children}</Text>
     </View>
   );
 }
