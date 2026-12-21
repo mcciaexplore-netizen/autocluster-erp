@@ -191,6 +191,7 @@ const NEEDS: Record<string, Need[]> = {
   endTestAction: p("projects.run"),
   saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
   saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
+  saveReportLayoutAction: p("lab.settings"), saveDeptReportAction: p("lab.settings"), readReportSheetAction: p("lab.prepare"),
   // Invoicing (Module 7): Settings > Invoicing
   saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"), saveFacilityCodeAction: p("invoicing.settings"),
   searchTaxCodesAction: p("invoicing.settings"), previewTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),

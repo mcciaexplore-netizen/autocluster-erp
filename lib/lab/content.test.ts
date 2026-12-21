@@ -88,3 +88,44 @@ describe("text limits shared by Lab work", () => {
     expect(tooLong("a reason", LIMIT.reason)).toBe("Please keep a reason under 500 characters.");
   });
 });
+
+describe("the new parts of a report (Issue #52): cover texts, tests and observation tables", () => {
+  it("keeps the sample description with its line breaks, and every new text has a limit in plain words", () => {
+    const c = cleanReportContent({ sampleDescription: " Demo strip\r\n25 mm wide\n2 mm thick ", testRequested: "Tensile", preConditioning: "23 °C", sampleCondition: "Properly packed" });
+    expect(c.sampleDescription).toBe("Demo strip\n25 mm wide\n2 mm thick");
+    expect(c.testRequested).toBe("Tensile");
+    expect(() => cleanReportContent({ sampleDescription: "x".repeat(1001) })).toThrow(/sample description under 1,000 characters/);
+    expect(() => cleanReportContent({ testRequested: "x".repeat(LIMIT.line + 1) })).toThrow(/test requested/);
+    expect(() => cleanReportContent({ preConditioning: "x".repeat(LIMIT.line + 1) })).toThrow(/pre-conditioning/);
+    expect(() => cleanReportContent({ sampleCondition: "x".repeat(LIMIT.short + 1) })).toThrow(/sample condition/);
+  });
+
+  it("tests: up to ten, each with a name, method, date, machines, own lines and a table; a bad date or an unknown sheet id is not kept", () => {
+    const c = cleanReportContent({
+      tests: [{ name: " Tensile ", method: " DEMO 1234, 2020 ", date: "2026-12-10", equipment: [{ name: "Demo machine", machineCode: "DM-1", calibrationDueOn: "2027-01-01" }], settings: [{ parameter: "Speed of testing", value: "50 mm/min" }, { parameter: "", value: "" }], table: { columns: [{ key: "width", label: "Width", unit: "mm" }], rows: [{ width: "25.1", other: "dropped" }] }, sheetId: "not-an-id" }],
+    });
+    expect(c.tests[0]).toMatchObject({ name: "Tensile", method: "DEMO 1234, 2020", date: "2026-12-10", sheetId: null });
+    expect(c.tests[0].settings).toEqual([{ parameter: "Speed of testing", value: "50 mm/min" }]);
+    expect(c.tests[0].table).toEqual({ columns: [{ key: "width", label: "Width", unit: "mm" }], rows: [{ width: "25.1" }] });
+    expect(() => cleanReportContent({ tests: Array.from({ length: 11 }, () => ({})) })).toThrow(/10 tests or fewer/);
+    expect(() => cleanReportContent({ tests: [{ date: "yesterday" }] })).toThrow(/choose a date/);
+    expect(() => cleanReportContent({ tests: [{ name: "x".repeat(LIMIT.short + 1) }] })).toThrow(/test name/);
+    expect(cleanReportContent({ tests: [{ sheetId: ID1 }] }).tests[0].sheetId).toBe(ID1);
+  });
+
+  it("observation tables: at most 20 columns and the row limit, a key is made for a column without one, a cell is limited", () => {
+    const cols = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `C${i}` }));
+    expect(cleanReportContent({ annex1: { table: { columns: cols(3), rows: [] } } }).annex1.table.columns.map((c) => c.key)).toEqual(["c1", "c2", "c3"]);
+    expect(cleanReportContent({ annex1: { table: { columns: [{ key: "a", label: "A" }, { key: "a", label: "B" }], rows: [] } } }).annex1.table.columns.map((c) => c.key)).toEqual(["a", "c2_2"]);
+    expect(() => cleanReportContent({ annex1: { table: { columns: cols(21), rows: [] } } })).toThrow(/20 columns or fewer/);
+    expect(() => cleanReportContent({ annex1: { table: { columns: cols(1), rows: Array.from({ length: LIMIT.rows + 1 }, () => ({})) } } })).toThrow(/rows or fewer/);
+    expect(() => cleanReportContent({ annex1: { table: { columns: [{ key: "a", label: "A" }], rows: [{ a: "x".repeat(LIMIT.cell + 1) }] } } })).toThrow(/a table value/);
+    expect(() => cleanReportContent({ tests: [{ table: { columns: [{ key: "a", label: "x".repeat(101) }], rows: [] } }] })).toThrow(/column heading/);
+  });
+
+  it("an annexure of the kind text-and-photos keeps both; the older kinds still keep only their own part", () => {
+    const both = cleanReportContent({ annexures: [{ title: "T", kind: "BOTH", text: "Seen", photos: [{ fileId: ID1 }] }] }).annexures[0];
+    expect(both).toMatchObject({ kind: "BOTH", text: "Seen" });
+    expect(both.photos).toHaveLength(1);
+  });
+});
