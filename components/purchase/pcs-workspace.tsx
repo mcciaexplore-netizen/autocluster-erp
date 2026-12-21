@@ -11,13 +11,15 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { fieldCls, FormDialog, stamp, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
-import { askPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
+import { addNegotiationAction, askPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
 import type { ActionResult } from "@/lib/actions/run-action";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { emptyPcsInput, emptyQuoteInput, landedCost, lowestIds, MARGIN_FORMULA, marginOf, otherCommercial, PCS_STATUS_LABEL, isPcsStatus, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
-import { rupeesToPaise } from "@/lib/quotes/lines";
+import { chargeWithMargin, marginLabel } from "@/lib/purchase/margin";
+import { negotiationResult } from "@/lib/purchase/negotiation";
+import { paiseToRupees, rupeesToPaise } from "@/lib/quotes/lines";
 import { LIMIT } from "@/lib/purchase/limits";
 import { VENDOR_STATE_LABEL } from "@/lib/purchase/vendors";
 import type { PcsPageView, QuoteView } from "@/lib/purchase/views";
@@ -253,6 +255,80 @@ function Compare({ quotes, chosenId, lowest, onChoose, canChoose, canEdit, onEdi
   );
 }
 
+// ---- Negotiation (Pratik's answer 6 for Module 9) ---------------------------------------------------------------------------------------------
+
+function NegotiationDialog({ quote, open, onOpenChange }: { quote: QuoteView; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { pending, run } = useAct();
+  const [offered, setOffered] = useState("");
+  const [note, setNote] = useState("");
+  const [apply, setApply] = useState(true);
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Negotiating with ${quote.vendorName}`}
+      description={`The quotation's base price is ${rs(quote.basePaise)} now. Write the price the vendor offers after this round of talks.`}
+      pending={pending}
+      onSubmit={() => run(() => addNegotiationAction(quote.id, { offered, note, applyToQuote: apply }), "Recorded.", () => onOpenChange(false))}
+    >
+      <Labelled label="Price now offered (Rs, before tax, freight and packing)">
+        <input className={fieldCls} inputMode="decimal" maxLength={20} value={offered} onChange={(e) => setOffered(e.target.value)} />
+      </Labelled>
+      <Labelled label="Note" hint="Who you spoke to, what was agreed, what the vendor asked for in return.">
+        <textarea className={textareaCls} rows={3} maxLength={LIMIT.line} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Labelled>
+      <label className="flex items-start gap-2 text-base">
+        <input type="checkbox" className="mt-1 size-4" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+        <span>Use this price as the quotation&apos;s base price, so the PCS compares what was agreed.</span>
+      </label>
+    </FormDialog>
+  );
+}
+
+function NegotiationPanel({ quotes, canAdd, onAdd }: { quotes: QuoteView[]; canAdd: boolean; onAdd: (q: QuoteView) => void }) {
+  return (
+    <Panel title="Negotiation">
+      <p className="mb-3 text-sm text-muted-foreground">Each round of talks with a vendor: the price they offered and a note. {canAdd ? "Record a round after each talk." : ""}</p>
+      <ul className="flex flex-col gap-4">
+        {quotes.map((q) => {
+          const res = negotiationResult(q.rounds);
+          return (
+            <li key={q.id} className="rounded-xl border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="wrap-anywhere">{q.vendorName}</strong>
+                {canAdd ? (
+                  <Button type="button" size="sm" variant="outline" onClick={() => onAdd(q)}>
+                    <Plus aria-hidden /> Record a round
+                  </Button>
+                ) : null}
+              </div>
+              {q.rounds.length ? (
+                <>
+                  <ol className="mt-2 flex flex-col gap-1.5 text-sm">
+                    {q.rounds.map((r) => (
+                      <li key={r.roundNo}>
+                        <span className="font-medium">Round {r.roundNo}:</span> {rs(r.wasPaise)} to {rs(r.offeredPaise)} · {r.byName || "-"}, {formatDate(r.at)}
+                        {r.note ? <span className="block text-muted-foreground wrap-anywhere">{r.note}</span> : null}
+                      </li>
+                    ))}
+                  </ol>
+                  {res ? (
+                    <p className="mt-2 text-sm">
+                      {res.savedPaise > 0 ? `Negotiated down from ${rs(res.firstPaise)} to ${rs(res.latestPaise)}: ${rs(res.savedPaise)} (${res.savedPct}) less.` : res.savedPaise < 0 ? `The latest offer, ${rs(res.latestPaise)}, is ${rs(-res.savedPaise)} more than the first quotation.` : "The price did not change."}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-muted-foreground">Not negotiated yet.</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
 // ---- The page -----------------------------------------------------------------------------------------------------------------------------
 
 export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv: BlobEnv }) {
@@ -261,6 +337,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
   const [reasonDialog, askReason] = useAskReason();
   const [p, setP] = useState<PcsInput>(data.pcs?.values ?? emptyPcsInput());
   const [dialog, setDialog] = useState<{ quote: QuoteView | null } | null>(null);
+  const [talk, setTalk] = useState<QuoteView | null>(null);
   const set = (k: keyof PcsInput, val: string) => setP((x) => ({ ...x, [k]: val }));
   const quotes = data.quotes;
   const lowest = lowestIds(quotes);
@@ -271,6 +348,9 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
   const notLowest = !!chosen && !lowest.includes(chosen.id);
   const edit = data.can.edit;
   const margin = marginOf(rupeesToPaise(p.projectCost), rupeesToPaise(p.vendorCost));
+  // ACDRI's charge from the vendor's cost at this department's margin (Settings > Purchase).
+  const vendorPaise = rupeesToPaise(p.vendorCost);
+  const suggested = data.marginPct != null && vendorPaise ? chargeWithMargin(vendorPaise, data.marginPct) : null;
   const status = data.pcs?.status ?? "";
   const r = data.request;
   const blocked = !data.pcs && !!data.numberNotice;
@@ -434,6 +514,22 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
           {quotes.length >= 3 && edit ? <p className="mt-3 text-sm text-muted-foreground">A PCS compares up to three suppliers. To add another, remove one first.</p> : null}
         </Panel>
 
+        {data.contracts.length ? (
+          <Panel title="Fixed-rate contracts in force">
+            <p className="mb-2 text-sm text-muted-foreground">An order to one of these vendors needs no new quotation or PCS while its contract is in force.</p>
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {data.contracts.map((c) => (
+                <li key={c.id} className="wrap-anywhere">
+                  <strong>{c.vendorName}</strong>: {c.title}, until {formatDate(c.validTo)}
+                  {c.rate != null ? ` · ${rs(Math.round(Number(c.rate) * 100))} per ${c.unit || "unit"}` : ""}
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
+
+        {quotes.length ? <NegotiationPanel quotes={quotes} canAdd={edit} onAdd={(q) => setTalk(q)} /> : null}
+
         {data.can.quote && (quotes.length || data.pcs) ? (
           <Panel title="The statement">
             <div className="flex flex-col gap-4">
@@ -471,7 +567,22 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
                     Margin: <strong>{margin ? `${margin.percent} (${rs(margin.paise)})` : "-"}</strong>
                   </div>
                 </div>
-                <p className="mt-2 text-sm text-muted-foreground">{MARGIN_FORMULA} This is a plain formula: ACDRI&apos;s own formula has not been given yet.</p>
+                {data.marginPct != null ? (
+                  <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span>
+                      {r.deptName} adds {marginLabel(data.marginPct)} to the vendor&apos;s cost.
+                      {suggested != null ? ` ACDRI cost at that margin: ${rs(suggested)}.` : " Type the vendor cost to see ACDRI's cost at that margin."}
+                    </span>
+                    {suggested != null && edit ? (
+                      <Button type="button" size="sm" variant="outline" onClick={() => set("acdriCost", paiseToRupees(suggested))}>
+                        Use {rs(suggested)}
+                      </Button>
+                    ) : null}
+                  </p>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">No margin is set for {r.deptName} (Settings &gt; Purchase), so ACDRI&apos;s cost is typed by hand.</p>
+                )}
+                <p className="mt-2 text-sm text-muted-foreground">{MARGIN_FORMULA}</p>
               </div>
               <Labelled label="Remark">
                 <textarea className={textareaCls} rows={2} maxLength={LIMIT.line} disabled={!edit} value={p.remark} onChange={(e) => set("remark", e.target.value)} />
@@ -496,6 +607,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
         </div>
       ) : null}
 
+      {talk ? <NegotiationDialog key={talk.id} quote={talk} open onOpenChange={(o) => (o ? null : setTalk(null))} /> : null}
       {dialog ? <QuoteDialog key={dialog.quote?.id ?? "new"} requestId={r.id} vendors={data.vendors} quote={dialog.quote} open onOpenChange={(o) => (o ? null : setDialog(null))} uploadEnv={uploadEnv} /> : null}
     </>
   );

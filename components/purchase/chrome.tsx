@@ -18,6 +18,7 @@ const TABS: { href: string; label: string; perm: Permission }[] = [
   { href: "/purchase/orders", label: "Purchase orders", perm: "purchase.view" },
   { href: "/purchase/grn", label: "Goods receipt", perm: "purchase.view" },
   { href: "/purchase/vendors", label: "Vendors", perm: "purchase.view" },
+  { href: "/purchase/contracts", label: "Rate contracts", perm: "purchase.view" },
 ];
 
 /** The row of tabs on top of every Purchase page. Scrolls sideways inside itself on a phone, never the page. */

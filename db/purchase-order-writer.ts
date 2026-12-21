@@ -15,6 +15,7 @@ import { raiseFlow } from "./flow-writer";
 import { getPurSettings, nameOf, needReason, ORDER_ENTITY, ORDER_SUBJECT, plain, purLog, REQUEST_ENTITY } from "./purchase-common";
 import { takeNumber } from "./purchase-numbers";
 import { lockRequest } from "./purchase-request-writer";
+import { applicableContract } from "./purchase-contract-writer";
 import { vendorOrderProblem } from "./purchase-vendor-writer";
 import { UserFacingError } from "./quote-writer";
 import { flowRequests, flowSteps, invItems, invUnits, vendors, type FlowRequest } from "./schema";
@@ -101,16 +102,18 @@ export async function createOrder(db: DB, requestId: string, raw: Partial<OrderI
     checkDates(v, null);
     const poNo = await takeNumber(tx, "PO", r.deptCode, todayInIndia());
     const by = await nameOf(tx, userId);
+    // A fixed-rate contract with this vendor that covers today: the order is placed under it and needs no new quotation or PCS.
+    const contract = await applicableContract(tx, v.vendorId, r.deptCode, todayInIndia());
     const [made] = await tx
       .insert(purOrders)
       .values({
         poNo, requestId, pcsId: pcs.approvedPcsId, vendorId: v.vendorId, deptCode: r.deptCode, status: "DRAFT", deliveryDate: v.deliveryDate, paymentTerms: v.paymentTerms,
-        deliveryTerms: v.deliveryTerms, notes: v.notes, totalPaise: orderTotals(lines).totalPaise, createdBy: userId, createdByName: by,
+        deliveryTerms: v.deliveryTerms, notes: v.notes, totalPaise: orderTotals(lines).totalPaise, contractId: contract?.id ?? null, createdBy: userId, createdByName: by,
       })
       .returning({ id: purOrders.id });
     if (lines.length) await tx.insert(purOrderLines).values(lineRows(made.id, lines));
     const [vendor] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, v.vendorId));
-    await purLog(tx, { type: ORDER_ENTITY, id: made.id }, "created", `${by} made purchase order ${poNo} to ${vendor?.name ?? "the vendor"} for ${r.requestNo}: ${r.title}.`);
+    await purLog(tx, { type: ORDER_ENTITY, id: made.id }, "created", `${by} made purchase order ${poNo} to ${vendor?.name ?? "the vendor"} for ${r.requestNo}: ${r.title}${contract ? `, under the fixed-rate contract "${contract.title}"` : ""}.`);
     return { id: made.id, poNo };
   });
 }
@@ -133,7 +136,8 @@ export async function saveOrder(db: DB, id: string, raw: Partial<OrderInput>, us
     const v = { ...v0, lines };
     const old = await tx.select().from(purOrderLines).where(eq(purOrderLines.orderId, id));
     checkDates(v, { deliveryDate: o.deliveryDate, lines: new Map(old.map((l) => [l.id, l.deliveryDate])) });
-    await tx.update(purOrders).set({ vendorId: v.vendorId, deliveryDate: v.deliveryDate, paymentTerms: v.paymentTerms, deliveryTerms: v.deliveryTerms, notes: v.notes, totalPaise: orderTotals(lines).totalPaise, status: "DRAFT", updatedAt: new Date() }).where(eq(purOrders.id, id));
+    const contract = await applicableContract(tx, v.vendorId, o.deptCode, todayInIndia());
+    await tx.update(purOrders).set({ vendorId: v.vendorId, deliveryDate: v.deliveryDate, paymentTerms: v.paymentTerms, deliveryTerms: v.deliveryTerms, notes: v.notes, totalPaise: orderTotals(lines).totalPaise, contractId: contract?.id ?? null, status: "DRAFT", updatedAt: new Date() }).where(eq(purOrders.id, id));
     await tx.delete(purOrderLines).where(eq(purOrderLines.orderId, id));
     if (lines.length) await tx.insert(purOrderLines).values(lineRows(id, lines));
     await purLog(tx, { type: ORDER_ENTITY, id }, "changed", `${await nameOf(tx, userId)} changed purchase order ${o.poNo}${o.status === "REJECTED" ? " (it is a draft again)" : ""}.`);
@@ -159,6 +163,10 @@ export async function askOrder(db: DB, id: string, userId: string, reason: strin
       if (pcs.problem) throw new UserFacingError(pcs.problem);
       approvedPcs = !!pcs.approvedPcsId;
     }
+    // A fixed-rate contract that still covers this vendor, department and day stands in for a new quotation and an approved PCS.
+    const contract = await applicableContract(tx, o.vendorId, o.deptCode, todayInIndia());
+    if (contract) approvedPcs = true;
+    if ((contract?.id ?? null) !== o.contractId) await tx.update(purOrders).set({ contractId: contract?.id ?? null }).where(eq(purOrders.id, id));
     const settings = await getPurSettings(tx);
     const totals = orderTotals(lines);
     const rule = pcsRule(totals.totalPaise, settings.pcsRequiredAbovePaise, approvedPcs, money);

@@ -1,6 +1,7 @@
 import { bigint, boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { appUsers, departments, files, flowRequests, invCategories, invDocuments, invItems, leads, projects, vendors } from "./schema";
+import { paRequests } from "./schema-payadv";
 
 /**
  * ERPOne Module 8: Purchase. Every table here is prefixed pur_, because "purchase_orders" in the main schema is the CUSTOMER's order
@@ -279,6 +280,78 @@ export const purPcs = pgTable(
   ],
 );
 
+// ---- Outsourced pricing and vendor rate contracts (Pratik's answer 2) -------------------------------------------------------------------
+
+/**
+ * What ACDRI adds to a vendor's cost on outsourced work, in percent, one row per department (Settings > Purchase). A department without a
+ * row has no margin chosen yet. The PCS suggests ACDRI's charge from the vendor's cost with it; the person can still type their own.
+ */
+export const purDeptMargins = pgTable(
+  "pur_dept_margins",
+  {
+    deptCode: text("dept_code").primaryKey().references(() => departments.code, { onDelete: "cascade" }),
+    marginPct: numeric("margin_pct", { precision: 6, scale: 2 }).notNull().default("0"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("pur_dept_margins_pct_ck", sql`${t.marginPct} >= 0 and ${t.marginPct} <= 1000`)],
+);
+
+/**
+ * A fixed-rate contract with a vendor for a set period (approval row 17, "rate contract"). While one is active and covers the order's
+ * vendor, department and day, the order does not need a new vendor quotation or an approved PCS.
+ */
+export const purVendorContracts = pgTable(
+  "pur_vendor_contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    /** Empty: it covers every department. */
+    deptCode: text("dept_code").references(() => departments.code, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    /** What the contract covers, in plain words. */
+    scope: text("scope").notNull().default(""),
+    /** The fixed rate in rupees, and what it is for ("hour", "piece"). Empty when the price is written in the scope instead. */
+    rate: rate("rate"),
+    unit: text("unit").notNull().default(""),
+    validFrom: date("valid_from").notNull(),
+    validTo: date("valid_to").notNull(),
+    /** WAITING (for approval), ACTIVE, REJECTED, ENDED (stopped early, with a reason) or CANCELLED (withdrawn before approval). */
+    status: text("status").notNull().default("WAITING"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),
+    endedReason: text("ended_reason"),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [
+    index("pur_vendor_contracts_vendor_idx").on(t.vendorId),
+    index("pur_vendor_contracts_status_idx").on(t.status),
+    check("pur_vendor_contracts_status_ck", sql`${t.status} in ('WAITING', 'ACTIVE', 'REJECTED', 'ENDED', 'CANCELLED')`),
+    check("pur_vendor_contracts_period_ck", sql`${t.validTo} >= ${t.validFrom}`),
+    check("pur_vendor_contracts_rate_ck", sql`${t.rate} is null or ${t.rate} >= 0`),
+  ],
+);
+
+/** What a vendor said in each round of negotiating a quotation (Pratik's answer 6 for Module 9): the price offered and a note. Goes with the quotation if that is removed. */
+export const purNegotiations = pgTable(
+  "pur_negotiations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    quoteId: uuid("quote_id").notNull().references(() => purQuotes.id, { onDelete: "cascade" }),
+    roundNo: integer("round_no").notNull(),
+    /** The quotation's base price (before tax, freight and packing) when this round was recorded, whole paise. */
+    wasPaise: bigint("was_paise", { mode: "number" }).notNull(),
+    /** The base price the vendor offered in this round, whole paise. */
+    offeredPaise: bigint("offered_paise", { mode: "number" }).notNull(),
+    note: text("note").notNull().default(""),
+    byUser: uuid("by_user").references(() => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("pur_negotiations_round_uq").on(t.quoteId, t.roundNo), check("pur_negotiations_offer_ck", sql`${t.wasPaise} >= 0 and ${t.offeredPaise} >= 0`)],
+);
+
 // ---- Purchase orders (approval rows 14 and 15) ------------------------------------------------------------------------------------------
 
 export const purOrders = pgTable(
@@ -300,6 +373,8 @@ export const purOrders = pgTable(
     notes: text("notes").notNull().default(""),
     /** The total with tax, whole paise, kept in step with the lines. */
     totalPaise: bigint("total_paise", { mode: "number" }).notNull().default(0),
+    /** The fixed-rate contract this order is placed under: it needs no new quotation or PCS. */
+    contractId: uuid("contract_id").references(() => purVendorContracts.id, { onDelete: "set null" }),
     closedReason: text("closed_reason"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),
@@ -474,6 +549,32 @@ export const purGrnLines = pgTable(
   ],
 );
 
+// ---- Payment Desk link (Pratik's answer 3) -----------------------------------------------------------------------------------------------
+
+/**
+ * A payment advice in Payment Desk that pays for a purchase order or a goods receipt. Purchase only links and shows where the payment is:
+ * it has no payment flow of its own. A link is to an order or to a receipt, not both.
+ */
+export const purPaymentLinks = pgTable(
+  "pur_payment_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentRequestId: uuid("payment_request_id").notNull().references(() => paRequests.id, { onDelete: "restrict" }),
+    orderId: uuid("order_id").references(() => purOrders.id, { onDelete: "cascade" }),
+    grnId: uuid("grn_id").references(() => purGrns.id, { onDelete: "cascade" }),
+    linkedBy: uuid("linked_by").references(() => appUsers.id, { onDelete: "set null" }),
+    linkedByName: text("linked_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pur_payment_links_order_uq").on(t.paymentRequestId, t.orderId).where(sql`${t.orderId} is not null`),
+    uniqueIndex("pur_payment_links_grn_uq").on(t.paymentRequestId, t.grnId).where(sql`${t.grnId} is not null`),
+    index("pur_payment_links_order_idx").on(t.orderId),
+    index("pur_payment_links_grn_idx").on(t.grnId),
+    check("pur_payment_links_target_ck", sql`(${t.orderId} is null) <> (${t.grnId} is null)`),
+  ],
+);
+
 // ---- Row types -----------------------------------------------------------------------------------------------------------------------
 
 export type PurSettings = typeof purSettings.$inferSelect;
@@ -492,3 +593,7 @@ export type PurOrderAmendment = typeof purOrderAmendments.$inferSelect;
 export type PurOutbox = typeof purOutbox.$inferSelect;
 export type PurGrn = typeof purGrns.$inferSelect;
 export type PurGrnLine = typeof purGrnLines.$inferSelect;
+export type PurDeptMargin = typeof purDeptMargins.$inferSelect;
+export type PurVendorContract = typeof purVendorContracts.$inferSelect;
+export type PurNegotiation = typeof purNegotiations.$inferSelect;
+export type PurPaymentLink = typeof purPaymentLinks.$inferSelect;

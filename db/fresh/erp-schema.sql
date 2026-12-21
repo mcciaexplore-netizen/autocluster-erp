@@ -3722,6 +3722,13 @@ CREATE TABLE "pur_counters" (
 	"last_seq" integer DEFAULT 0 NOT NULL
 );
 
+CREATE TABLE "pur_dept_margins" (
+	"dept_code" text PRIMARY KEY NOT NULL,
+	"margin_pct" numeric(6, 2) DEFAULT '0' NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_dept_margins_pct_ck" CHECK ("pur_dept_margins"."margin_pct" >= 0 and "pur_dept_margins"."margin_pct" <= 1000)
+);
+
 CREATE TABLE "pur_grn_lines" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"grn_id" uuid NOT NULL,
@@ -3772,6 +3779,19 @@ CREATE TABLE "pur_grns" (
 	CONSTRAINT "pur_grns_status_ck" CHECK ("pur_grns"."status" in ('DRAFT', 'ASKED', 'ACCEPTED', 'REJECTED', 'REVERSAL_ASKED', 'REVERSED', 'CANCELLED')),
 	CONSTRAINT "pur_grns_inspection_ck" CHECK ("pur_grns"."inspection_result" in ('NOT_DONE', 'PASSED', 'PARTLY', 'FAILED')),
 	CONSTRAINT "pur_grns_total_ck" CHECK ("pur_grns"."total_paise" >= 0)
+);
+
+CREATE TABLE "pur_negotiations" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"quote_id" uuid NOT NULL,
+	"round_no" integer NOT NULL,
+	"was_paise" bigint NOT NULL,
+	"offered_paise" bigint NOT NULL,
+	"note" text DEFAULT '' NOT NULL,
+	"by_user" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_negotiations_offer_ck" CHECK ("pur_negotiations"."was_paise" >= 0 and "pur_negotiations"."offered_paise" >= 0)
 );
 
 CREATE TABLE "pur_number_series" (
@@ -3842,6 +3862,7 @@ CREATE TABLE "pur_orders" (
 	"delivery_terms" text DEFAULT '' NOT NULL,
 	"notes" text DEFAULT '' NOT NULL,
 	"total_paise" bigint DEFAULT 0 NOT NULL,
+	"contract_id" uuid,
 	"closed_reason" text,
 	"closed_at" timestamp with time zone,
 	"flow_request_id" uuid,
@@ -3866,6 +3887,17 @@ CREATE TABLE "pur_outbox" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"sent_at" timestamp with time zone,
 	CONSTRAINT "pur_outbox_status_ck" CHECK ("pur_outbox"."status" in ('WAITING', 'SENT', 'FAILED'))
+);
+
+CREATE TABLE "pur_payment_links" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"payment_request_id" uuid NOT NULL,
+	"order_id" uuid,
+	"grn_id" uuid,
+	"linked_by" uuid,
+	"linked_by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_payment_links_target_ck" CHECK (("pur_payment_links"."order_id" is null) <> ("pur_payment_links"."grn_id" is null))
 );
 
 CREATE TABLE "pur_pcs" (
@@ -3963,6 +3995,29 @@ CREATE TABLE "pur_settings" (
 	CONSTRAINT "pur_settings_min_suppliers_ck" CHECK ("pur_settings"."min_suppliers" between 1 and 3),
 	CONSTRAINT "pur_settings_pcs_above_ck" CHECK ("pur_settings"."pcs_required_above_paise" is null or "pur_settings"."pcs_required_above_paise" > 0),
 	CONSTRAINT "pur_settings_wait_days_ck" CHECK ("pur_settings"."wait_days" between 1 and 60)
+);
+
+CREATE TABLE "pur_vendor_contracts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"vendor_id" uuid NOT NULL,
+	"dept_code" text,
+	"title" text NOT NULL,
+	"scope" text DEFAULT '' NOT NULL,
+	"rate" numeric(14, 4),
+	"unit" text DEFAULT '' NOT NULL,
+	"valid_from" date NOT NULL,
+	"valid_to" date NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"file_id" uuid,
+	"flow_request_id" uuid,
+	"ended_reason" text,
+	"created_by" uuid,
+	"created_by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_vendor_contracts_status_ck" CHECK ("pur_vendor_contracts"."status" in ('WAITING', 'ACTIVE', 'REJECTED', 'ENDED', 'CANCELLED')),
+	CONSTRAINT "pur_vendor_contracts_period_ck" CHECK ("pur_vendor_contracts"."valid_to" >= "pur_vendor_contracts"."valid_from"),
+	CONSTRAINT "pur_vendor_contracts_rate_ck" CHECK ("pur_vendor_contracts"."rate" is null or "pur_vendor_contracts"."rate" >= 0)
 );
 
 CREATE TABLE "pur_vendor_profiles" (
@@ -4439,6 +4494,7 @@ ALTER TABLE "att_leave_balances" ADD CONSTRAINT "att_leave_balances_leave_type_i
 ALTER TABLE "att_leave_requests" ADD CONSTRAINT "att_leave_requests_leave_type_id_att_leave_types_id_fk" FOREIGN KEY ("leave_type_id") REFERENCES "public"."att_leave_types"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "att_time_logs" ADD CONSTRAINT "att_time_logs_project_id_att_time_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."att_time_projects"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "att_user_profiles" ADD CONSTRAINT "att_user_profiles_shift_id_att_shifts_id_fk" FOREIGN KEY ("shift_id") REFERENCES "public"."att_shifts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_dept_margins" ADD CONSTRAINT "pur_dept_margins_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_grn_id_pur_grns_id_fk" FOREIGN KEY ("grn_id") REFERENCES "public"."pur_grns"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_order_line_id_pur_order_lines_id_fk" FOREIGN KEY ("order_line_id") REFERENCES "public"."pur_order_lines"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE set null ON UPDATE no action;
@@ -4452,6 +4508,8 @@ ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_flow_request_id_flow_requests_id
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_reversal_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("reversal_flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_reversal_document_id_inv_documents_id_fk" FOREIGN KEY ("reversal_document_id") REFERENCES "public"."inv_documents"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grns" ADD CONSTRAINT "pur_grns_received_by_app_users_id_fk" FOREIGN KEY ("received_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_negotiations" ADD CONSTRAINT "pur_negotiations_quote_id_pur_quotes_id_fk" FOREIGN KEY ("quote_id") REFERENCES "public"."pur_quotes"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_negotiations" ADD CONSTRAINT "pur_negotiations_by_user_app_users_id_fk" FOREIGN KEY ("by_user") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_order_amendments" ADD CONSTRAINT "pur_order_amendments_order_id_pur_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."pur_orders"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_order_amendments" ADD CONSTRAINT "pur_order_amendments_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_order_amendments" ADD CONSTRAINT "pur_order_amendments_asked_by_app_users_id_fk" FOREIGN KEY ("asked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -4463,10 +4521,15 @@ ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_request_id_pur_requests_id_f
 ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_pcs_id_pur_pcs_id_fk" FOREIGN KEY ("pcs_id") REFERENCES "public"."pur_pcs"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_contract_id_pur_vendor_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."pur_vendor_contracts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_orders" ADD CONSTRAINT "pur_orders_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_outbox" ADD CONSTRAINT "pur_outbox_order_id_pur_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."pur_orders"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_outbox" ADD CONSTRAINT "pur_outbox_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_payment_links" ADD CONSTRAINT "pur_payment_links_payment_request_id_pa_requests_id_fk" FOREIGN KEY ("payment_request_id") REFERENCES "public"."pa_requests"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_payment_links" ADD CONSTRAINT "pur_payment_links_order_id_pur_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."pur_orders"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_payment_links" ADD CONSTRAINT "pur_payment_links_grn_id_pur_grns_id_fk" FOREIGN KEY ("grn_id") REFERENCES "public"."pur_grns"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_payment_links" ADD CONSTRAINT "pur_payment_links_linked_by_app_users_id_fk" FOREIGN KEY ("linked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_request_id_pur_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."pur_requests"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_chosen_quote_id_pur_quotes_id_fk" FOREIGN KEY ("chosen_quote_id") REFERENCES "public"."pur_quotes"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
@@ -4484,6 +4547,11 @@ ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_requested_by_app_users_i
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_vendor_contracts" ADD CONSTRAINT "pur_vendor_contracts_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_vendor_contracts" ADD CONSTRAINT "pur_vendor_contracts_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_vendor_contracts" ADD CONSTRAINT "pur_vendor_contracts_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_vendor_contracts" ADD CONSTRAINT "pur_vendor_contracts_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_vendor_contracts" ADD CONSTRAINT "pur_vendor_contracts_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_vendor_profiles" ADD CONSTRAINT "pur_vendor_profiles_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_vendor_profiles" ADD CONSTRAINT "pur_vendor_profiles_agreement_file_id_files_id_fk" FOREIGN KEY ("agreement_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_vendor_profiles" ADD CONSTRAINT "pur_vendor_profiles_registered_by_app_users_id_fk" FOREIGN KEY ("registered_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -4761,6 +4829,7 @@ CREATE UNIQUE INDEX "pur_grns_no_uq" ON "pur_grns" USING btree ("grn_no");
 CREATE INDEX "pur_grns_order_idx" ON "pur_grns" USING btree ("order_id");
 CREATE INDEX "pur_grns_status_idx" ON "pur_grns" USING btree ("status");
 CREATE INDEX "pur_grns_dept_idx" ON "pur_grns" USING btree ("dept_code");
+CREATE UNIQUE INDEX "pur_negotiations_round_uq" ON "pur_negotiations" USING btree ("quote_id","round_no");
 CREATE INDEX "pur_order_amendments_order_idx" ON "pur_order_amendments" USING btree ("order_id");
 CREATE UNIQUE INDEX "pur_order_lines_no_uq" ON "pur_order_lines" USING btree ("order_id","line_no");
 CREATE UNIQUE INDEX "pur_order_versions_uq" ON "pur_order_versions" USING btree ("order_id","version");
@@ -4768,6 +4837,10 @@ CREATE UNIQUE INDEX "pur_orders_no_uq" ON "pur_orders" USING btree ("po_no");
 CREATE INDEX "pur_orders_status_idx" ON "pur_orders" USING btree ("status");
 CREATE INDEX "pur_orders_vendor_idx" ON "pur_orders" USING btree ("vendor_id");
 CREATE INDEX "pur_outbox_status_idx" ON "pur_outbox" USING btree ("status");
+CREATE UNIQUE INDEX "pur_payment_links_order_uq" ON "pur_payment_links" USING btree ("payment_request_id","order_id") WHERE "pur_payment_links"."order_id" is not null;
+CREATE UNIQUE INDEX "pur_payment_links_grn_uq" ON "pur_payment_links" USING btree ("payment_request_id","grn_id") WHERE "pur_payment_links"."grn_id" is not null;
+CREATE INDEX "pur_payment_links_order_idx" ON "pur_payment_links" USING btree ("order_id");
+CREATE INDEX "pur_payment_links_grn_idx" ON "pur_payment_links" USING btree ("grn_id");
 CREATE UNIQUE INDEX "pur_pcs_no_uq" ON "pur_pcs" USING btree ("pcs_no");
 CREATE UNIQUE INDEX "pur_pcs_request_uq" ON "pur_pcs" USING btree ("request_id");
 CREATE UNIQUE INDEX "pur_quotes_request_vendor_uq" ON "pur_quotes" USING btree ("request_id","vendor_id");
@@ -4775,5 +4848,7 @@ CREATE UNIQUE INDEX "pur_request_lines_no_uq" ON "pur_request_lines" USING btree
 CREATE UNIQUE INDEX "pur_requests_no_uq" ON "pur_requests" USING btree ("request_no");
 CREATE INDEX "pur_requests_status_idx" ON "pur_requests" USING btree ("status");
 CREATE INDEX "pur_requests_dept_idx" ON "pur_requests" USING btree ("dept_code");
+CREATE INDEX "pur_vendor_contracts_vendor_idx" ON "pur_vendor_contracts" USING btree ("vendor_id");
+CREATE INDEX "pur_vendor_contracts_status_idx" ON "pur_vendor_contracts" USING btree ("status");
 CREATE INDEX "pur_vendor_profiles_status_idx" ON "pur_vendor_profiles" USING btree ("status");
 CREATE UNIQUE INDEX "pur_vendor_services_vendor_label_uq" ON "pur_vendor_services" USING btree ("vendor_id","label");

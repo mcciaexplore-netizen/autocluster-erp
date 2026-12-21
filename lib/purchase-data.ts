@@ -16,10 +16,10 @@ import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purGrnLines, purGrns, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
-import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
+import { canWriteRequests, mayViewRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
 import { grnEditable, remainingQty, type GrnInput } from "@/lib/purchase/grn";
 import { lineAmounts, orderEditable, orderTotals, describeChanges, pcsRule, type OrderSnapshot } from "@/lib/purchase/orders";
@@ -140,7 +140,7 @@ export async function getRequestList(): Promise<RequestListView> {
     count.set(l.requestId, (count.get(l.requestId) ?? 0) + 1);
   }
   return {
-    can: { create: can(me, "purchase.request") },
+    can: { create: canWriteRequests(me) },
     truncated: rows.length > REQUEST_LIST_CAP,
     rows: shown.map(({ r, deptName }) => ({
       id: r.id,
@@ -165,7 +165,7 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   await connection();
   const me = await need("purchase.view");
   const ask = me.grants["purchase.request"];
-  const mayCreate = !!ask;
+  const mayCreate = canWriteRequests(me);
   const allDepts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name));
   const mine = !ask ? [] : ask === true ? allDepts : allDepts.filter((d) => ask.includes(d.code));
   const [itemRows, bandRows] = await Promise.all([
@@ -196,7 +196,9 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   ]);
   const line = open ? await flowLineFor(db, open.id, me.id) : null;
   const deptOk = can(me, "purchase.request", { dept: r.deptCode });
-  const editable = deptOk && (r.status === "DRAFT" || r.status === "REJECTED");
+  // Only the head of the department writes or changes a request; Admin may still send an urgent one that is written.
+  const editable = writeRefusal(me, r.deptCode) === null && (r.status === "DRAFT" || r.status === "REJECTED");
+  const askable = deptOk && (r.status === "DRAFT" || r.status === "REJECTED");
   const askRight = (await mayAsk(db, "purchase_request", me.id)) || (await adminMayAskUrgent(db, me.id, r.urgency));
   const link = proj[0] ? { label: `Project ${proj[0].ref}`, href: `/projects/${proj[0].id}` } : lead[0] ? { label: `Enquiry ${lead[0].leadNo}`, href: `/crm/leads/${lead[0].id}` } : null;
   const values: RequestInput = {
@@ -214,8 +216,8 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
     numberNotice: null,
     can: {
       edit: editable,
-      ask: editable && r.status === "DRAFT" && askRight,
-      askNote: editable && r.status === "DRAFT" && !askRight ? "The approval table lets the head of department send a purchase request. Admin can send an urgent one." : null,
+      ask: askable && r.status === "DRAFT" && askRight,
+      askNote: askable && r.status === "DRAFT" && !askRight ? "The approval table lets the head of department send a purchase request. Admin can send an urgent one." : null,
     },
   };
 }
@@ -253,7 +255,8 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
   if (!row || !mayViewRequest(requestScopeOf(me), row.r)) return null;
   const r = row.r;
   if (r.status !== "APPROVED" && r.status !== "CONVERTED") return null;
-  const [lines, quoteRows, pcsRow, vendorRows, proj, lead, settingsRow] = await Promise.all([
+  const today = todayInIndia();
+  const [lines, quoteRows, pcsRow, vendorRows, proj, lead, settingsRow, marginRow, contractRows] = await Promise.all([
     db.select().from(purRequestLines).where(eq(purRequestLines.requestId, requestId)).orderBy(asc(purRequestLines.lineNo)),
     db
       .select({ q: purQuotes, vendorName: vendors.name, vendorActive: vendors.isActive, vendorState: purVendorProfiles.status, fileName: files.fileName })
@@ -268,7 +271,17 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
     r.projectId ? db.select({ id: projects.id, ref: projects.ref }).from(projects).where(eq(projects.id, r.projectId)) : Promise.resolve([]),
     r.leadId ? db.select({ id: leads.id, leadNo: leads.leadNo }).from(leads).where(eq(leads.id, r.leadId)) : Promise.resolve([]),
     db.select().from(purSettings).where(eq(purSettings.id, 1)),
+    db.select({ pct: purDeptMargins.marginPct }).from(purDeptMargins).where(eq(purDeptMargins.deptCode, r.deptCode)),
+    db
+      .select({ id: purVendorContracts.id, title: purVendorContracts.title, validTo: purVendorContracts.validTo, rate: purVendorContracts.rate, unit: purVendorContracts.unit, vendorName: vendors.name })
+      .from(purVendorContracts)
+      .innerJoin(vendors, eq(vendors.id, purVendorContracts.vendorId))
+      .where(and(eq(purVendorContracts.status, "ACTIVE"), sql`${purVendorContracts.validFrom} <= ${today}`, sql`${purVendorContracts.validTo} >= ${today}`, or(sql`${purVendorContracts.deptCode} is null`, eq(purVendorContracts.deptCode, r.deptCode))))
+      .orderBy(asc(vendors.name)),
   ]);
+  const roundRows = quoteRows.length
+    ? await db.select().from(purNegotiations).where(inArray(purNegotiations.quoteId, quoteRows.map((x) => x.q.id))).orderBy(asc(purNegotiations.roundNo))
+    : [];
   const pcs = pcsRow[0] ?? null;
   const [open, answer] = pcs ? await Promise.all([openPcsFlow(db, pcs.id), lastPcsAnswer(pcs.id)]) : [null, null];
   const line = open ? await flowLineFor(db, open.id, me.id) : null;
@@ -280,6 +293,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
     id: q.id, vendorId: q.vendorId, vendorName, vendorState: (vendorState as VendorStatus | null) ?? "NONE", vendorActive, basePaise: q.basePaise, paymentDays: q.paymentDays,
     warrantyMonths: q.warrantyMonths, freightPaise: q.freightPaise, taxPaise: q.taxPaise, packingPaise: q.packingPaise, leadWeeks: q.leadWeeks, remark: q.remark,
     file: q.fileId && fileName ? { id: q.fileId, name: fileName } : null,
+    rounds: roundRows.filter((x) => x.quoteId === q.id).map((x) => ({ roundNo: x.roundNo, wasPaise: x.wasPaise, offeredPaise: x.offeredPaise, note: x.note, byName: x.byName, at: x.createdAt.toISOString() })),
   }));
   return {
     request: {
@@ -295,6 +309,8 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
           values: { chosenQuoteId: pcs.chosenQuoteId, fewerReason: pcs.fewerReason ?? "", notLowestReason: pcs.notLowestReason ?? "", customerName: pcs.customerName ?? "", projectCost: money(pcs.projectCostPaise), vendorCost: money(pcs.vendorCostPaise), acdriCost: money(pcs.acdriCostPaise), remark: pcs.remark },
         }
       : null,
+    marginPct: marginRow[0] ? String(Number(marginRow[0].pct)) : null,
+    contracts: contractRows.map((c) => ({ id: c.id, vendorName: c.vendorName, title: c.title, validTo: c.validTo, rate: c.rate == null ? null : String(Number(c.rate)), unit: c.unit })),
     minSuppliers: settingsRow[0]?.minSuppliers ?? 3,
     pcsAbovePaise: settingsRow[0]?.pcsRequiredAbovePaise ?? null,
     waiting: open && line ? { line: line.waitingFor, requestId: open.id } : null,

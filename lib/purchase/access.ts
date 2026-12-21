@@ -27,6 +27,20 @@ export function mayViewRequest(scope: RequestScope | null, r: { deptCode: string
   return scope.all || scope.depts.includes(r.deptCode) || r.requestedBy === scope.userId;
 }
 
+/**
+ * Only the head of a department writes a purchase request (Pratik's answer 5): a person whose purchase.request right is limited to their own
+ * departments (a head of department, Level 4). Admin and the Purchase team see requests, quote, order and receive, but do not write them.
+ */
+export const canWriteRequests = (me: Who): boolean => can(me, "purchase.request") && me.grants["purchase.request"] !== true;
+
+/** A refusal in plain words when this person may not write a request for that department; null when they may. */
+export function writeRefusal(me: Who, deptCode: string): string | null {
+  const base = deptRefusal(me, deptCode);
+  if (base) return base;
+  if (!canWriteRequests(me)) return `Only the head of the department writes a purchase request. Ask the head of ${deptCode} to write it. Admin can still send an urgent one once it is written.`;
+  return null;
+}
+
 /** A refusal in plain words when this person may not ask for purchases for that department; null when they may. */
 export function deptRefusal(me: Who, deptCode: string): string | null {
   if (can(me, "purchase.request", { dept: deptCode })) return null;

@@ -10,7 +10,7 @@ import { db } from "@/db";
 import { askRequest, requestDept, saveRequest } from "@/db/purchase-request-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
-import { deptRefusal } from "@/lib/purchase/access";
+import { deptRefusal, writeRefusal } from "@/lib/purchase/access";
 import type { RequestInput } from "@/lib/purchase/requests";
 
 const text = z.string().max(4000);
@@ -28,19 +28,19 @@ const requestInput = z.object({
 });
 const why = z.string().max(2000);
 
-/** Writes a new request (id empty) or changes a draft. The person must be allowed to ask for purchases for that department. */
+/** Writes a new request (id empty) or changes a draft. Only the head of that department writes one (Pratik's answer 5). */
 export async function saveRequestAction(id: string | null, input: z.input<typeof requestInput>) {
   return runAction(
     "purchase.request",
     async (me) => {
       const rid = id ? uuid.parse(id) : null;
       const data = requestInput.parse(input) as Partial<RequestInput>;
-      const refusal = deptRefusal(me, String(data.deptCode ?? ""));
+      const refusal = writeRefusal(me, String(data.deptCode ?? ""));
       if (refusal) throw new UserFacingError(refusal);
       if (rid) {
         const was = await requestDept(db, rid);
         if (!was) throw new UserFacingError("This purchase request could not be found.");
-        const old = deptRefusal(me, was);
+        const old = writeRefusal(me, was);
         if (old) throw new UserFacingError(old);
       }
       return saveRequest(db, rid, data, me.id);

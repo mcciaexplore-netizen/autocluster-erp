@@ -3,8 +3,10 @@ import { Suspense } from "react";
 import { AreaGate } from "@/components/auth/area-gate";
 import { FormSkeleton } from "@/components/common/form-skeleton";
 import { PageHeader } from "@/components/common/page-header";
+import { PurchaseMargins } from "@/components/purchase/settings-margins";
 import { PurchaseSettings } from "@/components/purchase/settings-view";
 import { getPurchaseSettingsPage } from "@/lib/purchase-data";
+import { getMarginRows } from "@/lib/purchase-extras-data";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
 export const instant = false;
@@ -26,5 +28,11 @@ export default function PurchaseSettingsPage() {
 }
 
 async function Body() {
-  return <PurchaseSettings data={await getPurchaseSettingsPage()} />;
+  const [data, margins] = await Promise.all([getPurchaseSettingsPage(), getMarginRows()]);
+  return (
+    <div className="flex flex-col gap-5">
+      <PurchaseSettings data={data} />
+      {margins ? <PurchaseMargins rows={margins} /> : null}
+    </div>
+  );
 }

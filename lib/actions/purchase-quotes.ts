@@ -7,8 +7,10 @@
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
+import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
 import { askPcs, removeQuote, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
+import type { NegotiationInput } from "@/lib/purchase/negotiation";
 import type { PcsInput, QuoteInput } from "@/lib/purchase/pcs";
 
 const text = z.string().max(2000);
@@ -35,10 +37,16 @@ const pcsInput = z.object({
   remark: text,
 });
 const why = z.string().max(2000);
+const negotiationInput = z.object({ offered: z.string().max(40), note: text, applyToQuote: z.boolean() });
 
 /** Records a vendor's quotation on an approved request (quote id empty), or changes one. */
 export async function saveQuoteAction(requestId: string, quoteId: string | null, input: z.input<typeof quoteInput>) {
   return runAction("purchase.quotes", async (me) => saveQuote(db, uuid.parse(requestId), quoteId ? uuid.parse(quoteId) : null, quoteInput.parse(input) as Partial<QuoteInput>, me.id), { module: "purchase" });
+}
+
+/** Records one round of negotiating a vendor's quotation: the price they now offer, a note, and whether it becomes the quotation's price. */
+export async function addNegotiationAction(quoteId: string, input: z.input<typeof negotiationInput>) {
+  return runAction("purchase.quotes", async (me) => addNegotiationRound(db, uuid.parse(quoteId), negotiationInput.parse(input) as Partial<NegotiationInput>, me.id), { module: "purchase" });
 }
 
 /** Removes a quotation recorded by mistake, with a reason. */

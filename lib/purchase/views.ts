@@ -171,6 +171,8 @@ export interface QuoteView {
   leadWeeks: string | null;
   remark: string;
   file: { id: string; name: string } | null;
+  /** The rounds of negotiating this quotation, oldest first. */
+  rounds: { roundNo: number; wasPaise: number; offeredPaise: number; note: string; byName: string; at: string }[];
 }
 
 export interface PcsPageView {
@@ -191,6 +193,10 @@ export interface PcsPageView {
   /** Vendors a quotation can be recorded for (active ones). */
   vendors: { id: string; name: string; state: import("./vendors").VendorState }[];
   pcs: { id: string; pcsNo: string; status: string; values: import("./pcs").PcsInput; createdByName: string; decidedAt: string | null } | null;
+  /** The margin (percent) set for the request's department for outsourced work, as text; null when none is set (Settings > Purchase). */
+  marginPct: string | null;
+  /** Fixed-rate contracts in force today that cover this request's department: an order to those vendors needs no new quotation or PCS. */
+  contracts: { id: string; vendorName: string; title: string; validTo: string; rate: string | null; unit: string }[];
   minSuppliers: number;
   /** Above this estimated amount an order needs an approved PCS. Null when no amount is set. */
   pcsAbovePaise: number | null;

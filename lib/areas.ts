@@ -40,6 +40,7 @@ const AREAS: [RegExp, string][] = [
   [/^\/purchase\/pcs/, "the price comparison statement"],
   [/^\/purchase\/orders/, "purchase orders"],
   [/^\/purchase\/grn/, "goods receipts"],
+  [/^\/purchase\/contracts/, "rate contracts"],
   [/^\/purchase/, "Purchase"],
   [/^\/maintenance\/machines\/new/, "adding machines"],
   [/^\/maintenance\/requests\/new/, "raising maintenance requests"],

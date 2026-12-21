@@ -1,12 +1,12 @@
 /**
  * Who may open a file that a purchase form keeps (uploaded with the same drag-and-drop box as the CRM files, so its kind alone says
  * nothing about it): the agreement of a vendor follows Purchase > Vendors (purchase.vendors). Returns null when no purchase form uses
- * the file (the caller then goes on with its own rules), otherwise whether this person may open it. A request's files follow the request:
+ * the file (the caller then goes on with its own rules), otherwise whether this person may open it. A fixed-rate contract's file opens for anyone who sees Purchase. A request's files follow the request:
  * whoever may see the request may open them. Called from lib/file-access.ts.
  */
 import { eq, or } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { purGrns, purQuotes, purRequestFiles, purRequests, purVendorProfiles } from "@/db/schema-purchase";
+import { purGrns, purQuotes, purRequestFiles, purRequests, purVendorContracts, purVendorProfiles } from "@/db/schema-purchase";
 import { can, type Grants } from "@/lib/auth/can";
 import { mayViewRequest, requestScopeOf } from "./access";
 
@@ -18,6 +18,11 @@ export async function mayOpenPurchaseFile(db: DB, me: Me, fileId: string): Promi
   if (agreement) {
     used = true;
     if (can(me, "purchase.vendors")) return true;
+  }
+  const [contract] = await db.select({ id: purVendorContracts.id }).from(purVendorContracts).where(eq(purVendorContracts.fileId, fileId)).limit(1);
+  if (contract) {
+    used = true;
+    if (can(me, "purchase.view")) return true;
   }
   const asked = [
     ...(await db

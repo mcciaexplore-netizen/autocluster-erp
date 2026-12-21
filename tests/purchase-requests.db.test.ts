@@ -277,10 +277,20 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       current = null;
     });
 
-    it("Admin may write for any department; Purchase, Store and Viewer may not write requests", async () => {
+    it("only the head of a department writes a request (Pratik's answer 5): Admin, Purchase, Store and Viewer may not, and the page does not offer it", async () => {
       const { saveRequestAction } = await import("@/lib/actions/purchase-requests");
       current = userAs("Admin", c.admin);
-      expect(await saveRequestAction(null, input({ deptCode: "PPF", title: "Demo admin any dept" }))).toMatchObject({ ok: true });
+      const admin = await saveRequestAction(null, input({ deptCode: "PPF", title: "Demo admin refused" }));
+      expect(admin).toMatchObject({ ok: false });
+      expect((admin as { message: string }).message).toMatch(/Only the head of the department writes a purchase request/);
+      expect(await db.select().from(purRequests).where(sql`${purRequests.title} = 'Demo admin refused'`)).toHaveLength(0);
+      const { getRequestList, getRequestPage } = await import("@/lib/purchase-data");
+      expect((await getRequestList()).can.create).toBe(false);
+      expect(await getRequestPage("new")).toBeNull();
+      current = hodEnv();
+      expect((await getRequestList()).can.create).toBe(true);
+      expect(await getRequestPage("new")).toMatchObject({ id: "new" });
+      current = userAs("Admin", c.admin);
       for (const role of ["Level 9: Purchase", "Level 8: Store", "Viewer"]) {
         current = userAs(role, c.purchase);
         const r = await saveRequestAction(null, input({ title: `Demo refused ${role}` }));
@@ -342,7 +352,7 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       current = null;
     });
 
-    it("the new-request page lists only the departments the person may ask for, and says when numbering is not ready", async () => {
+    it("the new-request page lists only the departments the person may ask for (a head of department), and says when numbering is not ready", async () => {
       const { getRequestPage } = await import("@/lib/purchase-data");
       current = userAs("HOD", c.hod, { allDepartments: false, departments: ["ENV"] });
       const page = await getRequestPage("new");
@@ -355,8 +365,9 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       } finally {
         await saveSeries(db, "REQUEST", SERIES, c.admin);
       }
+      // Admin does not write requests (only a head of department does): there is no new-request page for them.
       current = userAs("Admin", c.admin);
-      expect((await getRequestPage("new"))?.departments.length).toBeGreaterThan(5);
+      expect(await getRequestPage("new")).toBeNull();
       current = null;
     });
 
@@ -427,7 +438,7 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       expect(await saveBands(db, [b("", "1,00,000", "Method one", "Demo A"), b("100000", "500000", "Method two", "Demo B"), b("500000", "", "Method three", "Demo C")], c.admin)).toEqual({ count: 3 });
       expect((await db.select().from(purBands).orderBy(purBands.sortOrder)).map((x) => [x.amountFromPaise, x.amountToPaise])).toEqual([[0, 10_000_000], [10_000_000, 50_000_000], [50_000_000, null]]);
       const { getRequestPage } = await import("@/lib/purchase-data");
-      current = userAs("Admin", c.admin);
+      current = userAs("HOD", c.hod, { allDepartments: false, departments: ["ENV"] });
       expect((await getRequestPage("new"))?.bands.map((x) => x.method)).toEqual(["Method one", "Method two", "Method three"]);
       current = null;
       await saveBands(db, [], c.admin);

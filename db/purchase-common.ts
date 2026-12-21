@@ -18,6 +18,8 @@ export const PCS_ENTITY = "pur_pcs";
 export const ORDER_ENTITY = "pur_order";
 export const GRN_ENTITY = "pur_grn";
 export const SETTING_ENTITY = "pur_setting";
+export const CONTRACT_ENTITY = "pur_contract";
+export const QUOTE_ENTITY = "pur_quote";
 
 /** The flow subject kinds Purchase registers hooks for (db/flow-hooks.ts). */
 export const VENDOR_SUBJECT = "purchase_vendor";
@@ -25,6 +27,8 @@ export const REQUEST_SUBJECT = "purchase_request";
 export const PCS_SUBJECT = "purchase_pcs";
 export const ORDER_SUBJECT = "purchase_order";
 export const GRN_SUBJECT = "purchase_grn";
+/** A fixed-rate contract with a vendor: approval row 17. */
+export const CONTRACT_SUBJECT = "purchase_vendor_contract";
 /** Reversing an accepted receipt is a stock adjustment: approval row 10. */
 export const GRN_REVERSAL_SUBJECT = "purchase_grn_reversal";
 
