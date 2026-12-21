@@ -15,7 +15,7 @@ describe("module switches", () => {
     expect(withoutOffModules(g, [])).toBe(g);
   });
   it("AutoCluster go-live keeps Venues, CRM, Job openings, Meals, Payment Desk, Approvals and HR", () => {
-    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "invoicing", "lab", "orders", "organisation", "planning", "projects", "purchase", "quotations", "ratecard"]); // Events and Attendance; Lab work arrives switched off arrive off until they are switched on
+    expect(offFor(AUTOCLUSTER_GO_LIVE_ON).sort()).toEqual(["attendance", "audio", "customers", "events", "inventory", "invoicing", "lab", "maintenance", "orders", "organisation", "planning", "projects", "purchase", "quotations", "ratecard"]); // Events and Attendance; Lab work arrives switched off arrive off until they are switched on
   });
   it("public website calls map to their module", () => {
     expect(["/halls", "/hall-bookings/AB12/verify", "/booking-rules", "/openings", "/enquiries", "/uploads/sign", "/gst/27ABC", "/ping"].map(modulesOfPublicPath)).toEqual([["venues"], ["venues"], ["venues"], ["openings"], ["crm"], ["crm", "openings"], [], []]);
