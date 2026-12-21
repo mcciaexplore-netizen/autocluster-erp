@@ -1,14 +1,24 @@
-import { createDb, createPool, type DB } from "@/db/client";
+import { createDb, createPool, type DB, type Tx } from "@/db/client";
 import { createQuotation } from "@/db/quote-writer";
 import * as s from "@/db/schema";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 export const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
 
 export function testDb() {
   const pool = createPool(TEST_DB_URL, 12);
   return { db: createDb(pool), pool };
+}
+
+/**
+ * Two tables `wipe` does not empty, which an earlier test file in the same database may have filled: the Lab work forms (document numbers
+ * typed by a test or loaded by the Lab demo; `ensureLabDefaults` puts the defaults back) and the Attendance notices. A test that looks at
+ * "what is in the database after a fresh load" calls this right after `wipe`, so it does not depend on which file ran before it.
+ */
+export async function clearWipeLeftovers(db: DB | Tx) {
+  await db.execute(sql`DELETE FROM lab_forms`);
+  await db.execute(sql`DELETE FROM hr_notifications`);
 }
 
 export async function freshDemoData(db: DB) {

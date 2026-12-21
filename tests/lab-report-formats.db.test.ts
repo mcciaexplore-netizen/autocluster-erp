@@ -40,7 +40,7 @@ import { annexureList } from "@/lib/lab/report";
 import { coverFields } from "@/lib/lab/report-format";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { testDb } from "./helpers";
+import { clearWipeLeftovers, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -145,6 +145,7 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
   beforeAll(async () => {
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx); // document numbers an earlier test file or the Lab demo left in lab_forms
       await loadDemoData(tx, { quiet: true, crm: true });
     });
     await ensureDefaultRoles(db);

@@ -61,6 +61,7 @@ describe.skipIf(skip)("the Maintenance demo loader", () => {
     process.env.DEMO_MODE = "true";
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await tx.delete(s.mntSettings); // no Settings > Maintenance row yet, as on a new database (an earlier test file may have saved another policy)
       await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
     });
     await setUpDemoUsers(db, createAuth(db), { now: new Date("2026-12-20T06:00:00Z") });

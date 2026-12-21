@@ -5,7 +5,7 @@ import { dayPlus, istAt, istDate } from "@/lib/planning/hours";
 import { machineUse } from "@/lib/planning/use";
 import { patternFromSettings } from "@/lib/planning/hours";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { testDb } from "./helpers";
+import { clearWipeLeftovers, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -19,6 +19,7 @@ describe.skipIf(skip)("planning demo data (database)", () => {
     delete process.env.BLOB_READ_WRITE_TOKEN; // never upload from tests
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx);
       story = await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true, now });
     });
   }, 400_000);
