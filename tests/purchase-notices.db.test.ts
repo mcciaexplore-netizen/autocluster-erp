@@ -21,7 +21,7 @@ import { saveSeries } from "@/db/purchase-settings-writer";
 import { askVendorApproval, saveVendorProfile } from "@/db/purchase-vendor-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
-import { purOrderLines, purOrders, purRequests, purSettings } from "@/db/schema-purchase";
+import { purGrns, purOrderLines, purOrders, purRequests, purSettings } from "@/db/schema-purchase";
 import { emptyGrnInput } from "@/lib/purchase/grn";
 import { emptyOrderInput, type OrderLineInput } from "@/lib/purchase/orders";
 import { emptyRequestInput } from "@/lib/purchase/requests";
@@ -153,6 +153,7 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       await db.update(purOrders).set({ status: "CLOSED" }).where(eq(purOrders.status, "APPROVED")); // earlier orders out of the way
       const part = await approvedOrder(PAST);
       await receive(part, ["10"]); // the first line complete, the second not at all
+      await clear(); // accepting the goods told Accounts (purchase-event-notices); only the reminders are counted here
       let r = await sendPurchaseNotices(db, MORNING);
       expect(r.lateOrders).toBe(1);
       expect((await purchaseNotices())[0].body).toMatch(/^1 line of the order to Demo Notice Supplies has not been received\./);
@@ -223,6 +224,34 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       await clear();
       expect((await sendPurchaseNotices(db, MORNING)).waitingRequests).toBe(0);
       expect(await purchaseNotices()).toHaveLength(0);
+    });
+  });
+
+  describe("a goods receipt is accepted (MOM: Accounts hear of it)", () => {
+    it("tells Accounts once, with the receipt, the vendor and the order, and nobody else", async () => {
+      await clear();
+      const id = await approvedOrder("2035-06-30");
+      await receive(id, ["10", "5"]);
+      const [grn] = await db.select().from(purGrns).where(eq(purGrns.orderId, id));
+      const [order] = await db.select().from(purOrders).where(eq(purOrders.id, id));
+      const told = await purchaseNotices();
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ userId: c.accounts, title: `Goods received: ${grn.grnNo}`, link: `/purchase/grn/${grn.id}`, kind: PURCHASE_NOTICE_KIND });
+      expect(told[0].body).toMatch(new RegExp(`^Goods from Demo Notice Supplies worth ₹[\\d,]+\\.\\d\\d before tax were accepted against purchase order ${order.poNo}\\.`));
+      expect(await holders()).toEqual([c.accounts]); // not the Purchase desk, Store, the head, the AGM or Admin
+    });
+
+    it("tells nobody while the receipt is only a draft, and not a person who can no longer sign in", async () => {
+      await clear();
+      const id = await approvedOrder("2035-06-30");
+      const ols = await db.select().from(purOrderLines).where(eq(purOrderLines.orderId, id)).orderBy(purOrderLines.lineNo);
+      const lines = ols.map((l) => ({ orderLineId: l.id, itemId: null, description: "", unit: "", receivedQty: "1", acceptedQty: "", rejectedQty: "", rate: "", batchNo: "", expiryDate: "" }));
+      await createGrn(db, { ...emptyGrnInput(TODAY), orderId: id, vendorId: vendor, deptCode: "ENV", challanNo: "CH-2", challanDate: TODAY, inspectionResult: "PASSED", lines }, c.store);
+      expect(await purchaseNotices()).toHaveLength(0);
+      await db.update(s.appUsers).set({ deactivatedAt: new Date() }).where(eq(s.appUsers.id, c.accounts));
+      await receive(id, ["10", "5"]);
+      expect(await purchaseNotices()).toHaveLength(0);
+      await db.update(s.appUsers).set({ deactivatedAt: null }).where(eq(s.appUsers.id, c.accounts));
     });
   });
 

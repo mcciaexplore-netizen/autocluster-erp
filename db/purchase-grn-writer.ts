@@ -14,6 +14,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
 import { checkPurchaseFiles, GRN_ENTITY, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, nameOf, needReason, ORDER_ENTITY, plain, purLog } from "./purchase-common";
+import { noticeGrnAccepted } from "./purchase-event-notices";
 import { takeNumber } from "./purchase-numbers";
 import { acceptedByLine, lockOrder, openAmendment } from "./purchase-order-writer";
 import { linkSuppliersByName, vendorReceiptProblem } from "./purchase-vendor-writer";
@@ -279,6 +280,8 @@ async function acceptInto(tx: Tx, g: PurGrn, by: string | null) {
     "accepted",
     `${who} accepted goods receipt ${g.grnNo}${docNo ? ` into stock (Inventory record ${docNo}, ${money(value)} before tax)` : ": nothing was accepted into stock"}.${skipped ? ` ${skipped} line${skipped === 1 ? " has" : "s have"} no item in the item list, so ${skipped === 1 ? "it was" : "they were"} recorded but not added to stock.` : ""}`,
   );
+  // Accounts hear that the goods are in, so the vendor's bill can be checked for payment.
+  await noticeGrnAccepted(tx, { grnId: g.id, grnNo: g.grnNo, vendorId: g.vendorId, valuePaise: value, poNo: order?.poNo ?? null });
   if (g.orderId) await closeWhenFull(tx, g.orderId);
 }
 
