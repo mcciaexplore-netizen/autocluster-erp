@@ -1,4 +1,5 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
+import type { ComponentProps } from "react";
 import { checklistOf, PHOTOS_PER_PAGE } from "@/lib/lab/report";
 import { boldParts, coverLabel, dotDate, PAGES_SUFFIX, SIGN_LINE_INDEX, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportEquipment, ReportTest } from "@/lib/lab/types";
@@ -234,7 +235,7 @@ function PlaceAndDate({ r, bold, flush }: { r: ReportView; bold?: boolean; flush
 }
 
 /** A paragraph of the settings, with the words the admin put between two stars printed bold. */
-function Rich({ text, style }: { text: string; style: object }) {
+function Rich({ text, style }: { text: string; style: ComponentProps<typeof View>["style"] }) {
   return (
     <Text style={style}>
       {boldParts(text).map((p, i) => (p.bold ? (

@@ -1,4 +1,3 @@
-import { createElement } from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { describe, expect, it } from "vitest";
 import { coverFields, SIGN_LABEL_DEFAULTS, type ReportFormat } from "@/lib/lab/report-format";
@@ -82,7 +81,7 @@ function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: s
 const pagesOf = (pdf: Uint8Array) => (Buffer.from(pdf).toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
 
 async function draw(r: ReportView, pages: number): Promise<Uint8Array> {
-  return new Uint8Array(await renderToBuffer(createElement(ReportPdf, { r, photos: {}, images: { logo: null, seal: null }, pages })));
+  return new Uint8Array(await renderToBuffer(ReportPdf({ r, photos: {}, images: { logo: null, seal: null }, pages })));
 }
 
 // A paragraph as long as the real disclaimer (about 1,400 characters), made up for the test.
