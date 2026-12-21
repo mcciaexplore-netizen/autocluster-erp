@@ -570,10 +570,15 @@ export async function getAmcDetail(id: string): Promise<AmcDetailView> {
   const manage = can(me, "maintenance.amc");
   const s = await getMntSettings(db);
   const today = todayInIndia();
-  const [machines, visits, hist] = await Promise.all([
+  const [machines, visits, hist, others] = await Promise.all([
     amcMachines(id),
     db.select().from(mntAmcVisits).where(eq(mntAmcVisits.amcId, id)).orderBy(desc(mntAmcVisits.visitedOn), desc(mntAmcVisits.createdAt)),
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "amc"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
+    db
+      .select({ a: mntAmcs, machines: sql<number>`(select count(*)::int from ${mntAmcMachines} m where m.amc_id = ${mntAmcs.id})` })
+      .from(mntAmcs)
+      .where(and(eq(mntAmcs.vendorId, row.a.vendorId), ne(mntAmcs.id, id)))
+      .orderBy(desc(mntAmcs.startsOn), desc(mntAmcs.createdAt)),
   ]);
   const fileIds = manage ? [row.a.fileId, ...visits.map((v) => v.reportFileId)].filter((x): x is string => !!x) : [];
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
@@ -598,6 +603,7 @@ export async function getAmcDetail(id: string): Promise<AmcDetailView> {
     },
     st: amcStatus(a, today, s.amcLeadDays),
     machines,
+    vendorContracts: others.map(({ a: o, machines: n }) => ({ id: o.id, contractNo: o.contractNo, startsOn: o.startsOn, endsOn: o.endsOn, frequency: o.frequency, location: o.location, machines: n, st: amcStatus(o, today, s.amcLeadDays), amount: manage ? o.amount : null })),
     visits: visits.map((v) => ({ id: v.id, visitedOn: v.visitedOn, done: v.done, report: manage ? fileRef(v.reportFileId, names) : null, by: v.createdByName, at: iso(v.createdAt) })),
     history: hist.map((h) => ({ id: h.id, action: h.action, detail: h.detail, reason: h.reason, by: h.byName, at: iso(h.at) })),
     leadDays: s.amcLeadDays,

@@ -356,6 +356,8 @@ export interface AmcDetailView {
   };
   st: AmcStatus;
   machines: AmcMachine[];
+  /** The vendor's other contracts, newest first: the rate history with this vendor (the amount only for those who may open contracts). */
+  vendorContracts: { id: string; contractNo: string; startsOn: string; endsOn: string; frequency: string; location: string; machines: number; st: AmcStatus; amount: string | null }[];
   visits: AmcVisitRow[];
   history: HistoryRow[];
   leadDays: number;

@@ -197,6 +197,28 @@ export function AmcDetail({ data }: { data: AmcDetailView }) {
         )}
       </Section>
 
+      {data.vendorContracts.length ? (
+        <Section title={`Other contracts with ${a.vendorName}`} hint="The contracts this vendor has had before, or has now, newest first.">
+          <ul className="flex flex-col divide-y rounded-xl border">
+            {data.vendorContracts.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3 text-sm">
+                <Link href={`/maintenance/amcs/${c.id}`} className="min-w-0 font-medium text-primary wrap-anywhere">
+                  {c.contractNo || "Contract"} · {formatDate(c.startsOn)} to {formatDate(c.endsOn)}
+                </Link>
+                <span className="text-muted-foreground">
+                  {AMC_FREQUENCY_LABEL[c.frequency as AmcFrequency] ?? c.frequency} · {c.machines} {c.machines === 1 ? "machine" : "machines"}
+                  {c.location ? ` · ${c.location}` : ""}
+                </span>
+                <span className="flex items-center gap-2">
+                  <AmcTag st={c.st} />
+                  {c.amount ? <span className="font-medium">{money(c.amount)}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
       <Section title="History" hint="Everything that was done to this contract, who did it and when.">
         <ul className="flex flex-col divide-y rounded-xl border">
           {data.history.map((h) => (

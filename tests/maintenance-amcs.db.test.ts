@@ -351,6 +351,23 @@ describe.skipIf(skip)("Maintenance: AMC contracts (database)", () => {
       expect((await amcRow(id)).status).toBe("ACTIVE");
     });
 
+    it("the contract page lists the same vendor's other contracts (the rate history), newest first; the amount only for those who may change AMCs", async () => {
+      const { getAmcDetail } = await import("@/lib/maintenance-data");
+      const [v] = await db.insert(s.vendors).values({ name: "Demo History Vendor" }).returning({ id: s.vendors.id });
+      const m = await make("HIST-1");
+      await as(purchase);
+      const old = await added({ vendorId: v.id, equipmentIds: [m], contractNo: "HIST-OLD", startsOn: addDays(today, -800), endsOn: addDays(today, -435), amount: "40000" });
+      const now = await added({ vendorId: v.id, equipmentIds: [m], contractNo: "HIST-NOW", startsOn: addDays(today, -60), endsOn: addDays(today, 305), amount: "46000" });
+      const elsewhere = await added({ vendorId: vendor2, equipmentIds: [m], contractNo: "HIST-OTHER-VENDOR" });
+      const d = await getAmcDetail(now);
+      expect(d.vendorContracts.map((c) => [c.id, c.contractNo, c.amount, c.machines, c.st.state])).toEqual([[old, "HIST-OLD", "40000.00", 1, "ENDED"]]);
+      const first = await getAmcDetail(old);
+      expect(first.vendorContracts.map((c) => c.id)).toEqual([now]); // the contract itself is not listed, and another vendor's is not
+      expect(first.vendorContracts.map((c) => c.id)).not.toContain(elsewhere);
+      await as(hodEnv);
+      expect((await getAmcDetail(now)).vendorContracts.map((c) => [c.contractNo, c.amount])).toEqual([["HIST-OLD", null]]);
+    });
+
     it("everyone who may see Maintenance sees which machines a contract covers and when it ends; the amount, notes and files are only for those who may change AMCs", async () => {
       const { getAmcList, getAmcDetail } = await import("@/lib/maintenance-data");
       const { addAmcVisitAction } = await import("@/lib/actions/maintenance-amc");
