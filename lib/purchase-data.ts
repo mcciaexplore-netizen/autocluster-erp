@@ -13,13 +13,13 @@ import { emergencyLimitPaise } from "@/db/purchase-grn-writer";
 import { acceptedByLine, openAmendment, openOrderFlow } from "@/db/purchase-order-writer";
 import { openPcsFlow } from "@/db/purchase-pcs-writer";
 import { masterChoices } from "@/db/purchase-item-writer";
-import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
+import { adminMayAskUrgent, isUrgentRaiser, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
 import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
-import { canWriteRequests, mayViewRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
+import { canWriteRequests, mayViewRequest, mayWriteSomeRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
 import { grnEditable, remainingQty, type GrnInput } from "@/lib/purchase/grn";
 import { lineAmounts, orderEditable, orderTotals, describeChanges, pcsRule, type OrderSnapshot } from "@/lib/purchase/orders";
@@ -140,7 +140,7 @@ export async function getRequestList(): Promise<RequestListView> {
     count.set(l.requestId, (count.get(l.requestId) ?? 0) + 1);
   }
   return {
-    can: { create: canWriteRequests(me) },
+    can: { create: mayWriteSomeRequest(me, await isUrgentRaiser(db, me.id)) },
     truncated: rows.length > REQUEST_LIST_CAP,
     rows: shown.map(({ r, deptName }) => ({
       id: r.id,
@@ -165,7 +165,10 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   await connection();
   const me = await need("purchase.view");
   const ask = me.grants["purchase.request"];
-  const mayCreate = canWriteRequests(me);
+  const adminRaiser = await isUrgentRaiser(db, me.id);
+  const mayCreate = mayWriteSomeRequest(me, adminRaiser);
+  // Admin writes the urgent requests only: the form is fixed to Urgent for them (the head of the department chooses).
+  const urgentOnly = !canWriteRequests(me) && adminRaiser;
   const allDepts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name));
   const mine = !ask ? [] : ask === true ? allDepts : allDepts.filter((d) => ask.includes(d.code));
   const [vendorChoices, itemRows, bandRows] = await Promise.all([
@@ -178,7 +181,7 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   if (id === "new") {
     if (!mayCreate) return null;
     return {
-      id: "new", requestNo: null, status: "DRAFT", values: { ...emptyRequestInput(), deptCode: mine.length === 1 ? mine[0].code : "" }, files: [], vendors: vendorChoices, linked: null,
+      id: "new", requestNo: null, status: "DRAFT", values: { ...emptyRequestInput(), deptCode: mine.length === 1 ? mine[0].code : "", ...(urgentOnly ? { urgency: "URGENT" } : {}) }, urgentOnly, files: [], vendors: vendorChoices, linked: null,
       requestedByName: null, createdAt: null, decidedAt: null, departments: mine, items, bands, waiting: null, answer: null,
       numberNotice: await numberNotice(db, "REQUEST"), can: { edit: true, ask: false, askNote: null },
     };
@@ -198,8 +201,8 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   ]);
   const line = open ? await flowLineFor(db, open.id, me.id) : null;
   const deptOk = can(me, "purchase.request", { dept: r.deptCode });
-  // Only the head of the department writes or changes a request; Admin may still send an urgent one that is written.
-  const editable = writeRefusal(me, r.deptCode) === null && (r.status === "DRAFT" || r.status === "REJECTED");
+  // The head of the department writes or changes a request; Admin writes and changes the urgent ones they wrote, and sends any urgent one that is written.
+  const editable = writeRefusal(me, r.deptCode, { adminRaiser, urgency: r.urgency, own: r.requestedBy === me.id }) === null && (r.status === "DRAFT" || r.status === "REJECTED");
   const askable = deptOk && (r.status === "DRAFT" || r.status === "REJECTED");
   const askRight = (await mayAsk(db, "purchase_request", me.id)) || (await adminMayAskUrgent(db, me.id, r.urgency));
   const link = proj[0] ? { label: `Project ${proj[0].ref}`, href: `/projects/${proj[0].id}` } : lead[0] ? { label: `Enquiry ${lead[0].leadNo}`, href: `/crm/leads/${lead[0].id}` } : null;
@@ -217,6 +220,7 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
     waiting: open && line ? { line: line.waitingFor, requestId: open.id } : null,
     answer: answer ? { action: answer.action, reason: answer.reason, by: answer.by, at: answer.at.toISOString() } : null,
     numberNotice: null,
+    urgentOnly,
     can: {
       edit: editable,
       ask: askable && r.status === "DRAFT" && askRight,

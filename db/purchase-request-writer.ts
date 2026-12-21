@@ -13,7 +13,7 @@ import { loadDirectory } from "./org-writer";
 import { checkPurchaseFiles, needReason, nameOf, plain, purLog, REQUEST_ENTITY, REQUEST_SUBJECT } from "./purchase-common";
 import { takeNumber } from "./purchase-numbers";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, departments, flowRequests, flowSteps, invItems, invUnits, leads, projects, vendors, type FlowRequest } from "./schema";
+import { appUsers, departments, flowRequests, flowSteps, invItems, invUnits, leads, projects, roles, userRoles, vendors, type FlowRequest } from "./schema";
 import { purRequestFiles, purRequestLines, purRequestVendors, purRequests, type PurRequest } from "./schema-purchase";
 
 const link = (id: string) => `/purchase/requests/${id}`;
@@ -21,10 +21,23 @@ const NOT_FOUND = "This purchase request could not be found.";
 /** Admin is authority level 10 (lib/org/authority-levels.ts). */
 const ADMIN_LEVEL = 10;
 
+/** The roles that make someone "Admin" for an urgent purchase: the built-in Admin role and the Level 10 role. */
+const ADMIN_ROLE_NAMES = ["Admin", "Level 10: Admin"];
+
+/**
+ * Is this person Admin, for urgent buying (issue #66)? Level 10 in Settings > Organisation, or the Admin role, or the Level 10 role.
+ * Admin writes and sends the urgent purchase requests; the head of the department writes the others.
+ */
+export async function isUrgentRaiser(db: DB | Tx, userId: string): Promise<boolean> {
+  if (whoIs(userId, await loadDirectory(db)).levels.includes(ADMIN_LEVEL)) return true;
+  const held = await db.select({ n: roles.name }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, userId), inArray(roles.name, ADMIN_ROLE_NAMES))).limit(1);
+  return held.length > 0;
+}
+
 /** True when this person is Admin and the purchase is urgent: the one case where Admin asks although the table lists the HOD. */
 export async function adminMayAskUrgent(db: DB | Tx, userId: string, urgency: string): Promise<boolean> {
   if (urgency !== "URGENT") return false;
-  return whoIs(userId, await loadDirectory(db)).levels.includes(ADMIN_LEVEL);
+  return isUrgentRaiser(db, userId);
 }
 
 export async function lockRequest(tx: Tx, id: string): Promise<PurRequest> {
@@ -37,6 +50,12 @@ export async function lockRequest(tx: Tx, id: string): Promise<PurRequest> {
 export async function requestDept(db: DB | Tx, id: string): Promise<string | undefined> {
   const [r] = await db.select({ d: purRequests.deptCode }).from(purRequests).where(eq(purRequests.id, id));
   return r?.d;
+}
+
+/** What an action needs to decide who may change a request: its department, how urgent it is and who wrote it; undefined when there is no such request. */
+export async function requestInfo(db: DB | Tx, id: string): Promise<{ deptCode: string; urgency: string; requestedBy: string | null } | undefined> {
+  const [r] = await db.select({ deptCode: purRequests.deptCode, urgency: purRequests.urgency, requestedBy: purRequests.requestedBy }).from(purRequests).where(eq(purRequests.id, id));
+  return r;
 }
 
 /** A project reference or an enquiry number typed on the form, found exactly (capital letters ignored). */

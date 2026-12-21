@@ -28,17 +28,36 @@ export function mayViewRequest(scope: RequestScope | null, r: { deptCode: string
 }
 
 /**
- * Only the head of a department writes a purchase request (Pratik's answer 5): a person whose purchase.request right is limited to their own
- * departments (a head of department, Level 4). Admin and the Purchase team see requests, quote, order and receive, but do not write them.
+ * The head of a department writes the purchase requests (Pratik's answer 5): a person whose purchase.request right is limited to their own
+ * departments (a head of department, Level 4). The Purchase team sees requests, quotes, orders and receives, but does not write them.
+ * Admin writes the urgent ones (see `writeRefusal`).
  */
 export const canWriteRequests = (me: Who): boolean => can(me, "purchase.request") && me.grants["purchase.request"] !== true;
 
+/** What an Admin may do with one request: it must be urgent, and only the Admin who wrote it changes it (the head of the department's own drafts are only sent). */
+export interface AdminRaise {
+  /** Is this person Admin (Level 10, or the Admin role)? Decided on the server (db/purchase-request-writer.ts isUrgentRaiser). */
+  adminRaiser: boolean;
+  /** How urgent the request is (what is being saved, or what is stored). */
+  urgency?: string;
+  /** Did this person write the request being changed? Leave out for a new one. */
+  own?: boolean;
+}
+
+/** May this person write a new request at all: a head of department, or Admin (urgent ones only). */
+export const mayWriteSomeRequest = (me: Who, adminRaiser: boolean): boolean => canWriteRequests(me) || (adminRaiser && can(me, "purchase.request"));
+
 /** A refusal in plain words when this person may not write a request for that department; null when they may. */
-export function writeRefusal(me: Who, deptCode: string): string | null {
+export function writeRefusal(me: Who, deptCode: string, admin?: AdminRaise): string | null {
   const base = deptRefusal(me, deptCode);
   if (base) return base;
-  if (!canWriteRequests(me)) return `Only the head of the department writes a purchase request. Ask the head of ${deptCode} to write it. Admin can still send an urgent one once it is written.`;
-  return null;
+  if (canWriteRequests(me)) return null;
+  if (admin?.adminRaiser) {
+    if (admin.own === false) return "Only the person who wrote this request changes it. Admin can send an urgent request for approval, and the head of the department changes the rest.";
+    if (admin.urgency !== "URGENT") return "Admin writes the urgent purchase requests. Ask the head of the department to write one that is not urgent.";
+    return null;
+  }
+  return `Only the head of the department writes a purchase request. Ask the head of ${deptCode} to write it. Admin writes the urgent ones.`;
 }
 
 /** A refusal in plain words when this person may not ask for purchases for that department; null when they may. */

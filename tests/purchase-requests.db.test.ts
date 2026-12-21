@@ -26,7 +26,8 @@ import { mayOpenFile } from "@/lib/file-access";
 import { EMPTY_ITEM_FORM } from "@/lib/validation/inventory";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
 import { testDb } from "./helpers";
-import { clearNumbering, crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+import { giveRole } from "./maintenance-helpers";
+import { clearNumbering, crmFile, historyOf, NEEDS_REASON, person, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -301,20 +302,56 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       current = null;
     });
 
-    it("only the head of a department writes a request (Pratik's answer 5): Admin, Purchase, Store and Viewer may not, and the page does not offer it", async () => {
+    it("the head of a department writes the requests (Pratik's answer 5) and Admin the urgent ones (#66): Purchase, Store and Viewer may not write any", async () => {
       const { saveRequestAction } = await import("@/lib/actions/purchase-requests");
-      current = userAs("Admin", c.admin);
-      const admin = await saveRequestAction(null, input({ deptCode: "PPF", title: "Demo admin refused" }));
-      expect(admin).toMatchObject({ ok: false });
-      expect((admin as { message: string }).message).toMatch(/Only the head of the department writes a purchase request/);
-      expect(await db.select().from(purRequests).where(sql`${purRequests.title} = 'Demo admin refused'`)).toHaveLength(0);
       const { getRequestList, getRequestPage } = await import("@/lib/purchase-data");
-      expect((await getRequestList()).can.create).toBe(false);
-      expect(await getRequestPage("new")).toBeNull();
       current = hodEnv();
       expect((await getRequestList()).can.create).toBe(true);
-      expect(await getRequestPage("new")).toMatchObject({ id: "new" });
-      current = userAs("Admin", c.admin);
+      expect(await getRequestPage("new")).toMatchObject({ id: "new", urgentOnly: false });
+      // Admin, whether by Level 10 or by the Admin role: a request that is not urgent is the head of the department's to write.
+      const adminRoleOnly = await person(db, "Rita Adminrole-Purchase");
+      await giveRole(db, adminRoleOnly, "Admin");
+      for (const [how, id] of [["Level 10", c.admin], ["the Admin role", adminRoleOnly]] as const) {
+        current = userAs("Admin", id);
+        const normal = await saveRequestAction(null, input({ deptCode: "PPF", title: `Demo admin refused ${how}`, urgency: "NORMAL" }));
+        expect(normal).toMatchObject({ ok: false });
+        expect((normal as { message: string }).message).toMatch(/Admin writes the urgent purchase requests/);
+        expect(await db.select().from(purRequests).where(sql`${purRequests.title} like ${`Demo admin refused ${how}`}`)).toHaveLength(0);
+        // The list offers New request, and the new page is fixed to Urgent, for every department.
+        expect((await getRequestList()).can.create).toBe(true);
+        const page = await getRequestPage("new");
+        expect(page).toMatchObject({ id: "new", urgentOnly: true, values: { urgency: "URGENT" }, can: { edit: true } });
+        expect(page?.departments.length).toBeGreaterThan(1);
+        // An urgent one is written, changed (still urgent) and sent for approval, as the approval table says.
+        const made = await saveRequestAction(null, input({ deptCode: "PPF", title: `Demo admin urgent ${how}`, urgency: "URGENT" }));
+        expect(made).toMatchObject({ ok: true });
+        const rid = (made as { data: { id: string } }).data.id;
+        expect(await saveRequestAction(rid, input({ deptCode: "PPF", title: `Demo admin urgent ${how} changed`, urgency: "URGENT" }))).toMatchObject({ ok: true });
+        const toNormal = await saveRequestAction(rid, input({ deptCode: "PPF", title: `Demo admin urgent ${how}`, urgency: "NORMAL" }));
+        expect(toNormal).toMatchObject({ ok: false });
+        expect((await rowOf(rid)).urgency).toBe("URGENT");
+        expect(await getRequestPage(rid)).toMatchObject({ can: { edit: true, ask: true } });
+        const { askRequestAction } = await import("@/lib/actions/purchase-requests");
+        expect(await askRequestAction(rid, "The machine is stopped without it.")).toMatchObject({ ok: true });
+        expect((await rowOf(rid)).status).toBe("ASKED");
+      }
+      // The head of the department's own urgent draft: Admin is offered Send for approval, not Save, and cannot change it.
+      const hodUrgent = await saveRequest(db, null, form({ title: "Demo hod urgent draft", urgency: "URGENT" }), c.hod);
+      const hodNormal = await saveRequest(db, null, form({ title: "Demo hod normal draft" }), c.hod);
+      for (const id of [c.admin, adminRoleOnly]) {
+        current = userAs("Admin", id);
+        expect(await getRequestPage(hodUrgent.id)).toMatchObject({ can: { edit: false, ask: true, askNote: null } });
+        const change = await saveRequestAction(hodUrgent.id, input({ title: "Demo hod urgent draft", urgency: "URGENT" }));
+        expect(change).toMatchObject({ ok: false });
+        expect((change as { message: string }).message).toMatch(/Only the person who wrote this request changes it/);
+        // A request that is not urgent is not Admin's to send.
+        expect(await getRequestPage(hodNormal.id)).toMatchObject({ can: { edit: false, ask: false } });
+      }
+      current = userAs("Admin", adminRoleOnly);
+      const { askRequestAction: ask } = await import("@/lib/actions/purchase-requests");
+      expect(await ask(hodNormal.id, "Needed for the lab work.")).toMatchObject({ ok: false });
+      expect(await ask(hodUrgent.id, "The machine is stopped without it.")).toMatchObject({ ok: true });
+      expect((await rowOf(hodUrgent.id)).status).toBe("ASKED");
       for (const role of ["Level 9: Purchase", "Level 8: Store", "Viewer"]) {
         current = userAs(role, c.purchase);
         const r = await saveRequestAction(null, input({ title: `Demo refused ${role}` }));
@@ -389,9 +426,9 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
       } finally {
         await saveSeries(db, "REQUEST", SERIES, c.admin);
       }
-      // Admin does not write requests (only a head of department does): there is no new-request page for them.
+      // Admin writes the urgent ones only: their new-request page is fixed to Urgent (#66).
       current = userAs("Admin", c.admin);
-      expect(await getRequestPage("new")).toBeNull();
+      expect(await getRequestPage("new")).toMatchObject({ id: "new", urgentOnly: true });
       current = null;
     });
 

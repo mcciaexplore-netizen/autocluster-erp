@@ -70,6 +70,17 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
     );
   }
 
+  // A request someone else wrote (an urgent one Admin may send) has nothing to save: it is only sent.
+  async function askOnly() {
+    const reason = await askReason({
+      title: "Send this request for approval?",
+      description: "Say why this is needed. The approvers see it.",
+      confirmLabel: "Send for approval",
+    });
+    if (!reason) return;
+    run(() => askRequestAction(data.id, reason), "Sent for approval.", () => router.refresh());
+  }
+
   async function saveAndAsk() {
     const reason = await askReason({
       title: "Send this request for approval?",
@@ -135,6 +146,7 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
       ) : null}
       {data.status === "CONVERTED" ? <p className={`${NOTE} mb-4 bg-secondary/50`}>An order was made from this request, so it is closed for changes.</p> : null}
       {data.can.askNote ? <p className={`${NOTE} mb-4 bg-secondary/50`}>{data.can.askNote}</p> : null}
+      {data.urgentOnly && editable ? <p className={`${NOTE} mb-4 bg-secondary/50`}>As Admin you write urgent purchase requests. The head of the department writes the others.</p> : null}
 
       <div className="flex flex-col gap-5">
         <Panel title="The request">
@@ -150,8 +162,8 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
               </select>
             </Labelled>
             <Labelled label="How urgent">
-              <select className={selectCls} value={v.urgency} disabled={!editable} onChange={(e) => set("urgency", e.target.value)}>
-                {URGENCIES.map((u) => (
+              <select className={selectCls} value={v.urgency} disabled={!editable || data.urgentOnly} onChange={(e) => set("urgency", e.target.value)}>
+                {URGENCIES.filter((u) => !(data.urgentOnly && editable) || u === "URGENT").map((u) => (
                   <option key={u} value={u}>
                     {URGENCY_LABEL[u]}
                   </option>
@@ -316,14 +328,21 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
         </Panel>
       </div>
 
-      {editable ? (
+      {editable || data.can.ask ? (
         <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-center gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
-          <Button type="button" disabled={pending || blocked} onClick={save}>
-            Save
-          </Button>
-          {(isNew ? !blocked : data.can.ask) ? (
+          {editable ? (
+            <Button type="button" disabled={pending || blocked} onClick={save}>
+              Save
+            </Button>
+          ) : null}
+          {editable && (isNew ? !blocked : data.can.ask) ? (
             <Button type="button" variant="outline" disabled={pending} onClick={saveAndAsk}>
               Save and send for approval
+            </Button>
+          ) : null}
+          {!editable && data.can.ask ? (
+            <Button type="button" disabled={pending} onClick={askOnly}>
+              Send for approval
             </Button>
           ) : null}
         </div>

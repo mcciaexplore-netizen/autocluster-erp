@@ -114,6 +114,8 @@ export interface RequestPageView {
   answer: { action: string; reason: string; by: string; at: string } | null;
   /** A plain notice when requests cannot be numbered yet (Settings > Purchase), else null. */
   numberNotice: string | null;
+  /** Admin writes urgent requests only: the "How urgent" choice is fixed to Urgent. */
+  urgentOnly: boolean;
   can: { edit: boolean; ask: boolean; askNote: string | null };
 }
 

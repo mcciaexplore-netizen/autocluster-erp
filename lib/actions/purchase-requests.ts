@@ -7,7 +7,7 @@
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
-import { askRequest, requestDept, saveRequest } from "@/db/purchase-request-writer";
+import { askRequest, isUrgentRaiser, requestDept, requestInfo, saveRequest } from "@/db/purchase-request-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { deptRefusal, writeRefusal } from "@/lib/purchase/access";
@@ -29,19 +29,22 @@ const requestInput = z.object({
 });
 const why = z.string().max(2000);
 
-/** Writes a new request (id empty) or changes a draft. Only the head of that department writes one (Pratik's answer 5). */
+/** Writes a new request (id empty) or changes a draft. The head of that department writes one (Pratik's answer 5); Admin writes the urgent ones (issue #66). */
 export async function saveRequestAction(id: string | null, input: z.input<typeof requestInput>) {
   return runAction(
     "purchase.request",
     async (me) => {
       const rid = id ? uuid.parse(id) : null;
       const data = requestInput.parse(input) as Partial<RequestInput>;
-      const refusal = writeRefusal(me, String(data.deptCode ?? ""));
+      const adminRaiser = await isUrgentRaiser(db, me.id);
+      const was = rid ? await requestInfo(db, rid) : undefined;
+      if (rid && !was) throw new UserFacingError("This purchase request could not be found.");
+      // A change is checked against what is stored (an Admin changes only an urgent request they wrote) and against what is being saved (still urgent).
+      const own = was ? was.requestedBy === me.id : undefined;
+      const refusal = writeRefusal(me, String(data.deptCode ?? ""), { adminRaiser, urgency: String(data.urgency ?? ""), own });
       if (refusal) throw new UserFacingError(refusal);
-      if (rid) {
-        const was = await requestDept(db, rid);
-        if (!was) throw new UserFacingError("This purchase request could not be found.");
-        const old = writeRefusal(me, was);
+      if (was) {
+        const old = writeRefusal(me, was.deptCode, { adminRaiser, urgency: was.urgency, own });
         if (old) throw new UserFacingError(old);
       }
       return saveRequest(db, rid, data, me.id);
