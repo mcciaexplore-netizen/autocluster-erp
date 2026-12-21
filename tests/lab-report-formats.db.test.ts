@@ -22,7 +22,7 @@ import { decideFlow } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { openJobCard } from "@/db/lab-jobcard-writer";
 import { allDeptReportSettings, deptReportSettings, getReportLayout, saveDeptReport, saveReportLayout, type ReportLayoutInput } from "@/db/lab-report-format";
-import { calibrationProblemsOf, createReport, issueReport, readReportSheet, saveReport, sendReportForReview } from "@/db/lab-report-writer";
+import { calibrationProblemsOf, chooseReportLayout, createReport, issueReport, readReportSheet, saveReport, sendReportForReview } from "@/db/lab-report-writer";
 import { saveFormControl, saveNumbering, saveTest } from "@/db/lab-settings-writer";
 import { createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -37,7 +37,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList } from "@/lib/lab/report";
-import { coverFields } from "@/lib/lab/report-format";
+import { choosableFields, coverFields } from "@/lib/lab/report-format";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { clearWipeLeftovers, testDb } from "./helpers";
@@ -592,6 +592,141 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect(route.indexOf('routeAllow("lab.view")')).toBeLessThan(route.indexOf("getReportPage("));
       expect(route).toMatch(/if \(!r\.can\.pdf\) return new Response\([^)]*409/);
       expect(route).not.toMatch(/stampPageNumbers/);
+    });
+  });
+
+  describe("the layout of one report, and the default of each lab", () => {
+    const draftOf = async (title: string) => {
+      const j = await jobWithSheet(title, null);
+      const { id } = await createReport(db, j.cardId, exec, j.sheetId);
+      const [r] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      return { id, content: r.content };
+    };
+    const historyOf = async (id: string) => (await db.select().from(s.activityLog).where(eq(s.activityLog.entityId, id))).filter((h) => h.action === "layout").map((h) => h.summary);
+
+    it("a report can print in the other layout than its department's: the report keeps it, the department is not changed, and the parts the other layout needs are made from what the report holds", async () => {
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const { id, content } = await draftOf("One report, sample-wise");
+      expect(content.layout).toBe("");
+      expect(content.tests).toEqual([]);
+      const done = await chooseReportLayout(db, id, "SAMPLE_WISE", { ...content, ...contentFor() }, exec);
+      expect("content" in done && done.content.layout).toBe("SAMPLE_WISE");
+      const [r] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      expect(r.content.layout).toBe("SAMPLE_WISE");
+      expect(r.content.tests).toHaveLength(1); // the test box is made from Annexure 1
+      expect(r.content.tests[0]).toMatchObject({ name: "Salt spray" });
+      expect(r.content.tests[0].table.rows[0]).toMatchObject({ test_hours: "24", observation: "No rust" });
+      expect(r.content.annex1.table.rows).toHaveLength(1); // nothing is taken away
+      expect(r.content.conclusion).toBe("The samples passed.");
+      expect(await deptReportSettings(db, "ENV")).toMatchObject({ format: "CONSOLIDATED" }); // the lab's own setting is as it was
+      expect((await getReportLayout(db, "ENV", "SAMPLE_WISE")).format).toBe("SAMPLE_WISE");
+      expect((await getReportLayout(db, "ENV", "")).format).toBe("CONSOLIDATED");
+      expect((await getReportLayout(db, "ENV", "nonsense")).format).toBe("CONSOLIDATED");
+      expect((await historyOf(id)).join(" ")).toMatch(/chose the Sample-wise layout/);
+      // Back to the department's layout (empty) and then to the other one again: the annexure checklist comes back, the typed text stays.
+      const back = await chooseReportLayout(db, id, "", r.content, exec);
+      expect("content" in back && back.content.layout).toBe("");
+      const [r2] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      expect(r2.content.annexures).toHaveLength(6);
+      expect(r2.content.conclusion).toBe("The samples passed.");
+      expect((await historyOf(id)).join(" ")).toMatch(/department's \(Consolidated\) layout/);
+    });
+
+    it("the report page shows the choice, who may change it, and the page count of the layout it prints in; after review the layout stays as it was", async () => {
+      const { getReportPage } = await import("@/lib/lab-report-data");
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const { id, content } = await draftOf("Choice on the page");
+      await chooseReportLayout(db, id, "SAMPLE_WISE", { ...content, ...contentFor() }, exec);
+      current = userAs("Level 6: Execution Team");
+      try {
+        const d = (await getReportPage(id))!;
+        expect(d).toMatchObject({ deptFormat: "CONSOLIDATED", layoutChoice: "SAMPLE_WISE", layout: { format: "SAMPLE_WISE" } });
+        expect(d.can.chooseLayout).toBe(true);
+        expect(d.pages).toBe(2); // a cover and one results page
+        current = { ...userAs("Level 6: Execution Team"), grants: buildGrants([{ scopeOwnDepartments: false, permissions: ["lab.view"] }], { allDepartments: true, departments: [] }) };
+        expect((await getReportPage(id))!.can.chooseLayout).toBe(false); // may look, not prepare
+      } finally {
+        current = null;
+      }
+      await sendReportForReview(db, id, exec);
+      await expect(chooseReportLayout(db, id, "CONSOLIDATED", content, exec)).rejects.toThrow(/while the report is a draft/);
+      current = userAs("Level 6: Execution Team");
+      try {
+        const d = (await getReportPage(id))!;
+        expect(d.can.chooseLayout).toBe(false);
+        expect(d.layoutChoice).toBe("SAMPLE_WISE");
+      } finally {
+        current = null;
+      }
+    });
+
+    it("what is asked before review follows the layout the report prints in, not its department's", async () => {
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const { id, content } = await draftOf("Review follows the report's layout");
+      await chooseReportLayout(db, id, "SAMPLE_WISE", { ...content, ...contentFor({ testRequested: "", conclusion: "" }) }, exec);
+      await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the test requested/); // the consolidated department asks for the conclusion, this report for the test requested
+      await chooseReportLayout(db, id, "SAMPLE_WISE", { ...content, ...contentFor({ testRequested: "Salt spray", conclusion: "" }) }, exec);
+      await expect(sendReportForReview(db, id, exec)).resolves.toBeTruthy();
+    });
+
+    it("a department's own field choices belong to its layout: a report in the other layout starts from that layout's fields", async () => {
+      const off = choosableFields("SAMPLE_WISE")[0];
+      await saveDeptReport(db, "ENV", { email: "", format: "SAMPLE_WISE", fields: { [off]: false } });
+      expect((await getReportLayout(db, "ENV", "")).fields).toEqual(coverFields("SAMPLE_WISE", { [off]: false }));
+      expect((await getReportLayout(db, "ENV", "SAMPLE_WISE")).fields).toEqual(coverFields("SAMPLE_WISE", { [off]: false }));
+      expect((await getReportLayout(db, "ENV", "CONSOLIDATED")).fields).toEqual(coverFields("CONSOLIDATED", {}));
+    });
+
+    it("a report made while its lab printed the other layout is shown in the layout the lab prints now, and what is stored does not change", async () => {
+      const { getReportPage } = await import("@/lib/lab-report-data");
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const { id } = await draftOf("Made consolidated");
+      const [before] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      await saveDeptReport(db, "ENV", { email: "", format: "SAMPLE_WISE", fields: {} }); // the lab changes its default afterwards
+      current = userAs("Level 6: Execution Team");
+      try {
+        const d = (await getReportPage(id))!;
+        expect(d.layout.format).toBe("SAMPLE_WISE");
+        expect(d.content.tests).toHaveLength(1); // a results box is there to print
+        expect(d.content.tests[0].table.rows[0]).toMatchObject({ test_hours: "24" });
+      } finally {
+        current = null;
+      }
+      const [after] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      expect(after.content).toEqual(before.content);
+    });
+
+    describe("db/manual/2026-12-lab-report-default-formats.sql", () => {
+      const file = readFileSync("db/manual/2026-12-lab-report-default-formats.sql", "utf8");
+      const rows = async () => Object.fromEntries((await db.select().from(s.labDeptReportSettings)).map((r) => [r.deptCode, r]));
+
+      it("adds the polymer lab's sample-wise and the environmental lab's consolidated default where the labs have no setting yet, and can be run twice", async () => {
+        await db.delete(s.labDeptReportSettings);
+        await db.execute(sql.raw(file));
+        await db.execute(sql.raw(file));
+        const r = await rows();
+        expect(Object.keys(r).sort()).toEqual(["ENV", "RPL"]);
+        expect(r.RPL).toMatchObject({ reportFormat: "SAMPLE_WISE", email: null });
+        expect(r.ENV).toMatchObject({ reportFormat: "CONSOLIDATED", email: null });
+        expect((await getReportLayout(db, "RPL")).format).toBe("SAMPLE_WISE");
+        expect((await getReportLayout(db, "ENV")).format).toBe("CONSOLIDATED");
+      });
+
+      it("never changes a lab that already has a setting row: its format, email and field choices stay exactly as they are", async () => {
+        await db.delete(s.labDeptReportSettings);
+        await db.insert(s.labDeptReportSettings).values({ deptCode: "RPL", reportFormat: "CONSOLIDATED", email: "rpl@demo.example", fieldChoices: { conclusion: false } });
+        await db.insert(s.labDeptReportSettings).values({ deptCode: "ENV", reportFormat: "SAMPLE_WISE", email: "env@demo.example", fieldChoices: {} });
+        const before = await rows();
+        await db.execute(sql.raw(file));
+        expect(await rows()).toEqual(before);
+        expect(before.RPL).toMatchObject({ reportFormat: "CONSOLIDATED", email: "rpl@demo.example" });
+      });
+
+      it("does nothing for a department that does not exist (no error, no row)", async () => {
+        await db.delete(s.labDeptReportSettings);
+        await db.execute(sql.raw(file.replace(/'RPL'/g, "'ZZZ'").replace(/'ENV'/g, "'YYY'")));
+        expect(await db.select().from(s.labDeptReportSettings)).toEqual([]);
+      });
     });
   });
 });

@@ -14,10 +14,24 @@ export const DEFAULT_FORMAT: ReportFormat = "CONSOLIDATED";
 export const isReportFormat = (v: unknown): v is ReportFormat => typeof v === "string" && (REPORT_FORMATS as readonly string[]).includes(v);
 export const asFormat = (v: unknown): ReportFormat => (isReportFormat(v) ? v : DEFAULT_FORMAT);
 
+/** One report's own choice of layout: empty follows its department. */
+export type LayoutChoice = "" | ReportFormat;
+export const asLayoutChoice = (v: unknown): LayoutChoice => (isReportFormat(v) ? v : "");
+
+/**
+ * The layout a report prints in, and the cover-field choices that go with it. A report's own choice wins; the department's field choices
+ * (which cover fields it shows) belong to the department's own layout, so a report in the other layout starts from that layout's fields.
+ */
+export function reportFormatFor(dept: { format: ReportFormat; choices: FieldChoices }, choice: LayoutChoice): { format: ReportFormat; choices: FieldChoices } {
+  return choice && choice !== dept.format ? { format: choice, choices: {} } : { format: dept.format, choices: dept.choices };
+}
+
 export const FORMAT_LABEL: Record<ReportFormat, string> = {
   SAMPLE_WISE: "Sample-wise (one report for each sample, a cover page and a results page)",
   CONSOLIDATED: "Consolidated (several samples and tests, with annexures)",
 };
+/** The short names, for the choice on one report. */
+export const FORMAT_SHORT: Record<ReportFormat, string> = { SAMPLE_WISE: "Sample-wise", CONSOLIDATED: "Consolidated" };
 
 // ---- The fields of the first (cover) page ------------------------------------------------------------------------------------
 

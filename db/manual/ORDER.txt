@@ -64,3 +64,4 @@
 2026-12-lab-report-wording.sql
 2026-12-lab-report-form-numbers.sql
 2026-12-purchase-preferred-vendors.sql
+2026-12-lab-report-default-formats.sql

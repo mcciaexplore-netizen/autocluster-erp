@@ -12,10 +12,12 @@ import {
   isFieldOn,
   isFixedField,
   annexureHeading,
+  asLayoutChoice,
   boldParts,
   equipmentRows,
   keepingText,
   minimalChoices,
+  reportFormatFor,
   REPORT_FORMATS,
   SIGN_LABEL_DEFAULTS,
   SIGN_LINE_INDEX,
@@ -250,5 +252,25 @@ describe("the heading of an annexure page", () => {
     expect(annexureHeading(3, "Functionality check")).toEqual({ title: "Annexure 3: Functionality check", heading: null });
     expect(annexureHeading(4, "")).toEqual({ title: "Annexure 4", heading: null });
     expect(annexureHeading(5, "Annexure 5")).toEqual({ title: "Annexure 5", heading: null });
+  });
+});
+
+describe("the layout of one report (reportFormatFor)", () => {
+  const dept = { format: "CONSOLIDATED" as const, choices: { conclusion: false } };
+
+  it("an empty choice follows the department, with the department's own field choices", () => {
+    expect(reportFormatFor(dept, "")).toEqual(dept);
+    expect(reportFormatFor(dept, "CONSOLIDATED")).toEqual(dept); // the same as the department's: nothing changes
+  });
+
+  it("the other layout is used for this report, starting from that layout's own fields (the department's choices belong to its layout)", () => {
+    expect(reportFormatFor(dept, "SAMPLE_WISE")).toEqual({ format: "SAMPLE_WISE", choices: {} });
+    expect(reportFormatFor({ format: "SAMPLE_WISE", choices: {} }, "CONSOLIDATED")).toEqual({ format: "CONSOLIDATED", choices: {} });
+  });
+
+  it("anything that is not one of the two layouts means 'follow the department'", () => {
+    expect(asLayoutChoice("SAMPLE_WISE")).toBe("SAMPLE_WISE");
+    expect(asLayoutChoice("CONSOLIDATED")).toBe("CONSOLIDATED");
+    for (const x of ["", "sample_wise", "A", null, undefined, 3, {}]) expect(asLayoutChoice(x)).toBe("");
   });
 });

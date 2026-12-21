@@ -6,7 +6,7 @@
  */
 import { eq, inArray } from "drizzle-orm";
 import { LIMIT } from "@/lib/lab/limits";
-import { asFormat, cleanFieldChoices, coverFields, isReportFormat, keepingText, minimalChoices, SIGN_LABEL_DEFAULTS, type FieldChoices, type ReportFormat } from "@/lib/lab/report-format";
+import { asFormat, asLayoutChoice, cleanFieldChoices, coverFields, isReportFormat, keepingText, minimalChoices, reportFormatFor, SIGN_LABEL_DEFAULTS, type FieldChoices, type LayoutChoice, type ReportFormat } from "@/lib/lab/report-format";
 import type { ReportLayout } from "@/lib/lab/views";
 import type { DB, Tx } from "./client";
 import { checkLabFiles, getLabSettings, labLog, SETTING_ENTITY } from "./lab-common";
@@ -44,9 +44,13 @@ export async function companyLogoFileId(db: DB | Tx): Promise<string | null> {
   return row?.id ?? null;
 }
 
-/** The layout and the words of one department's report. A Lab header line that is empty uses the Quotations header setting. */
-export async function getReportLayout(db: DB | Tx, deptCode: string | null): Promise<ReportLayout> {
-  const [lab, dept, [org]] = await Promise.all([getLabSettings(db), deptReportSettings(db, deptCode), db.select().from(settings).where(eq(settings.id, 1))]);
+/**
+ * The layout and the words of one department's report. A Lab header line that is empty uses the Quotations header setting. A single report
+ * can print in the other layout than its department's (`choice`, from the report itself; empty follows the department).
+ */
+export async function getReportLayout(db: DB | Tx, deptCode: string | null, choice: LayoutChoice | string | null = ""): Promise<ReportLayout> {
+  const [lab, deptOwn, [org]] = await Promise.all([getLabSettings(db), deptReportSettings(db, deptCode), db.select().from(settings).where(eq(settings.id, 1))]);
+  const dept = { ...deptOwn, ...reportFormatFor(deptOwn, asLayoutChoice(choice)) };
   const pick = (own: string | null | undefined, fallback: string | null | undefined) => trimmed(own) || trimmed(fallback);
   const labels = SIGN_LABEL_DEFAULTS[dept.format];
   const own = dept.format === "SAMPLE_WISE" ? { left: lab.reportSignSampleLeft, right: lab.reportSignSampleRight } : { left: lab.reportSignConsLeft, right: lab.reportSignConsRight };

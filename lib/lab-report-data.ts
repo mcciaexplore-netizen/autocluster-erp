@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { getLabSettings } from "@/db/lab-common";
-import { allDeptReportSettings, companyLogoFileId, designationsOf, getReportLayout } from "@/db/lab-report-format";
+import { allDeptReportSettings, companyLogoFileId, deptReportSettings, designationsOf, getReportLayout } from "@/db/lab-report-format";
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
@@ -43,8 +43,8 @@ import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { reportFormKey, SIGNOFF_DEFAULTS, SIGN_FORMS, type SignForm } from "@/lib/lab/forms";
 import { reportNumberProblem, sampleLetter } from "@/lib/lab/numbers";
-import { disposalDue, reportPageCount, retentionDueOn, shownStatus } from "@/lib/lab/report";
-import { DEFAULT_FORMAT, type FieldChoices, type ReportFormat } from "@/lib/lab/report-format";
+import { disposalDue, reportPageCount, retentionDueOn, shownStatus, withLayoutParts } from "@/lib/lab/report";
+import { asLayoutChoice, DEFAULT_FORMAT, type FieldChoices, type ReportFormat } from "@/lib/lab/report-format";
 import { normaliseReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import { resolveApprovers } from "@/lib/org/approval-table";
@@ -65,7 +65,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
   const [card] = await db.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
   const [p] = await db.select().from(projects).where(eq(projects.id, card.projectId));
   const wanted = version && /^\d+$/.test(version) ? Number(version) : null;
-  const [versions, org, facilities, siblings, outbox, [ulr], party, waiting, notice, layout, sheets] = await Promise.all([
+  const [versions, org, facilities, siblings, outbox, [ulr], party, waiting, notice, deptSettings, sheets] = await Promise.all([
     db.select().from(labReportVersions).where(eq(labReportVersions.reportId, id)).orderBy(asc(labReportVersions.amendNo)),
     orgHeader(),
     equipmentOptions(testDateOf(r.content)),
@@ -75,14 +75,20 @@ export async function getReportPage(id: string, version?: string | null): Promis
     leadParty(db, p.leadId),
     db.select().from(flowRequests).where(and(eq(flowRequests.subjectKind, "lab_report"), eq(flowRequests.subjectId, id), eq(flowRequests.status, "WAITING"))).orderBy(desc(flowRequests.requestedAt)),
     reportNumberNotice(db),
-    getReportLayout(db, r.deptCode),
+    deptReportSettings(db, r.deptCode),
     db.select({ s: labSheets, t: labTemplates.name }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).where(eq(labSheets.cardId, r.cardId)).orderBy(asc(labSheets.createdAt)),
   ]);
-  // The document-control details are those of the department's printed format (A or B); an empty form number prints no Document No. line.
-  const control = await controlOf(reportFormKey(layout.format));
   const shown = wanted !== null ? versions.find((v) => v.amendNo === wanted) : null;
   // A report saved before the new fields existed is read with them empty.
-  const content = normaliseReportContent(shown?.content ?? r.content);
+  const stored = normaliseReportContent(shown?.content ?? r.content);
+  // The layout is the report's own choice, else its department's. The document-control details are those of the printed format (A or B);
+  // an empty form number prints no Document No. line.
+  const layoutChoice = asLayoutChoice(stored.layout);
+  const layout = await getReportLayout(db, r.deptCode, layoutChoice);
+  // A report made while its lab printed the other layout (or before the lab's layout was set) is shown in the layout it now prints in: the
+  // results that layout prints are made from what the report holds (no annexure is added), nothing is removed, and what is stored stays as it was.
+  const content = withLayoutParts(stored, layout.format, false);
+  const control = await controlOf(reportFormKey(layout.format));
   const wait = waiting[0] ?? null;
   const fl = wait ? await flowLineFor(db, wait.id, me.id) : null;
   const flow = wait && fl ? { requestId: wait.id, kind: ((wait.payload as { kind?: string } | null)?.kind === "EDIT" ? "EDIT" : "REVIEW") as "REVIEW" | "EDIT", stage: fl.stage, waitingFor: fl.waitingFor, mine: fl.mine } : null;
@@ -163,11 +169,14 @@ export async function getReportPage(id: string, version?: string | null): Promis
     ulrPrefix: ulr?.prefix ?? "",
     siblings,
     layout,
+    deptFormat: deptSettings.format,
+    layoutChoice,
     sheets: sheets.map((x) => ({ id: x.s.id, testName: x.s.testName, template: x.t, status: x.s.status })),
     issuedOn: r.issuedAt ? todayInIndia(r.issuedAt) : null,
     customerEmail: party?.email ?? "",
     numberNotice: notice,
     can: {
+      chooseLayout: r.status === "DRAFT" && mayPrepare && wanted === null,
       edit: r.status === "DRAFT" && mayPrepare,
       send: r.status === "DRAFT" && mayPrepare,
       amend: r.status === "AMENDING" && mayPrepare,

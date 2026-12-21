@@ -264,11 +264,14 @@ export interface ReportView {
   siblings: { id: string; number: string; status: string }[];
   /** How this department's report is laid out and what it says. */
   layout: ReportLayout;
+  /** The layout of the report's department (Settings > Lab work) and this report's own choice ("" follows the department). */
+  deptFormat: ReportFormat;
+  layoutChoice: "" | ReportFormat;
   /** The data sheets of the job, for "read the figures from a data sheet". */
   sheets: { id: string; testName: string; template: string; status: string }[];
   /** The day the report was issued (India's day), for "Date of Issue". */
   issuedOn: string | null;
   customerEmail: string;
   numberNotice: string | null;
-  can: { edit: boolean; send: boolean; amend: boolean; askEdit: boolean; issue: boolean; mail: boolean; cancel: boolean; dispose: boolean; pdf: boolean; calibrationReason: boolean; withdraw: boolean };
+  can: { chooseLayout: boolean; edit: boolean; send: boolean; amend: boolean; askEdit: boolean; issue: boolean; mail: boolean; cancel: boolean; dispose: boolean; pdf: boolean; calibrationReason: boolean; withdraw: boolean };
 }

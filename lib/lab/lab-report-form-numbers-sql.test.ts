@@ -14,7 +14,8 @@ const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) =>
 describe("db/manual/2026-12-lab-report-form-numbers.sql", () => {
   it("is listed in ORDER.txt once, after the earlier Lab files", () => {
     expect(order.filter((f) => f === "2026-12-lab-report-form-numbers.sql")).toHaveLength(1);
-    for (const earlier of order.filter((f) => /^2026-12-lab-/.test(f) && f !== "2026-12-lab-report-form-numbers.sql")) {
+    // The files that came before it (a Lab file added later, such as the default layout of each lab, is listed after it).
+    for (const earlier of ["2026-12-lab-departments.sql", "2026-12-lab-module.sql", "2026-12-lab-permissions.sql", "2026-12-lab-report-formats.sql", "2026-12-lab-report-wording.sql"]) {
       expect(order.indexOf("2026-12-lab-report-form-numbers.sql"), earlier).toBeGreaterThan(order.indexOf(earlier));
     }
   });

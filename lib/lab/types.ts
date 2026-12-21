@@ -146,6 +146,8 @@ export interface OtherAnnex {
 
 /** Everything a person edits in a report. One copy per amendment is kept (lab_report_versions). */
 export interface ReportContent {
+  /** This report's own layout: empty follows the department's layout (Settings > Lab work), otherwise the layout this one report prints in. */
+  layout: "" | "SAMPLE_WISE" | "CONSOLIDATED";
   reportDate: string | null;
   ulrNo: string;
   /** No longer typed: the report's Invoice No. is the tax invoice raised for the job (Invoicing). Kept so reports saved before still read. */
@@ -177,6 +179,7 @@ export interface ReportContent {
 
 export const emptyAnnex1 = (): Annex1 => ({ date: null, testName: "", equipment: [], spec: [], setupPhotos: [], observation: "", table: emptyObsTable() });
 export const emptyReportContent = (): ReportContent => ({
+  layout: "",
   reportDate: null,
   ulrNo: "",
   invoiceNo: "",

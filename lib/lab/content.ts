@@ -141,6 +141,7 @@ export function cleanReportContent(input: unknown): ReportContent {
   const base = emptyReportContent();
   return {
     ...base,
+    layout: c.layout === "SAMPLE_WISE" || c.layout === "CONSOLIDATED" ? c.layout : "",
     reportDate: date(c.reportDate, "the report"),
     ulrNo: str(c.ulrNo, 100, "the ULR number"),
     invoiceNo: str(c.invoiceNo, 100, "the invoice number"),

@@ -14,12 +14,13 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { cleanReportContent, ContentError, missingForReview, photoIdsOf } from "@/lib/lab/content";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { reportNumber } from "@/lib/lab/numbers";
-import { retentionDueOn } from "@/lib/lab/report";
+import { checklistAnnexures, retentionDueOn, withLayoutParts } from "@/lib/lab/report";
+import { asLayoutChoice, FORMAT_SHORT, reportFormatFor } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
 import { equipmentIds } from "@/lib/lab/sheet";
 import { deptReportSettings } from "./lab-report-format";
 import { methodOf, readSheet, testFromReading, trfFactsOf } from "./lab-report-sheet";
-import { emptyObsTable, emptyReportContent, normaliseReportContent, type OtherAnnex, type ReportContent, type ReportEquipment, type ReportTest } from "@/lib/lab/types";
+import { emptyObsTable, emptyReportContent, normaliseReportContent, type ReportContent, type ReportEquipment, type ReportTest } from "@/lib/lab/types";
 import { formatDate } from "@/lib/format";
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { todayInIndia } from "@/lib/tickets";
@@ -168,12 +169,6 @@ async function seedContent(tx: Tx, cardId: string, sheetId: string | null, sampl
 
 const emptyReportTestFor = (name: string, method: string, date: string | null): ReportTest => ({ name, method, date, equipment: [], settings: [], table: { columns: [], rows: [] }, sheetId: null });
 
-/** The consolidated form lists seven annexures: the sample photo comes ready, the rest are made when somebody ticks them. */
-function checklistAnnexures(): OtherAnnex[] {
-  const one = (title: string, included: boolean): OtherAnnex => ({ title, kind: "BOTH", included, photos: [], text: "" });
-  return [{ ...one("Test sample photo", true), kind: "PHOTOS" }, ...Array.from({ length: 5 }, () => one("", false))];
-}
-
 /** The figures of one data sheet of the job, for a test box of the report (the person chooses the sheet on the report). */
 export async function readReportSheet(db: DB, reportId: string, sheetId: string): Promise<ReportTest> {
   const [r] = await db.select().from(labReports).where(eq(labReports.id, reportId));
@@ -256,6 +251,31 @@ export async function saveReport(db: DB, id: string, raw: unknown, userId: strin
   });
 }
 
+/**
+ * Chooses the layout one report prints in (empty: its department's layout). Only a draft: after it goes for review the layout stays as it is.
+ * The report is saved with what is on the screen, and the parts the other layout needs are made from what it holds (see withLayoutParts).
+ */
+export async function chooseReportLayout(db: DB, id: string, choice: unknown, raw: unknown, userId: string) {
+  const picked = asLayoutChoice(choice);
+  let content: ReportContent;
+  try {
+    content = cleanReportContent(raw);
+  } catch (e) {
+    return asContentError(e);
+  }
+  return db.transaction(async (tx) => {
+    const r = await lockReport(tx, id);
+    if (r.status !== "DRAFT") throw new UserFacingError("The layout can be chosen while the report is a draft. After it goes for review it stays as it is.");
+    const dept = await deptReportSettings(tx, r.deptCode);
+    const next = reportFormatFor(dept, picked).format;
+    const saved = withLayoutParts({ ...content, layout: picked }, next);
+    await checkPhotos(tx, saved);
+    await tx.update(labReports).set({ content: saved, updatedAt: new Date() }).where(eq(labReports.id, id));
+    await labLog(tx, { type: REPORT_ENTITY, id }, "layout", `${await nameOf(tx, userId)} chose the ${picked ? FORMAT_SHORT[picked] : `department's (${FORMAT_SHORT[dept.format]})`} layout for test report ${r.number}.`);
+    return { id, content: saved };
+  });
+}
+
 // ---- Review and authorisation (approval row 9) -----------------------------------------------------------------------------------------
 
 /**
@@ -271,7 +291,9 @@ export async function sendReportForReview(db: DB, id: string, userId: string, re
     const [reviewer] = await tx.select({ id: appUsers.id, name: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).where(eq(appUsers.id, reviewerId));
     if (!reviewer || (reviewer.off && reviewerId !== r.testedBy)) throw new UserFacingError("Please choose who reviewed the report.");
     const dept = await deptReportSettings(tx, r.deptCode);
-    const missing = missingForReview(normaliseReportContent(r.content), dept.format, dept.choices);
+    const own = normaliseReportContent(r.content);
+    const shape = reportFormatFor(dept, asLayoutChoice(own.layout)); // the layout this report prints in, not only its department's
+    const missing = missingForReview(own, shape.format, shape.choices);
     if (missing.length) throw new UserFacingError(`Please fill in ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]} before sending the report for review.`);
     const content: ReportContent = await refreshContentEquipment(tx, r.content);
     const by = await nameOf(tx, userId);

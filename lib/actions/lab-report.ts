@@ -13,6 +13,7 @@ import { jobCardDept } from "@/db/lab-jobcard-writer";
 import {
   askReportEdit,
   cancelReport,
+  chooseReportLayout,
   createReport,
   issueReport,
   queueReportEmail,
@@ -60,6 +61,19 @@ export async function saveReportAction(id: string, content: unknown) {
       const rid = uuid.parse(id);
       inDept(me, "lab.prepare", await reportDept(db, rid));
       return saveReport(db, rid, content, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+/** The layout one report prints in: "" follows its department. Saves the report with what is on the screen (a draft only). */
+export async function chooseReportLayoutAction(id: string, choice: string, content: unknown) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return chooseReportLayout(db, rid, choice, content, me.id);
     },
     { module: "lab" },
   );

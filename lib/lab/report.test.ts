@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus } from "./report";
-import { emptyReportContent, type PhotoItem, type ReportContent } from "./types";
+import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, withLayoutParts } from "./report";
+import { emptyReportContent, emptyReportTest, type PhotoItem, type ReportContent } from "./types";
 
 const photo = (n: number): PhotoItem => ({ fileId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, caption: "" });
 const photos = (n: number) => Array.from({ length: n }, (_, i) => photo(i + 1));
@@ -88,5 +88,53 @@ describe("reportPdfHref", () => {
     expect(reportPdfHref("abc", null)).toBe("/lab/reports/abc/pdf");
     expect(reportPdfHref("abc", 0)).toBe("/lab/reports/abc/pdf?version=0");
     expect(reportPdfHref("abc", 2)).toBe("/lab/reports/abc/pdf?version=2");
+  });
+});
+
+describe("withLayoutParts: what a report needs when it prints in the other layout", () => {
+  const withTable = (c: ReportContent): ReportContent => ({
+    ...c,
+    annex1: { ...c.annex1, date: "2026-12-01", testName: "Salt spray", equipment: [{ facilityId: null, name: "Demo chamber", machineCode: "DC-1", calibrationDueOn: null } as never], table: { columns: [{ key: "hours", label: "Hours" } as never], rows: [{ hours: "24" }] } as never },
+  });
+
+  it("consolidated: the seven-line annexure checklist is added, and Annexure 1 is made from the first test box while it is empty", () => {
+    const sampleWise: ReportContent = { ...emptyReportContent(), annexures: [], tests: [{ ...emptyReportTest(), name: "Compression set", date: "2026-12-02", equipment: [{ facilityId: null, name: "Demo press", machineCode: "DP-1", calibrationDueOn: null } as never], table: { columns: [{ key: "set", label: "Set" } as never], rows: [{ set: "18" }] } as never }] };
+    const made = withLayoutParts(sampleWise, "CONSOLIDATED");
+    expect(made.annexures).toHaveLength(6);
+    expect(made.annexures[0]).toMatchObject({ title: "Test sample photo", included: true, kind: "PHOTOS" });
+    expect(made.annex1).toMatchObject({ testName: "Compression set", date: "2026-12-02" });
+    expect(made.annex1.equipment).toHaveLength(1);
+    expect(made.annex1.table.rows).toHaveLength(1);
+    expect(made.tests).toEqual(sampleWise.tests); // nothing typed is removed
+  });
+
+  it("consolidated, for a report only being shown (no checklist asked for): Annexure 1 is made, no annexure is added", () => {
+    const sampleWise: ReportContent = { ...emptyReportContent(), annexures: [], tests: [{ ...emptyReportTest(), name: "Compression set" }] };
+    const shown = withLayoutParts(sampleWise, "CONSOLIDATED", false);
+    expect(shown.annexures).toEqual([]);
+    expect(shown.annex1.testName).toBe("Compression set");
+  });
+
+  it("consolidated: an Annexure 1 and annexures somebody already filled in are kept as they are", () => {
+    const own = withTable({ ...emptyReportContent(), annexures: [{ title: "Functionality check", kind: "BOTH", included: true, photos: [], text: "OK" }], tests: [{ ...emptyReportTest(), name: "Other" }] });
+    const made = withLayoutParts(own, "CONSOLIDATED");
+    expect(made.annexures).toEqual(own.annexures);
+    expect(made.annex1).toEqual(own.annex1);
+  });
+
+  it("sample-wise: one test box is made from Annexure 1 when there are none, and boxes that exist are kept", () => {
+    const consolidated = { ...withTable(emptyReportContent()), testStandard: "DEMO STD 1", tests: [] };
+    const made = withLayoutParts(consolidated, "SAMPLE_WISE");
+    expect(made.tests).toHaveLength(1);
+    expect(made.tests[0]).toMatchObject({ name: "Salt spray", method: "DEMO STD 1", date: "2026-12-01" });
+    expect(made.tests[0].table.rows).toHaveLength(1);
+    expect(made.annex1).toEqual(consolidated.annex1); // Annexure 1 stays
+    const boxed = { ...consolidated, tests: [{ ...emptyReportTest(), name: "Own box" }] };
+    expect(withLayoutParts(boxed, "SAMPLE_WISE")).toBe(boxed);
+  });
+
+  it("sample-wise: a report with nothing in Annexure 1 and no test name is returned as it is (no empty box is invented)", () => {
+    const c = emptyReportContent();
+    expect(withLayoutParts(c, "SAMPLE_WISE")).toBe(c);
   });
 });
