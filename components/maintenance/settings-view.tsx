@@ -93,7 +93,7 @@ export function MaintenanceSettings({ data }: { data: MaintenanceSettingsView })
             </label>
           ))}
         </fieldset>
-        <p className="mt-2 text-sm text-muted-foreground">Warn is the starting setting: a machine out of calibration shows a warning and the person who authorises writes a reason. Choose Block to refuse such a machine; Off leaves it to Lab work's own switch in Settings &gt; Lab work.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Warn is the starting setting: a machine out of calibration shows a warning and the person who authorises writes a reason. Choose Block to refuse such a machine; Off leaves it to Lab work&apos;s own switch in Settings &gt; Lab work.</p>
       </Section>
 
       {error ? (
