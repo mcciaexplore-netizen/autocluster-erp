@@ -46,6 +46,7 @@ All Preview links (`preview` and every branch) share one Neon database: project 
 - **Before any one-time query** on it:
   1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
   2. post the query on its GitHub Issue first, with what it changes in plain words.
+- **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the test ERP's database) or `preview`.
 - **The test ERP and live never get a query run by hand.** Their changes always come as `db/manual` files (applied by the Vercel build for the test ERP, and at "put X live" for AWS), or through a screen in the app, like the stage mapping in Settings > CRM.
 
 ## Running the full checks on a new computer
