@@ -45,7 +45,7 @@ export async function saveQuoteAction(requestId: string, quoteId: string | null,
 }
 
 /** Records one round of negotiating a vendor's quotation: the price they now offer, a note, and whether it becomes the quotation's price. */
-export async function addNegotiationAction(quoteId: string, input: z.input<typeof negotiationInput>) {
+export async function addPurchaseNegotiationAction(quoteId: string, input: z.input<typeof negotiationInput>) {
   return runAction("purchase.quotes", async (me) => addNegotiationRound(db, uuid.parse(quoteId), negotiationInput.parse(input) as Partial<NegotiationInput>, me.id), { module: "purchase" });
 }
 

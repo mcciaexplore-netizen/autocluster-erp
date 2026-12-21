@@ -257,7 +257,7 @@ args: [{ kind: "CRM" }] },
   createGrnAction: p("purchase.grn", "purchase.emergency"), saveGrnAction: p("purchase.grn", "purchase.emergency"), cancelGrnAction: p("purchase.grn", "purchase.emergency"),
   acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),
   // Purchase: Pratik's answers (negotiation rounds, fixed-rate contracts and margins, Payment Desk links)
-  addNegotiationAction: p("purchase.quotes"), addContractAction: p("purchase.vendors"), endContractAction: p("purchase.vendors"), saveMarginsAction: p("purchase.settings"),
+  addPurchaseNegotiationAction: p("purchase.quotes"), addPurchaseContractAction: p("purchase.vendors"), endPurchaseContractAction: p("purchase.vendors"), saveMarginsAction: p("purchase.settings"),
   linkPaymentToOrderAction: p("purchase.po"), linkPaymentToGrnAction: p("purchase.grn"), unlinkPaymentAction: p("purchase.po", "purchase.grn"),
   savePurchaseNumberAction: p("purchase.settings"), savePurchaseLimitsAction: p("purchase.settings"), savePurchaseEmergencyLimitAction: p("purchase.settings"), savePurchaseBandsAction: p("purchase.settings"),
   // Auto-refresh

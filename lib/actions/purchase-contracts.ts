@@ -26,12 +26,12 @@ const margin = z.object({ deptCode: z.string().max(20), margin: z.string().max(2
 const why = z.string().max(2000);
 
 /** Writes a fixed-rate contract with a vendor and sends it for approval (row 17). */
-export async function addContractAction(input: z.input<typeof contractInput>, reason: string) {
+export async function addPurchaseContractAction(input: z.input<typeof contractInput>, reason: string) {
   return runAction("purchase.vendors", async (me) => addContract(db, contractInput.parse(input) as Partial<ContractInput>, me.id, why.parse(reason)), { module: "purchase" });
 }
 
 /** Ends an active contract early, with a reason. */
-export async function endContractAction(id: string, reason: string) {
+export async function endPurchaseContractAction(id: string, reason: string) {
   return runAction("purchase.vendors", async (me) => endContract(db, uuid.parse(id), why.parse(reason), me.id), { module: "purchase" });
 }
 

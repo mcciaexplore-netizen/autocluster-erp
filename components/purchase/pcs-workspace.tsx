@@ -11,7 +11,7 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { fieldCls, FormDialog, stamp, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
-import { addNegotiationAction, askPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
+import { addPurchaseNegotiationAction, askPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
 import type { ActionResult } from "@/lib/actions/run-action";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
@@ -269,7 +269,7 @@ function NegotiationDialog({ quote, open, onOpenChange }: { quote: QuoteView; op
       title={`Negotiating with ${quote.vendorName}`}
       description={`The quotation's base price is ${rs(quote.basePaise)} now. Write the price the vendor offers after this round of talks.`}
       pending={pending}
-      onSubmit={() => run(() => addNegotiationAction(quote.id, { offered, note, applyToQuote: apply }), "Recorded.", () => onOpenChange(false))}
+      onSubmit={() => run(() => addPurchaseNegotiationAction(quote.id, { offered, note, applyToQuote: apply }), "Recorded.", () => onOpenChange(false))}
     >
       <Labelled label="Price now offered (Rs, before tax, freight and packing)">
         <input className={fieldCls} inputMode="decimal" maxLength={20} value={offered} onChange={(e) => setOffered(e.target.value)} />

@@ -9,7 +9,7 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { fieldCls, FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
-import { addContractAction, endContractAction } from "@/lib/actions/purchase-contracts";
+import { addPurchaseContractAction, endPurchaseContractAction } from "@/lib/actions/purchase-contracts";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
@@ -27,7 +27,7 @@ function AddDialog({ data, uploadEnv, onOpenChange }: { data: ContractsPageView;
   async function submit() {
     const reason = await askReason({ title: "Send this contract for approval?", description: "Say why this vendor is on a fixed rate. The approvers see it.", confirmLabel: "Send for approval" });
     if (!reason) return;
-    run(() => addContractAction({ ...v, fileId: file?.id ?? null }, reason), "Sent for approval.", () => onOpenChange(false));
+    run(() => addPurchaseContractAction({ ...v, fileId: file?.id ?? null }, reason), "Sent for approval.", () => onOpenChange(false));
   }
   return (
     <>
@@ -99,7 +99,7 @@ function ContractCard({ c, canEnd }: { c: ContractRow; canEnd: boolean }) {
   async function end() {
     const reason = await askReason({ title: `End the contract "${c.title}" early?`, description: "Orders already made under it stay as they are. Please say why.", confirmLabel: "End it" });
     if (!reason) return;
-    run(() => endContractAction(c.id, reason), "Ended.");
+    run(() => endPurchaseContractAction(c.id, reason), "Ended.");
   }
   const status = isContractStatus(c.status) ? c.status : "CANCELLED";
   return (

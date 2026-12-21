@@ -30,22 +30,25 @@ export async function linkPayment(db: DB, target: LinkTarget, serialText: string
     const adv = found[0];
     if (adv.type === "REIMBURSEMENT") throw new UserFacingError("That is a staff reimbursement, not a payment to a vendor, so it cannot be linked to a purchase.");
     const by = await nameOf(tx, userId);
-    if (target.orderId) {
-      const [o] = await tx.select({ poNo: purOrders.poNo, status: purOrders.status }).from(purOrders).where(eq(purOrders.id, target.orderId));
+    const orderId = target.orderId;
+    const grnId = target.grnId;
+    if (orderId) {
+      const [o] = await tx.select({ poNo: purOrders.poNo, status: purOrders.status }).from(purOrders).where(eq(purOrders.id, orderId));
       if (!o) throw new UserFacingError("This purchase order could not be found.");
       if (!ORDER_OK.includes(o.status)) throw new UserFacingError("A payment is linked only to an approved purchase order.");
-      const [dup] = await tx.select({ id: purPaymentLinks.id }).from(purPaymentLinks).where(and(eq(purPaymentLinks.paymentRequestId, adv.id), eq(purPaymentLinks.orderId, target.orderId)));
+      const [dup] = await tx.select({ id: purPaymentLinks.id }).from(purPaymentLinks).where(and(eq(purPaymentLinks.paymentRequestId, adv.id), eq(purPaymentLinks.orderId, orderId)));
       if (dup) throw new UserFacingError("That payment advice is already linked to this order.");
-      await tx.insert(purPaymentLinks).values({ paymentRequestId: adv.id, orderId: target.orderId, linkedBy: userId, linkedByName: by });
-      await purLog(tx, { type: ORDER_ENTITY, id: target.orderId }, "payment linked", `${by} linked payment advice ${adv.serialNo} (${adv.payee}) to purchase order ${o.poNo}.`);
+      await tx.insert(purPaymentLinks).values({ paymentRequestId: adv.id, orderId: orderId, linkedBy: userId, linkedByName: by });
+      await purLog(tx, { type: ORDER_ENTITY, id: orderId }, "payment linked", `${by} linked payment advice ${adv.serialNo} (${adv.payee}) to purchase order ${o.poNo}.`);
     } else {
-      const [g] = await tx.select({ grnNo: purGrns.grnNo, status: purGrns.status }).from(purGrns).where(eq(purGrns.id, target.grnId));
+      if (!grnId) throw new UserFacingError("Choose a purchase order or a goods receipt.");
+      const [g] = await tx.select({ grnNo: purGrns.grnNo, status: purGrns.status }).from(purGrns).where(eq(purGrns.id, grnId));
       if (!g) throw new UserFacingError("This goods receipt could not be found.");
       if (!GRN_OK.includes(g.status)) throw new UserFacingError("A payment is linked only to a goods receipt that has been accepted.");
-      const [dup] = await tx.select({ id: purPaymentLinks.id }).from(purPaymentLinks).where(and(eq(purPaymentLinks.paymentRequestId, adv.id), eq(purPaymentLinks.grnId, target.grnId)));
+      const [dup] = await tx.select({ id: purPaymentLinks.id }).from(purPaymentLinks).where(and(eq(purPaymentLinks.paymentRequestId, adv.id), eq(purPaymentLinks.grnId, grnId)));
       if (dup) throw new UserFacingError("That payment advice is already linked to this receipt.");
-      await tx.insert(purPaymentLinks).values({ paymentRequestId: adv.id, grnId: target.grnId, linkedBy: userId, linkedByName: by });
-      await purLog(tx, { type: GRN_ENTITY, id: target.grnId }, "payment linked", `${by} linked payment advice ${adv.serialNo} (${adv.payee}) to goods receipt ${g.grnNo}.`);
+      await tx.insert(purPaymentLinks).values({ paymentRequestId: adv.id, grnId: grnId, linkedBy: userId, linkedByName: by });
+      await purLog(tx, { type: GRN_ENTITY, id: grnId }, "payment linked", `${by} linked payment advice ${adv.serialNo} (${adv.payee}) to goods receipt ${g.grnNo}.`);
     }
     return { serialNo: adv.serialNo };
   });
