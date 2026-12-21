@@ -217,6 +217,47 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect(others.every((f) => f.formNo === null)).toBe(true); // the other forms are not touched
     });
 
+    it("the wording file fills the disclaimer, the sample-keeping paragraph, the sample condition and the request-date label only while each is empty, and never replaces one an admin typed", async () => {
+      const file = readFileSync("db/manual/2026-12-lab-report-wording.sql", "utf8").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+      const updates = file.match(/UPDATE "lab_settings"[^;]*;/g)!;
+      expect(updates).toHaveLength(4);
+      const run = async () => {
+        for (const u of updates) await db.execute(sql.raw(u));
+      };
+      const row = async () => (await db.select().from(s.labSettings).where(eq(s.labSettings.id, 1)))[0];
+      const reset = async () => db.update(s.labSettings).set({ reportDisclaimer: null, reportKeepingText: null, reportSampleCondition: null, reportTrfDateLabel: null }).where(eq(s.labSettings.id, 1));
+      try {
+        await reset();
+        await run();
+        const filled = await row();
+        expect(filled.reportDisclaimer).toMatch(/^This test report pertains only to /);
+        expect(filled.reportKeepingText).toContain("**one month**");
+        expect(filled.reportKeepingText).toContain("**three years**");
+        expect(filled.reportSampleCondition).toBe("Properly Packed and Labeled.");
+        expect(filled.reportTrfDateLabel).toBe("Testing Request Form Date:");
+        // Read back through the layout the report prints from: the paragraphs arrive as they are stored.
+        const l = await getReportLayout(db, "ENV");
+        expect(l.disclaimer).toBe(filled.reportDisclaimer);
+        expect(l.keepingText).toBe(filled.reportKeepingText);
+        expect(l.sampleConditionDefault).toBe("Properly Packed and Labeled.");
+        expect(l.trfDateLabel).toBe("Testing Request Form Date:");
+        // A second run changes nothing (updated_at is not touched either).
+        const before = (await row()).updatedAt.getTime();
+        await run();
+        expect((await row()).updatedAt.getTime()).toBe(before);
+        // What an admin typed is kept, one setting at a time; spaces alone count as empty.
+        await db.update(s.labSettings).set({ reportDisclaimer: "Typed by an admin.", reportKeepingText: "   ", reportSampleCondition: "Typed condition", reportTrfDateLabel: null }).where(eq(s.labSettings.id, 1));
+        await run();
+        const kept = await row();
+        expect(kept.reportDisclaimer).toBe("Typed by an admin.");
+        expect(kept.reportSampleCondition).toBe("Typed condition");
+        expect(kept.reportKeepingText).toContain("**one month**");
+        expect(kept.reportTrfDateLabel).toBe("Testing Request Form Date:");
+      } finally {
+        await reset();
+      }
+    });
+
     it("a Lab text wins over the Quotations one while it is filled in, and the Quotations one comes back when it is emptied; nothing is left half saved", async () => {
       await saveReportLayout(db, { ...EMPTY_LAYOUT, orgName: "  Demo Lab Institute  ", isoLine: "Lab ISO line", supportLine: "Supported by Demo Ministry", phone: "90001 01111\n90001 02222", disclaimer: "Demo disclaimer.", keepingText: "Samples are kept for {months} month(s).", sampleCondition: "Properly packed", trfDateLabel: "Request Form Date:", signSampleLeft: "Reviewed By (demo)", signConsRight: "Approved (demo)", logoFileId: pngId });
       const l = await getReportLayout(db, "ENV");
