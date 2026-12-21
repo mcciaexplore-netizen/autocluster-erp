@@ -46,8 +46,8 @@ const SEE_EVERYTHING: Permission[] = [
   "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view", "invoicing.view", "purchase.view", "maintenance.view",
 ];
 
-/** The AGM and MD open the Management dashboard (Module 11). They see and change nothing else here: the targets and budgets are set by Finance and the Admin role. */
-const DASHBOARD_MANAGEMENT: Permission[] = ["dashboard.view"];
+/** The AGM and MD open the Management dashboard (Module 11). They see and change nothing else here (not even the spend they may see is theirs to set): the targets and budgets are set by Finance and the Admin role. */
+const DASHBOARD_MANAGEMENT: Permission[] = ["dashboard.view", "dashboard.view_spend"];
 
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(1, "Customer Support", "BDCO", "New enquiries, contacting customers and customer communication.", false,
@@ -75,7 +75,7 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(11, "Finance", "Accounts", "Sees sales orders; all invoices, credit and debit notes, e-invoice, GST, vendor registration, vendor payments and payments received.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view",
       "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view",
-      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view", "dashboard.view", "dashboard.targets"]),
+      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view", "dashboard.view", "dashboard.view_spend", "dashboard.targets"]),
   level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
   level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
 ];

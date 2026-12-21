@@ -4076,6 +4076,35 @@ CREATE TABLE "pur_vendor_services" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "dash_figures" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"kind" text NOT NULL,
+	"dept_code" text,
+	"period_kind" text NOT NULL,
+	"period_start" date NOT NULL,
+	"amount_paise" bigint NOT NULL,
+	"narration" text DEFAULT '' NOT NULL,
+	"set_by" uuid,
+	"set_by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "dash_figures_kind_check" CHECK ("dash_figures"."kind" in ('REVENUE_TARGET', 'EXPENDITURE_TARGET', 'BUDGET')),
+	CONSTRAINT "dash_figures_period_kind_check" CHECK ("dash_figures"."period_kind" in ('MONTH', 'YEAR')),
+	CONSTRAINT "dash_figures_amount_check" CHECK ("dash_figures"."amount_paise" >= 0),
+	CONSTRAINT "dash_figures_narration_check" CHECK (char_length("dash_figures"."narration") <= 500)
+);
+
+CREATE TABLE "dash_history" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"figure_id" uuid NOT NULL,
+	"action" text NOT NULL,
+	"detail" text DEFAULT '' NOT NULL,
+	"reason" text,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "dash_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"fy_start_month" integer DEFAULT 4 NOT NULL,
@@ -4574,6 +4603,9 @@ ALTER TABLE "pur_vendor_profiles" ADD CONSTRAINT "pur_vendor_profiles_agreement_
 ALTER TABLE "pur_vendor_profiles" ADD CONSTRAINT "pur_vendor_profiles_registered_by_app_users_id_fk" FOREIGN KEY ("registered_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_vendor_services" ADD CONSTRAINT "pur_vendor_services_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_vendor_services" ADD CONSTRAINT "pur_vendor_services_category_id_inv_categories_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."inv_categories"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "dash_figures" ADD CONSTRAINT "dash_figures_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "dash_figures" ADD CONSTRAINT "dash_figures_set_by_fkey" FOREIGN KEY ("set_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "dash_history" ADD CONSTRAINT "dash_history_by_user_id_fkey" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 CREATE INDEX "activity_log_created_idx" ON "activity_log" USING btree ("created_at");
 CREATE INDEX "activity_log_user_idx" ON "activity_log" USING btree ("user_id","created_at");
 CREATE INDEX "activity_log_entity_idx" ON "activity_log" USING btree ("entity_type","entity_id");
@@ -4871,3 +4903,6 @@ CREATE INDEX "pur_vendor_contracts_vendor_idx" ON "pur_vendor_contracts" USING b
 CREATE INDEX "pur_vendor_contracts_status_idx" ON "pur_vendor_contracts" USING btree ("status");
 CREATE INDEX "pur_vendor_profiles_status_idx" ON "pur_vendor_profiles" USING btree ("status");
 CREATE UNIQUE INDEX "pur_vendor_services_vendor_label_uq" ON "pur_vendor_services" USING btree ("vendor_id","label");
+CREATE UNIQUE INDEX "dash_figures_uq" ON "dash_figures" USING btree ("kind",coalesce("dept_code", ''),"period_kind","period_start");
+CREATE INDEX "dash_figures_period_idx" ON "dash_figures" USING btree ("kind","period_start");
+CREATE INDEX "dash_history_figure_idx" ON "dash_history" USING btree ("figure_id");

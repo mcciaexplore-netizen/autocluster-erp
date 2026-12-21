@@ -26,10 +26,31 @@ export interface BreakdownRow {
   tone?: Tone;
 }
 
+export interface CompareRow {
+  label: string;
+  /** Rupees. */
+  actual: number;
+  /** Rupees; null when none is set. */
+  target: number | null;
+  note?: string;
+  href?: string;
+}
+
+export interface Compare {
+  title: string;
+  actualLabel: string;
+  targetLabel: string;
+  /** "over": reaching the target is the goal (revenue). "under": passing it is the warning (spend against a budget). */
+  goodWhen: "over" | "under";
+  rows: CompareRow[];
+}
+
 export interface CardBody {
   stats?: Stat[];
   /** Rows shown as bars with their numbers beneath (a table is always there, too). */
   breakdown?: { title: string; unit: string; rows: BreakdownRow[]; /** "rupees": the row values are rupees and are written as money. */ fmt?: "count" | "rupees" };
+  /** Actual figures against a target or budget, in rupees, one bar per row. */
+  compares?: Compare[];
   /** Said instead of an empty chart ("No enquiries yet"). */
   empty?: string;
   /** Plain-words footnotes (what a figure means, what is left out for this person). */

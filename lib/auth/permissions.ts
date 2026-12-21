@@ -79,6 +79,7 @@ export const PERMISSIONS = {
   // Management dashboard (Module 11). Each card follows the rights of the module it reads; these only open the page, set the targets and the financial year.
   "dashboard.view": { area: "Management dashboard", label: "Open the Management dashboard (each card still follows the rights of the module it reads)" },
   "dashboard.targets": { area: "Management dashboard", label: "Set the targets and budgets for each department and for ACDRI as a whole" },
+  "dashboard.view_spend": { area: "Management dashboard", label: "See Purchase spend (paid through the Payment Desk, totals only), budgets and expenditure targets on the dashboard" },
   "dashboard.settings": { area: "Management dashboard", label: "Set up the dashboard: the month the financial year starts (Settings > Dashboard)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
@@ -223,7 +224,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.targets"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets"],
   },
   {
     name: "Planner",

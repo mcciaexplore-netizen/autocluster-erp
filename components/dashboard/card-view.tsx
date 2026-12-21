@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BreakdownRow, CardBody, Stat, Tone } from "@/lib/dashboard/types";
+import type { BreakdownRow, CardBody, Compare, Stat, Tone } from "@/lib/dashboard/types";
 import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
@@ -75,10 +75,62 @@ function Breakdown({ title, unit, rows, fmt = "count" }: { title: string; unit: 
   );
 }
 
+const rupees = (n: number) => formatINRShort(Math.round(n * 100));
+
+/** Actual against a target or budget: the two amounts in words, the share reached, and a bar. Passing a budget is a warning, never a block. */
+function CompareList({ title, actualLabel, targetLabel, goodWhen, rows }: Compare) {
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 text-sm font-medium">{title}</h3>
+      <ul className="flex flex-col gap-3">
+        {rows.map((r) => {
+          const pct = r.target && r.target > 0 ? Math.round((r.actual / r.target) * 100) : null;
+          const tone: Tone | null = pct === null ? null : goodWhen === "over" ? (pct >= 100 ? "good" : null) : pct > 100 ? "late" : pct >= 90 ? "warn" : null;
+          const inner = (
+            <>
+              <p className="wrap-anywhere text-sm font-medium">{r.label}</p>
+              <p className="wrap-anywhere text-sm">
+                {actualLabel} <span className="font-semibold tabular-nums">{rupees(r.actual)}</span>
+                {r.target === null ? (
+                  <span className="text-muted-foreground"> · {targetLabel} not set</span>
+                ) : (
+                  <>
+                    {" "}
+                    · {targetLabel} <span className="font-semibold tabular-nums">{rupees(r.target)}</span> · <span className={cn("font-semibold tabular-nums", tone ? TONE[tone] : "")}>{pct}%</span>
+                  </>
+                )}
+              </p>
+              {pct !== null ? (
+                <span aria-hidden className="block h-2 overflow-hidden rounded-full bg-secondary">
+                  <span className={cn("block h-full rounded-full", tone ? BAR[tone] : "bg-primary")} style={{ width: `${Math.min(100, pct)}%` }} />
+                </span>
+              ) : null}
+              {r.target !== null && goodWhen === "under" && r.actual > r.target ? <p className="text-xs font-medium text-red-700">Over by {rupees(r.actual - r.target)}</p> : null}
+              {r.note ? <p className="wrap-anywhere text-xs text-muted-foreground">{r.note}</p> : null}
+            </>
+          );
+          return (
+            <li key={r.label}>
+              {r.href ? (
+                <Link href={r.href} className="flex flex-col gap-1 rounded-lg p-1 hover:bg-secondary">
+                  {inner}
+                </Link>
+              ) : (
+                <div className="flex flex-col gap-1 p-1">{inner}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** What a card holds. A breakdown with nothing in it says so in words instead of drawing empty bars. */
 export function CardContents({ body }: { body: CardBody }) {
   const hasRows = body.breakdown ? body.breakdown.rows.some((r) => r.value > 0) : false;
-  const nothing = !body.stats?.length && !hasRows;
+  const compares = (body.compares ?? []).filter((c) => c.rows.length);
+  const nothing = !body.stats?.length && !hasRows && !compares.length;
   return (
     <>
       {body.stats?.length ? (
@@ -89,7 +141,10 @@ export function CardContents({ body }: { body: CardBody }) {
         </dl>
       ) : null}
       {body.breakdown && hasRows ? <Breakdown {...body.breakdown} /> : null}
-      {nothing || (body.breakdown && !hasRows && !body.stats?.length) ? <p className="text-sm text-muted-foreground">{body.empty ?? "No data yet."}</p> : null}
+      {compares.map((c) => (
+        <CompareList key={c.title} {...c} />
+      ))}
+      {nothing ? <p className="text-sm text-muted-foreground">{body.empty ?? "No data yet."}</p> : null}
       {body.notes?.length ? (
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
           {body.notes.map((n) => (

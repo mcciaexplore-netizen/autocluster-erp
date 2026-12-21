@@ -12,5 +12,7 @@ import { maintenanceCard } from "./maintenance";
 import { projectsCard } from "./projects";
 import { purchaseCard } from "./purchase";
 import { quotationsCard } from "./quotations";
+import { revenueCard } from "./revenue";
+import { spendCard } from "./spend";
 
-export const ALL_CARDS: DashboardCard[] = [approvalsCard, crmCard, quotationsCard, projectsCard, labCard, invoicingCard, purchaseCard, inventoryCard, maintenanceCard];
+export const ALL_CARDS: DashboardCard[] = [approvalsCard, crmCard, quotationsCard, projectsCard, labCard, invoicingCard, revenueCard, purchaseCard, spendCard, inventoryCard, maintenanceCard];
