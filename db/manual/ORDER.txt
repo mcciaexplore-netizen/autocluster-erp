@@ -67,3 +67,4 @@
 2026-12-lab-report-default-formats.sql
 2026-12-dashboard-module.sql
 2026-12-dashboard-permissions.sql
+2026-12-dashboard-lab-index.sql

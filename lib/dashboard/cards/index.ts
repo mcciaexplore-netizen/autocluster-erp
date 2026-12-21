@@ -3,5 +3,12 @@
  * a module that does not exist yet (Admin, Skill, Incubation, Documents and NABL) simply has no line and shows nothing.
  */
 import type { DashboardCard } from "../types";
+import { approvalsCard } from "./approvals";
+import { crmCard } from "./crm";
+import { inventoryCard } from "./inventory";
+import { labCard } from "./lab";
+import { maintenanceCard } from "./maintenance";
+import { projectsCard } from "./projects";
+import { purchaseCard } from "./purchase";
 
-export const ALL_CARDS: DashboardCard[] = [];
+export const ALL_CARDS: DashboardCard[] = [approvalsCard, crmCard, projectsCard, labCard, purchaseCard, inventoryCard, maintenanceCard];

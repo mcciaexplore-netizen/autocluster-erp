@@ -4671,6 +4671,7 @@ CREATE INDEX "lab_report_versions_report_idx" ON "lab_report_versions" USING btr
 CREATE UNIQUE INDEX "lab_reports_number_uq" ON "lab_reports" USING btree ("number");
 CREATE UNIQUE INDEX "lab_reports_card_sample_uq" ON "lab_reports" USING btree ("card_id","sample_no");
 CREATE INDEX "lab_reports_status_idx" ON "lab_reports" USING btree ("status");
+CREATE INDEX "lab_reports_issued_at_idx" ON "lab_reports" USING btree ("issued_at");
 CREATE INDEX "lab_sheet_rows_sheet_idx" ON "lab_sheet_rows" USING btree ("sheet_id","table_key");
 CREATE INDEX "lab_sheets_card_idx" ON "lab_sheets" USING btree ("card_id");
 CREATE UNIQUE INDEX "lab_sheets_card_test_uq" ON "lab_sheets" USING btree ("card_id","test_name");

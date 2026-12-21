@@ -3387,7 +3387,7 @@ export const labReports = pgTable(
     createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status)],
+  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status), index("lab_reports_issued_at_idx").on(t.issuedAt)],
 );
 
 /** Every version of a report that was authorised, kept for good: "Amendment 1, 2..." shows on the report. */
