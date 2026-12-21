@@ -36,6 +36,7 @@ import {
   vendors,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
+import { requestScopeOf } from "@/lib/purchase/access";
 import { need } from "@/lib/auth/guard";
 import { getProjectInvoicingPanel, type ProjectInvoicingPanel } from "@/lib/invoicing-project-data";
 import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
@@ -469,7 +470,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
     // The panel is for a person who may open Invoicing for this project's departments (a head of department: their own), and for the owner of
     // a step that is ticked from here (without the orders, invoices and amounts when they may not open Invoicing).
-    invoicing: invoicingOn && (seesInvoicing || stepRows.some((r) => r.byInvoicing && r.mayAct)) ? await getProjectInvoicingPanel({ id: p.id, quotationId: p.quotationId }, steps.map((s, i) => ({ key: s.key, stageId: s.stageId, name: s.name, status: s.status, mayAct: stepRows[i].mayAct })), { limited: !seesInvoicing }) : null,
+    invoicing: invoicingOn && (seesInvoicing || stepRows.some((r) => r.byInvoicing && r.mayAct)) ? await getProjectInvoicingPanel({ id: p.id, quotationId: p.quotationId }, steps.map((s, i) => ({ key: s.key, stageId: s.stageId, name: s.name, status: s.status, mayAct: stepRows[i].mayAct })), { limited: !seesInvoicing, outsourced: (await moduleOn("purchase")) ? { leadId: p.leadId, scope: requestScopeOf(me) } : undefined }) : null,
     today,
     can: { edit: can(me, "projects.edit"), steps: mayStep, askCancel, material: can(me, "projects.material") },
   };

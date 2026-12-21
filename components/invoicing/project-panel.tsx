@@ -9,6 +9,8 @@ import { Panel } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { markInvoicingStepAction } from "@/lib/actions/invoicing";
 import type { ProjectInvoicingPanel } from "@/lib/invoicing-project-data";
+import { formatINR } from "@/lib/pricing";
+import { marginOf } from "@/lib/purchase/pcs";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 const DOC_WORD: Record<string, string> = { TAX: "Tax invoice", PROFORMA: "Proforma invoice", CREDIT: "Credit note", DEBIT: "Debit note" };
@@ -67,6 +69,7 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
             <span>{data.owed}</span>
           </div>
         ) : null}
+        {data.outsourced ? <OutsourcedWork rows={data.outsourced} /> : null}
         {data.steps.map((s) => (
           <div key={s.key} className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -94,5 +97,69 @@ export function ProjectInvoicingPanel({ data, projectId }: { data: ProjectInvoic
         ))}
       </div>
     </Panel>
+  );
+}
+
+const PURCHASE_WORD = (s: string) => (s === "DRAFT" ? "Draft" : s === "ASKED" ? "Waiting for approval" : s === "APPROVED" ? "Approved" : s === "REJECTED" ? "Rejected" : s === "CONVERTED" ? "Order made" : s === "CLOSED" ? "Closed" : s === "CANCELLED" ? "Cancelled" : s);
+
+/**
+ * Outsourced work on this project, read from Purchase (MOM). Read only: a purchase request that names this project (or its enquiry), the
+ * statement's figures and margin, and the orders made. Changes are made in Purchase; the links go there.
+ */
+function OutsourcedWork({ rows }: { rows: NonNullable<ProjectInvoicingPanel["outsourced"]> }) {
+  return (
+    <div className="flex flex-col gap-2" data-testid="outsourced-work">
+      <span className="font-medium">Outsourced work (from Purchase):</span>
+      {rows.length ? (
+        rows.map((r) => {
+          const p = r.pcs;
+          const margin = p ? marginOf(p.projectCostPaise, p.vendorCostPaise) : null;
+          return (
+            <div key={r.id} className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/purchase/requests/${r.id}`} className={linkCls}>
+                  {r.requestNo}
+                </Link>
+                <span className="wrap-anywhere">{r.title}</span>
+                <Tag tone={r.status === "APPROVED" || r.status === "CONVERTED" ? "ok" : "plain"}>{PURCHASE_WORD(r.status)}</Tag>
+              </div>
+              {p ? (
+                <p className="text-muted-foreground">
+                  <Link href={`/purchase/pcs/${p.id}`} className={linkCls}>
+                    {p.pcsNo}
+                  </Link>
+                  {p.vendorName ? `, supplier ${p.vendorName}` : ""}
+                  {p.customerName ? `, customer ${p.customerName}` : ""}
+                  {p.projectCostPaise != null ? `. Project cost ${formatINR(p.projectCostPaise)}` : ""}
+                  {p.vendorCostPaise != null ? `, vendor cost ${formatINR(p.vendorCostPaise)}` : ""}
+                  {p.acdriCostPaise != null ? `, ACDRI cost ${formatINR(p.acdriCostPaise)}` : ""}
+                  {margin ? `, margin ${formatINR(margin.paise)} (${margin.percent})` : ""}
+                  {" "}(figures are before GST)
+                </p>
+              ) : (
+                <p className="text-muted-foreground">No comparison statement yet.</p>
+              )}
+              {r.orders.length ? (
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {r.orders.map((o) => (
+                    <span key={o.id} className="inline-flex items-center gap-1.5">
+                      <Link href={`/purchase/orders/${o.id}`} className={linkCls}>
+                        {o.poNo}
+                      </Link>
+                      <span className="text-muted-foreground">
+                        {o.vendorName}, {formatINR(o.totalPaise)}
+                      </span>
+                      <Tag tone={o.status === "APPROVED" || o.status === "CLOSED" ? "ok" : "plain"}>{PURCHASE_WORD(o.status)}</Tag>
+                    </span>
+                  ))}
+                </p>
+              ) : null}
+            </div>
+          );
+        })
+      ) : (
+        <span className="text-muted-foreground">No purchase request names this project.</span>
+      )}
+    </div>
   );
 }
