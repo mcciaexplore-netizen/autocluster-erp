@@ -595,6 +595,15 @@ export async function getOrderSheet(id: string): Promise<OrderSheet | null> {
 const grnVisible = (scope: ReturnType<typeof requestScopeOf>): SQL | undefined =>
   !scope || scope.all ? undefined : scope.depts.length ? or(inArray(purGrns.deptCode, scope.depts), eq(purGrns.receivedBy, scope.userId)) : eq(purGrns.receivedBy, scope.userId);
 
+/** The vendors an emergency receipt may be made out to: active, with the registration approved (the same standard as an order). */
+const receiptVendorChoices = () =>
+  db
+    .select({ id: vendors.id, name: vendors.name })
+    .from(vendors)
+    .innerJoin(purVendorProfiles, and(eq(purVendorProfiles.vendorId, vendors.id), eq(purVendorProfiles.status, "APPROVED")))
+    .where(eq(vendors.isActive, true))
+    .orderBy(asc(vendors.name));
+
 /** The items a receipt line may be, with what is on hand (for the picker). */
 async function itemChoices() {
   const rows = await db.select({ id: invItems.id, code: invItems.code, name: invItems.name, unit: invUnits.name, qty: invItems.qtyOnHand, trackBatches: invItems.trackBatches }).from(invItems).innerJoin(invUnits, eq(invUnits.id, invItems.unitId)).where(eq(invItems.isActive, true)).orderBy(asc(invItems.name));
@@ -695,7 +704,7 @@ export async function getGrnPage(id: string, start: { orderId?: string | null; e
     if (start.emergency) {
       if (!mayEmergency) return null;
       const [vendorRows, deptRows, items, notice] = await Promise.all([
-        db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)),
+        receiptVendorChoices(),
         db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)),
         itemChoices(),
         numberNotice(db, "GRN"),
@@ -759,7 +768,7 @@ export async function getGrnPage(id: string, start: { orderId?: string | null; e
     [g.invDocumentId, g.reversalDocumentId].filter((x): x is string => !!x).length ? db.select({ id: invDocuments.id, no: invDocuments.docNo }).from(invDocuments).where(inArray(invDocuments.id, [g.invDocumentId, g.reversalDocumentId].filter((x): x is string => !!x))) : Promise.resolve([]),
     [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x).length ? db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x))) : Promise.resolve([]),
     g.emergency && grnEditable(g.status) ? itemChoices() : Promise.resolve([]),
-    g.emergency && grnEditable(g.status) ? db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)) : Promise.resolve([]),
+    g.emergency && grnEditable(g.status) ? receiptVendorChoices() : Promise.resolve([]),
     g.emergency && grnEditable(g.status) ? db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)) : Promise.resolve([]),
   ]);
   const waitingLine = open[0] ? await flowLineFor(db, open[0].id, me.id) : null;

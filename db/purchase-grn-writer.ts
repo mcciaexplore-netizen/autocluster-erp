@@ -16,7 +16,7 @@ import { raiseFlow } from "./flow-writer";
 import { checkPurchaseFiles, GRN_ENTITY, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, nameOf, needReason, ORDER_ENTITY, plain, purLog } from "./purchase-common";
 import { takeNumber } from "./purchase-numbers";
 import { acceptedByLine, lockOrder, openAmendment } from "./purchase-order-writer";
-import { linkSuppliersByName } from "./purchase-vendor-writer";
+import { linkSuppliersByName, vendorReceiptProblem } from "./purchase-vendor-writer";
 import { UserFacingError } from "./quote-writer";
 import { departments, flowSteps, invAdjustReasons, invDocuments, invItems, invMovements, invSuppliers, invUnits, settings, vendors, type FlowRequest } from "./schema";
 import { purGrnLines, purGrns, purOrderLines, purOrders, purVendorProfiles, type PurGrn, type PurOrder } from "./schema-purchase";
@@ -122,9 +122,9 @@ async function resolve(tx: Tx, v0: GrnValues, kind: { orderId: string | null }):
     const v = { ...v0, orderId: o.id, vendorId: o.vendorId, deptCode: o.deptCode };
     return { v, lines: await orderLinesFor(tx, o, v), order: o };
   }
-  const [vendor] = await tx.select({ name: vendors.name, isActive: vendors.isActive }).from(vendors).where(eq(vendors.id, v0.vendorId));
-  if (!vendor) throw new UserFacingError("The vendor could not be found.");
-  if (!vendor.isActive) throw new UserFacingError(`${vendor.name} is inactive, so goods cannot be received from them.`);
+  // An emergency receipt is made out to a vendor that is active and registered (approved), the same standard as an order.
+  const vendorProblem = await vendorReceiptProblem(tx, v0.vendorId);
+  if (vendorProblem) throw new UserFacingError(vendorProblem);
   const [dept] = await tx.select({ code: departments.code }).from(departments).where(eq(departments.code, v0.deptCode));
   if (!dept) throw new UserFacingError("The department could not be found.");
   const lines = await emergencyLinesFor(tx, v0);
@@ -203,7 +203,7 @@ async function valuesOf(tx: DB | Tx, g: PurGrn) {
   return { v, rows: lines };
 }
 
-/** Checks a receipt is complete and (for an emergency one) within the limit, with the vendor still active. Gives its value in paise. */
+/** Checks a receipt is complete and (for an emergency one) within the limit, with the vendor still active and approved. Gives its value in paise. */
 async function checkComplete(tx: Tx, g: PurGrn, v: GrnValues): Promise<number> {
   const problem = readyToAccept(v);
   if (problem) throw new UserFacingError(problem);
@@ -214,8 +214,8 @@ async function checkComplete(tx: Tx, g: PurGrn, v: GrnValues): Promise<number> {
   });
   const value = grnValuePaise(v.lines);
   if (g.emergency) {
-    const [vendor] = await tx.select({ name: vendors.name, isActive: vendors.isActive }).from(vendors).where(eq(vendors.id, g.vendorId));
-    if (!vendor?.isActive) throw new UserFacingError(`${vendor?.name ?? "The vendor"} is inactive, so goods cannot be received from them.`);
+    const vendorProblem = await vendorReceiptProblem(tx, g.vendorId);
+    if (vendorProblem) throw new UserFacingError(vendorProblem);
     const rule = emergencyRule(value, await emergencyLimitPaise(tx), money);
     if (rule) throw new UserFacingError(rule);
   }

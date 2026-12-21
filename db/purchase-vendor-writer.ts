@@ -189,9 +189,21 @@ export async function setVendorActive(db: DB, vendorId: string, active: boolean,
 
 // ---- Can an order go to this vendor? --------------------------------------------------------------------------------------------------------
 
+const standingOf = async (db: DB | Tx, vendorId: string) =>
+  (await db.select({ name: vendors.name, isActive: vendors.isActive, status: purVendorProfiles.status }).from(vendors).leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id)).where(eq(vendors.id, vendorId)))[0];
+
+/** Why goods cannot be received from this vendor without an order (an emergency receipt), or null when they can: the same standard as an order, active and approved. */
+export async function vendorReceiptProblem(db: DB | Tx, vendorId: string): Promise<string | null> {
+  const v = await standingOf(db, vendorId);
+  if (!v) return NOT_FOUND;
+  if (!v.isActive) return `${v.name} is inactive, so goods cannot be received from them.`;
+  if (v.status !== "APPROVED") return `${v.name} is not an approved vendor yet, so an emergency receipt cannot be made out to them. Register them and get the registration approved first (Purchase > Vendors).`;
+  return null;
+}
+
 /** Why an order cannot go to this vendor (plain words), or null when it can: it must be active and approved. */
 export async function vendorOrderProblem(db: DB | Tx, vendorId: string): Promise<string | null> {
-  const [v] = await db.select({ name: vendors.name, isActive: vendors.isActive, status: purVendorProfiles.status }).from(vendors).leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id)).where(eq(vendors.id, vendorId));
+  const v = await standingOf(db, vendorId);
   if (!v) return NOT_FOUND;
   if (!v.isActive) return `${v.name} is inactive, so an order cannot go to them.`;
   if (v.status !== "APPROVED") return `${v.name} is not an approved vendor yet. Register them and get the registration approved first (Purchase > Vendors).`;

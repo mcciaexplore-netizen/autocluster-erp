@@ -8,7 +8,7 @@
  * - accepting: the inspection and challan rules, stock updated once through the existing "stock received" record, partial and short
  *   deliveries keep the order open until it is received in full (then it closes) or closed with a reason;
  * - reversal only through a stock adjustment approved on row 10, never a deletion; Inventory's own "reverse" refuses a receipt's record;
- * - an emergency receipt without an order: the Settings limit, row 11, stock only when approved;
+ * - an emergency receipt without an order: an active, approved vendor, the Settings limit, row 11, stock only when approved;
  * - the loaders, the files, History, the module switch and the permission on every action.
  */
 import { eq, sql } from "drizzle-orm";
@@ -23,7 +23,7 @@ import { askRequest, saveRequest } from "@/db/purchase-request-writer";
 import { saveSeries } from "@/db/purchase-settings-writer";
 import { askVendorApproval, saveVendorProfile, setVendorActive } from "@/db/purchase-vendor-writer";
 import * as s from "@/db/schema";
-import { purGrnLines, purGrns, purOrderLines, purOrders } from "@/db/schema-purchase";
+import { purGrnLines, purGrns, purOrderLines, purOrders, purVendorProfiles } from "@/db/schema-purchase";
 import { issueStock, reverseDocument } from "@/db/stock-writer";
 import "@/lib/activity"; // makes the record histories also go to the Activity log (for a signed-in person)
 import { setActorResolver } from "@/lib/auth/actor";
@@ -420,6 +420,18 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
       const inactive = await approvedVendor("Demo Closed Shop");
       await setVendorActive(db, inactive, false, c.purchase, "They closed their business.");
       await bad([emergencyLine(itemA, "2")], /inactive/, { vendorId: inactive });
+      // A vendor that is not registered, or whose registration is not approved, is refused too: the same standard as an order.
+      const notApproved = /is not an approved vendor yet, so an emergency receipt cannot be made out to them.*Purchase > Vendors/;
+      const unregistered = (await db.insert(s.vendors).values({ name: "Demo Plain Shop" }).returning({ id: s.vendors.id }))[0].id;
+      const profile = async (name: string) =>
+        (await saveVendorProfile(db, null, { ...emptyVendorInput(), name, phone: "90001 04002", email: `${name.toLowerCase().replace(/\s+/g, "")}@demo-vendor.example` }, [{ label: "Demo", categoryId: null }], c.purchase)).id;
+      const drafted = await profile("Demo Draft Shop");
+      const waiting = await profile("Demo Waiting Shop");
+      await askVendorApproval(db, waiting, c.purchase, "Needed for demo supplies.");
+      const turnedDown = await profile("Demo Turned Down Shop");
+      await askVendorApproval(db, turnedDown, c.purchase, "Needed for demo supplies.");
+      await decideFlow(db, (await flowOf(turnedDown, "purchase_vendor")).id, c.agm, "REJECT", "We already have two suppliers for this.");
+      for (const vendorId of [unregistered, drafted, waiting, turnedDown]) await bad([emergencyLine(itemA, "2")], notApproved, { vendorId });
       // The default limit is Rs 5,000: 60 x 100 = Rs 6,000 is refused, 50 x 100 = Rs 5,000 is allowed.
       await bad([emergencyLine(itemA, "60", "100")], /emergency receipt can be up to .*5,000.*this one is .*6,000.*purchase request and an order instead/);
       const ok = await createGrn(db, emergencyForm([emergencyLine(itemA, "50", "100")]), c.purchase);
@@ -427,10 +439,13 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
       // Rejected goods do not count towards the limit (only what is accepted).
       await createGrn(db, emergencyForm([emergencyLine(itemA, "60", "100", { rejectedQty: "20" })]), c.purchase);
       await expect(saveGrn(db, ok.id, emergencyForm([emergencyLine(itemA, "51", "100")]), c.purchase)).rejects.toThrow(/up to .*5,000/);
+      // Changing a saved receipt over to a vendor that is not approved is refused as well.
+      await expect(saveGrn(db, ok.id, emergencyForm([emergencyLine(itemA, "50", "100")], { vendorId: unregistered }), c.purchase)).rejects.toThrow(notApproved);
+      expect(await grnOf(ok.id)).toMatchObject({ vendorId: v2 });
     });
 
-    it("an unregistered shop can be the vendor; the head of the department approves first, then Accounts or the AGM; stock only when approved", async () => {
-      const shop = (await saveVendorProfile(db, null, { ...emptyVendorInput(), name: "Demo Corner Shop" }, [{ label: "Demo", categoryId: null }], c.purchase)).id;
+    it("a registered shop can be the vendor; the head of the department approves first, then Accounts or the AGM; stock only when approved", async () => {
+      const shop = await approvedVendor("Demo Corner Shop");
       const made = await createGrn(db, emergencyForm([emergencyLine(itemB, "10", "100")], { vendorId: shop, deptCode: "ENV" }), c.store);
       const stock = await stockOf(itemB);
       await expect(acceptGrn(db, made.id, c.store)).rejects.toThrow(/sent for approval first/);
@@ -499,6 +514,14 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
       } finally {
         await db.update(s.vendors).set({ isActive: true }).where(eq(s.vendors.id, v2));
       }
+      // The registration is checked again at the last approval too (it was approved when the receipt was asked for).
+      await db.update(purVendorProfiles).set({ status: "REJECTED" }).where(eq(purVendorProfiles.vendorId, v2));
+      try {
+        await expect(decideFlow(db, r.id, c.accounts, "APPROVE", "Approved.")).rejects.toThrow(/not an approved vendor yet/);
+      } finally {
+        await db.update(purVendorProfiles).set({ status: "APPROVED" }).where(eq(purVendorProfiles.vendorId, v2));
+      }
+      expect((await grnOf(made.id)).status).toBe("ASKED");
       await decideFlow(db, r.id, c.accounts, "APPROVE", "Approved.");
       expect((await grnOf(made.id)).status).toBe("ACCEPTED");
     });
@@ -589,7 +612,10 @@ describe.skipIf(skip)("Purchase: goods receipt", () => {
       expect(fresh?.lines.map((l) => [l.description, l.ordered, l.alreadyAccepted, l.remaining, l.rate])).toEqual([["Demo Receipt Bolt", "10", "0", "10", "12.5"], ["Demo Receipt Nut", "5", "0", "5", "2"]]);
       const em = await getGrnPage("new", { emergency: true });
       expect(em).toMatchObject({ emergency: true, limitPaise: 500000 });
-      expect(em?.vendors.map((v) => v.name)).toEqual(expect.arrayContaining(["Demo Receipt Supplies"]));
+      const pickable = em?.vendors.map((v) => v.name) ?? [];
+      expect(pickable).toEqual(expect.arrayContaining(["Demo Receipt Supplies"]));
+      // Only approved, active vendors are offered: not a name-only vendor, a draft, one waiting for approval, a turned-down one, or a closed one.
+      for (const no of ["Demo Plain Shop", "Demo Draft Shop", "Demo Waiting Shop", "Demo Turned Down Shop", "Demo Closed Shop"]) expect(pickable).not.toContain(no);
       expect(em?.items.map((i) => i.name)).toEqual(expect.arrayContaining(["Demo Receipt Resin"]));
       expect(em?.items.find((i) => i.name === "Demo Receipt Resin")?.trackBatches).toBe(true);
 

@@ -107,7 +107,7 @@ describe.skipIf(skip)("Purchase: vendors", () => {
       const okFile = await crmFile(db, "agreement.pdf");
       const po = (await db.insert(s.files).values({ kind: "PO", blobPath: "local/po.pdf", fileName: "po.pdf", size: 10, mime: "application/pdf" }).returning({ id: s.files.id }))[0].id;
       const nda = await crmFile(db, "customer-nda.pdf");
-      const company = await createCompany(db, { name: "Demo NDA Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: false });
+      const company = await createCompany(db, { name: "Demo NDA Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "123456", gstRegistered: false });
       await db.insert(s.crmNdas).values({ companyId: company.id, kind: "CUSTOMER", status: "ATTACHED", fileId: nda });
       await expect(saveVendorProfile(db, null, form({ name: "Demo Agreement File", agreementFileId: po }), SERVICES, c.purchase)).rejects.toThrow(/could not be found/);
       await expect(saveVendorProfile(db, null, form({ name: "Demo Agreement File", agreementFileId: nda }), SERVICES, c.purchase)).rejects.toThrow(/NDA or certificate/);

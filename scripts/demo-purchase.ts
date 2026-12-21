@@ -1,7 +1,7 @@
 /**
  * Demo data for Purchase (Module 8): "Demo ..." vendors in every state (draft, waiting for approval, approved, rejected, and one that is
  * only a name on the Projects list), purchase requests in every state (draft, waiting, approved, rejected, and one that became an order),
- * a PCS that compares three suppliers, an order that is partly received, and an emergency receipt within the limit. Every vendor, item and
+ * a PCS that compares three suppliers, an order that is partly received, and an emergency receipt within the limit (made out to an approved vendor, as the rule is). Every vendor, item and
  * person is made up (phones 90001 0xxxx, emails on .example). Run from loadModuleDemos (scripts/demo-modules.ts), after the Lab demo.
  *
  * Safe to run again (see scripts/demo-kit.ts): each vendor is found by its name, each item by its name, each request by its title, the
@@ -41,6 +41,7 @@ const V = {
   bright: "Demo Bright Fasteners",
   metro: "Demo Metro Packaging",
   precision: "Demo Precision Tools",
+  solvent: "Demo Solvent House",
   quick: "Demo Quick Chemicals",
   late: "Demo Late Logistics",
   draft: "Demo Draft Traders",
@@ -128,6 +129,7 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
   await vendor("bright", 1, "Fasteners", true, "APPROVE");
   await vendor("metro", 2, "Packaging material", true, "APPROVE");
   await vendor("precision", 3, "Hand tools", true, "APPROVE");
+  await vendor("solvent", 8, "Cleaning solvents", true, "APPROVE");
   await vendor("quick", 4, "Cleaning chemicals", true, null); // waiting for approval
   await vendor("late", 5, "Transport", true, "REJECT");
   await vendor("draft", 6, "Stationery", false, null); // still a draft
@@ -274,7 +276,7 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
           {
             ...emptyGrnInput(today),
             orderId: null,
-            vendorId: (await vendorId(V.plain))!,
+            vendorId: (await vendorId(V.solvent))!,
             deptCode: "ENV",
             challanNo: EMERGENCY_CHALLAN,
             challanDate: today,
@@ -289,7 +291,7 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
         await decideFlow(db, r.id, hod, "APPROVE", "It was needed at once.");
         await decideFlow(db, r.id, accounts, "APPROVE", "Within the emergency limit.");
       },
-      ["purchase:vendor:plain", `purchase:item:${ITEMS.solvent}`],
+      ["purchase:vendor:solvent", `purchase:item:${ITEMS.solvent}`],
     );
   }
 

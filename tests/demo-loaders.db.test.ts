@@ -100,7 +100,7 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     // Purchase (Module 8): requests in every state, three quotations on one PCS, one order partly received, one emergency receipt.
     expect(run.stateOf("purchase:all")).toBeUndefined(); // not skipped
     expect(await count("pur_requests")).toBe(5);
-    expect(await count("pur_vendor_profiles")).toBe(6);
+    expect(await count("pur_vendor_profiles")).toBe(7);
     expect(await count("pur_quotes")).toBe(3);
     expect(await count("pur_pcs")).toBe(1);
     expect(await count("pur_orders")).toBe(1);

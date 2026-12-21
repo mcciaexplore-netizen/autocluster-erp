@@ -297,7 +297,7 @@ export function GrnForm({ data, uploadEnv }: { data: GrnPageView; uploadEnv: Blo
           <div className="grid gap-4 sm:grid-cols-2">
             {emergency ? (
               <>
-                <Labelled label="Vendor" hint="Any active vendor. If the shop is not listed, register it first under Vendors.">
+                <Labelled label="Vendor" hint="An approved, active vendor. If the shop is not listed, register it first under Vendors and get the registration approved.">
                   <select className={selectCls} value={v.vendorId} disabled={!editable} onChange={(e) => set("vendorId", e.target.value)}>
                     <option value="">Choose the vendor</option>
                     {(data.vendors.length ? data.vendors : data.vendor ? [data.vendor] : []).map((x) => (
