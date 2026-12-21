@@ -15,7 +15,8 @@ export type MntEntity = "equipment" | "calibration" | "request" | "amc" | "setti
 export async function getMntSettings(db: DB | Tx): Promise<MntSettings> {
   const [row] = await db.select().from(mntSettings).where(eq(mntSettings.id, 1));
   if (row) return row;
-  await db.insert(mntSettings).values({ id: 1 }).onConflictDoNothing();
+  // A machine out of calibration starts at "Warn": a warning and a reason (Pratik's answer 1). The column's own default stays Off.
+  await db.insert(mntSettings).values({ id: 1, hardBlockPolicy: "WARN" }).onConflictDoNothing();
   const [made] = await db.select().from(mntSettings).where(eq(mntSettings.id, 1));
   return made;
 }

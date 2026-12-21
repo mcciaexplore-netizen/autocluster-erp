@@ -111,9 +111,9 @@ describe.skipIf(skip)("the Maintenance demo loader", () => {
     // The Lab demo's rate-card machines are the register's too, when they are there.
     const linked = all.filter((m) => m.facilityId);
     expect(linked.map((m) => m.equipmentId).sort()).toEqual(["DEMO/MC/02", "DEMO/MC/03"]);
-    // The loader left Settings > Maintenance as ACDRI has it: no ID pattern, the hard-block policy Off.
+    // The loader left Settings > Maintenance as ACDRI has it: no ID pattern, the hard-block policy at its starting value, Warn.
     const [set] = await db.select().from(s.mntSettings);
-    expect([set?.equipmentIdPattern ?? "", set?.hardBlockPolicy ?? "OFF"]).toEqual(["", "OFF"]);
+    expect([set?.equipmentIdPattern ?? "", set?.hardBlockPolicy ?? "WARN"]).toEqual(["", "WARN"]);
   }, 300_000);
 
   it("the requests are open, in progress, done and cancelled; the machine that was down has its time logged; a period is planned; tasks are set", async () => {

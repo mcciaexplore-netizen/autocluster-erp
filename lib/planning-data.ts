@@ -9,6 +9,7 @@ import { moneyView, need } from "@/lib/auth/guard";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { bookingsClashingWithBlocks } from "@/db/booking-writer";
+import { planningCalibration } from "@/db/maintenance-planning-link";
 import { nextMachineCode } from "@/db/machine-writer";
 import { runningLogs } from "@/db/work-writer";
 import { peopleWith } from "@/lib/people";
@@ -227,6 +228,7 @@ export async function listMachines() {
   ]);
   const mineRows = rows.filter((m) => inScope(scope, m.deptCode));
   const live = await liveStatuses(mineRows, now);
+  const calibration = await planningCalibration(db, mineRows);
   const list = mineRows.map((m) => {
     const mine = upcoming.filter((b) => b.machineId === m.id);
     return {
@@ -239,6 +241,7 @@ export async function listMachines() {
       overdueBreakdown: overdue.get(m.id) ?? null,
       use: machineUseFor(m, week, plan.pattern, weekBookings, weekBlocks),
       live: live.get(m.id)!,
+      calibration: calibration.get(m.id) ?? null,
     };
   });
   return { departments: depts.filter((d) => inScope(scope, d.code)), machines: list };
@@ -607,6 +610,7 @@ export async function getTimeline(f: TimelineFilters) {
   ]);
   const machineList = ms.filter((m) => (!f.dept || m.deptCode === f.dept) && (!f.machine || m.id === f.machine));
   const live = await liveStatuses(machineList, new Date());
+  const calibration = await planningCalibration(db, machineList);
   const bookings = bookingRows.rows
     .map((b) => {
       const endAt = new Date(b.end_at);
@@ -638,7 +642,7 @@ export async function getTimeline(f: TimelineFilters) {
   return {
     window: { start: start.toISOString(), end: end.toISOString(), days: VIEW_DAYS[f.view] },
     departments: options.departments,
-    machines: machineList.map((m) => ({ id: m.id, name: m.name, code: m.code, deptCode: m.deptCode, status: m.status, runsNonstop: m.runsNonstop, parallelJobs: m.parallelJobs, live: live.get(m.id)! })),
+    machines: machineList.map((m) => ({ id: m.id, name: m.name, code: m.code, deptCode: m.deptCode, status: m.status, runsNonstop: m.runsNonstop, parallelJobs: m.parallelJobs, live: live.get(m.id)!, calibration: calibration.get(m.id) ?? null })),
     allMachines: ms.map((m) => ({ id: m.id, name: m.name })),
     bookings,
     blocks: blocks.map((b) => ({ id: b.id, machineId: b.machineId, type: b.type, start: b.startAt.toISOString(), end: b.endAt.toISOString(), note: b.note })),

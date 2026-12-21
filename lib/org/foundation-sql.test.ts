@@ -82,6 +82,8 @@ describe("db/manual/2026-12-foundation.sql", () => {
     // Module 9, Maintenance and calibration
     { permission: "maintenance.view", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 6, 7, 8, 9, 10, 12, 13], statement: /'maintenance\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(4, 5, 6, 7, 8, 9, 10, 12, 13\)/ },
     { permission: "maintenance.equipment", file: "2026-12-maintenance-permissions.sql", levels: [4, 9, 10], statement: /'maintenance\.equipment' FROM "roles" r WHERE .*authority_level IN \(4, 9, 10\)/ },
+    // Pratik's answers for Module 9: the Assistant Manager can add machines for their own department too.
+    { permission: "maintenance.equipment", file: "2026-12-maintenance-answers.sql", levels: [5], statement: /'maintenance\.equipment' FROM "roles" r WHERE r\.authority_level = 5/ },
     { permission: "maintenance.calibration", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 9, 10], statement: /'maintenance\.calibration' FROM "roles" r WHERE .*authority_level IN \(4, 5, 9, 10\)/ },
     { permission: "maintenance.request", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 10], statement: /'maintenance\.request' FROM "roles" r WHERE .*authority_level IN \(4, 5, 10\)/ },
     { permission: "maintenance.manage", file: "2026-12-maintenance-permissions.sql", levels: [8, 9, 10], statement: /'maintenance\.manage' FROM "roles" r WHERE .*authority_level IN \(8, 9, 10\)/ },

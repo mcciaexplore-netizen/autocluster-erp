@@ -6,7 +6,7 @@
  *   history that is never overwritten, a wrong entry voided with a reason, the agency, the certificate;
  * - status: OK, due soon, overdue; the day boundary in India time; overdue sets Out of calibration by itself and a new calibration sets
  *   it back, with History saying the system did it;
- * - reminders: not before 09:00 India time, once a day per machine, to the department's head and assistants and to Purchase / Store /
+ * - reminders: not before 09:00 India time, once a day per machine, to the department's head and assistants (Pratik's answer 3; Purchase / Store /
  *   Maintenance, and none while Maintenance is switched off;
  * - permissions on every action (own department), Settings > Maintenance (Admin), length limits, certificate files.
  */
@@ -401,16 +401,21 @@ describe.skipIf(skip)("Maintenance: calibration, status, reminders and settings 
     let m2 = "";
     let m3 = "";
     let mPpf = "";
+    let mNobody = "";
     beforeAll(async () => {
       m1 = await make("REM-SOON");
       m2 = await make("REM-LATE");
       m3 = await make("REM-FAR");
       mPpf = await make("REM-PPF", { deptCode: "PPF" });
+      // A department nobody is named for yet: the notice is never lost, so Purchase / Store / Maintenance hear it instead.
+      await saveDeptPeople(db, "RPT", { head: null, assistants: [] });
+      mNobody = await make("REM-NOBODY", { deptCode: "RPT" });
       const setDue = (id: string, d: string) => db.update(s.mntEquipment).set({ nextDueOn: d }).where(eq(s.mntEquipment.id, id));
       await setDue(m1, addDays(today, 10));
       await setDue(m2, addDays(today, -4));
       await setDue(m3, addDays(today, 200));
       await setDue(mPpf, addDays(today, 5));
+      await setDue(mNobody, addDays(today, 3));
     });
 
     it("sends nothing before 09:00 India time", async () => {
@@ -419,13 +424,14 @@ describe.skipIf(skip)("Maintenance: calibration, status, reminders and settings 
       expect(await bell(`maintenance:cal:${m1}:${today}`)).toHaveLength(0);
     });
 
-    it("from 09:00: the department's head and assistants and Purchase / Store / Maintenance hear about a machine due soon or overdue, and nobody else", async () => {
+    it("from 09:00: only the department's head and assistants hear about a machine due soon or overdue (Purchase / Store / Maintenance only when the department has neither), and nobody else", async () => {
       const r = await sendMaintenanceReminders(db, atIst(today, "09:00"));
-      expect(r.calibration).toBeGreaterThanOrEqual(9);
+      expect(r.calibration).toBeGreaterThanOrEqual(7);
       const who = async (id: string, day = today) => (await bell(`maintenance:cal:${id}:${day}`)).map((n) => n.userId).sort();
-      expect(await who(m1)).toEqual([hodEnv, asstEnv, purchase, psmMember].sort());
-      expect(await who(m2)).toEqual([hodEnv, asstEnv, purchase, psmMember].sort());
-      expect(await who(mPpf)).toEqual([hodPpf, purchase, psmMember].sort());
+      expect(await who(m1)).toEqual([hodEnv, asstEnv].sort());
+      expect(await who(m2)).toEqual([hodEnv, asstEnv].sort());
+      expect(await who(mPpf)).toEqual([hodPpf]);
+      expect(await who(mNobody)).toEqual([purchase, psmMember].sort());
       expect(await who(m3)).toEqual([]); // not due for a long time
       const [n] = await bell(`maintenance:cal:${m2}:${today}`);
       expect(n).toMatchObject({ kind: "maintenance", link: `/maintenance/machines/${m2}` });
@@ -442,8 +448,8 @@ describe.skipIf(skip)("Maintenance: calibration, status, reminders and settings 
       expect((await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "maintenance"))).length).toBe(before);
       const tomorrow = addDays(today, 1);
       const next = await sendMaintenanceReminders(db, atIst(tomorrow, "09:00"));
-      expect(next.calibration).toBeGreaterThanOrEqual(9);
-      expect(await bell(`maintenance:cal:${m2}:${tomorrow}`)).toHaveLength(4);
+      expect(next.calibration).toBeGreaterThanOrEqual(7);
+      expect(await bell(`maintenance:cal:${m2}:${tomorrow}`)).toHaveLength(2);
     });
 
     it("a machine that was calibrated, retired, or needs no calibration is not reminded about", async () => {
@@ -546,10 +552,10 @@ describe.skipIf(skip)("Maintenance: calibration, status, reminders and settings 
       }
     });
 
-    it("the starting values are what ACDRI has not chosen: no pattern, the hard-block policy Off", async () => {
+    it("the starting values: no pattern, the hard-block policy Warn (a warning and a reason), the rest as ACDRI has not chosen", async () => {
       await db.delete(s.mntSettings);
       const fresh = await getMntSettings(db);
-      expect(fresh).toMatchObject({ equipmentIdPattern: "", hardBlockPolicy: "OFF", defaultIntervalMonths: 12, calibrationLeadDays: 30, amcLeadDays: 30, pmLeadDays: 7, requestPrefix: "MR" });
+      expect(fresh).toMatchObject({ equipmentIdPattern: "", hardBlockPolicy: "WARN", defaultIntervalMonths: 12, calibrationLeadDays: 30, amcLeadDays: 30, pmLeadDays: 7, requestPrefix: "MR" });
     });
   });
 });

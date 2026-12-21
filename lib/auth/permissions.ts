@@ -69,7 +69,7 @@ export const PERMISSIONS = {
   "purchase.import": { area: "Purchase", label: "Import the item master from Excel (Settings > Purchase)" },
   "purchase.settings": { area: "Purchase", label: "Set up Purchase: number patterns, minimum suppliers, PCS limit, budget guidance, reminders (Settings > Purchase)" },
   // Maintenance and calibration (Module 9)
-  "maintenance.view": { area: "Maintenance", label: "See machines, calibration due dates, maintenance requests and AMC contracts" },
+  "maintenance.view": { area: "Maintenance", label: "See machines, calibration due dates, maintenance requests and AMC contracts (a head of department sees only their own departments' requests)", scoped: true },
   "maintenance.equipment": { area: "Maintenance", label: "Add, change and retire machines in the equipment register", scoped: true },
   "maintenance.calibration": { area: "Maintenance", label: "Record and void calibrations, with the certificate", scoped: true },
   "maintenance.request": { area: "Maintenance", label: "Raise maintenance and breakdown requests for their department's machines", scoped: true },

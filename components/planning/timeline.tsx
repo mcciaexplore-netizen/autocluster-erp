@@ -1,6 +1,6 @@
 "use client";
 
-import { LiveStatusChip } from "@/components/planning/machine-bits";
+import { CalibrationChip, LiveStatusChip } from "@/components/planning/machine-bits";
 import { bookingColour } from "@/lib/planning/booking-colour";
 import { DeptChips } from "@/components/planning/dept-chips";
 import type { DeptChoice } from "@/lib/planning/dept-scope";
@@ -371,6 +371,7 @@ function MachineRow({
           {m.parallelJobs > 1 ? ` · ${m.parallelJobs} at once` : ""}
         </span>
         <LiveStatusChip live={m.live} className="mt-0.5 self-start text-[10px]" />
+        <CalibrationChip c={m.calibration} className="mt-0.5 self-start text-[10px]" />
       </div>
       <div ref={setNodeRef} className={cn("relative", isOver && "bg-primary/5")} style={{ width, height }}>
         {days.map((d, i) =>

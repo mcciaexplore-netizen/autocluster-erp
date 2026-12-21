@@ -34,7 +34,7 @@ export async function registerReady(db: DB | Tx): Promise<boolean> {
 export async function labCalibrationRule(db: DB | Tx): Promise<PolicyView> {
   if (!(await registerReady(db))) return policyView(false, "OFF");
   const [row] = await db.select({ p: mntSettings.hardBlockPolicy }).from(mntSettings).where(eq(mntSettings.id, 1));
-  return policyView(true, isPolicy(row?.p) ? row.p : "OFF");
+  return policyView(true, isPolicy(row?.p) ? row.p : "WARN");
 }
 
 /** Said when the policy is Block and a reason cannot be recorded, so the person is told why before anything else. */

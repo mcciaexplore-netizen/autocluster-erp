@@ -14,7 +14,7 @@ import { addDays, todayInIndia } from "../lib/tickets";
 import type { DB } from "./client";
 import { syncStatuses } from "./maintenance-calibration-writer";
 import { getMntSettings } from "./maintenance-common";
-import { noticeTo, recipientsFor } from "./maintenance-notices";
+import { calibrationRecipientsFor, noticeTo, recipientsFor } from "./maintenance-notices";
 import { createDuePreventiveRequests } from "./maintenance-request-writer";
 import { mntAmcMachines, mntAmcs, mntEquipment, mntPmSchedules, vendors } from "./schema";
 
@@ -42,7 +42,7 @@ export async function sendMaintenanceReminders(db: DB, now: Date = new Date()): 
   for (const m of machines) {
     const st = calibrationStatus(m, today, s.calibrationLeadDays);
     if (st.state !== "DUE_SOON" && st.state !== "OVERDUE") continue;
-    const people = await recipientsFor(db, m.deptCode);
+    const people = await calibrationRecipientsFor(db, m.deptCode);
     out.calibration += await noticeTo(db, people, {
       title: `${m.equipmentId}: calibration ${st.label.toLowerCase()}`,
       body: `${m.name} (${m.deptCode}) is due for calibration on ${formatDate(m.nextDueOn!)}. ${st.state === "OVERDUE" ? "It is marked out of calibration until the new calibration is recorded." : "Arrange the calibration and record it with its certificate."}`,

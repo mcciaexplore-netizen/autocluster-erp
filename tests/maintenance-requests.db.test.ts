@@ -590,6 +590,31 @@ describe.skipIf(skip)("Maintenance: requests, downtime and preventive tasks (dat
       await expect(getRequestList()).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;403" });
     });
 
+    it("a head of department and an Assistant Manager see only their own department's requests (and ones they raised); Admin, AGM and Purchase see all (Pratik's answer 4)", async () => {
+      const { getRequestList, getRequestDetail } = await import("@/lib/maintenance-data");
+      const mEnv = await make("SC-ENV", { deptCode: "ENV" });
+      const mPpf = await make("SC-PPF", { deptCode: "PPF" });
+      const env = await raised(hodEnv, mEnv, { problem: "A problem in the environment lab" });
+      const ppf = await raised(hodPpf, mPpf, { problem: "A problem in the prototyping lab" });
+      const ids = async (who: string) => {
+        await as(who);
+        return (await getRequestList()).rows.map((r) => r.id);
+      };
+      expect(await ids(hodEnv)).toEqual(expect.arrayContaining([env.id]));
+      expect(await ids(hodEnv)).not.toContain(ppf.id);
+      expect(await ids(asstEnv)).toEqual(expect.arrayContaining([env.id]));
+      expect(await ids(asstEnv)).not.toContain(ppf.id);
+      expect(await ids(hodPpf)).toEqual(expect.arrayContaining([ppf.id]));
+      expect(await ids(hodPpf)).not.toContain(env.id);
+      for (const who of [admin, agm, purchase]) expect(await ids(who), who).toEqual(expect.arrayContaining([env.id, ppf.id]));
+      // The page of another department's request is not there for them either.
+      await as(hodEnv);
+      await expect(getRequestDetail(ppf.id)).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+      expect((await getRequestDetail(env.id)).request.id).toBe(env.id);
+      await as(agm);
+      expect((await getRequestDetail(ppf.id)).request.id).toBe(ppf.id);
+    });
+
     it("the request page: who may work on it or cancel it, the downtime it opened, and 404 for one that is not there", async () => {
       const { getRequestDetail } = await import("@/lib/maintenance-data");
       const m = await make("LD-DETAIL");

@@ -3,7 +3,7 @@
  * loader refuses), then each loader reads what that screen needs and what this person may do with it. Dates are India time (IST).
  */
 import "server-only";
-import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { getMntSettings } from "@/db/maintenance-common";
@@ -13,6 +13,7 @@ import { loadDirectory } from "@/db/org-writer";
 import { appUsers, departments, files, mntAmcMachines, mntAmcVisits, mntAmcs, mntCalibrations, mntDowntime, mntEquipment, mntHistory, mntPmSchedules, mntRequests, quoteFacilities, vendors } from "@/db/schema";
 import { blobEnv } from "@/lib/blob";
 import { can } from "@/lib/auth/can";
+import type { CurrentUser } from "@/lib/auth/current-user";
 import { need } from "@/lib/auth/guard";
 import { AMC_ORDER, amcStatus } from "@/lib/maintenance/amc";
 import { CAL_ORDER, calibrationStatus } from "@/lib/maintenance/calibration";
@@ -21,7 +22,7 @@ import { nextEquipmentId } from "@/lib/maintenance/equipment-id";
 import type { ImportContext } from "@/lib/maintenance/import";
 import { istLocal } from "@/lib/maintenance/ist";
 import { isEquipmentStatus, isOpenRequest } from "@/lib/maintenance/states";
-import { deptsFor } from "@/lib/maintenance/access";
+import { deptsFor, mayViewRequest, requestDepts } from "@/lib/maintenance/access";
 import type { AmcDetailView, HomeView, AmcFormView, AmcListView, AmcMachine, AmcRow, CalibrationRow, DeptOption, DowntimeRow, MachineAmcRow, DueRow, DueView, EquipmentDetailView, EquipmentListView, EquipmentRow, FacilityOption, FileRef, HistoryRow, MaintenanceSettingsView, NewEquipmentView, NewRequestView, PersonOption, PmRow, RequestDetailView, RequestListView, RequestRow, VendorOption } from "@/lib/maintenance/views";
 import { addDays, todayInIndia } from "@/lib/tickets";
 
@@ -64,7 +65,7 @@ export async function getEquipmentList(): Promise<EquipmentListView> {
       .innerJoin(departments, eq(departments.code, mntEquipment.deptCode))
       .orderBy(asc(mntEquipment.equipmentId)),
     deptOptions(),
-    db.select({ equipmentId: mntRequests.equipmentId, n: sql<number>`count(*)::int` }).from(mntRequests).where(inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"])).groupBy(mntRequests.equipmentId),
+    db.select({ equipmentId: mntRequests.equipmentId, n: sql<number>`count(*)::int` }).from(mntRequests).where(and(inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), onlyMine(me))).groupBy(mntRequests.equipmentId),
   ]);
   const openBy = new Map(open.map((o) => [o.equipmentId, o.n]));
   const list: EquipmentRow[] = rows.map(({ m, deptName }) => {
@@ -107,9 +108,9 @@ export async function getEquipmentDetail(id: string): Promise<EquipmentDetailVie
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "equipment"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),
     deptOptions(),
     facilityOptions(id),
-    db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(and(eq(mntRequests.equipmentId, id), inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]))),
+    db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(and(eq(mntRequests.equipmentId, id), inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), onlyMine(me))),
     vendorOptions(),
-    requestRows(eq(mntRequests.equipmentId, id), 10),
+    requestRows(and(eq(mntRequests.equipmentId, id), onlyMine(me)), 10),
     downtimeRows(id),
     pmRows(id),
     db
@@ -303,6 +304,12 @@ export async function getMaintenanceSettingsPage(): Promise<MaintenanceSettingsV
 
 const URGENCY_RANK: Record<string, number> = { URGENT: 0, NORMAL: 1, LOW: 2 };
 
+/** What a person limited to their own departments sees of the requests: their departments' and the ones they raised. undefined: all. */
+function onlyMine(me: { id: string; grants: CurrentUser["grants"] }): SQL | undefined {
+  const depts = requestDepts(me);
+  return depts ? or(inArray(mntRequests.deptCode, depts.length ? depts : ["-"]), eq(mntRequests.raisedBy, me.id)) : undefined;
+}
+
 /** Requests with their machine and department, newest problem first within the limit. */
 async function requestRows(where: SQL | undefined, limit: number): Promise<RequestRow[]> {
   const rows = await db
@@ -380,15 +387,16 @@ async function maintenancePeople(): Promise<PersonOption[]> {
 const CLOSED_SHOWN = 300;
 
 /**
- * Every request: the open ones first (urgent first, oldest first), then the closed ones, newest first. Anyone who may see Maintenance sees
- * the requests (a breakdown is not a secret from the next department); raising one is limited to the person's own departments.
+ * Every request: the open ones first (urgent first, oldest first), then the closed ones, newest first. A head of department, an Assistant
+ * Manager and the Execution Team see their own departments' requests (and the ones they raised); Admin, the AGM, the MD, Purchase, Store and
+ * Manager see all (Pratik's answer 4). Raising one is limited to the person's own departments.
  */
 export async function getRequestList(machine?: string | null): Promise<RequestListView> {
   const me = await need("maintenance.view");
   const [open, closed, closedTotal, depts] = await Promise.all([
-    requestRows(inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), 1000),
-    requestRows(inArray(mntRequests.status, ["DONE", "CANCELLED"]), CLOSED_SHOWN),
-    db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(inArray(mntRequests.status, ["DONE", "CANCELLED"])),
+    requestRows(and(inArray(mntRequests.status, ["OPEN", "IN_PROGRESS"]), onlyMine(me)), 1000),
+    requestRows(and(inArray(mntRequests.status, ["DONE", "CANCELLED"]), onlyMine(me)), CLOSED_SHOWN),
+    db.select({ n: sql<number>`count(*)::int` }).from(mntRequests).where(and(inArray(mntRequests.status, ["DONE", "CANCELLED"]), onlyMine(me))),
     deptOptions(),
   ]);
   const rows = [...open, ...closed].sort((a, b) => {
@@ -426,6 +434,8 @@ export async function getRequestDetail(id: string): Promise<RequestDetailView> {
     .where(eq(mntRequests.id, id));
   if (!row) notFound();
   const { r, m } = row;
+  // A request of another department is "not found" for a person limited to their own departments (unless they raised it).
+  if (!mayViewRequest(requestDepts(me), me.id, r)) notFound();
   const manage = can(me, "maintenance.manage");
   const [hist, downtime, people, vendorList] = await Promise.all([
     db.select().from(mntHistory).where(and(eq(mntHistory.entityKind, "request"), eq(mntHistory.entityId, id))).orderBy(desc(mntHistory.at), desc(mntHistory.id)).limit(200),

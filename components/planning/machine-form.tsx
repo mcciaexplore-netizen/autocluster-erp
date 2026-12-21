@@ -52,7 +52,7 @@ export function MachineForm({ machineId, initial, options }: { machineId: string
           <Field label="Machine name" required error={e.name?.message} helper="e.g. SLA - 3D Systems 7000 HD" className="md:col-span-2">
             {(p) => <Input {...p} {...register("name")} maxLength={120} />}
           </Field>
-          <Field label="Machine code" error={e.code?.message} helper={machineId ? "Must be unique." : `Given automatically (next: ${options.nextCode}). You can type your own.`}>
+          <Field label="Machine code" error={e.code?.message} helper={machineId ? "Must be unique. Use the machine's equipment ID from Maintenance (e.g. AC/MC/40) to show its calibration warning on the board." : `Given automatically (next: ${options.nextCode}). You can type your own, e.g. the equipment ID from Maintenance, to show its calibration warning on the board.`}>
             {(p) => <Input {...p} className="uppercase" placeholder={machineId ? undefined : options.nextCode} {...register("code")} maxLength={20} />}
           </Field>
           <Field label="Department" required error={e.deptCode?.message}>

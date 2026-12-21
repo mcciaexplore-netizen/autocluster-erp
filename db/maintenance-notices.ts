@@ -20,6 +20,18 @@ export async function recipientsFor(db: DB | Tx, deptCode: string | null): Promi
   return [...new Set([...of(deptCode, false), ...of(PSM_DEPT, true)])];
 }
 
+/**
+ * Who hears that a machine is due for calibration (Pratik's answer 3 for Module 9): the head and the Assistant Managers of the machine's own
+ * department. Only when the department has neither (nobody is named yet) do the Purchase / Store / Maintenance people hear it, so the notice
+ * is never lost.
+ */
+export async function calibrationRecipientsFor(db: DB | Tx, deptCode: string | null): Promise<string[]> {
+  const dir = await loadDirectory(db);
+  const own = deptCode ? [...new Set([...(dir.heads.get(deptCode) ?? []), ...(dir.assistants.get(deptCode) ?? [])])] : [];
+  if (own.length) return own;
+  return [...new Set([...(dir.heads.get(PSM_DEPT) ?? []), ...(dir.assistants.get(PSM_DEPT) ?? []), ...(dir.members.get(PSM_DEPT) ?? [])])];
+}
+
 export interface MntNotice {
   title: string;
   body?: string;

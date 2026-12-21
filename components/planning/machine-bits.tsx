@@ -13,6 +13,19 @@ export function LiveStatusChip({ live, className }: { live: LiveStatus; classNam
   );
 }
 
+/** The "calibration due" warning of a machine whose calibration is due soon or overdue (from Maintenance). Nothing when there is none. */
+export function CalibrationChip({ c, className }: { c: { state: "OVERDUE" | "DUE_SOON"; label: string; dueOn: string; blocks: boolean } | null | undefined; className?: string }) {
+  if (!c) return null;
+  return (
+    <span
+      className={cn(chip, "max-w-full truncate", c.state === "OVERDUE" ? "border-red-300 bg-red-50 text-red-800" : "border-amber-300 bg-amber-50 text-amber-800", className)}
+      title={`${c.label}. The calibration is due on ${c.dueOn.split("-").reverse().join("-")}.${c.blocks ? " Maintenance's policy does not allow bookings on this machine until it is calibrated." : ""}`}
+    >
+      {c.label}
+    </span>
+  );
+}
+
 /** The machine's setting (In service, Under maintenance, Breakdown, Inactive): for the machine form only. */
 export function MachineStatusChip({ status }: { status: MachineStatusName }) {
   const s = MACHINE_STATUS[status];
