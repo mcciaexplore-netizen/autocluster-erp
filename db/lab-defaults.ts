@@ -2,9 +2,10 @@
  * What comes with Lab work: the one settings row, the three form rows, the two dropdown lists (Yes / No and Feasible / Not feasible), the
  * sign-off lines and the Salt Spray and General data sheet templates. The same rows are in db/manual/2026-12-lab-module.sql (a test
  * compares them); this is for the tests, the demo data and a database that was set up before the SQL file ran. A row already there
- * (and anything an admin changed) is never touched. Nothing ACDRI has not decided is filled in.
+ * (and anything an admin changed) is never touched. Nothing ACDRI has not decided is filled in; the test report's document number is the one
+ * form detail that starts filled (Issue #52).
  */
-import { FORM_KEYS, FORM_TITLE, SIGNOFF_DEFAULTS, SIGN_FORMS } from "@/lib/lab/forms";
+import { DEFAULT_REPORT_FORM_NO, FORM_KEYS, FORM_TITLE, SIGNOFF_DEFAULTS, SIGN_FORMS } from "@/lib/lab/forms";
 import { DEFAULT_TEMPLATES } from "@/lib/lab/templates";
 import type { DB, Tx } from "./client";
 import { labForms, labLists, labSettings, labSignoffs, labTemplates } from "./schema";
@@ -22,7 +23,7 @@ export const DEFAULT_LIST_VALUES: { listKey: ListKey; value: string; sortOrder: 
 
 export async function ensureLabDefaults(db: DB | Tx): Promise<void> {
   await db.insert(labSettings).values({ id: 1 }).onConflictDoNothing();
-  await db.insert(labForms).values(FORM_KEYS.map((k) => ({ formKey: k, title: FORM_TITLE[k] }))).onConflictDoNothing();
+  await db.insert(labForms).values(FORM_KEYS.map((k) => ({ formKey: k, title: FORM_TITLE[k], ...(k === "report" ? { formNo: DEFAULT_REPORT_FORM_NO } : {}) }))).onConflictDoNothing();
   await db.insert(labLists).values(DEFAULT_LIST_VALUES).onConflictDoNothing();
   const signs = SIGN_FORMS.flatMap((f) => SIGNOFF_DEFAULTS[f].map((r) => ({ formKey: f, position: r.position, label: r.label, token: r.token })));
   await db.insert(labSignoffs).values(signs).onConflictDoNothing();

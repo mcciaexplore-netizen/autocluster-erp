@@ -3,6 +3,9 @@
  * date) come from Settings > Lab work, never from the code, and start empty. Plain functions: safe in the browser, the server and the tests.
  */
 export const FORM_KEYS = ["feasibility", "job_card", "report"] as const;
+
+/** The document number the test report form starts with (Issue #52): ACDRI's format prints it in the header. Settings > Lab work can change it. */
+export const DEFAULT_REPORT_FORM_NO = "ACDRI/LAB/F-11";
 export type FormKey = (typeof FORM_KEYS)[number];
 
 /** The forms that have sign-off lines: the three above and the raw data sheet. */

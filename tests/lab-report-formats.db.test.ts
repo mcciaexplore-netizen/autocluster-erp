@@ -12,7 +12,7 @@
  *   carries the words of its layout.
  */
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -184,17 +184,37 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
   afterAll(() => pool.end());
 
   describe("Settings > Lab work > Report layout", () => {
-    it("nothing is set up: every department prints the consolidated layout, the header comes from the Quotations settings, the sign-off labels are the layout's own", async () => {
+    it("nothing is set up: every department prints the consolidated layout, the header comes from the Quotations settings, the sign-off labels are the layout's own; only the two fixed header lines and the document number start filled in", async () => {
       const l = await getReportLayout(db, "ENV");
-      expect(l).toMatchObject({ format: "CONSOLIDATED", orgName: "Demo Institute", isoLine: "Demo ISO line", website: "www.demo.example", email: "info@demo.example", cin: "DEMO-CIN", registeredOffice: "1 Demo Road, Pune" });
+      expect(l).toMatchObject({ format: "CONSOLIDATED", orgName: "Demo Institute", website: "www.demo.example", email: "info@demo.example", cin: "DEMO-CIN", registeredOffice: "1 Demo Road, Pune" });
       expect(l.fields).toEqual(coverFields("CONSOLIDATED", {}));
-      expect(l.supportLine).toBe("");
+      // Pratik's review of Issue #52 (points 5 and 7): the "Supported by" line, the ISO line and the document number are there from the start.
+      expect(l.supportLine).toBe("Supported by Govt. of India, Ministry of Commerce & Industry New Delhi, PCMC & MCCIA");
+      expect(l.isoLine).toBe("ISO 9001:2015 CERTIFIED"); // the Lab work line wins over the Quotations one ("Demo ISO line") while it is there
+      expect((await db.select().from(s.labForms).where(eq(s.labForms.formKey, "report")))[0].formNo).toBe("ACDRI/LAB/F-11");
+      for (const f of await db.select().from(s.labForms)) if (f.formKey !== "report") expect(f.formNo, f.formKey).toBeNull();
       expect(l.phoneLines).toBe("");
       expect(l.disclaimer).toBe("");
       expect(l.signLabels).toEqual({ left: "Tested By", right: "Checked & Approved By" });
       expect(l.logoFileId).toBeNull();
       expect(await deptReportSettings(db, null)).toMatchObject({ format: "CONSOLIDATED", email: "", choices: {} });
       expect(await allDeptReportSettings(db)).toEqual({});
+    });
+
+    it("the SQL file's one UPDATE fills the report's document number only while it is empty, and never replaces one somebody typed", async () => {
+      const update = readFileSync("db/manual/2026-12-lab-report-formats.sql", "utf8").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").match(/UPDATE "lab_forms"[^;]*;/)![0];
+      const formNo = async () => (await db.select().from(s.labForms).where(eq(s.labForms.formKey, "report")))[0].formNo;
+      await db.update(s.labForms).set({ formNo: "TYPED/F-99" }).where(eq(s.labForms.formKey, "report"));
+      await db.execute(sql.raw(update));
+      expect(await formNo()).toBe("TYPED/F-99");
+      await db.update(s.labForms).set({ formNo: "  " }).where(eq(s.labForms.formKey, "report"));
+      await db.execute(sql.raw(update));
+      expect(await formNo()).toBe("ACDRI/LAB/F-11");
+      await db.update(s.labForms).set({ formNo: null }).where(eq(s.labForms.formKey, "report"));
+      await db.execute(sql.raw(update));
+      expect(await formNo()).toBe("ACDRI/LAB/F-11");
+      const others = (await db.select().from(s.labForms)).filter((f) => f.formKey !== "report");
+      expect(others.every((f) => f.formNo === null)).toBe(true); // the other forms are not touched
     });
 
     it("a Lab text wins over the Quotations one while it is filled in, and the Quotations one comes back when it is emptied; nothing is left half saved", async () => {

@@ -3036,11 +3036,11 @@ export const labSettings = pgTable("lab_settings", {
   placeOfIssue: text("place_of_issue"),
   /** May a report (or an amendment) be authorised although a machine has no valid calibration date, when the authoriser records why? On unless switched off. */
   allowExpiredCalibration: boolean("allow_expired_calibration").notNull().default(true),
-  // ---- Test report layout (Issue #52, Settings > Lab work > Report layout). All empty until typed; an empty header line falls back to the Quotations one. ----
+  // ---- Test report layout (Issue #52, Settings > Lab work > Report layout). Only the two fixed header lines start filled in (ACDRI's own wording, changeable); the rest is empty until typed, and an empty ISO line falls back to the Quotations one. ----
   /** The institute name as the report prints it (a line break gives the two lines); empty: the organisation's name. */
   reportOrgName: text("report_org_name"),
-  reportSupportLine: text("report_support_line"),
-  reportIsoLine: text("report_iso_line"),
+  reportSupportLine: text("report_support_line").default("Supported by Govt. of India, Ministry of Commerce & Industry New Delhi, PCMC & MCCIA"),
+  reportIsoLine: text("report_iso_line").default("ISO 9001:2015 CERTIFIED"),
   /** The phone and fax lines of the footer, one per line. */
   reportPhone: text("report_phone"),
   /** The disclaimer paragraph and the sample-keeping paragraph ({months} is the retention period above). */

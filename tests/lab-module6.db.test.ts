@@ -218,8 +218,8 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true); // "Allow authorising with expired calibration, with a reason": on until an Admin switches it off
     });
 
-    it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code", async () => {
-      for (const f of await db.select().from(s.labForms)) expect([f.formNo, f.issueNo, f.issueDate, f.amendNo, f.amendDate], f.formKey).toEqual([null, null, null, null, null]);
+    it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code (the one exception: the test report's document number, Issue #52)", async () => {
+      for (const f of await db.select().from(s.labForms)) expect([f.formNo, f.issueNo, f.issueDate, f.amendNo, f.amendDate], f.formKey).toEqual([f.formKey === "report" ? "ACDRI/LAB/F-11" : null, null, null, null, null]);
       for (const t of await db.select().from(s.labTemplates)) expect([t.formNo, t.issueNo, t.issueDate], String(t.code)).toEqual([null, null, null]);
       const [set] = await db.select().from(s.labSettings);
       expect([set.reportScope, set.reportReset, set.reportPrefix, set.placeOfIssue]).toEqual([null, null, null, null]);

@@ -2,13 +2,16 @@
 --
 -- Additive only and safe to run twice: new columns on lab_settings (the report header lines, the footer phone lines, the disclaimer and
 -- sample-keeping paragraphs, the logo and the seal as uploaded files, the labels over the signature blocks) and one new table with what
--- each lab department chooses (its email, which layout it prints, which cover fields it shows). Nothing is filled in for ACDRI: every
--- new setting starts empty and an empty header line falls back to the Quotations header setting. No existing row is changed.
+-- each lab department chooses (its email, which layout it prints, which cover fields it shows).
+-- Filled in by default (Pratik's review of Issue #52): the "Supported by ..." line and the ISO line of the report header (as the default of
+-- their new columns), and the document number of the test report form. Every other new setting starts empty; an empty ISO line falls back
+-- to the Quotations header setting. The one UPDATE below fills the document number only where it is still empty: a number somebody typed
+-- is never replaced.
 BEGIN;
 
 ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_org_name" text;
-ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_support_line" text;
-ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_iso_line" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_support_line" text DEFAULT 'Supported by Govt. of India, Ministry of Commerce & Industry New Delhi, PCMC & MCCIA';
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_iso_line" text DEFAULT 'ISO 9001:2015 CERTIFIED';
 ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_phone" text;
 ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_disclaimer" text;
 ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_keeping_text" text;
@@ -28,5 +31,8 @@ CREATE TABLE IF NOT EXISTS "lab_dept_report_settings" (
 	"field_choices" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
+
+-- The document number printed in the header of the test report: filled in only while the form's number is still empty.
+UPDATE "lab_forms" SET "form_no" = 'ACDRI/LAB/F-11', "updated_at" = now() WHERE "form_key" = 'report' AND coalesce(btrim("form_no"), '') = '';
 
 COMMIT;
