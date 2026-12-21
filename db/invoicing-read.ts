@@ -297,13 +297,33 @@ export interface ProjectInvoicingFacts {
   owedPaise: number;
 }
 
-/** What Invoicing knows about a project: its sales orders (by the project or by its quotation), their invoices, and what is still owed. */
-export async function projectInvoicingFacts(db: DB | Tx, projectId: string, quotationId: string | null): Promise<ProjectInvoicingFacts> {
-  const orders = await db
+/** The sales orders of a project: made for the project itself or from its quotation. A cancelled one does not count. */
+async function ordersOfProject(db: DB | Tx, projectId: string, quotationId: string | null) {
+  return db
     .select({ id: salesOrders.id, number: salesOrders.number, status: salesOrders.status, grandTotal: salesOrders.grandTotal })
     .from(salesOrders)
     .where(and(ne(salesOrders.status, "CANCELLED"), quotationId ? or(eq(salesOrders.projectId, projectId), eq(salesOrders.quotationId, quotationId)) : eq(salesOrders.projectId, projectId)))
     .orderBy(asc(salesOrders.createdAt));
+}
+
+/**
+ * The numbers of the tax invoices raised for a project (the job), oldest first, each once: the test report prints them in its Invoice No.
+ * line. A proforma invoice, a credit note, a debit note, a cancelled invoice and a draft (it has no number yet) are not included. The
+ * link is the project: an invoice that points at the project, or at a sales order made for the project or its quotation.
+ */
+export async function taxInvoiceNumbersOf(db: DB | Tx, projectId: string, quotationId: string | null): Promise<string[]> {
+  const ids = (await ordersOfProject(db, projectId, quotationId)).map((o) => o.id);
+  const rows = await db
+    .select({ number: invoiceDocs.number })
+    .from(invoiceDocs)
+    .where(and(eq(invoiceDocs.kind, "TAX"), eq(invoiceDocs.status, "RAISED"), sql`${invoiceDocs.number} is not null`, ids.length ? or(eq(invoiceDocs.projectId, projectId), docOnAnyOrder(ids)) : eq(invoiceDocs.projectId, projectId)))
+    .orderBy(asc(invoiceDocs.raisedAt), asc(invoiceDocs.createdAt));
+  return [...new Set(rows.map((r) => r.number!).filter(Boolean))];
+}
+
+/** What Invoicing knows about a project: its sales orders (by the project or by its quotation), their invoices, and what is still owed. */
+export async function projectInvoicingFacts(db: DB | Tx, projectId: string, quotationId: string | null): Promise<ProjectInvoicingFacts> {
+  const orders = await ordersOfProject(db, projectId, quotationId);
   const ids = orders.map((o) => o.id);
   const docs = await db
     .select({ id: invoiceDocs.id, kind: invoiceDocs.kind, number: invoiceDocs.number, status: invoiceDocs.status, grandTotal: invoiceDocs.grandTotal, invoiceId: invoiceDocs.invoiceId })

@@ -447,6 +447,37 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       }
     });
 
+    it("the Invoice No. on the page is the tax invoice raised for the job: empty (the PDF prints a dash) until there is one, looked up each time, and only while Invoicing is on", async () => {
+      const { getReportPage } = await import("@/lib/lab-report-data");
+      const j = await jobWithSheet("Invoice number");
+      const { id } = await createReport(db, j.cardId, exec, j.sheetId);
+      await saveReport(db, id, contentFor({ invoiceNo: "TYPED-BY-HAND" }), exec); // a number typed in an older report is not what prints now
+      const [card] = await db.select().from(s.labJobCards).where(eq(s.labJobCards.id, j.cardId));
+      const company = crypto.randomUUID();
+      const party = { name: "Demo customer" } as never;
+      const raise = (kind: string, number: string, status = "RAISED") =>
+        db.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.insert(s.invoiceDocs).values({ kind, number, status, docDate: today, projectId: card.projectId, companyId: company, deptCode: "ENV", billTo: party, shipTo: party, raisedAt: new Date() });
+        });
+      current = userAs("Level 6: Execution Team");
+      try {
+        expect((await getReportPage(id))!.invoiceNos).toBe("");
+        await raise("PROFORMA", "DEMO/PRO/0101");
+        await raise("TAX", "DEMO/INV/0103", "CANCELLED");
+        expect((await getReportPage(id))!.invoiceNos).toBe(""); // a proforma and a cancelled invoice do not count
+        await raise("TAX", "DEMO/INV/0101");
+        expect((await getReportPage(id))!.invoiceNos).toBe("DEMO/INV/0101");
+        await raise("TAX", "DEMO/INV/0102");
+        expect((await getReportPage(id))!.invoiceNos).toBe("DEMO/INV/0101, DEMO/INV/0102");
+        await db.update(s.settings).set({ disabledModules: ["invoicing"] }).where(eq(s.settings.id, 1));
+        expect((await getReportPage(id))!.invoiceNos).toBe("");
+      } finally {
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+        current = null;
+      }
+    });
+
     it("the Document No. is a setting of each printed format: the sample-wise one has its number, the consolidated one prints none until it is typed in", async () => {
       const { getReportPage } = await import("@/lib/lab-report-data");
       await saveDeptReport(db, "ENV", { email: "", format: "SAMPLE_WISE", fields: {} });

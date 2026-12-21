@@ -21,7 +21,7 @@ const table = (rows: number): ObsTable => ({
 
 const machine: ReportEquipment = { facilityId: null, name: "Demo testing machine", machineCode: "DEMO/MC/01", calibrationDueOn: "2027-03-31", details: "50 kN" };
 
-function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: string; tests?: number; settings?: number; machines?: ReportEquipment[]; sampleAnnexure?: boolean } = {}): ReportView {
+function view(format: ReportFormat, over: { invoiceNos?: string; disclaimer?: string; keepingText?: string; tests?: number; settings?: number; machines?: ReportEquipment[]; sampleAnnexure?: boolean } = {}): ReportView {
   const content = emptyReportContent();
   content.reportDate = "2026-12-21";
   content.customerName = "Demo Customer Pvt Ltd";
@@ -66,6 +66,7 @@ function view(format: ReportFormat, over: { disclaimer?: string; keepingText?: s
   return {
     number: "DEMO/LAB/1226/0001",
     inwardNo: "DEMO/IN/0001",
+    invoiceNos: over.invoiceNos ?? "",
     materialIn: "2026-12-05",
     issuedOn: "2026-12-21",
     content,
@@ -115,6 +116,17 @@ describe("the test report PDF", () => {
         const foot = read.runs.filter((x) => x.page === p - 1 && /^Page \d+ of \d+$/.test(x.text.trim()));
         expect(foot.map((x) => x.text.trim()), `${format} page ${p}`).toEqual([`Page ${p} of ${read.pages}`]);
       }
+    }
+  }, 60_000);
+
+  it("the Invoice No. line prints the tax invoices raised for the job, comma-separated, and a dash until there is one (both formats)", async () => {
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const cover = async (invoiceNos: string) => (await readPdf(await draw(view(format, { invoiceNos }), 0))).runs.filter((x) => x.page === 0).map((x) => x.text.trim());
+      expect(await cover("DEMO/INV/0001, DEMO/INV/0002"), format).toContain("DEMO/INV/0001, DEMO/INV/0002");
+      const none = await cover("");
+      const at = none.findIndex((t) => /Invoice No\.?$/.test(t));
+      expect(at, `${format}: the label is there`).toBeGreaterThanOrEqual(0);
+      expect(none[at + 1], `${format}: the value`).toBe("-");
     }
   }, 60_000);
 

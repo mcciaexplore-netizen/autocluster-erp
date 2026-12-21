@@ -148,6 +148,7 @@ export interface OtherAnnex {
 export interface ReportContent {
   reportDate: string | null;
   ulrNo: string;
+  /** No longer typed: the report's Invoice No. is the tax invoice raised for the job (Invoicing). Kept so reports saved before still read. */
   invoiceNo: string;
   customerName: string;
   customerAddress: string;

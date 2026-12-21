@@ -14,6 +14,7 @@ import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
 import { labCalibrationRule } from "@/db/maintenance-lab-link";
+import { taxInvoiceNumbersOf } from "@/db/invoicing-read";
 import { loadDirectory } from "@/db/org-writer";
 import {
   appUsers,
@@ -47,6 +48,7 @@ import { DEFAULT_FORMAT, type FieldChoices, type ReportFormat } from "@/lib/lab/
 import { normaliseReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import { resolveApprovers } from "@/lib/org/approval-table";
+import { moduleOn } from "@/lib/module-switches";
 import { todayInIndia } from "@/lib/tickets";
 import { controlOf, equipmentOptions, isUuid, orgHeader, signLines } from "@/lib/lab-data";
 
@@ -133,7 +135,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
     amendNo: shown ? shown.amendNo : r.amendNo,
     content,
     inwardNo: r.issuedAt ? r.inwardNo ?? "" : liveInward?.numbers ?? r.inwardNo ?? "",
-    invoiceNote: "The invoice number comes with Invoices (a later module). Type it here until then.",
+    invoiceNos: (await moduleOn("invoicing")) ? (await taxInvoiceNumbersOf(db, p.id, p.quotationId)).join(", ") : "",
     materialIn: r.issuedAt ? r.inwardOn : liveInward?.firstOn ?? r.inwardOn,
     materialOut: r.issuedAt ? r.outwardOn : out?.d ?? r.outwardOn,
     pages: reportPageCount(content, layout.format),

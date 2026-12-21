@@ -230,7 +230,8 @@ export interface ReportView {
   amendNo: number;
   content: ReportContent;
   inwardNo: string;
-  invoiceNote: string;
+  /** The tax invoices raised for the job (Invoicing), comma-separated; empty until one exists. Looked up each time, never stored on the report. */
+  invoiceNos: string;
   materialIn: string | null;
   materialOut: string | null;
   pages: number;

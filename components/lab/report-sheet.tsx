@@ -106,8 +106,8 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
               );
             case "invoiceNo":
               return (
-                <Field key={k} label={label} hint={`${data.invoiceNote} It prints as "-" while empty.`}>
-                  <Input value={c.invoiceNo} maxLength={100} disabled={readOnly} onChange={(e) => set("invoiceNo", e.target.value)} />
+                <Field key={k} label={label} hint="The tax invoice raised for this job in Invoicing. Several are printed one after the other, with commas.">
+                  <Fixed value={data.invoiceNos} empty="Shows once a tax invoice is raised (Invoicing). It prints as -" />
                 </Field>
               );
             case "customerName":

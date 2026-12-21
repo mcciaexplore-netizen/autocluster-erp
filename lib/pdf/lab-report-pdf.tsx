@@ -169,7 +169,7 @@ function coverValue(key: CoverKey, r: ReportView, pages: number): string {
     case "inwardNo":
       return r.inwardNo;
     case "invoiceNo":
-      return c.invoiceNo || "-";
+      return r.invoiceNos || "-";
     case "customerName":
       return c.customerName;
     case "customerAddress":
