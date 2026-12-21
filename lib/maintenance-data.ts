@@ -16,6 +16,7 @@ import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need } from "@/lib/auth/guard";
 import { AMC_ORDER, amcStatus } from "@/lib/maintenance/amc";
+import { placeChoices, placesOf } from "@/lib/maintenance/amc-filter";
 import { CAL_ORDER, calibrationStatus } from "@/lib/maintenance/calibration";
 import { LIMIT } from "@/lib/maintenance/limits";
 import { nextEquipmentId } from "@/lib/maintenance/equipment-id";
@@ -518,7 +519,7 @@ export async function getAmcList(): Promise<AmcListView> {
   const [rows, covered, visits, depts] = await Promise.all([
     db.select({ a: mntAmcs, vendorName: vendors.name }).from(mntAmcs).innerJoin(vendors, eq(vendors.id, mntAmcs.vendorId)),
     db
-      .select({ amcId: mntAmcMachines.amcId, deptCode: mntEquipment.deptCode, deptName: departments.name })
+      .select({ amcId: mntAmcMachines.amcId, deptCode: mntEquipment.deptCode, deptName: departments.name, machineId: mntEquipment.id, machineCode: mntEquipment.equipmentId, machineName: mntEquipment.name, machinePlace: mntEquipment.location })
       .from(mntAmcMachines)
       .innerJoin(mntEquipment, eq(mntEquipment.id, mntAmcMachines.equipmentId))
       .innerJoin(departments, eq(departments.code, mntEquipment.deptCode)),
@@ -533,6 +534,7 @@ export async function getAmcList(): Promise<AmcListView> {
       return {
         id: a.id,
         contractNo: a.contractNo,
+        vendorId: a.vendorId,
         vendorName,
         startsOn: a.startsOn,
         endsOn: a.endsOn,
@@ -542,13 +544,17 @@ export async function getAmcList(): Promise<AmcListView> {
         machines: mine.length,
         deptCodes: [...deptNames.keys()].sort(),
         deptNames: [...deptNames.values()].sort(),
+        places: placesOf(a.location, mine.map((c) => c.machinePlace)),
+        machineIds: mine.map((c) => c.machineId),
         lastVisitOn: last.get(a.id) ?? null,
         amount: money ? a.amount : null,
       };
     })
     .sort((x, y) => AMC_ORDER[x.st.state] - AMC_ORDER[y.st.state] || x.endsOn.localeCompare(y.endsOn) || x.vendorName.localeCompare(y.vendorName));
   const n = (state: string) => list.filter((r) => r.st.state === state).length;
-  return { rows: list, depts, leadDays: s.amcLeadDays, today, counts: { endingSoon: n("ENDING_SOON"), active: n("ACTIVE") + n("NOT_STARTED"), ended: n("ENDED"), cancelled: n("CANCELLED") }, can: { manage: money } };
+  const vendorChoices = [...new Map(list.map((r) => [r.vendorId, r.vendorName])).entries()].map(([id, name]) => ({ id, name })).sort((x, y) => x.name.localeCompare(y.name));
+  const machineChoices = [...new Map(covered.map((c) => [c.machineId, `${c.machineCode} ${c.machineName}`])).entries()].map(([id, label]) => ({ id, label })).sort((x, y) => x.label.localeCompare(y.label));
+  return { rows: list, depts, vendors: vendorChoices, places: placeChoices(list), machines: machineChoices, leadDays: s.amcLeadDays, today, counts: { endingSoon: n("ENDING_SOON"), active: n("ACTIVE") + n("NOT_STARTED"), ended: n("ENDED"), cancelled: n("CANCELLED") }, can: { manage: money } };
 }
 
 /** One contract: the machines it covers (its departments follow), the visits and History. Not found (404) for an unknown id. */

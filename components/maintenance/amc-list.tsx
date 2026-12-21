@@ -6,7 +6,8 @@ import { useMemo, useState } from "react";
 import { fieldCls } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { formatDate, money } from "@/lib/format";
-import { AMC_FREQUENCY_LABEL, type AmcFrequency } from "@/lib/maintenance/states";
+import { keepAmc, NO_AMC_FILTER, type AmcFilter } from "@/lib/maintenance/amc-filter";
+import { AMC_FREQUENCIES, AMC_FREQUENCY_LABEL, type AmcFrequency } from "@/lib/maintenance/states";
 import type { AmcListView } from "@/lib/maintenance/views";
 import { AmcTag } from "./ui";
 
@@ -23,15 +24,16 @@ const freq = (f: string) => AMC_FREQUENCY_LABEL[f as AmcFrequency] ?? f;
 /** AMC contracts: the ones ending soon first. */
 export function AmcList({ data, initialState = "CURRENT" }: { data: AmcListView; initialState?: string }) {
   const [state, setState] = useState(STATE_OPTIONS.some((o) => o.value === initialState) ? initialState : "CURRENT");
-  const [dept, setDept] = useState("");
-  const [find, setFind] = useState("");
-  const rows = useMemo(() => {
-    const q = find.trim().toLowerCase();
-    return data.rows
-      .filter((r) => (state === "CURRENT" ? r.st.state === "ACTIVE" || r.st.state === "ENDING_SOON" || r.st.state === "NOT_STARTED" : state ? r.st.state === state : true))
-      .filter((r) => (dept ? r.deptCodes.includes(dept) : true))
-      .filter((r) => (q ? `${r.vendorName} ${r.contractNo} ${r.location}`.toLowerCase().includes(q) : true));
-  }, [data.rows, state, dept, find]);
+  const [f, setF] = useState<AmcFilter>(NO_AMC_FILTER);
+  const set = (patch: Partial<AmcFilter>) => setF((x) => ({ ...x, ...patch }));
+  const filtered = (Object.keys(f) as (keyof AmcFilter)[]).some((k) => f[k]);
+  const rows = useMemo(
+    () =>
+      data.rows
+        .filter((r) => (state === "CURRENT" ? r.st.state === "ACTIVE" || r.st.state === "ENDING_SOON" || r.st.state === "NOT_STARTED" : state ? r.st.state === state : true))
+        .filter((r) => keepAmc(r, f)),
+    [data.rows, state, f],
+  );
   const cards = [
     { key: "ENDING_SOON", label: `Ending in ${data.leadDays} days or less`, n: data.counts.endingSoon, cls: "border-amber-300 bg-amber-50 text-amber-900" },
     { key: "CURRENT", label: "Active", n: data.counts.active, cls: "border-emerald-300 bg-emerald-50 text-emerald-900" },
@@ -68,7 +70,7 @@ export function AmcList({ data, initialState = "CURRENT" }: { data: AmcListView;
           <label htmlFor="amc-find" className="sr-only">
             Find a contract
           </label>
-          <input id="amc-find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by vendor, contract number or location" className={fieldCls} autoComplete="off" />
+          <input id="amc-find" type="search" value={f.find} onChange={(e) => set({ find: e.target.value })} placeholder="Find by vendor, contract number or location" className={fieldCls} autoComplete="off" />
         </div>
         <div>
           <label htmlFor="amc-state" className="sr-only">
@@ -86,7 +88,7 @@ export function AmcList({ data, initialState = "CURRENT" }: { data: AmcListView;
           <label htmlFor="amc-dept" className="sr-only">
             Department
           </label>
-          <select id="amc-dept" value={dept} onChange={(e) => setDept(e.target.value)} className={fieldCls}>
+          <select id="amc-dept" value={f.dept} onChange={(e) => set({ dept: e.target.value })} className={fieldCls}>
             <option value="">All departments</option>
             {data.depts.map((d) => (
               <option key={d.code} value={d.code}>
@@ -95,10 +97,70 @@ export function AmcList({ data, initialState = "CURRENT" }: { data: AmcListView;
             ))}
           </select>
         </div>
+        <div>
+          <label htmlFor="amc-vendor" className="sr-only">
+            Vendor
+          </label>
+          <select id="amc-vendor" value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className={fieldCls}>
+            <option value="">All vendors</option>
+            {data.vendors.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="amc-place" className="sr-only">
+            Place
+          </label>
+          <select id="amc-place" value={f.place} onChange={(e) => set({ place: e.target.value })} className={fieldCls}>
+            <option value="">All places</option>
+            {data.places.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="amc-machine" className="sr-only">
+            Machine
+          </label>
+          <select id="amc-machine" value={f.machine} onChange={(e) => set({ machine: e.target.value })} className={fieldCls}>
+            <option value="">All machines</option>
+            {data.machines.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="amc-frequency" className="sr-only">
+            How often the vendor visits
+          </label>
+          <select id="amc-frequency" value={f.frequency} onChange={(e) => set({ frequency: e.target.value })} className={fieldCls}>
+            <option value="">Any visit frequency</option>
+            {AMC_FREQUENCIES.map((x) => (
+              <option key={x} value={x}>
+                {freq(x)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {rows.length} {rows.length === 1 ? "contract" : "contracts"}
+        {filtered ? (
+          <>
+            {" "}
+            <button type="button" onClick={() => setF(NO_AMC_FILTER)} className="font-medium text-primary underline-offset-2 hover:underline">
+              Clear the filters
+            </button>
+          </>
+        ) : null}
       </p>
 
       {!rows.length ? (

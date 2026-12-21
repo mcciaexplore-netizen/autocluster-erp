@@ -158,6 +158,19 @@ describe.skipIf(skip)("Maintenance: AMC contracts (database)", () => {
       const list = await getAmcList();
       expect(list.rows.find((r) => r.id === a)).toMatchObject({ machines: 2, deptCodes: ["ENV", "PPF"], vendorName: "Demo Service Co" });
       expect(list.rows.find((r) => r.id === b)!.deptCodes).toEqual(["ENV"]);
+      // What the list's Vendor, Place and Machine filters offer and match on (MOM: frequency by place, machine and department).
+      expect(list.rows.find((r) => r.id === a)).toMatchObject({ vendorId: vendor, places: expect.arrayContaining(["Demo hall"]) });
+      expect([...list.rows.find((r) => r.id === a)!.machineIds].sort()).toEqual([e, p].sort());
+      expect(list.vendors.map((v) => v.id)).toEqual(expect.arrayContaining([vendor, vendor2]));
+      expect(list.machines.map((m) => m.id)).toEqual(expect.arrayContaining([e, p]));
+      expect(list.machines.find((m) => m.id === e)!.label).toBe("AMC-DEPT-E Demo machine");
+      expect(list.places).toContain("Demo hall");
+      const { keepAmc, NO_AMC_FILTER } = await import("@/lib/maintenance/amc-filter");
+      const names = (f: Partial<typeof NO_AMC_FILTER>) => list.rows.filter((r) => keepAmc(r, { ...NO_AMC_FILTER, ...f })).map((r) => r.id);
+      expect(names({ machine: p })).toEqual([a]);
+      expect(names({ vendor: vendor2 })).toContain(b);
+      expect(names({ vendor: vendor2 })).not.toContain(a);
+      expect(names({ dept: "PPF", frequency: "QUARTERLY" })).toContain(a);
     });
 
     it("changing it adds and takes off machines, changes the vendor and dates, and History says what changed", async () => {

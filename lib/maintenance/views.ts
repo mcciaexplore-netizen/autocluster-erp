@@ -296,6 +296,7 @@ export interface AmcMachine {
 export interface AmcRow {
   id: string;
   contractNo: string;
+  vendorId: string;
   vendorName: string;
   startsOn: string;
   endsOn: string;
@@ -305,6 +306,9 @@ export interface AmcRow {
   machines: number;
   deptCodes: string[];
   deptNames: string[];
+  /** The contract's place and the places of the machines it covers (for the Place filter). */
+  places: string[];
+  machineIds: string[];
   lastVisitOn: string | null;
   /** The amount in rupees: only for those who may open the contract itself (maintenance.amc). */
   amount: string | null;
@@ -313,6 +317,10 @@ export interface AmcRow {
 export interface AmcListView {
   rows: AmcRow[];
   depts: DeptOption[];
+  /** What the Vendor, Place and Machine filters offer: only those that have a contract. */
+  vendors: { id: string; name: string }[];
+  places: string[];
+  machines: { id: string; label: string }[];
   leadDays: number;
   today: string;
   counts: { endingSoon: number; active: number; ended: number; cancelled: number };
