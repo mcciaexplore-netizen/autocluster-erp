@@ -1,7 +1,7 @@
 /**
  * db/manual/2026-12-lab-report-form-numbers.sql (Issue #52): the test report's Document No. is a setting of each printed format, so the
- * consolidated format gets its own document-control row, with no form number to begin with. It only adds, is safe to run twice, and is the
- * last file of ORDER.txt.
+ * consolidated format gets its own document-control row, with no form number to begin with. It only adds, is safe to run twice, and comes
+ * after the earlier Lab files in ORDER.txt (other modules' files were listed after it later, so it is no longer the last one).
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -12,10 +12,11 @@ const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n"
 const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 describe("db/manual/2026-12-lab-report-form-numbers.sql", () => {
-  it("is listed in ORDER.txt once, last, after the earlier Lab files", () => {
+  it("is listed in ORDER.txt once, after the earlier Lab files", () => {
     expect(order.filter((f) => f === "2026-12-lab-report-form-numbers.sql")).toHaveLength(1);
-    expect(order[order.length - 1]).toBe("2026-12-lab-report-form-numbers.sql");
-    expect(order.indexOf("2026-12-lab-report-form-numbers.sql")).toBeGreaterThan(order.indexOf("2026-12-lab-module.sql"));
+    for (const earlier of order.filter((f) => /^2026-12-lab-/.test(f) && f !== "2026-12-lab-report-form-numbers.sql")) {
+      expect(order.indexOf("2026-12-lab-report-form-numbers.sql"), earlier).toBeGreaterThan(order.indexOf(earlier));
+    }
   });
 
   it("only inserts one row of lab_forms and leaves it alone when it is there: no DROP, DELETE, TRUNCATE, UPDATE, ALTER or CREATE", () => {
