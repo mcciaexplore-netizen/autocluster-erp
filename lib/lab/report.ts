@@ -41,6 +41,12 @@ export const TESTS_PER_PAGE = 2;
  * The pages of a report. Sample-wise: the cover and the results page(s). Consolidated: the first page, the first annexure, and each other
  * annexure (photos four to a page, text on one page). The real count is read from the drawn PDF (the route draws again when this is off).
  */
+/**
+ * Where the report's PDF is drawn. The Print button and the PDF button both use this one address, so they give the same pages: the ACDRI
+ * layout of the report's format, never the form on the screen. A report shown as an earlier amendment gives that amendment.
+ */
+export const reportPdfHref = (id: string, viewingVersion: number | null) => `/lab/reports/${id}/pdf${viewingVersion !== null ? `?version=${viewingVersion}` : ""}`;
+
 export function reportPageCount(c: ReportContent, format: ReportFormat = "CONSOLIDATED"): number {
   if (format === "SAMPLE_WISE") return 1 + Math.max(1, Math.ceil((c.tests?.length ?? 0) / TESTS_PER_PAGE));
   let pages = 1;

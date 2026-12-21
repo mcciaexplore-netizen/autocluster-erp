@@ -25,12 +25,13 @@ import {
 import type { ActionResult } from "@/lib/actions/run-action";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { LIMIT } from "@/lib/lab/limits";
-import { REPORT_STATUS_LABEL, type ReportStatus } from "@/lib/lab/report";
+import { REPORT_STATUS_LABEL, reportPdfHref, type ReportStatus } from "@/lib/lab/report";
 import type { ReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { Notice } from "./chrome";
+import { PrintPdfButton } from "./print-pdf-button";
 import { ReportSheet } from "./report-sheet";
 
 const TONE: Record<string, "plain" | "info" | "ok" | "soon" | "cancelled"> = { DRAFT: "plain", IN_REVIEW: "soon", REVIEWED: "info", AUTHORISED: "info", ISSUED: "ok", AMENDING: "soon", CANCELLED: "cancelled" };
@@ -213,17 +214,18 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         ) : null}
         <span className="ml-auto flex flex-wrap items-center gap-1">
           <HistoryButton kind="lab_report" id={data.id} name={data.number} />
-          <Button type="button" variant="ghost" size="sm" onClick={() => window.print()}>
-            Print
-          </Button>
           {data.can.pdf ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`/lab/reports/${data.id}/pdf`} prefetch={false}>
-                <Download className="size-4" aria-hidden /> PDF
-              </Link>
-            </Button>
+            <>
+              {/* Print and PDF are the same file, the ACDRI layout: the screen is never what is printed. */}
+              <PrintPdfButton href={reportPdfHref(data.id, data.viewingVersion)} />
+              <Button asChild variant="ghost" size="sm">
+                <Link href={reportPdfHref(data.id, data.viewingVersion)} prefetch={false}>
+                  <Download className="size-4" aria-hidden /> PDF
+                </Link>
+              </Button>
+            </>
           ) : (
-            <span className="px-2 text-xs text-muted-foreground">The PDF can be downloaded after the report is issued.</span>
+            <span className="px-2 text-xs text-muted-foreground">The report can be printed, and the PDF downloaded, after it is issued.</span>
           )}
         </span>
       </div>

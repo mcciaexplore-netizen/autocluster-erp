@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, reportPageCount, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus } from "./report";
+import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus } from "./report";
 import { emptyReportContent, type PhotoItem, type ReportContent } from "./types";
 
 const photo = (n: number): PhotoItem => ({ fileId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, caption: "" });
@@ -80,5 +80,13 @@ describe("sample retention: one month by default, a setting", () => {
     expect(disposalDue("2026-11-10", 1, "2027-03-01", true)).toBe(false);
     expect(disposalDue(null, 1, "2027-03-01", false)).toBe(false);
     expect(disposalDue("2026-11-10", 3, "2026-12-10", false)).toBe(false);
+  });
+});
+
+describe("reportPdfHref", () => {
+  it("is the one address of the report's PDF, for the Print button and the PDF button, with the amendment being viewed", () => {
+    expect(reportPdfHref("abc", null)).toBe("/lab/reports/abc/pdf");
+    expect(reportPdfHref("abc", 0)).toBe("/lab/reports/abc/pdf?version=0");
+    expect(reportPdfHref("abc", 2)).toBe("/lab/reports/abc/pdf?version=2");
   });
 });

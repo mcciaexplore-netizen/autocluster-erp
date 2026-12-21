@@ -544,6 +544,29 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect(x.text).not.toContain("End of Report");
     });
 
+    it("the PDF route (the Print button uses it too) gives the ACDRI-layout PDF to a person who may view Lab work once the report is issued, and refuses a draft, a person without the right and a signed-out visit", async () => {
+      const { GET } = await import("@/app/(app)/lab/reports/[id]/pdf/route");
+      const call = (id: string, qs = "") => GET(new Request(`http://erp.test/lab/reports/${id}/pdf${qs}`), { params: Promise.resolve({ id }) } as never);
+      const x = await issued("SAMPLE_WISE");
+      const j = await jobWithSheet("Draft for the route");
+      const draft = await createReport(db, j.cardId, exec, j.sheetId);
+      current = userAs("Level 6: Execution Team");
+      try {
+        const ok = await call(x.r.id);
+        expect(ok.status).toBe(200);
+        expect(ok.headers.get("Content-Type")).toBe("application/pdf");
+        expect(ok.headers.get("Content-Disposition")).toMatch(/^inline;/); // opens in the browser, so Print can hand it to the print dialog
+        expect(Buffer.from(await ok.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+        expect((await call(x.r.id, "?version=0")).status).toBe(200); // the amendment being viewed
+        expect((await call(draft.id)).status).toBe(409); // not issued: no PDF, so no Print either
+        current = { ...userAs("Level 6: Execution Team"), grants: buildGrants([{ scopeOwnDepartments: false, permissions: [] }], { allDepartments: true, departments: [] }) };
+        expect((await call(x.r.id)).status).toBe(403); // no right to see Lab work: the same refusal for Print and for PDF
+      } finally {
+        current = null;
+      }
+      expect((await call(x.r.id)).status).toBe(401); // signed out
+    });
+
     it("the PDF route still asks permission before it reads a record, refuses a report that is not issued, and no longer draws page numbers by hand", () => {
       const route = readFileSync("app/(app)/lab/reports/[id]/pdf/route.tsx", "utf8");
       expect(route.indexOf('routeAllow("lab.view")')).toBeGreaterThan(-1);
