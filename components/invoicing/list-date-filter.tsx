@@ -10,7 +10,7 @@ import { rangeAddress, type RangeKind } from "@/lib/invoicing/list-range";
  * The date filter of an Invoicing list: the shared day / week / month / ... / custom picker, kept in the page address (like the CRM list),
  * so a filtered list can be refreshed and shared. Changing it keeps the other filters and goes back to the first page.
  */
-export function ListDateFilter({ value, label, prefix = "" }: { value: DateRange | null; label: string; prefix?: RangeKind }) {
+export function ListDateFilter({ value, label, prefix = "", fyStartMonth, noAll }: { value: DateRange | null; label: string; prefix?: RangeKind; fyStartMonth?: number; noAll?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -27,7 +27,7 @@ export function ListDateFilter({ value, label, prefix = "" }: { value: DateRange
   };
   return (
     <div className={pending ? "opacity-70" : undefined}>
-      <DateRangeFilter label={label} value={value} onChange={change} />
+      <DateRangeFilter label={label} value={value} onChange={change} fyStartMonth={fyStartMonth} noAll={noAll} />
     </div>
   );
 }

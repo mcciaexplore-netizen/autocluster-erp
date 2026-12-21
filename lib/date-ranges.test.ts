@@ -35,6 +35,33 @@ describe("date ranges", () => {
     expect(rangeFor("year", "2027-01-15").label).toContain("2026-27");
   });
 
+  it("a financial year that starts in another month moves the quarters, half-years and the year with it", () => {
+    // January start: the financial year is the calendar year.
+    expect(rangeFor("year", "2026-12-19", 1)).toMatchObject({ from: "2026-01-01", to: "2026-12-31", label: "Financial year 2026" });
+    expect(rangeFor("quarter", "2026-12-19", 1)).toMatchObject({ from: "2026-10-01", to: "2026-12-31" });
+    expect(rangeFor("quarter", "2026-02-01", 1)).toMatchObject({ from: "2026-01-01", to: "2026-03-31" });
+    expect(rangeFor("half", "2026-08-02", 1)).toMatchObject({ from: "2026-07-01", to: "2026-12-31" });
+    // July start: 19 Dec 2026 is in the year that began on 1 July 2026, third month of the second quarter.
+    expect(rangeFor("year", "2026-12-19", 7)).toMatchObject({ from: "2026-07-01", to: "2027-06-30", label: "Financial year 2026-27" });
+    expect(rangeFor("year", "2026-03-05", 7)).toMatchObject({ from: "2025-07-01", to: "2026-06-30" });
+    expect(rangeFor("quarter", "2026-12-19", 7)).toMatchObject({ from: "2026-10-01", to: "2026-12-31" });
+    expect(rangeFor("quarter", "2026-08-19", 7)).toMatchObject({ from: "2026-07-01", to: "2026-09-30" });
+    expect(rangeFor("half", "2027-02-10", 7)).toMatchObject({ from: "2027-01-01", to: "2027-06-30" });
+    // The default is still April.
+    expect(rangeFor("year", "2026-12-19")).toEqual(rangeFor("year", "2026-12-19", 4));
+    // Moving by a period keeps the start month, and back again returns to the same range.
+    for (const start of [1, 4, 7, 10]) {
+      for (const kind of PERIOD_KINDS) {
+        const r = rangeFor(kind, "2026-12-19", start);
+        const back = shiftRange(shiftRange(r, 1, start), -1, start);
+        expect([back.from, back.to]).toEqual([r.from, r.to]);
+        expect(r.from <= "2026-12-19" && "2026-12-19" <= r.to).toBe(true);
+      }
+    }
+    // A page address with a year in it is read with the same start month.
+    expect(rangeFromParams({ range: "year", on: "2026-12-19" }, "2026-12-21", 1)).toMatchObject({ from: "2026-01-01", to: "2026-12-31" });
+  });
+
   it("moving to the previous or next period keeps the kind", () => {
     for (const kind of PERIOD_KINDS) {
       const r = rangeFor(kind, "2026-12-19");

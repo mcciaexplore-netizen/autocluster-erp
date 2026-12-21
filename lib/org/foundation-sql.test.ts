@@ -79,6 +79,9 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "purchase.grn", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.grn' FROM "roles" r WHERE .*authority_level = 8/ },
     { permission: "purchase.emergency", file: "2026-12-purchase-permissions.sql", levels: [8, 9], statement: /'purchase\.emergency' FROM "roles" r WHERE .*authority_level IN \(8, 9\)/ },
     { permission: "purchase.import", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.import' FROM "roles" r WHERE .*authority_level = 8/ },
+    // Module 11, the Management dashboard
+    { permission: "dashboard.view", file: "2026-12-dashboard-permissions.sql", levels: [4, 5, 11, 12, 13], statement: /'dashboard\.view' FROM "roles" r WHERE .*authority_level IN \(4, 5, 11, 12, 13\)/ },
+    { permission: "dashboard.targets", file: "2026-12-dashboard-permissions.sql", levels: [11], statement: /'dashboard\.targets' FROM "roles" r WHERE .*authority_level IN \(11\)/ },
     // Module 9, Maintenance and calibration
     { permission: "maintenance.view", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 6, 7, 8, 9, 10, 12, 13], statement: /'maintenance\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(4, 5, 6, 7, 8, 9, 10, 12, 13\)/ },
     { permission: "maintenance.equipment", file: "2026-12-maintenance-permissions.sql", levels: [4, 9, 10], statement: /'maintenance\.equipment' FROM "roles" r WHERE .*authority_level IN \(4, 9, 10\)/ },

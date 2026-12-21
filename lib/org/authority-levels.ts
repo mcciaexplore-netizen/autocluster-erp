@@ -46,6 +46,9 @@ const SEE_EVERYTHING: Permission[] = [
   "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view", "invoicing.view", "purchase.view", "maintenance.view",
 ];
 
+/** The AGM and MD open the Management dashboard (Module 11). They see and change nothing else here: the targets and budgets are set by Finance and the Admin role. */
+const DASHBOARD_MANAGEMENT: Permission[] = ["dashboard.view"];
+
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(1, "Customer Support", "BDCO", "New enquiries, contacting customers and customer communication.", false,
     ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.send", "invoicing.view", "invoicing.send"]),
@@ -56,9 +59,9 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(4, "HOD", "Own department", "Head of department: feasibility, follows won enquiries, deadlines, purchase and stock requests, planning, machine schedule, utilisation and report approval.", true,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", "planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines",
       "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", "projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run",
-      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request"]),
+      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "dashboard.view"]),
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "invoicing.view", "purchase.view", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request"]),
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "invoicing.view", "purchase.view", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "dashboard.view"]),
   level(6, "Execution Team", "Own department", "Sees the plan and schedule, runs the project, records output, quality checks and utilisation, and the cost of materials used.", true,
     ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare", "maintenance.view"]),
   level(7, "Material Planning", "Store", "Material planning and management: inward and outward dispatch.", false,
@@ -72,9 +75,9 @@ export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(11, "Finance", "Accounts", "Sees sales orders; all invoices, credit and debit notes, e-invoice, GST, vendor registration, vendor payments and payments received.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view",
       "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view",
-      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view"]),
-  level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, SEE_EVERYTHING),
-  level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, SEE_EVERYTHING),
+      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view", "dashboard.view", "dashboard.targets"]),
+  level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
+  level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
 ];
 
 /** The level's number for a role name made from it ("Level 4: HOD" -> 4), or null. */

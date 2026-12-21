@@ -29,6 +29,8 @@ const AREAS: [RegExp, string][] = [
   [/^\/invoicing/, "Invoicing"],
   [/^\/settings\/purchase/, "the Purchase set-up"],
   [/^\/settings\/maintenance/, "the Maintenance set-up"],
+  [/^\/settings\/dashboard/, "the Dashboard set-up"],
+  [/^\/dashboard/, "the Management dashboard"],
   [/^\/lab\/feasibility/, "feasibility forms"],
   [/^\/lab\/job-cards/, "job cards"],
   [/^\/lab\/sheets/, "data sheets"],

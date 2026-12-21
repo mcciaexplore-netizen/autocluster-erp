@@ -21,8 +21,8 @@ export const rangeKeys = (prefix: RangeKind = ""): string[] => FIELDS.map((f) =>
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
 
 /** The range a page address asks for, or null for "all dates" (also for anything that is not a real range). */
-export function listRange(sp: Params, today: string, prefix: RangeKind = ""): DateRange | null {
-  return rangeFromParams({ range: one(sp[rangeKey(prefix, "range")]), on: one(sp[rangeKey(prefix, "on")]), from: one(sp[rangeKey(prefix, "from")]), to: one(sp[rangeKey(prefix, "to")]) }, today);
+export function listRange(sp: Params, today: string, prefix: RangeKind = "", startMonth = 4): DateRange | null {
+  return rangeFromParams({ range: one(sp[rangeKey(prefix, "range")]), on: one(sp[rangeKey(prefix, "on")]), from: one(sp[rangeKey(prefix, "from")]), to: one(sp[rangeKey(prefix, "to")]) }, today, startMonth);
 }
 
 /** What to write in the address for a range (null for a field to take out). */

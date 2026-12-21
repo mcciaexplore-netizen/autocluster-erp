@@ -4076,6 +4076,14 @@ CREATE TABLE "pur_vendor_services" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "dash_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"fy_start_month" integer DEFAULT 4 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "dash_settings_one_row" CHECK ("dash_settings"."id" = 1),
+	CONSTRAINT "dash_settings_fy_month_check" CHECK ("dash_settings"."fy_start_month" between 1 and 12)
+);
+
 ALTER TABLE "activity_log" ADD CONSTRAINT "activity_log_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "activity_log" ADD CONSTRAINT "activity_log_on_behalf_of_user_id_app_users_id_fk" FOREIGN KEY ("on_behalf_of_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "app_users" ADD CONSTRAINT "app_users_auth_user_id_auth_users_id_fk" FOREIGN KEY ("auth_user_id") REFERENCES "public"."auth_users"("id") ON DELETE no action ON UPDATE no action;

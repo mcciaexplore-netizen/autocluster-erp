@@ -19,6 +19,7 @@ export function testDb() {
 export async function clearWipeLeftovers(db: DB | Tx) {
   await db.execute(sql`DELETE FROM lab_forms`);
   await db.execute(sql`DELETE FROM hr_notifications`);
+  await db.execute(sql`DELETE FROM dash_settings`);
 }
 
 export async function freshDemoData(db: DB) {

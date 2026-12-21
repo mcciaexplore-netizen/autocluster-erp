@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { Building2, FileCheck2, GraduationCap, LayoutDashboard, Rocket, type LucideIcon } from "lucide-react";
+import { Building2, FileCheck2, GraduationCap, Rocket, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -26,23 +26,6 @@ const CUSTOMERS = { label: "Customers", href: "/customers" };
 const LAB = { label: "Lab work", href: "/lab" };
 
 export const COMING_SOON: ComingSoonModule[] = [
-  {
-    slug: "dashboard",
-    name: "Management Dashboard",
-    icon: LayoutDashboard,
-    summary: "The whole institute on one screen.",
-    bullets: [
-      "Revenue by department and month",
-      "Money owed and overdue",
-      "Machine use and work waiting",
-      "Enquiry-to-order rate",
-      "One-click monthly report for the board",
-    ],
-    worksWith: [{ label: "All modules", href: "/" }],
-    sketch: "dashboard",
-  },
-
-
   {
     slug: "documents",
     name: "Documents & NABL",

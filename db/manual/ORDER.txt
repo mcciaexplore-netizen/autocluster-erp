@@ -65,3 +65,5 @@
 2026-12-lab-report-form-numbers.sql
 2026-12-purchase-preferred-vendors.sql
 2026-12-lab-report-default-formats.sql
+2026-12-dashboard-module.sql
+2026-12-dashboard-permissions.sql

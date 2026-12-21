@@ -49,16 +49,20 @@ const dayText = (iso: string, withYear = true) => {
   const { y, m, d } = parse(iso);
   return `${d} ${MON[m - 1]}${withYear ? ` ${y}` : ""}`;
 };
-const fyLabel = (startYear: number) => `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+/** The financial year's name: 2026-27 when it starts after January, 2026 when it is the calendar year. */
+const fyLabel = (startYear: number, startMonth = 4) => (startMonth === 1 ? String(startYear) : `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`);
 
-/** The financial year an ISO date falls in, as its starting year (December 2026 -> 2026; February 2027 -> 2026). */
-const fyStart = (iso: string) => {
+/** The financial year an ISO date falls in, as its starting year (December 2026 -> 2026; February 2027 -> 2026, with the year starting in April). */
+const fyStart = (iso: string, startMonth = 4) => {
   const { y, m } = parse(iso);
-  return m >= 4 ? y : y - 1;
+  return m >= startMonth ? y : y - 1;
 };
 
-/** The range of one period (a day, week, month, ...) that contains `anchor`. */
-export function rangeFor(kind: PeriodKind, anchor: string): DateRange {
+/**
+ * The range of one period (a day, week, month, ...) that contains `anchor`. `startMonth` is the month the financial year starts (1 to 12);
+ * April unless Settings says otherwise, so every list that does not pass it behaves as before.
+ */
+export function rangeFor(kind: PeriodKind, anchor: string, startMonth = 4): DateRange {
   const { y, m, d } = parse(anchor);
   switch (kind) {
     case "day": {
@@ -76,36 +80,36 @@ export function rangeFor(kind: PeriodKind, anchor: string): DateRange {
       return { kind, from, to: make(y, m, lastDayOfMonth(y, m)), label: `${MONTHS[m - 1]} ${y}` };
     }
     case "quarter": {
-      const fy = fyStart(anchor);
-      const monthsIntoFy = (m - 4 + 12) % 12;
+      const fy = fyStart(anchor, startMonth);
+      const monthsIntoFy = (m - startMonth + 12) % 12;
       const q = Math.floor(monthsIntoFy / 3); // 0..3
-      const first = addMonths(make(fy, 4, 1), q * 3);
+      const first = addMonths(make(fy, startMonth, 1), q * 3);
       const last = addMonths(first, 3);
       const to = addDays(last, -1);
-      return { kind, from: first, to, label: `Q${q + 1} ${fyLabel(fy)} (${MON[parse(first).m - 1]} to ${MON[parse(to).m - 1]} ${parse(to).y})` };
+      return { kind, from: first, to, label: `Q${q + 1} ${fyLabel(fy, startMonth)} (${MON[parse(first).m - 1]} to ${MON[parse(to).m - 1]} ${parse(to).y})` };
     }
     case "half": {
-      const fy = fyStart(anchor);
-      const monthsIntoFy = (m - 4 + 12) % 12;
+      const fy = fyStart(anchor, startMonth);
+      const monthsIntoFy = (m - startMonth + 12) % 12;
       const h = monthsIntoFy < 6 ? 0 : 1;
-      const first = addMonths(make(fy, 4, 1), h * 6);
+      const first = addMonths(make(fy, startMonth, 1), h * 6);
       const to = addDays(addMonths(first, 6), -1);
-      return { kind, from: first, to, label: `H${h + 1} ${fyLabel(fy)} (${MON[parse(first).m - 1]} ${parse(first).y} to ${MON[parse(to).m - 1]} ${parse(to).y})` };
+      return { kind, from: first, to, label: `H${h + 1} ${fyLabel(fy, startMonth)} (${MON[parse(first).m - 1]} ${parse(first).y} to ${MON[parse(to).m - 1]} ${parse(to).y})` };
     }
     case "year": {
-      const fy = fyStart(anchor);
-      return { kind, from: make(fy, 4, 1), to: make(fy + 1, 3, 31), label: `Financial year ${fyLabel(fy)}` };
+      const fy = fyStart(anchor, startMonth);
+      return { kind, from: make(fy, startMonth, 1), to: addDays(make(fy + 1, startMonth, 1), -1), label: `Financial year ${fyLabel(fy, startMonth)}` };
     }
   }
 }
 
 /** The previous (steps = -1) or next (steps = 1) period of the same kind. Custom ranges do not move. */
-export function shiftRange(r: DateRange, steps: number): DateRange {
+export function shiftRange(r: DateRange, steps: number, startMonth = 4): DateRange {
   if (r.kind === "custom") return r;
-  if (r.kind === "day") return rangeFor("day", addDays(r.from, steps));
-  if (r.kind === "week") return rangeFor("week", addDays(r.from, steps * 7));
+  if (r.kind === "day") return rangeFor("day", addDays(r.from, steps), startMonth);
+  if (r.kind === "week") return rangeFor("week", addDays(r.from, steps * 7), startMonth);
   const months = r.kind === "month" ? 1 : r.kind === "quarter" ? 3 : r.kind === "half" ? 6 : 12;
-  return rangeFor(r.kind, addMonths(r.from, steps * months));
+  return rangeFor(r.kind, addMonths(r.from, steps * months), startMonth);
 }
 
 /** A custom range from two dates (either order is fixed up); null when a date is not a real date. */
@@ -124,12 +128,12 @@ export function rangeToParams(r: DateRange | null): Record<"range" | "on" | "fro
 }
 
 /** The range described by the page address, or null for "all dates". `today` is the ISO date now (India). */
-export function rangeFromParams(p: { range?: string | null; on?: string | null; from?: string | null; to?: string | null }, today: string): DateRange | null {
+export function rangeFromParams(p: { range?: string | null; on?: string | null; from?: string | null; to?: string | null }, today: string, startMonth = 4): DateRange | null {
   const kind = p.range;
   if (!kind) return null;
   if (kind === "custom") return p.from && p.to ? customRange(p.from, p.to) : null;
   if (!(PERIOD_KINDS as readonly string[]).includes(kind)) return null;
-  return rangeFor(kind as PeriodKind, isIsoDate(p.on) ? p.on : today);
+  return rangeFor(kind as PeriodKind, isIsoDate(p.on) ? p.on : today, startMonth);
 }
 
 /** Is an ISO date (or a timestamp's date part) inside the range? No range means yes. */
