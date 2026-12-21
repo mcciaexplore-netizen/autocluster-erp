@@ -335,7 +335,7 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       await sendPurchaseNotices(db, new Date(MORNING.getTime() + 22 * 86_400_000)); // 6 days left: the same 7-day warning
       expect(await endings()).toHaveLength(again);
       await sendPurchaseNotices(db, new Date(MORNING.getTime() + 28 * 86_400_000)); // 2027-01-18, the last day
-      expect((await endings()).some((n) => /ends today/.test(n.body))).toBe(false); // already told at 7 days: no new notice on the last day
+      expect((await endings()).some((n) => /ends today/.test(n.body ?? ""))).toBe(false); // already told at 7 days: no new notice on the last day
     });
 
     it("is not sent for an agreement that is far off, over, waiting for approval, ended early or withdrawn; an agreement for every department has no head to tell", async () => {
