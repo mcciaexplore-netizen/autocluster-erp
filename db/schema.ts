@@ -3841,8 +3841,8 @@ export const mntSettings = pgTable(
     amcLeadDays: integer("amc_lead_days").notNull().default(30),
     /** A preventive maintenance task is reminded this many days before it is due. */
     pmLeadDays: integer("pm_lead_days").notNull().default(7),
-    /** OFF (Lab work only shows its own warning), WARN (a warning and a reason) or BLOCK (refuse an out-of-calibration machine). Read by Lab work only while Maintenance is on. */
-    hardBlockPolicy: text("hard_block_policy").notNull().default("OFF"),
+    /** WARN (a warning and a reason: the starting setting), OFF (Lab work only shows its own warning) or BLOCK (refuse an out-of-calibration machine). Read by Lab work only while Maintenance is on. */
+    hardBlockPolicy: text("hard_block_policy").notNull().default("WARN"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("mnt_settings_one_row", sql`${t.id} = 1`), check("mnt_settings_policy_check", sql`${t.hardBlockPolicy} in ('OFF', 'WARN', 'BLOCK')`)],

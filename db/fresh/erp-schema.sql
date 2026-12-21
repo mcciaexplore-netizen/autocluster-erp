@@ -1695,7 +1695,7 @@ CREATE TABLE "mnt_settings" (
 	"calibration_lead_days" integer DEFAULT 30 NOT NULL,
 	"amc_lead_days" integer DEFAULT 30 NOT NULL,
 	"pm_lead_days" integer DEFAULT 7 NOT NULL,
-	"hard_block_policy" text DEFAULT 'OFF' NOT NULL,
+	"hard_block_policy" text DEFAULT 'WARN' NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "mnt_settings_one_row" CHECK ("mnt_settings"."id" = 1),
 	CONSTRAINT "mnt_settings_policy_check" CHECK ("mnt_settings"."hard_block_policy" in ('OFF', 'WARN', 'BLOCK'))

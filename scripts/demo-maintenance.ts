@@ -8,7 +8,7 @@
  *
  * Safe to run again (see scripts/demo-kit.ts): each machine is found by its ID, each request by its description, each contract by its number,
  * and each vendor by its name; whatever is there is left exactly as it is. Nothing is deleted or updated. Settings > Maintenance is not touched:
- * the equipment ID pattern and the hard-block policy stay as ACDRI has them (empty and Off until it decides), so the demo machines carry typed IDs.
+ * the equipment ID pattern and the hard-block policy stay as ACDRI has them (the ID pattern is empty until it decides, and an out-of-calibration machine starts at Warn), so the demo machines carry typed IDs.
  */
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
