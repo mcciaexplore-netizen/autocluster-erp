@@ -1,6 +1,6 @@
 /**
  * db/manual/2026-12-lab-report-wording.sql (Issue #52, follow-up): fills four report texts of Settings > Lab work with ACDRI's wording, each
- * only while it is still empty. It adds nothing and removes nothing, is the last file of ORDER.txt, and changes no file already on origin.
+ * only while it is still empty. It adds nothing and removes nothing, and changes no file already on origin.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -10,9 +10,8 @@ const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n"
 const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 describe("db/manual/2026-12-lab-report-wording.sql", () => {
-  it("is listed in ORDER.txt once, last, after the file that adds the columns", () => {
+  it("is listed in ORDER.txt once, after the file that adds the columns", () => {
     expect(order.filter((f) => f === "2026-12-lab-report-wording.sql")).toHaveLength(1);
-    expect(order[order.length - 1]).toBe("2026-12-lab-report-wording.sql");
     expect(order.indexOf("2026-12-lab-report-wording.sql")).toBeGreaterThan(order.indexOf("2026-12-lab-report-formats.sql"));
   });
 

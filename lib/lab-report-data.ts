@@ -40,7 +40,7 @@ import {
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
-import { SIGNOFF_DEFAULTS, SIGN_FORMS, type SignForm } from "@/lib/lab/forms";
+import { reportFormKey, SIGNOFF_DEFAULTS, SIGN_FORMS, type SignForm } from "@/lib/lab/forms";
 import { reportNumberProblem, sampleLetter } from "@/lib/lab/numbers";
 import { disposalDue, reportPageCount, retentionDueOn, shownStatus } from "@/lib/lab/report";
 import { DEFAULT_FORMAT, type FieldChoices, type ReportFormat } from "@/lib/lab/report-format";
@@ -63,10 +63,9 @@ export async function getReportPage(id: string, version?: string | null): Promis
   const [card] = await db.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
   const [p] = await db.select().from(projects).where(eq(projects.id, card.projectId));
   const wanted = version && /^\d+$/.test(version) ? Number(version) : null;
-  const [versions, org, control, facilities, siblings, outbox, [ulr], party, waiting, notice, layout, sheets] = await Promise.all([
+  const [versions, org, facilities, siblings, outbox, [ulr], party, waiting, notice, layout, sheets] = await Promise.all([
     db.select().from(labReportVersions).where(eq(labReportVersions.reportId, id)).orderBy(asc(labReportVersions.amendNo)),
     orgHeader(),
-    controlOf("report"),
     equipmentOptions(testDateOf(r.content)),
     db.select({ id: labReports.id, number: labReports.number, status: labReports.status }).from(labReports).where(and(eq(labReports.cardId, r.cardId), ne(labReports.id, id))).orderBy(asc(labReports.sampleNo)),
     db.select().from(labOutbox).where(eq(labOutbox.reportId, id)).orderBy(desc(labOutbox.createdAt)),
@@ -77,6 +76,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
     getReportLayout(db, r.deptCode),
     db.select({ s: labSheets, t: labTemplates.name }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).where(eq(labSheets.cardId, r.cardId)).orderBy(asc(labSheets.createdAt)),
   ]);
+  // The document-control details are those of the department's printed format (A or B); an empty form number prints no Document No. line.
+  const control = await controlOf(reportFormKey(layout.format));
   const shown = wanted !== null ? versions.find((v) => v.amendNo === wanted) : null;
   // A report saved before the new fields existed is read with them empty.
   const content = normaliseReportContent(shown?.content ?? r.content);

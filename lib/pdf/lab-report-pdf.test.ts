@@ -118,6 +118,16 @@ describe("the test report PDF", () => {
     }
   }, 60_000);
 
+  it("the Document No. line is printed only when the format's form number is set", async () => {
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const withNo = view(format);
+      const without = { ...view(format), control: { formNo: null, issueNo: null, issueDate: null, amendNo: null, amendDate: null } } as ReportView;
+      const docNo = async (r: ReportView) => (await readPdf(await draw(r, 0))).runs.filter((x) => x.text.includes("Document No."));
+      expect((await docNo(withNo)).length, `${format} with a number`).toBeGreaterThan(0);
+      expect(await docNo(without), `${format} without a number`).toEqual([]);
+    }
+  }, 60_000);
+
   it("the consolidated report draws its first page and its annexure", async () => {
     const pdf = await draw(view("CONSOLIDATED"), 2);
     expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");

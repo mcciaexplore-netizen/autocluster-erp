@@ -36,7 +36,7 @@ import {
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import type { CurrentUser } from "@/lib/auth/current-user";
-import { emptyControl, SIGNOFF_DEFAULTS, type ControlDetails, type SignForm } from "@/lib/lab/forms";
+import { emptyControl, SIGNOFF_DEFAULTS, type ControlDetails, type FormKey, type SignForm } from "@/lib/lab/forms";
 import { viewRows, type StoredRow } from "@/lib/lab/jobcard";
 import { equipmentIds } from "@/lib/lab/sheet";
 import { resolveApprovers } from "@/lib/org/approval-table";
@@ -55,7 +55,7 @@ export async function orgHeader(): Promise<OrgHeader> {
   return { isoLine: o.isoLine, orgName: o.orgName, letterhead: o.letterhead, website: o.website, registeredOffice: o.registeredOffice, cin: o.cin };
 }
 
-export async function controlOf(formKey: "feasibility" | "job_card" | "report"): Promise<ControlDetails> {
+export async function controlOf(formKey: FormKey): Promise<ControlDetails> {
   await ensureLabDefaults(db);
   const [f] = await db.select().from(labForms).where(eq(labForms.formKey, formKey));
   return f ? { formNo: f.formNo, issueNo: f.issueNo, issueDate: f.issueDate, amendNo: f.amendNo, amendDate: f.amendDate } : emptyControl();

@@ -19,7 +19,7 @@ import {
   setListValueActiveAction,
 } from "@/lib/actions/lab-settings";
 import type { BlobEnv } from "@/lib/files";
-import { SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/forms";
+import { formSettingsLabel, SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/forms";
 import { FIELD_TYPES, HEADER_SOURCES, HEADER_SOURCE_LABEL, type TemplateColumn, type TemplateDefinition, type TemplateField, type TemplateTable } from "@/lib/lab/types";
 import type { LabSettingsData } from "@/lib/lab-report-data";
 import { tokenLabel } from "@/lib/org/approval-table";
@@ -205,7 +205,7 @@ function Control({ data }: { data: LabSettingsData }) {
       <p className="mb-3 text-sm text-muted-foreground">Printed in the footer of the form and its PDF. Write them as your quality manual gives them (nothing is filled in for you). The data sheet templates carry their own, in the Data sheet templates tab.</p>
       <div className="flex flex-col gap-3">
         {data.forms.map((f) => (
-          <ControlRow key={f.formKey} title={f.title} initial={f} />
+          <ControlRow key={f.formKey} title={formSettingsLabel(f.formKey, f.title)} initial={f} />
         ))}
       </div>
     </Panel>

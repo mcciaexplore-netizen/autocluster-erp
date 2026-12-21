@@ -205,7 +205,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     it("the three forms, the four dropdown values, the ten sign-off lines and the two templates are there once, even if the set-up runs twice", async () => {
       await ensureLabDefaults(db);
       await ensureLabDefaults(db);
-      expect((await db.select().from(s.labForms)).map((f) => f.formKey).sort()).toEqual(["feasibility", "job_card", "report"]);
+      expect((await db.select().from(s.labForms)).map((f) => f.formKey).sort()).toEqual(["feasibility", "job_card", "report", "report_consolidated"]);
       const lists = (await db.select().from(s.labLists)).map((l) => `${l.listKey}:${l.value}`).sort();
       expect(lists).toEqual(["capability_available:No", "capability_available:Yes", "feasibility_decision:Feasible", "feasibility_decision:Not feasible"]);
       expect(await db.select().from(s.labSignoffs)).toHaveLength(10);

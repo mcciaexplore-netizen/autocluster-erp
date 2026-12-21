@@ -23,7 +23,7 @@ import { ensureLabDefaults } from "@/db/lab-defaults";
 import { openJobCard } from "@/db/lab-jobcard-writer";
 import { allDeptReportSettings, deptReportSettings, getReportLayout, saveDeptReport, saveReportLayout, type ReportLayoutInput } from "@/db/lab-report-format";
 import { calibrationProblemsOf, createReport, issueReport, readReportSheet, saveReport, sendReportForReview } from "@/db/lab-report-writer";
-import { saveNumbering, saveTest } from "@/db/lab-settings-writer";
+import { saveFormControl, saveNumbering, saveTest } from "@/db/lab-settings-writer";
 import { createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
@@ -441,6 +441,26 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
         expect(v!.sheets.map((x) => x.testName)).toEqual(["Salt spray"]);
         await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
         expect((await getReportPage(id))!.pages).toBe(2); // Annexure 1 is on by default
+      } finally {
+        current = null;
+      }
+    });
+
+    it("the Document No. is a setting of each printed format: the sample-wise one has its number, the consolidated one prints none until it is typed in", async () => {
+      const { getReportPage } = await import("@/lib/lab-report-data");
+      await saveDeptReport(db, "ENV", { email: "", format: "SAMPLE_WISE", fields: {} });
+      const j = await jobWithSheet("Document no per format");
+      const { id } = await createReport(db, j.cardId, exec, j.sheetId);
+      await saveReport(db, id, contentFor(), exec);
+      current = userAs("Level 6: Execution Team");
+      try {
+        expect((await getReportPage(id))!.control.formNo).toBe("ACDRI/LAB/F-11");
+        await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+        expect((await getReportPage(id))!.control.formNo).toBeNull(); // Format B: blank for now, so the page prints no Document No. line
+        await saveFormControl(db, "report_consolidated", { formNo: "DEMO/F-B1", issueNo: "", issueDate: "", amendNo: "", amendDate: "" });
+        expect((await getReportPage(id))!.control.formNo).toBe("DEMO/F-B1");
+        await saveDeptReport(db, "ENV", { email: "", format: "SAMPLE_WISE", fields: {} });
+        expect((await getReportPage(id))!.control.formNo).toBe("ACDRI/LAB/F-11"); // the other format's number is not touched
       } finally {
         current = null;
       }
