@@ -13,8 +13,8 @@ import { loadDirectory } from "./org-writer";
 import { checkPurchaseFiles, needReason, nameOf, plain, purLog, REQUEST_ENTITY, REQUEST_SUBJECT } from "./purchase-common";
 import { takeNumber } from "./purchase-numbers";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, departments, flowRequests, flowSteps, invItems, invUnits, leads, projects, type FlowRequest } from "./schema";
-import { purRequestFiles, purRequestLines, purRequests, type PurRequest } from "./schema-purchase";
+import { appUsers, departments, flowRequests, flowSteps, invItems, invUnits, leads, projects, vendors, type FlowRequest } from "./schema";
+import { purRequestFiles, purRequestLines, purRequestVendors, purRequests, type PurRequest } from "./schema-purchase";
 
 const link = (id: string) => `/purchase/requests/${id}`;
 const NOT_FOUND = "This purchase request could not be found.";
@@ -61,6 +61,19 @@ async function checkLines(tx: DB | Tx, lines: { itemId: string | null; descripti
   });
 }
 
+/**
+ * The preferred vendors must be real vendors that are still active. A vendor the request already named stays allowed even if it was
+ * deactivated since (so changing something else on an old draft does not fail).
+ */
+async function checkPreferredVendors(tx: Tx, ids: string[], requestId: string | null) {
+  const found = await tx.select({ id: vendors.id, isActive: vendors.isActive }).from(vendors).where(inArray(vendors.id, ids));
+  if (found.length !== ids.length) throw new UserFacingError("A preferred vendor could not be found. Please choose it again.");
+  const inactive = found.filter((f) => !f.isActive).map((f) => f.id);
+  if (!inactive.length) return;
+  const had = requestId ? new Set((await tx.select({ id: purRequestVendors.vendorId }).from(purRequestVendors).where(eq(purRequestVendors.requestId, requestId))).map((r) => r.id)) : new Set<string>();
+  if (inactive.some((x) => !had.has(x))) throw new UserFacingError("A preferred vendor has been deactivated. Please choose another one.");
+}
+
 /** Writes a request (a new draft, or a change to a draft or a rejected request, which becomes a draft again). */
 export async function saveRequest(db: DB, id: string | null, raw: Partial<RequestInput>, userId: string): Promise<{ id: string; requestNo: string }> {
   const v = plain(() => cleanRequestInput(raw));
@@ -76,6 +89,7 @@ export async function saveRequest(db: DB, id: string | null, raw: Partial<Reques
     const links = await resolveLink(tx, v.link);
     const lines = await checkLines(tx, v.lines);
     if (v.fileIds.length) await checkPurchaseFiles(tx, v.fileIds, "A file could not be found. Please upload it again.");
+    if (v.vendorIds.length) await checkPreferredVendors(tx, v.vendorIds, before?.id ?? null);
     const by = await nameOf(tx, userId);
     const row = { deptCode: v.deptCode, title: v.title, reason: v.reason, urgency: v.urgency, requiredBy: v.requiredBy, estimatedPaise: v.estimatedPaise, projectId: links.projectId, leadId: links.leadId };
     let rid = id;
@@ -84,6 +98,7 @@ export async function saveRequest(db: DB, id: string | null, raw: Partial<Reques
       await tx.update(purRequests).set({ ...row, status: "DRAFT", updatedAt: new Date() }).where(eq(purRequests.id, id));
       await tx.delete(purRequestLines).where(eq(purRequestLines.requestId, id));
       await tx.delete(purRequestFiles).where(eq(purRequestFiles.requestId, id));
+      await tx.delete(purRequestVendors).where(eq(purRequestVendors.requestId, id));
       await purLog(tx, { type: REQUEST_ENTITY, id }, "changed", `${by} changed purchase request ${requestNo}${before.status === "REJECTED" ? " (it is a draft again)" : ""}.`);
     } else {
       requestNo = await takeNumber(tx, "REQUEST", v.deptCode, today);
@@ -93,6 +108,7 @@ export async function saveRequest(db: DB, id: string | null, raw: Partial<Reques
     }
     if (lines.length) await tx.insert(purRequestLines).values(lines.map((l, i) => ({ requestId: rid!, lineNo: i + 1, itemId: l.itemId, description: l.description, quantity: l.quantity, unit: l.unit })));
     if (v.fileIds.length) await tx.insert(purRequestFiles).values(v.fileIds.map((fileId) => ({ requestId: rid!, fileId })));
+    if (v.vendorIds.length) await tx.insert(purRequestVendors).values(v.vendorIds.map((vendorId) => ({ requestId: rid!, vendorId })));
     return { id: rid!, requestNo };
   });
 }

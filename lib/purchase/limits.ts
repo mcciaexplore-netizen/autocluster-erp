@@ -19,6 +19,8 @@ export const LIMIT = {
   lines: 200,
   /** How many files one request or receipt may keep. */
   files: 10,
+  /** How many preferred vendors one request may name. */
+  preferredVendors: 10,
 } as const;
 
 export const tooLong = (what: string, max: number) => `Please keep ${what} under ${max.toLocaleString("en-IN")} characters.`;

@@ -40,6 +40,13 @@ describe("cleanRequestInput", () => {
     expect(() => cleanRequestInput(base({ fileIds: Array.from({ length: 11 }, (_, i) => `f${i}`) }))).toThrow(/up to 10 files/);
   });
 
+  it("keeps the preferred vendors once each, and allows up to 10 (MOM)", () => {
+    expect(cleanRequestInput(base({})).vendorIds).toEqual([]);
+    expect(cleanRequestInput(base({ vendorIds: ["a", " a ", "b", ""] })).vendorIds).toEqual(["a", "b"]);
+    expect(cleanRequestInput(base({ vendorIds: Array.from({ length: 10 }, (_, i) => `v${i}`) })).vendorIds).toHaveLength(10);
+    expect(() => cleanRequestInput(base({ vendorIds: Array.from({ length: 11 }, (_, i) => `v${i}`) }))).toThrow(/up to 10 preferred vendors/);
+  });
+
   it("drops empty lines and repeated file ids", () => {
     const v = cleanRequestInput(base({ lines: [{ itemId: null, description: "", quantity: "", unit: "" }, { itemId: null, description: "Real", quantity: "1", unit: "" }], fileIds: ["a", "a", "b"] }));
     expect(v.lines).toHaveLength(1);

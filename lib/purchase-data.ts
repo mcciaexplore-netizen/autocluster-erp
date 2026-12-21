@@ -16,7 +16,7 @@ import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { canWriteRequests, mayViewRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
@@ -168,7 +168,8 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   const mayCreate = canWriteRequests(me);
   const allDepts = await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name));
   const mine = !ask ? [] : ask === true ? allDepts : allDepts.filter((d) => ask.includes(d.code));
-  const [itemRows, bandRows] = await Promise.all([
+  const [vendorChoices, itemRows, bandRows] = await Promise.all([
+    db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(asc(vendors.name)),
     db.select({ id: invItems.id, code: invItems.code, name: invItems.name, unit: invUnits.name, qty: invItems.qtyOnHand }).from(invItems).innerJoin(invUnits, eq(invUnits.id, invItems.unitId)).where(eq(invItems.isActive, true)).orderBy(asc(invItems.name)),
     db.select().from(purBands).orderBy(asc(purBands.sortOrder)),
   ]);
@@ -177,7 +178,7 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   if (id === "new") {
     if (!mayCreate) return null;
     return {
-      id: "new", requestNo: null, status: "DRAFT", values: { ...emptyRequestInput(), deptCode: mine.length === 1 ? mine[0].code : "" }, files: [], linked: null,
+      id: "new", requestNo: null, status: "DRAFT", values: { ...emptyRequestInput(), deptCode: mine.length === 1 ? mine[0].code : "" }, files: [], vendors: vendorChoices, linked: null,
       requestedByName: null, createdAt: null, decidedAt: null, departments: mine, items, bands, waiting: null, answer: null,
       numberNotice: await numberNotice(db, "REQUEST"), can: { edit: true, ask: false, askNote: null },
     };
@@ -186,9 +187,10 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   const [row] = await db.select({ r: purRequests, deptName: departments.name }).from(purRequests).innerJoin(departments, eq(departments.code, purRequests.deptCode)).where(eq(purRequests.id, id));
   if (!row || !mayViewRequest(requestScopeOf(me), row.r)) return null;
   const r = row.r;
-  const [lines, fileRows, proj, lead, open, answer] = await Promise.all([
+  const [lines, fileRows, namedVendors, proj, lead, open, answer] = await Promise.all([
     db.select().from(purRequestLines).where(eq(purRequestLines.requestId, id)).orderBy(asc(purRequestLines.lineNo)),
     db.select({ id: files.id, name: files.fileName }).from(purRequestFiles).innerJoin(files, eq(files.id, purRequestFiles.fileId)).where(eq(purRequestFiles.requestId, id)),
+    db.select({ id: vendors.id, name: vendors.name }).from(purRequestVendors).innerJoin(vendors, eq(vendors.id, purRequestVendors.vendorId)).where(eq(purRequestVendors.requestId, id)).orderBy(asc(vendors.name)),
     r.projectId ? db.select({ id: projects.id, ref: projects.ref }).from(projects).where(eq(projects.id, r.projectId)) : Promise.resolve([]),
     r.leadId ? db.select({ id: leads.id, leadNo: leads.leadNo }).from(leads).where(eq(leads.id, r.leadId)) : Promise.resolve([]),
     openRequestFlow(db, id),
@@ -206,9 +208,10 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
     estimated: r.estimatedPaise ? String(r.estimatedPaise / 100) : "", link: proj[0]?.ref ?? lead[0]?.leadNo ?? "",
     lines: lines.map((l) => ({ itemId: l.itemId, description: l.description, quantity: String(l.quantity), unit: l.unit })),
     fileIds: fileRows.map((f) => f.id),
+    vendorIds: namedVendors.map((x) => x.id),
   };
   return {
-    id, requestNo: r.requestNo, status: r.status, values, files: fileRows, linked: link, requestedByName: r.requestedByName,
+    id, requestNo: r.requestNo, status: r.status, values, files: fileRows, vendors: [...vendorChoices, ...namedVendors.filter((n) => !vendorChoices.some((c) => c.id === n.id))].sort((a, b) => a.name.localeCompare(b.name)), linked: link, requestedByName: r.requestedByName,
     createdAt: r.createdAt.toISOString(), decidedAt: r.decidedAt ? r.decidedAt.toISOString() : null,
     departments: mine.some((d) => d.code === r.deptCode) ? mine : [...mine, { code: r.deptCode, name: row.deptName }], items, bands,
     waiting: open && line ? { line: line.waitingFor, requestId: open.id } : null,

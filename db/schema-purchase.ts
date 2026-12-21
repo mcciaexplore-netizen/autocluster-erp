@@ -220,6 +220,17 @@ export const purRequestFiles = pgTable(
   (t) => [primaryKey({ columns: [t.requestId, t.fileId] })],
 );
 
+/** The vendors the person asking would prefer the goods or the work to come from (MOM). A hint for Purchase, not a rule: Purchase still compares quotations. */
+export const purRequestVendors = pgTable(
+  "pur_request_vendors",
+  {
+    requestId: uuid("request_id").notNull().references(() => purRequests.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.requestId, t.vendorId] }), index("pur_request_vendors_vendor_idx").on(t.vendorId)],
+);
+
 // ---- Vendor quotations and the price comparison statement (approval row 13) -------------------------------------------------------------
 
 export const purQuotes = pgTable(

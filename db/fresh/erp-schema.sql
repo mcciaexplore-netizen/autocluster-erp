@@ -3961,6 +3961,13 @@ CREATE TABLE "pur_request_lines" (
 	CONSTRAINT "pur_request_lines_qty_ck" CHECK ("pur_request_lines"."quantity" > 0)
 );
 
+CREATE TABLE "pur_request_vendors" (
+	"request_id" uuid NOT NULL,
+	"vendor_id" uuid NOT NULL,
+	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_request_vendors_request_id_vendor_id_pk" PRIMARY KEY("request_id","vendor_id")
+);
+
 CREATE TABLE "pur_requests" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"request_no" text NOT NULL,
@@ -4542,6 +4549,8 @@ ALTER TABLE "pur_request_files" ADD CONSTRAINT "pur_request_files_request_id_pur
 ALTER TABLE "pur_request_files" ADD CONSTRAINT "pur_request_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_request_lines" ADD CONSTRAINT "pur_request_lines_request_id_pur_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."pur_requests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_request_lines" ADD CONSTRAINT "pur_request_lines_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_request_vendors" ADD CONSTRAINT "pur_request_vendors_request_id_pur_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."pur_requests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_request_vendors" ADD CONSTRAINT "pur_request_vendors_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_requested_by_app_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_requests" ADD CONSTRAINT "pur_requests_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;
@@ -4845,6 +4854,7 @@ CREATE UNIQUE INDEX "pur_pcs_no_uq" ON "pur_pcs" USING btree ("pcs_no");
 CREATE UNIQUE INDEX "pur_pcs_request_uq" ON "pur_pcs" USING btree ("request_id");
 CREATE UNIQUE INDEX "pur_quotes_request_vendor_uq" ON "pur_quotes" USING btree ("request_id","vendor_id");
 CREATE UNIQUE INDEX "pur_request_lines_no_uq" ON "pur_request_lines" USING btree ("request_id","line_no");
+CREATE INDEX "pur_request_vendors_vendor_idx" ON "pur_request_vendors" USING btree ("vendor_id");
 CREATE UNIQUE INDEX "pur_requests_no_uq" ON "pur_requests" USING btree ("request_no");
 CREATE INDEX "pur_requests_status_idx" ON "pur_requests" USING btree ("status");
 CREATE INDEX "pur_requests_dept_idx" ON "pur_requests" USING btree ("dept_code");

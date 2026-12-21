@@ -18,7 +18,7 @@ import { createItem } from "@/db/inv-master-writer";
 import { askRequest, saveRequest } from "@/db/purchase-request-writer";
 import { saveBands, saveLimits, savePurchaseEmergencyLimit, saveSeries } from "@/db/purchase-settings-writer";
 import * as s from "@/db/schema";
-import { purBands, purCounters, purRequestFiles, purRequestLines, purRequests, purSettings } from "@/db/schema-purchase";
+import { purBands, purCounters, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings } from "@/db/schema-purchase";
 import "@/lib/activity"; // makes the record histories also go to the Activity log (for a signed-in person)
 import { setActorResolver } from "@/lib/auth/actor";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -165,6 +165,29 @@ describe.skipIf(skip)("Purchase: requests and settings", () => {
     it("a file that is not a drag-and-drop upload is refused", async () => {
       const po = (await db.insert(s.files).values({ kind: "PO", blobPath: "local/po.pdf", fileName: "po.pdf", size: 10, mime: "application/pdf" }).returning({ id: s.files.id }))[0].id;
       await expect(draft({ fileIds: [po] })).rejects.toThrow(/file could not be found|upload/i);
+    });
+
+    it("names preferred vendors: kept with the request, replaced when it is changed, and only real, active vendors (MOM)", async () => {
+      const make = async (name: string, isActive = true) => (await db.insert(s.vendors).values({ name, isActive }).returning({ id: s.vendors.id }))[0].id;
+      const a = await make("Demo Preferred Alpha");
+      const b = await make("Demo Preferred Beta");
+      const off = await make("Demo Preferred Closed", false);
+      const named = async (id: string) => (await db.select({ v: purRequestVendors.vendorId }).from(purRequestVendors).where(eq(purRequestVendors.requestId, id))).map((r) => r.v).sort();
+      const { id } = await draft({ title: "Demo preferred vendors", vendorIds: [a, b, a] }); // a repeated vendor is kept once
+      expect(await named(id)).toEqual([a, b].sort());
+      await saveRequest(db, id, form({ title: "Demo preferred vendors", vendorIds: [b] }), c.hod);
+      expect(await named(id)).toEqual([b]);
+      await saveRequest(db, id, form({ title: "Demo preferred vendors", vendorIds: [] }), c.hod);
+      expect(await named(id)).toEqual([]);
+      await expect(draft({ vendorIds: [off] })).rejects.toThrow(/has been deactivated/);
+      await expect(draft({ vendorIds: ["00000000-0000-4000-8000-000000000000"] })).rejects.toThrow(/preferred vendor could not be found/);
+      await expect(draft({ vendorIds: Array.from({ length: 11 }, (_, i) => `v${i}`) })).rejects.toThrow(/up to 10 preferred vendors/);
+      // a vendor that was named and is deactivated later does not block changing something else on the draft
+      const kept = await draft({ title: "Demo kept vendor", vendorIds: [a] });
+      await db.update(s.vendors).set({ isActive: false }).where(eq(s.vendors.id, a));
+      await saveRequest(db, kept.id, form({ title: "Demo kept vendor, new title", vendorIds: [a] }), c.hod);
+      expect(await named(kept.id)).toEqual([a]);
+      await expect(saveRequest(db, kept.id, form({ vendorIds: [a, off] }), c.hod)).rejects.toThrow(/has been deactivated/);
     });
 
     it("only a draft or a rejected request can be changed", async () => {

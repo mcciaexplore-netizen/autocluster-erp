@@ -25,6 +25,7 @@ const requestInput = z.object({
   link: z.string().max(200),
   lines: z.array(line).max(300),
   fileIds: z.array(uuid).max(50),
+  vendorIds: z.array(uuid).max(50).optional(),
 });
 const why = z.string().max(2000);
 

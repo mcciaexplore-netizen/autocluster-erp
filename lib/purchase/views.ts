@@ -97,6 +97,8 @@ export interface RequestPageView {
   status: string;
   values: import("./requests").RequestInput;
   files: { id: string; name: string }[];
+  /** The vendors that can be named as preferred: the active ones, and any already named (even if deactivated since). */
+  vendors: { id: string; name: string }[];
   /** The project or enquiry the request links to, shown as a link. */
   linked: { label: string; href: string } | null;
   requestedByName: string | null;

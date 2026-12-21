@@ -40,6 +40,15 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
   const set = (k: keyof RequestInput, val: string) => setV((x) => ({ ...x, [k]: val }));
   const setLine = (i: number, patch: Partial<RequestLineInput>) => setV((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
   const input = (): RequestInput => ({ ...v, fileIds: files.map((f) => f.id) });
+  const nameOfVendor = (id: string) => data.vendors.find((x) => x.id === id)?.name ?? "A vendor";
+  const addVendor = (id: string) => {
+    if (!id || v.vendorIds.includes(id)) return;
+    if (v.vendorIds.length >= LIMIT.preferredVendors) {
+      toast.error(`A request can name up to ${LIMIT.preferredVendors} preferred vendors.`);
+      return;
+    }
+    setV((x) => ({ ...x, vendorIds: [...x.vendorIds, id] }));
+  };
   const paise = rupeesToPaise(v.estimated) ?? 0;
   const band = bandFor(data.bands, paise);
 
@@ -225,6 +234,40 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
             <Button type="button" variant="outline" className="mt-4" onClick={addLine}>
               <Plus aria-hidden /> Add a line
             </Button>
+          ) : null}
+        </Panel>
+
+        <Panel title="Preferred vendors (optional)">
+          <p className="mb-3 text-sm text-muted-foreground">If you would like the goods or the work to come from certain vendors, name them here. This is a hint for Purchase, who still ask for quotations and compare them.</p>
+          {v.vendorIds.length ? (
+            <ul className="mb-3 flex flex-wrap gap-2">
+              {v.vendorIds.map((id) => (
+                <li key={id} className="inline-flex items-center gap-1 rounded-full border bg-card py-1 pr-1 pl-3 text-sm">
+                  <span className="wrap-anywhere">{nameOfVendor(id)}</span>
+                  {editable ? (
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${nameOfVendor(id)}`} onClick={() => setV((x) => ({ ...x, vendorIds: x.vendorIds.filter((y) => y !== id) }))}>
+                      <X aria-hidden />
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mb-3 text-sm text-muted-foreground">{editable ? "No vendor named." : "No preferred vendor was named."}</p>
+          )}
+          {editable ? (
+            <Labelled label="Add a vendor">
+              <select className={selectCls} value="" onChange={(e) => addVendor(e.target.value)}>
+                <option value="">Choose a vendor</option>
+                {data.vendors
+                  .filter((x) => !v.vendorIds.includes(x.id))
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+              </select>
+            </Labelled>
           ) : null}
         </Panel>
 

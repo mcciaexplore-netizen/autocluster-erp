@@ -43,9 +43,11 @@ export interface RequestInput {
   link: string;
   lines: RequestLineInput[];
   fileIds: string[];
+  /** The vendors the person would prefer (optional): a hint for Purchase. */
+  vendorIds: string[];
 }
 
-export const emptyRequestInput = (): RequestInput => ({ deptCode: "", title: "", reason: "", urgency: "NORMAL", requiredBy: "", estimated: "", link: "", lines: [{ itemId: null, description: "", quantity: "", unit: "" }], fileIds: [] });
+export const emptyRequestInput = (): RequestInput => ({ deptCode: "", title: "", reason: "", urgency: "NORMAL", requiredBy: "", estimated: "", link: "", lines: [{ itemId: null, description: "", quantity: "", unit: "" }], fileIds: [], vendorIds: [] });
 
 export interface RequestValues {
   deptCode: string;
@@ -57,6 +59,7 @@ export interface RequestValues {
   link: string | null;
   lines: { itemId: string | null; description: string; quantity: string; unit: string }[];
   fileIds: string[];
+  vendorIds: string[];
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -97,7 +100,9 @@ export function cleanRequestInput(raw: Partial<RequestInput>): RequestValues {
     });
   const fileIds = [...new Set((raw.fileIds ?? []).map((x) => String(x)))];
   if (fileIds.length > LIMIT.files) throw new Error(`A request can have up to ${LIMIT.files} files.`);
-  return { deptCode, title, reason, urgency, requiredBy: requiredBy || null, estimatedPaise, link: cleanLine(raw.link, 60, "the project or enquiry reference") || null, lines: out, fileIds };
+  const vendorIds = [...new Set((raw.vendorIds ?? []).map((x) => String(x).trim()).filter(Boolean))];
+  if (vendorIds.length > LIMIT.preferredVendors) throw new Error(`A request can name up to ${LIMIT.preferredVendors} preferred vendors.`);
+  return { deptCode, title, reason, urgency, requiredBy: requiredBy || null, estimatedPaise, link: cleanLine(raw.link, 60, "the project or enquiry reference") || null, lines: out, fileIds, vendorIds };
 }
 
 /** What is still missing before a request can be sent for approval, in plain words; null when it is ready. */
