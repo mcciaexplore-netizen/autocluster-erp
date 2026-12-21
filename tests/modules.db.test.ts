@@ -122,10 +122,15 @@ describe.skipIf(skip)("module switches (database)", () => {
       expect(a).toMatchObject({ ok: false });
       expect(!a.ok && a.message).toMatch(/Organisation can't be switched off while Quotations is on/);
       expect(await saved()).toEqual([]);
-      // Quotations off first, then Organisation off: fine (Purchase asks for approvals too, so it goes off with them).
-      expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
-      expect(await saveModulesAction(without("quotations", "organisation"))).toMatchObject({ ok: false, message: expect.stringMatching(/Organisation can't be switched off while Purchase is on/) });
-      expect(await saveModulesAction(without("quotations", "organisation", "purchase"))).toEqual({ ok: true });
+      // Quotations off while Invoicing is on: refused too (a sales order is made from an accepted quotation), and nothing is saved.
+      const inv = await saveModulesAction(without("quotations"));
+      expect(inv).toMatchObject({ ok: false });
+      expect(!inv.ok && inv.message).toMatch(/Quotations can't be switched off while Invoicing is on/);
+      expect(await saved()).toEqual([]);
+      // Invoicing off first, then Quotations off, then Organisation off: fine (Purchase asks for approvals too, so it goes off with them).
+      expect(await saveModulesAction(without("quotations", "invoicing"))).toEqual({ ok: true });
+      expect(await saveModulesAction(without("quotations", "invoicing", "organisation"))).toMatchObject({ ok: false, message: expect.stringMatching(/Organisation can't be switched off while Purchase is on/) });
+      expect(await saveModulesAction(without("quotations", "invoicing", "organisation", "purchase"))).toEqual({ ok: true });
       // Quotations on while Organisation is off: refused, and still off.
       const b = await saveModulesAction(without("organisation"));
       expect(b).toMatchObject({ ok: false });
@@ -135,7 +140,7 @@ describe.skipIf(skip)("module switches (database)", () => {
       expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
       expect(await saved()).toEqual([]);
       // Organisation on, then Quotations on: fine. Every ready-made set is accepted.
-      expect(await saveModulesAction(without("quotations"))).toEqual({ ok: true });
+      expect(await saveModulesAction(without("quotations", "invoicing"))).toEqual({ ok: true });
       expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
       for (const p of PRESETS) expect(await saveModulesAction(p.on), p.key).toEqual({ ok: true });
     } finally {
