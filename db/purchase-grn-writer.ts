@@ -14,7 +14,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
 import { checkPurchaseFiles, GRN_ENTITY, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, nameOf, needReason, ORDER_ENTITY, plain, purLog } from "./purchase-common";
-import { noticeGrnAccepted } from "./purchase-event-notices";
+import { noticeFailedInspection, noticeGrnAccepted } from "./purchase-event-notices";
 import { takeNumber } from "./purchase-numbers";
 import { acceptedByLine, lockOrder, openAmendment } from "./purchase-order-writer";
 import { linkSuppliersByName, vendorReceiptProblem } from "./purchase-vendor-writer";
@@ -145,6 +145,12 @@ const headerOf = (v: GrnValues, lines: GrnLineValues[]) => ({
   inspectionResult: v.inspectionResult, inspectionRemark: v.inspectionRemark, inspectionFileId: v.inspectionFileId, note: v.note, totalPaise: grnValuePaise(lines),
 });
 
+/** A failed or partly failed inspection is told to the Purchase desk and the head of the department (once for each result of a receipt). */
+async function tellInspection(tx: Tx, grnId: string, grnNo: string, v: GrnValues) {
+  if (v.inspectionResult !== "FAILED" && v.inspectionResult !== "PARTLY") return;
+  await noticeFailedInspection(tx, { grnId, grnNo, deptCode: v.deptCode, vendorId: v.vendorId, result: v.inspectionResult, remark: v.inspectionRemark });
+}
+
 /** Starts a receipt (a draft): against an approved order, or an emergency receipt when no order is given. */
 export async function createGrn(db: DB, raw: Partial<GrnInput>, userId: string): Promise<{ id: string; grnNo: string }> {
   const today = todayInIndia();
@@ -159,6 +165,7 @@ export async function createGrn(db: DB, raw: Partial<GrnInput>, userId: string):
       .returning({ id: purGrns.id });
     if (lines.length) await tx.insert(purGrnLines).values(lineRows(made.id, lines));
     const [vendor] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, v.vendorId));
+    await tellInspection(tx, made.id, grnNo, v);
     await purLog(tx, { type: GRN_ENTITY, id: made.id }, "created", order ? `${by} started goods receipt ${grnNo} against purchase order ${order.poNo} (${vendor?.name ?? "the vendor"}).` : `${by} started emergency goods receipt ${grnNo} from ${vendor?.name ?? "the vendor"}.`);
     return { id: made.id, grnNo };
   });
@@ -175,6 +182,7 @@ export async function saveGrn(db: DB, id: string, raw: Partial<GrnInput>, userId
     await tx.update(purGrns).set({ ...headerOf(v, lines), status: "DRAFT", updatedAt: new Date() }).where(eq(purGrns.id, id));
     await tx.delete(purGrnLines).where(eq(purGrnLines.grnId, id));
     if (lines.length) await tx.insert(purGrnLines).values(lineRows(id, lines));
+    await tellInspection(tx, id, g.grnNo, v);
     await purLog(tx, { type: GRN_ENTITY, id }, "changed", `${await nameOf(tx, userId)} changed goods receipt ${g.grnNo}${g.status === "REJECTED" ? " (it is a draft again)" : ""}.`);
     return { id, grnNo: g.grnNo };
   });

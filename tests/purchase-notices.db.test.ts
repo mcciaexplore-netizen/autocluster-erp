@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/db/flow-hooks";
 import { decideFlow } from "@/db/flow-writer";
 import { createItem } from "@/db/inv-master-writer";
-import { acceptGrn, createGrn } from "@/db/purchase-grn-writer";
+import { acceptGrn, createGrn, saveGrn } from "@/db/purchase-grn-writer";
 import { PURCHASE_NOTICE_KIND, sendPurchaseNotices } from "@/db/purchase-notices";
 import { askOrder, closeOrder, createOrder } from "@/db/purchase-order-writer";
 import { askRequest, saveRequest } from "@/db/purchase-request-writer";
@@ -252,6 +252,56 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       await receive(id, ["10", "5"]);
       expect(await purchaseNotices()).toHaveLength(0);
       await db.update(s.appUsers).set({ deactivatedAt: null }).where(eq(s.appUsers.id, c.accounts));
+    });
+  });
+
+  describe("an inspection fails (MOM: the Purchase desk and the head hear of it)", () => {
+    const grnOf = async (orderId: string, result: string, remark = "") => {
+      const ols = await db.select().from(purOrderLines).where(eq(purOrderLines.orderId, orderId)).orderBy(purOrderLines.lineNo);
+      const lines = ols.map((l) => ({ orderLineId: l.id, itemId: null, description: "", unit: "", receivedQty: "2", acceptedQty: "0", rejectedQty: "2", rate: "", batchNo: "", expiryDate: "" }));
+      const input = { ...emptyGrnInput(TODAY), orderId, vendorId: vendor, deptCode: "ENV", challanNo: "CH-3", challanDate: TODAY, inspectionResult: result as never, inspectionRemark: remark, lines };
+      return { input, id: (await createGrn(db, input, c.store)).id };
+    };
+
+    it("goes to the Purchase desk and the head of the receipt's department, with the result and the remark, and to nobody else", async () => {
+      await clear();
+      const order = await approvedOrder("2035-06-30");
+      await clear();
+      const { id } = await grnOf(order, "FAILED", "The coating is cracked.");
+      expect(await holders()).toEqual([c.hod, c.purchase, c.purchase2].sort());
+      for (const n of await purchaseNotices()) {
+        expect(n).toMatchObject({ title: expect.stringMatching(/^Inspection failed: GRN/), link: `/purchase/grn/${id}` });
+        expect(n.body).toBe("The goods did not pass inspection (goods from Demo Notice Supplies). Remark: The coating is cracked.");
+      }
+      // Accounts, Store, the AGM and the other department's head are not told
+      for (const other of [c.accounts, c.store, c.agm, c.hodOther]) expect((await purchaseNotices()).filter((n) => n.userId === other)).toHaveLength(0);
+    });
+
+    it("is once for each result of a receipt: saving again adds nothing, a different result tells again, a passed one tells nobody", async () => {
+      await clear();
+      const order = await approvedOrder("2035-06-30");
+      await clear();
+      const { input, id } = await grnOf(order, "FAILED", "Cracked.");
+      const first = (await purchaseNotices()).length;
+      await saveGrn(db, id, input, c.store);
+      expect(await purchaseNotices()).toHaveLength(first);
+      await saveGrn(db, id, { ...input, inspectionResult: "PARTLY", inspectionRemark: "Two were bent." }, c.store);
+      const partly = (await purchaseNotices()).filter((n) => n.title.startsWith("Inspection partly failed: "));
+      expect(partly).toHaveLength(first);
+      expect(partly[0].body).toBe("Some of the goods did not pass inspection (goods from Demo Notice Supplies). Remark: Two were bent.");
+      const before = (await purchaseNotices()).length;
+      await saveGrn(db, id, { ...input, inspectionResult: "PASSED", inspectionRemark: "" }, c.store);
+      expect(await purchaseNotices()).toHaveLength(before);
+    });
+
+    it("is not sent to a person who can no longer sign in", async () => {
+      await clear();
+      const order = await approvedOrder("2035-06-30");
+      await clear();
+      await db.update(s.appUsers).set({ deactivatedAt: new Date() }).where(eq(s.appUsers.id, c.hod));
+      await grnOf(order, "FAILED", "Cracked.");
+      expect(await holders()).toEqual([c.purchase, c.purchase2].sort());
+      await db.update(s.appUsers).set({ deactivatedAt: null }).where(eq(s.appUsers.id, c.hod));
     });
   });
 

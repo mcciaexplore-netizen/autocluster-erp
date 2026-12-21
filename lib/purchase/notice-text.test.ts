@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grnAcceptedNotice } from "./notice-text";
+import { grnAcceptedNotice, inspectionNotice } from "./notice-text";
 
 describe("the notice to Accounts when goods are accepted", () => {
   it("names the receipt, the vendor, the value before tax and the order", () => {
@@ -11,5 +11,24 @@ describe("the notice to Accounts when goods are accepted", () => {
 
   it("an emergency receipt says there is no purchase order", () => {
     expect(grnAcceptedNotice({ grnNo: "GRN/0002", vendor: "Demo Supplies", valuePaise: 50_000, poNo: null }).body).toContain("(an emergency receipt, with no purchase order)");
+  });
+});
+
+describe("the notice when an inspection fails", () => {
+  it("a failed one says so and keeps the remark", () => {
+    expect(inspectionNotice({ grnNo: "GRN/0003", vendor: "Demo Supplies", result: "FAILED", remark: " Cracked. " })).toEqual({
+      title: "Inspection failed: GRN/0003",
+      body: "The goods did not pass inspection (goods from Demo Supplies). Remark: Cracked.",
+    });
+  });
+
+  it("a partly failed one says some of the goods, and no remark is no 'Remark:'", () => {
+    const n = inspectionNotice({ grnNo: "GRN/0004", vendor: "Demo Supplies", result: "PARTLY", remark: "" });
+    expect(n.title).toBe("Inspection partly failed: GRN/0004");
+    expect(n.body).toBe("Some of the goods did not pass inspection (goods from Demo Supplies).");
+  });
+
+  it("a very long remark is cut so the notice fits the bell", () => {
+    expect(inspectionNotice({ grnNo: "G", vendor: "V", result: "FAILED", remark: "x".repeat(2000) }).body.length).toBeLessThanOrEqual(480);
   });
 });
