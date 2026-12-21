@@ -18,6 +18,7 @@ import { runCard } from "@/lib/dashboard/run";
 import { dashboardDepartments, visibleCards } from "@/lib/dashboard/scope";
 import type { CardBody, CardContext, DashboardCard } from "@/lib/dashboard/types";
 import { rangeFor } from "@/lib/date-ranges";
+import { formatINRShort, toPaise } from "@/lib/pricing";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { TEST_DB_URL, testDb } from "./helpers";
@@ -49,6 +50,8 @@ const load = async (key: string, name: string, over: Partial<CardContext> = {}):
   return r.body;
 };
 const stat = (b: CardBody, label: RegExp) => Number(b.stats?.find((x) => label.test(x.label))?.value);
+const text = (b: CardBody, label: RegExp) => b.stats?.find((x) => label.test(x.label))?.value;
+const rs = (rupees: string | number) => formatINRShort(toPaise(rupees));
 const rows = (b: CardBody) => b.breakdown?.rows ?? [];
 const num = async (q: ReturnType<typeof sql>) => Number(((await db.execute(q)).rows[0] as { n: number | string }).n);
 
@@ -158,6 +161,58 @@ describe.skipIf(skip)("the Management dashboard: count cards (database)", () => 
     const total = await load("lab", "Board Member", { range: rangeFor("year", TODAY) });
     expect(stat(own, /not yet issued/)).toBe(await num(sql`select count(*) as n from lab_reports where status in ('DRAFT','IN_REVIEW','AUTHORISED','AMENDING') and dept_code in ('RPL','ENV')`));
     expect(stat(own, /not yet issued/)).toBeLessThanOrEqual(stat(total, /not yet issued/));
+  });
+
+  it("Quotations: counts and values come from the quotation list, and values are hidden without sale prices", async () => {
+    const year = rangeFor("year", TODAY);
+    const b = await load("quotations", "Board Member", { range: year });
+    const q = async (cond: string) => num(sql.raw(`select count(*) as n from quotations where deleted_at is null and cancelled_at is null and ${cond}`));
+    const inYear = "quote_date between '2026-04-01' and '2027-03-31'";
+    expect(await q(`${inYear} and status in ('SENT','ACCEPTED','REJECTED')`)).toBeGreaterThan(0);
+    expect(stat(b, /Sent in these dates/)).toBe(await q(`${inYear} and status in ('SENT','ACCEPTED','REJECTED')`));
+    expect(stat(b, /^Accepted$/)).toBe(await q(`${inYear} and status = 'ACCEPTED'`));
+    expect(stat(b, /^Rejected$/)).toBe(await q(`${inYear} and status = 'REJECTED'`));
+    expect(stat(b, /Waiting for the customer/)).toBe(await q(`status = 'SENT'`));
+    expect(stat(b, /Drafts/)).toBe(await q(`status = 'DRAFT'`));
+    const sentValue = await num(sql.raw(`select coalesce(sum(taxable_value), 0) as n from quotations where deleted_at is null and cancelled_at is null and ${inYear} and status in ('SENT','ACCEPTED','REJECTED')`));
+    expect(text(b, /Value sent/)).toBe(rs(sentValue));
+    // Without the right to see sale prices there is no value anywhere on the card.
+    const me = await as("Board Member");
+    const blind = { ...me, grants: Object.fromEntries(Object.entries(me.grants).filter(([k]) => k !== "money.sale_prices")) } as CurrentUser;
+    const r = await runCard(card("quotations"), ctxFor(blind, { range: year }));
+    expect(r.ok && r.body.stats?.some((x) => /Value/.test(x.label))).toBe(false);
+    expect(r.ok && r.body.notes?.join(" ")).toMatch(/Values are not shown to you/);
+    // A day with nothing: no division by zero, no made-up percentage.
+    const none = await load("quotations", "Board Member", { range: rangeFor("day", "2020-01-01") });
+    expect(text(none, /Conversion/)).toBe("No quotations sent");
+  });
+
+  it("Invoicing: invoiced, received and owed agree with the tables; a head of department sees only their departments", async () => {
+    const year = rangeFor("year", TODAY);
+    const b = await load("invoicing", "Vikram Shah", { range: year });
+    const net = await num(
+      sql`select coalesce(sum(case kind when 'TAX' then taxable_total when 'DEBIT' then taxable_total when 'CREDIT' then -taxable_total else 0 end), 0) as n from invoice_docs where status = 'RAISED' and doc_date between '2026-04-01' and '2027-03-31'`,
+    );
+    expect(net).toBeGreaterThan(0);
+    expect(text(b, /Invoiced in these dates/)).toBe(rs(net));
+    const cash = await num(sql`select coalesce(sum(p.amount), 0) as n from payments p join invoice_docs d on d.invoice_id = p.invoice_id where d.kind = 'TAX' and d.status = 'RAISED' and p.paid_on between '2026-04-01' and '2027-03-31'`);
+    expect(text(b, /Received in these dates/)).toBe(rs(cash));
+    const owedSql = (depts: string) =>
+      num(
+        sql.raw(`select coalesce(sum(bal), 0) as n from (select d.grand_total
+          + coalesce((select sum(n.grand_total) from invoice_docs n where n.ref_doc_id = d.id and n.kind = 'DEBIT' and n.status = 'RAISED'), 0)
+          - coalesce((select sum(n.grand_total) from invoice_docs n where n.ref_doc_id = d.id and n.kind = 'CREDIT' and n.status = 'RAISED'), 0)
+          - coalesce((select sum(p.amount + p.tds_amount) from payments p where p.invoice_id = d.invoice_id), 0) as bal
+          from invoice_docs d where d.kind = 'TAX' and d.status = 'RAISED' and d.invoice_id is not null ${depts}) x where bal > 0`),
+      );
+    const owed = await owedSql("");
+    expect(owed).toBeGreaterThan(0);
+    expect(text(b, /Owed to ACDRI now/)).toBe(rs(owed));
+    // The age rows add up to what is owed.
+    expect(Math.round(rows(b).reduce((n, r) => n + r.value, 0) * 100)).toBe(toPaise(owed));
+    const hod = await load("invoicing", "Suresh Nair", { range: year });
+    expect(text(hod, /Owed to ACDRI now/)).toBe(rs(await owedSql("and d.dept_code in ('RPL','ENV')")));
+    expect(hod.notes?.join(" ")).toMatch(/your own departments/);
   });
 
   it("Maintenance: the card agrees with the Maintenance home page, and shows no amount", async () => {

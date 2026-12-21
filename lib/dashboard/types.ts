@@ -29,7 +29,7 @@ export interface BreakdownRow {
 export interface CardBody {
   stats?: Stat[];
   /** Rows shown as bars with their numbers beneath (a table is always there, too). */
-  breakdown?: { title: string; unit: string; rows: BreakdownRow[] };
+  breakdown?: { title: string; unit: string; rows: BreakdownRow[]; /** "rupees": the row values are rupees and are written as money. */ fmt?: "count" | "rupees" };
   /** Said instead of an empty chart ("No enquiries yet"). */
   empty?: string;
   /** Plain-words footnotes (what a figure means, what is left out for this person). */

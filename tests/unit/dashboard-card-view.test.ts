@@ -25,6 +25,13 @@ describe("dashboard card pieces", () => {
     expect(out).toContain("wrap-anywhere"); // long step names wrap, they never run sideways
   });
 
+  it("writes a money breakdown in rupees with the total", () => {
+    const out = html(createElement(CardContents, { body: { breakdown: { title: "Owed now, by how late", unit: "owed", fmt: "rupees", rows: [{ label: "Over 90 days", value: 125000 }, { label: "Not yet due", value: 75000.5 }] } } }));
+    expect(out).toContain("₹1,25,000");
+    expect(out).toContain("₹75,000.50");
+    expect(out).toContain("₹2,00,000.50 owed in all");
+  });
+
   it("says so in words when there is nothing, instead of drawing empty bars", () => {
     const empty = html(createElement(CardContents, { body: { breakdown: { title: "Open by step", unit: "open enquiries", rows: [{ label: "Contacted", value: 0 }] }, empty: "No enquiries yet." } }));
     expect(empty).toContain("No enquiries yet.");

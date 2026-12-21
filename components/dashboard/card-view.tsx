@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { BreakdownRow, CardBody, Stat, Tone } from "@/lib/dashboard/types";
+import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
 const TONE: Record<Tone, string> = { late: "text-red-700", warn: "text-amber-700", good: "text-emerald-700" };
 const BAR: Record<Tone, string> = { late: "bg-red-500", warn: "bg-amber-500", good: "bg-emerald-500" };
 
 /** One card's frame: a title, one sentence saying what the figures are, and what is in it. */
-export function CardFrame({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+export function CardFrame({ title, description, children }: { title: string; description: string; children?: React.ReactNode }) {
   return (
     <Card className="min-w-0">
       <CardHeader className="pb-2">
@@ -36,7 +37,8 @@ function StatBlock({ s }: { s: Stat }) {
   );
 }
 
-function Breakdown({ title, unit, rows }: { title: string; unit: string; rows: BreakdownRow[] }) {
+function Breakdown({ title, unit, rows, fmt = "count" }: { title: string; unit: string; rows: BreakdownRow[]; fmt?: "count" | "rupees" }) {
+  const show = (n: number) => (fmt === "rupees" ? formatINRShort(Math.round(n * 100)) : n.toLocaleString("en-IN"));
   const max = Math.max(1, ...rows.map((r) => r.value));
   const total = rows.reduce((n, r) => n + r.value, 0);
   return (
@@ -47,7 +49,7 @@ function Breakdown({ title, unit, rows }: { title: string; unit: string; rows: B
           const row = (
             <>
               <span className="min-w-0 wrap-anywhere text-sm">{r.label}</span>
-              <span className="text-sm font-medium tabular-nums">{r.value.toLocaleString("en-IN")}</span>
+              <span className="text-sm font-medium tabular-nums">{show(r.value)}</span>
               <span aria-hidden className="col-span-2 h-2 overflow-hidden rounded-full bg-secondary">
                 <span className={cn("block h-full rounded-full", r.tone ? BAR[r.tone] : "bg-primary")} style={{ width: `${Math.round((r.value / max) * 100)}%` }} />
               </span>
@@ -67,7 +69,7 @@ function Breakdown({ title, unit, rows }: { title: string; unit: string; rows: B
         })}
       </ul>
       <p className="mt-2 text-xs text-muted-foreground">
-        {total.toLocaleString("en-IN")} {unit} in all
+        {show(total)} {unit} in all
       </p>
     </section>
   );

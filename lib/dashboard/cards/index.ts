@@ -6,9 +6,11 @@ import type { DashboardCard } from "../types";
 import { approvalsCard } from "./approvals";
 import { crmCard } from "./crm";
 import { inventoryCard } from "./inventory";
+import { invoicingCard } from "./invoicing";
 import { labCard } from "./lab";
 import { maintenanceCard } from "./maintenance";
 import { projectsCard } from "./projects";
 import { purchaseCard } from "./purchase";
+import { quotationsCard } from "./quotations";
 
-export const ALL_CARDS: DashboardCard[] = [approvalsCard, crmCard, projectsCard, labCard, purchaseCard, inventoryCard, maintenanceCard];
+export const ALL_CARDS: DashboardCard[] = [approvalsCard, crmCard, quotationsCard, projectsCard, labCard, invoicingCard, purchaseCard, inventoryCard, maintenanceCard];
