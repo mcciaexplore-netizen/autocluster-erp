@@ -1,6 +1,6 @@
 # Where things are: ERPOne (autocluster-erp)
 
-Last checked: 19 December 2026. Update this file whenever any of it changes.
+Last checked: 21 December 2026. Update this file whenever any of it changes.
 
 ## The four places
 
@@ -24,7 +24,7 @@ Last checked: 19 December 2026. Update this file whenever any of it changes.
    - **During a round, retesting a fixed Issue** (labelled `retest`) needs only the quick checks: lint, typecheck, the tests for that area, and a hand test of what changed (see "Retesting one fixed Issue" below). If it passes, he closes the Issue; if not, he takes off `retest` and comments what still fails.
    - **Once per round, just before merging:** the full checks, including the page check (about 3 hours in all). He starts them **in the morning** and tests by hand on the Preview link while they run.
    - Also before merging: the GitHub "Docker and S3 check" on `preview` must pass. It runs by itself only on `main`, so start it by hand: GitHub → Actions → "Docker and S3 check" → Run workflow → branch `preview`. It builds the AWS image and sets up a fresh empty database (`npm run setup:fresh`). A run started by hand never sends anything to AWS.
-   - **Right before merging: a Neon backup of `production`**, the test ERP's database. The merge's Vercel build applies the round's new `db/manual` files to it. Neon console → Branches → Create branch, from `production`, named `before-<round>-merge-<date>` (for example `before-round2-merge-21dec`). The "keep the 3 newest" rule below applies.
+   - **Right before merging: a Neon backup of `preview`**, the shared test database that the test ERP also uses (below). The merge's Vercel build applies any `db/manual` file it hasn't had yet. Neon console → Branches → Create branch, from `preview`, named `before-<round>-merge-<date>`. The "keep the 3 newest" rule below applies.
 4. When the round's full checks and the Docker and S3 check pass and no `blocker` Issue is open, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app. The merge starts the Docker and S3 check on `main` by itself (see "Put X live").
 5. **Pratik** checks the test ERP and says what goes live on AWS ("put X live").
 
@@ -34,21 +34,25 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 
 - Never `drizzle-kit push` against a shared database.
 - A branch that changes the database adds a `db/manual/<date>-<name>.sql` file and lists it at the end of `db/manual/ORDER.txt`. The file only adds things and is safe to run twice. Once a file has been applied somewhere, it is never edited: a change goes in a new file.
-- **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). All Previews share one test database; the test ERP has its own.
+- **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). Preview and the test ERP share one test database (below), so whichever build comes first applies a file, and the other skips it.
 - **On AWS** the files are applied by hand, only when Pratik says "put X live" (below).
 
-### The shared Preview test database
+### The shared test database (Preview and the test ERP)
 
-All Preview links (`preview` and every branch) share one Neon database: project `round-haze-87539605`, branch `preview`. It holds demo data only.
+All Preview links (`preview` and every branch) **and the test ERP** (https://autocluster-erp.vercel.app, Vercel Production) share one Neon database: project `round-haze-87539605`, branch `preview`. They show the same data. It holds demo and test data only. The test ERP has used it since 21 Dec 2026. Both also share one file store (Vercel Blob `autocluster-files`), so attachments open on both. The test ERP files new uploads under `live/`, Preview under `preview/`.
 
-- **Vedshri has its connection string**, so she can load demo data and run one-time fixes there herself. Pratik sends it to her privately. She keeps it in her `.env.local` (as `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), which git ignores, so it is never committed. This is the Preview test database's string only; the test ERP's and live's are not shared.
+The test ERP's old database, Neon branch **`production`**, is a **frozen copy**: nothing uses it, and nothing changes or deletes it. It is what live (AWS) is closest to, so new `db/manual` files are tried on a copy of it before a live install ("Put X live", step 3).
+
+Preview's rules below apply to the test ERP too, because it is the same database:
+
+- **Vedshri has its connection string**, so she can load demo data and run one-time fixes there herself. Pratik sends it to her privately. She keeps it in her `.env.local` (as `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), which git ignores, so it is never committed. It is the shared test database's string (the test ERP uses the same one). Live's is not shared.
 - **Demo data:** `npm run db:seed` only works on an **empty** database; on this one it stops and changes nothing. Use the module demo loaders that add only what's missing instead: the ones whose header says "Safe to run again" (`scripts/demo-crm3.ts`, `demo-quotes.ts`, `demo-projects.ts`, `demo-lab.ts`). **Never `npm run db:reset`** here: it wipes everything, including what Pratham is testing. A loader should find its demo companies and enquiries by name. One that looks for enquiry numbers made by a fresh reset (`DMC/EN/…`) finds nothing here and skips.
-- **Database files** (`db/manual`) reach this database only through a green Vercel build of `preview`. A red build applies nothing, so fix the build; don't run the files by hand.
+- **Database files** (`db/manual`) reach this database only through a green Vercel build of `preview` or `main`. A red build applies nothing, so fix the build; don't run the files by hand.
 - **Before any one-time query** on it:
   1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
   2. post the query on its GitHub Issue first, with what it changes in plain words.
-- **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the test ERP's database) or `preview`.
-- **The test ERP and live never get a query run by hand.** Their changes always come as `db/manual` files (applied by the Vercel build for the test ERP, and at "put X live" for AWS), or through a screen in the app, like the stage mapping in Settings > CRM.
+- **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the frozen copy) or `preview` (the shared test database).
+- **Live never gets a query run by hand, and the frozen `production` branch is never changed.** Live's changes always come as `db/manual` files (at "put X live"), or through a screen in the app, like the stage mapping in Settings > CRM.
 
 ## Running the full checks on a new computer
 
@@ -146,7 +150,13 @@ When Pratik says "put X live":
 
 1. Show Pratik what will change: the modules on now and on after, and the database changes. Wait for Pratik's OK.
 2. Back up the database: an RDS snapshot of `erpone-db`.
-3. Apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
+3. **First, try the new `db/manual` files on a fresh copy of the frozen `production` branch:**
+   - In Neon, create a branch from `production`, named `try-live-<date>`.
+   - Run the files that are not yet on AWS on it with `psql -v ON_ERROR_STOP=1 -f <file>`, in `ORDER.txt` order.
+   - **Install only if every file applies cleanly.** If one fails, stop: fix it in a new file on `preview`, and try again on a new copy.
+   - Delete the `try-live-<date>` branch afterwards.
+
+   Then apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
 4. Install `main`: `sudo /opt/erpone/install-version.sh <the 40-character commit of main>`. It prints the version it replaced as `Was:`. GitHub builds each version of `main` for AWS by itself (Actions → "Docker and S3 check").
    - **Only a commit whose "Docker and S3 check" on `main` passed can go live.** That check builds the image, sets up a fresh empty database with `npm run setup:fresh`, then runs the app against it. Only when it passes does it put the image on AWS (Amazon ECR, Mumbai), so a commit that failed has nothing to install. Check the green tick on the commit before step 1.
