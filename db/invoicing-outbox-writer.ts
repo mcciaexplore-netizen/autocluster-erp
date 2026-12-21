@@ -3,7 +3,7 @@
  * project). Email is not connected yet, so a message WAITS here with a preview; the person downloads the files and sends them, then marks
  * it "sent". Nothing is ever sent from here. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { checkMail, type MailInput } from "@/lib/invoicing/outbox";
 import type { OutboxAttachment } from "@/lib/invoicing/types";
 import type { DB, Tx } from "./client";
@@ -98,8 +98,15 @@ export interface OutboxRow {
   attachments: OutboxAttachment[];
 }
 
-export async function listOutbox(db: Conn, opts: { status?: string; docId?: string; limit?: number } = {}): Promise<OutboxRow[]> {
-  const where = [opts.status ? eq(invoiceOutbox.status, opts.status) : undefined, opts.docId ? eq(invoiceOutbox.docId, opts.docId) : undefined].filter((x) => x !== undefined);
+/** `from` and `to` are India days (yyyy-mm-dd), both included, read against the day the email was made. */
+export async function listOutbox(db: Conn, opts: { status?: string; docId?: string; limit?: number; from?: string; to?: string } = {}): Promise<OutboxRow[]> {
+  const madeOn = sql`(${invoiceOutbox.createdAt} at time zone 'Asia/Kolkata')::date`;
+  const where = [
+    opts.status ? eq(invoiceOutbox.status, opts.status) : undefined,
+    opts.docId ? eq(invoiceOutbox.docId, opts.docId) : undefined,
+    opts.from ? sql`${madeOn} >= ${opts.from}::date` : undefined,
+    opts.to ? sql`${madeOn} <= ${opts.to}::date` : undefined,
+  ].filter((x) => x !== undefined);
   const rows = await db
     .select({ o: invoiceOutbox, docNumber: invoiceDocs.number, docKind: invoiceDocs.kind, deptCode: invoiceDocs.deptCode, company: crmCompanies.name })
     .from(invoiceOutbox)

@@ -3,8 +3,10 @@ import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { DuesPageData } from "@/lib/invoicing-docs-data";
 import { AGE_BUCKETS, daysOverdue, daysSince } from "@/lib/invoicing/dues";
+import { rangeQuery } from "@/lib/invoicing/list-range";
 import { Notice } from "./doc-parts";
 import { rupees } from "./format";
+import { ListDateFilter } from "./list-date-filter";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 
@@ -14,6 +16,12 @@ const lateText = (late: number) => (late > 0 ? `${late} ${late === 1 ? "day" : "
 export function DuesView({ data }: { data: DuesPageData }) {
   const { ageing: a, rows, today, credits } = data;
   const creditOf = (companyId: string) => credits.companies.find((c) => c.companyId === companyId)?.creditPaise ?? 0;
+  // Going to one customer, or back to everyone, keeps the invoice dates that were asked for.
+  const kept = rangeQuery(data.range);
+  const dues = (extra: Record<string, string> = {}) => {
+    const q = new URLSearchParams({ ...extra, ...kept }).toString();
+    return q ? `/invoicing/dues?${q}` : "/invoicing/dues";
+  };
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -25,10 +33,11 @@ export function DuesView({ data }: { data: DuesPageData }) {
       {data.company ? (
         <div>
           <Button asChild variant="outline" size="sm">
-            <Link href="/invoicing/dues">Show every customer</Link>
+            <Link href={dues()}>Show every customer</Link>
           </Button>
         </div>
       ) : null}
+      <ListDateFilter label="Invoice date" value={data.range} />
       {data.remindersOn ? null : <Notice tone="info">Payment reminders are switched off in Settings, so nobody is reminded automatically.</Notice>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -52,7 +61,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
                 {a.companies.map((c) => (
                   <li key={c.companyId} className="flex flex-col gap-1 py-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <Link href={`/invoicing/dues?company=${c.companyId}`} className={linkCls}>
+                      <Link href={dues({ company: c.companyId })} className={linkCls}>
                         {c.company}
                       </Link>
                       <span className="font-semibold tabular-nums">{rupees(c.totalPaise)}</span>
@@ -95,7 +104,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
                   {a.companies.map((c) => (
                     <tr key={c.companyId} className="align-top">
                       <td className="py-2 pr-2">
-                        <Link href={`/invoicing/dues?company=${c.companyId}`} className={linkCls}>
+                        <Link href={dues({ company: c.companyId })} className={linkCls}>
                           {c.company}
                         </Link>
                       </td>
@@ -168,7 +177,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
           </section>
         </>
       ) : (
-        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Nothing is waiting to be paid.</p>
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range ? "Nothing is waiting to be paid on invoices of these dates." : "Nothing is waiting to be paid."}</p>
       )}
 
       {credits.companies.length ? (

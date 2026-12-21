@@ -418,6 +418,10 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       expect(row.attachments.map((a) => [a.kind, a.id])).toEqual([["INVOICE", inv.id], ["LAB_REPORT", rep.reportId]]);
       expect(row.attachments[1].label).toBe(`Test report ${rep.reportNumber}`);
       expect((await listOutbox(db, { docId: inv.id })).map((r) => r.files)).toEqual([2]);
+      // The day the email was made (India time), both days included.
+      expect(await listOutbox(db, { docId: inv.id, from: today, to: today })).toHaveLength(1);
+      expect(await listOutbox(db, { docId: inv.id, from: addDays(today, 1) })).toHaveLength(0);
+      expect(await listOutbox(db, { docId: inv.id, to: addDays(today, -1) })).toHaveLength(0);
       expect((await getInvoiceDetail(db, inv.id))!.reports.map((r) => r.id)).toEqual([rep.reportId]);
       await markOutboxSent(db, q.id, fiona().id);
       expect(await getOutboxDetail(db, q.id)).toMatchObject({ status: "SENT" });

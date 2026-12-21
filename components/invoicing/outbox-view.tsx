@@ -9,7 +9,9 @@ import { markOutboxSentAction, removeOutboxAction } from "@/lib/actions/invoicin
 import { formatDate } from "@/lib/format";
 import type { OutboxPageData } from "@/lib/invoicing-docs-data";
 import { NOT_CONNECTED } from "@/lib/invoicing/outbox";
+import { rangeQuery } from "@/lib/invoicing/list-range";
 import { KIND_TAG, Notice } from "./doc-parts";
+import { ListDateFilter } from "./list-date-filter";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 const dayOf = (d: Date | string) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -29,10 +31,11 @@ export function OutboxView({ data }: { data: OutboxPageData }) {
       <nav aria-label="Outbox" className="flex gap-1.5">
         {(["WAITING", "SENT"] as const).map((s) => (
           <Button key={s} asChild size="sm" variant={data.status === s ? "default" : "outline"}>
-            <Link href={s === "WAITING" ? "/invoicing/outbox" : "/invoicing/outbox?status=SENT"}>{s === "WAITING" ? "Waiting" : "Sent"}</Link>
+            <Link href={`/invoicing/outbox?${new URLSearchParams({ ...(s === "SENT" ? { status: "SENT" } : {}), ...rangeQuery(data.range) })}`}>{s === "WAITING" ? "Waiting" : "Sent"}</Link>
           </Button>
         ))}
       </nav>
+      <ListDateFilter label="Date the email was made" value={data.range} />
       {data.rows.length ? (
         <ul className="flex flex-col gap-3">
           {data.rows.map((o) => (
@@ -103,7 +106,7 @@ export function OutboxView({ data }: { data: OutboxPageData }) {
           ))}
         </ul>
       ) : (
-        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.status === "WAITING" ? "No email is waiting. Make one from a raised invoice." : "No email has been marked as sent yet."}</p>
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range ? "No email of these dates." : data.status === "WAITING" ? "No email is waiting. Make one from a raised invoice." : "No email has been marked as sent yet."}</p>
       )}
     </div>
   );

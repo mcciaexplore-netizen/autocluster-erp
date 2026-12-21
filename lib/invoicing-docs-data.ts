@@ -26,7 +26,9 @@ import {
 import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need, signedInUser } from "@/lib/auth/guard";
+import type { DateRange } from "@/lib/date-ranges";
 import { ageing, creditsOf } from "@/lib/invoicing/dues";
+import { keepByDates, listRange } from "@/lib/invoicing/list-range";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { instituteNotice, type Rounding } from "@/lib/invoicing/settings";
 import { formatDate } from "@/lib/format";
@@ -140,6 +142,8 @@ export interface SalesOrderListData {
   rows: SalesOrderRow[];
   status: string;
   q: string;
+  /** The sales order dates asked for (null: all dates). */
+  range: DateRange | null;
   waiting: WaitingQuotation[];
 }
 
@@ -150,8 +154,9 @@ export async function getSalesOrderList(sp: Params): Promise<SalesOrderListData>
   const q = (one(sp.q) ?? "").slice(0, 80);
   const page = pageOf(sp);
   const depts = viewDepts(me);
-  const [list, n, waiting] = await Promise.all([listSalesOrders(db, { status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts }), notices(), waitingQuotations(db, 20, depts)]);
-  return { can: canOf(me), notice: n.salesOrder, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, q, waiting };
+  const range = listRange(sp, todayInIndia());
+  const [list, n, waiting] = await Promise.all([listSalesOrders(db, { status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts, from: range?.from, to: range?.to }), notices(), waitingQuotations(db, 20, depts)]);
+  return { can: canOf(me), notice: n.salesOrder, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, q, range, waiting };
 }
 
 export interface InvoiceListData {
@@ -164,6 +169,8 @@ export interface InvoiceListData {
   status: string;
   kind: string;
   q: string;
+  /** The document dates asked for (null: all dates). */
+  range: DateRange | null;
   /** Which documents this list is for: invoices (tax and proforma) or credit and debit notes. */
   scope: "INVOICES" | "NOTES";
 }
@@ -176,8 +183,9 @@ export async function getInvoiceList(sp: Params, scope: "INVOICES" | "NOTES" = "
   const kind = allowed.includes(one(sp.kind) ?? "") ? one(sp.kind)! : "";
   const q = (one(sp.q) ?? "").slice(0, 80);
   const page = pageOf(sp);
-  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : allowed, status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts: viewDepts(me) }), notices()]);
-  return { can: canOf(me), notice: scope === "NOTES" ? (n.creditNote ?? n.debitNote) : n.taxInvoice, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, kind, q, scope };
+  const range = listRange(sp, todayInIndia());
+  const [list, n] = await Promise.all([listInvoiceDocs(db, { kinds: kind ? [kind] : allowed, status: status || undefined, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, depts: viewDepts(me), from: range?.from, to: range?.to }), notices()]);
+  return { can: canOf(me), notice: scope === "NOTES" ? (n.creditNote ?? n.debitNote) : n.taxInvoice, total: list.total, page, pageSize: PAGE_SIZE, rows: list.rows, status, kind, q, range, scope };
 }
 
 // ---- One sales order, one invoice -----------------------------------------------------------------------------------------------------
@@ -340,6 +348,8 @@ export interface DuesPageData {
   credits: ReturnType<typeof creditsOf>;
   creditRows: DueDetail[];
   remindersOn: boolean;
+  /** The invoice dates asked for (null: all dates). */
+  range: DateRange | null;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -352,11 +362,15 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   const companyId = wanted && UUID_RE.test(wanted) ? wanted : undefined;
   const depts = viewDepts(me);
   const [allRows, allCreditRows, st] = await Promise.all([listDues(db, { companyId }), listCredits(db, { companyId }), getInvoiceSettings(db)]);
-  const rows = allRows.filter((r) => seesDept(depts, r.deptCode));
-  const creditRows = allCreditRows.filter((r) => seesDept(depts, r.deptCode));
   const today = todayInIndia();
-  const first = rows[0] ?? creditRows[0];
-  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn };
+  const range = listRange(sp, today);
+  const mine = allRows.filter((r) => seesDept(depts, r.deptCode));
+  const myCredits = allCreditRows.filter((r) => seesDept(depts, r.deptCode));
+  // The customer's name is kept in the heading even when the dates asked for leave nothing of theirs on the screen.
+  const first = mine[0] ?? myCredits[0];
+  const rows = keepByDates(mine, range, null);
+  const creditRows = keepByDates(myCredits, range, null);
+  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, range };
 }
 
 // ---- The outbox -----------------------------------------------------------------------------------------------------------------------
@@ -365,6 +379,8 @@ export interface OutboxPageData {
   can: { act: boolean };
   status: "WAITING" | "SENT";
   rows: OutboxRow[];
+  /** The days the emails were made on (null: all days). */
+  range: DateRange | null;
 }
 
 export async function getOutboxPage(sp: Params): Promise<OutboxPageData> {
@@ -372,6 +388,7 @@ export async function getOutboxPage(sp: Params): Promise<OutboxPageData> {
   const me = await need("invoicing.view");
   const status = one(sp.status) === "SENT" ? "SENT" : "WAITING";
   const depts = viewDepts(me);
-  const rows = (await listOutbox(db, { status, limit: 100 })).filter((r) => seesDept(depts, r.deptCode));
-  return { can: { act: can(me, "invoicing.raise") || can(me, "invoicing.payments") || can(me, "invoicing.send") }, status, rows };
+  const range = listRange(sp, todayInIndia());
+  const rows = (await listOutbox(db, { status, limit: 100, from: range?.from, to: range?.to })).filter((r) => seesDept(depts, r.deptCode));
+  return { can: { act: can(me, "invoicing.raise") || can(me, "invoicing.payments") || can(me, "invoicing.send") }, status, rows, range };
 }

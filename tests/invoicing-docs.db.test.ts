@@ -903,6 +903,15 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect((await listInvoiceDocs(db, { q: "Listing 100%", status: "RAISED" })).rows[0]).toMatchObject({ id: a.id, salesOrderNumber: o.number, grandTotal: "16994.12", hasIrn: false, unregisteredBuyer: false });
       expect((await listInvoiceDocs(db, { q: "Listing 100%", limit: 1, offset: 1 })).rows).toHaveLength(1);
       expect((await listInvoiceDocs(db, { q: "Listing 100%", limit: 1, offset: 5 })).rows).toHaveLength(0);
+      // The date range (both days included): today is inside, a range that ends yesterday or starts tomorrow is not, and the total follows it.
+      const day = (n: number) => addDays(today, n);
+      expect((await listSalesOrders(db, { q: "Listing 100%", from: today, to: today })).total).toBe(1);
+      expect((await listSalesOrders(db, { q: "Listing 100%", from: day(-30), to: day(-1) })).total).toBe(0);
+      expect((await listSalesOrders(db, { q: "Listing 100%", from: day(1) })).total).toBe(0);
+      expect((await listSalesOrders(db, { q: "Listing 100%", to: day(1) })).rows.map((x) => x.id)).toEqual([o.id]);
+      expect((await listInvoiceDocs(db, { q: "Listing 100%", from: today, to: today })).total).toBe(2);
+      expect((await listInvoiceDocs(db, { q: "Listing 100%", from: day(-30), to: day(-1) })).total).toBe(0);
+      expect((await listInvoiceDocs(db, { q: "Listing 100%", from: day(1), to: day(30) })).rows).toHaveLength(0);
     });
 
     it("an invoice shows what is left to bill on each order line, and the one it replaces", async () => {

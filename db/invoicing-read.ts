@@ -3,7 +3,7 @@
  * purchase order position (how much of a PO is invoiced, how much is left), and the accepted quotations still waiting for a sales order.
  * Plain reads: the permission checks are in lib/invoicing-docs-data.ts. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { deptsForSql } from "@/lib/invoicing/scope";
 import type { DB, Tx } from "./client";
 import { billedQtyByLine } from "./invoicing-doc-writer";
@@ -70,10 +70,12 @@ export interface SalesOrderRow {
 }
 
 /** `depts`: only these departments (a person limited to their own); null or left out: every department. */
-export async function listSalesOrders(db: DB | Tx, opts: { status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null } = {}): Promise<{ total: number; rows: SalesOrderRow[] }> {
+export async function listSalesOrders(db: DB | Tx, opts: { status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null; /** The sales order date, both days included (yyyy-mm-dd). */ from?: string; to?: string } = {}): Promise<{ total: number; rows: SalesOrderRow[] }> {
   const where: SQL[] = [];
   if (opts.depts) where.push(inArray(salesOrders.deptCode, deptsForSql(opts.depts)));
   if (opts.status) where.push(eq(salesOrders.status, opts.status));
+  if (opts.from) where.push(gte(salesOrders.soDate, opts.from));
+  if (opts.to) where.push(lte(salesOrders.soDate, opts.to));
   const q = (opts.q ?? "").trim();
   if (q) {
     const like = `%${escapeLike(q)}%`;
@@ -160,11 +162,13 @@ export interface DocRow {
 }
 
 /** `depts`: only these departments (a person limited to their own); null or left out: every department. */
-export async function listInvoiceDocs(db: DB | Tx, opts: { kinds?: string[]; status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null } = {}): Promise<{ total: number; rows: DocRow[] }> {
+export async function listInvoiceDocs(db: DB | Tx, opts: { kinds?: string[]; status?: string; q?: string; limit?: number; offset?: number; depts?: string[] | null; /** The document date, both days included (yyyy-mm-dd). */ from?: string; to?: string } = {}): Promise<{ total: number; rows: DocRow[] }> {
   const where: SQL[] = [];
   if (opts.depts) where.push(inArray(invoiceDocs.deptCode, deptsForSql(opts.depts)));
   if (opts.kinds?.length) where.push(sql`${invoiceDocs.kind} in (${sql.join(opts.kinds.map((k) => sql`${k}`), sql`, `)})`);
   if (opts.status) where.push(eq(invoiceDocs.status, opts.status));
+  if (opts.from) where.push(gte(invoiceDocs.docDate, opts.from));
+  if (opts.to) where.push(lte(invoiceDocs.docDate, opts.to));
   const q = (opts.q ?? "").trim();
   if (q) {
     const like = `%${escapeLike(q)}%`;

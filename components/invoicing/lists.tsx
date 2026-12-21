@@ -2,8 +2,10 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { InvoiceListData, SalesOrderListData } from "@/lib/invoicing-docs-data";
+import { rangeQuery } from "@/lib/invoicing/list-range";
 import { Notice, StatusTag } from "./doc-parts";
 import { KIND_TAG, rs } from "./format";
+import { ListDateFilter } from "./list-date-filter";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
 const inputCls = "h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -38,6 +40,17 @@ function Pager({ base, params, page, pageSize, total }: { base: string; params: 
   );
 }
 
+/** The date range goes with the search when its form is sent (the form would otherwise forget it). */
+function KeepRange({ range }: { range: SalesOrderListData["range"] }) {
+  return (
+    <>
+      {Object.entries(rangeQuery(range)).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+    </>
+  );
+}
+
 export function SalesOrderList({ data }: { data: SalesOrderListData }) {
   return (
     <div className="flex flex-col gap-4">
@@ -54,8 +67,10 @@ export function SalesOrderList({ data }: { data: SalesOrderListData }) {
           <option value="CONFIRMED">Confirmed</option>
           <option value="CANCELLED">Cancelled</option>
         </select>
+        <KeepRange range={data.range} />
         <Button type="submit">Search</Button>
       </form>
+      <ListDateFilter label="Sales order date" value={data.range} />
       {data.rows.length ? (
         <div className="overflow-x-auto rounded-2xl border bg-card p-3">
           <ul className="flex flex-col divide-y text-sm md:hidden">
@@ -109,7 +124,7 @@ export function SalesOrderList({ data }: { data: SalesOrderListData }) {
               ))}
             </tbody>
           </table>
-          <Pager base="/invoicing/sales-orders" params={{ q: data.q, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
+          <Pager base="/invoicing/sales-orders" params={{ q: data.q, status: data.status, ...rangeQuery(data.range) }} page={data.page} pageSize={data.pageSize} total={data.total} />
         </div>
       ) : (
         <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">No sales order matches.</p>
@@ -148,8 +163,10 @@ export function InvoiceList({ data }: { data: InvoiceListData }) {
           <option value="RAISED">Raised</option>
           <option value="CANCELLED">Cancelled</option>
         </select>
+        <KeepRange range={data.range} />
         <Button type="submit">Search</Button>
       </form>
+      <ListDateFilter label={notes ? "Note date" : "Invoice date"} value={data.range} />
       {data.rows.length ? (
         <div className="overflow-x-auto rounded-2xl border bg-card p-3">
           <ul className="flex flex-col divide-y text-sm md:hidden">
@@ -205,7 +222,7 @@ export function InvoiceList({ data }: { data: InvoiceListData }) {
               ))}
             </tbody>
           </table>
-          <Pager base={notes ? "/invoicing/notes" : "/invoicing/invoices"} params={{ q: data.q, kind: data.kind, status: data.status }} page={data.page} pageSize={data.pageSize} total={data.total} />
+          <Pager base={notes ? "/invoicing/notes" : "/invoicing/invoices"} params={{ q: data.q, kind: data.kind, status: data.status, ...rangeQuery(data.range) }} page={data.page} pageSize={data.pageSize} total={data.total} />
         </div>
       ) : (
         <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{notes ? "No note matches." : "No invoice matches."}</p>
