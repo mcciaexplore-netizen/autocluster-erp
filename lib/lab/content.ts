@@ -3,7 +3,8 @@
  * dates are real dates, lists have a size limit. Pure: the writer also checks the uploaded photos exist.
  */
 import { LIMIT, tooLong } from "./limits";
-import { emptyAnnex1, emptyReportContent, type Annex1, type OtherAnnex, type PhotoItem, type ReportContent, type ReportEquipment, type SpecRow } from "./types";
+import { coverFields, type FieldChoices, type ReportFormat } from "./report-format";
+import { emptyAnnex1, emptyReportContent, type Annex1, type ObsColumn, type ObsTable, type OtherAnnex, type PhotoItem, type ReportContent, type ReportEquipment, type ReportTest, type SpecRow } from "./types";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,6 +60,50 @@ function spec(list: unknown): SpecRow[] {
     .filter((r) => r.parameter || r.value);
 }
 
+const COLUMN_KEY = /^[a-z][a-z0-9_]{0,40}$/;
+
+/** An observation table: up to 20 columns (a key each, made when missing) and up to LIMIT.rows rows; a cell is kept only under a known column. */
+export function obsTable(t: unknown, what: string): ObsTable {
+  const x = (t ?? {}) as Partial<ObsTable>;
+  const cols = Array.isArray(x.columns) ? x.columns : [];
+  if (cols.length > 20) throw new ContentError(`Please keep ${what} to 20 columns or fewer.`);
+  const seen = new Set<string>();
+  const columns: ObsColumn[] = cols.map((raw, i) => {
+    const c = (raw ?? {}) as Partial<ObsColumn>;
+    let key = COLUMN_KEY.test(String(c.key ?? "")) ? String(c.key) : `c${i + 1}`;
+    if (seen.has(key)) key = `c${i + 1}_${seen.size + 1}`;
+    seen.add(key);
+    return { key, label: str(c.label, 100, "a column heading"), unit: str(c.unit, 30, "a column unit") };
+  });
+  const rowList = Array.isArray(x.rows) ? x.rows : [];
+  if (rowList.length > LIMIT.rows) throw new ContentError(`Please keep ${what} to ${LIMIT.rows} rows or fewer.`);
+  const rows = rowList.map((raw) => {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const c of columns) out[c.key] = str(r[c.key], LIMIT.cell, "a table value");
+    return out;
+  });
+  return { columns, rows };
+}
+
+function tests(list: unknown): ReportTest[] {
+  const arr = Array.isArray(list) ? list : [];
+  if (arr.length > 10) throw new ContentError("Please keep the report to 10 tests or fewer.");
+  return arr.map((raw) => {
+    const x = (raw ?? {}) as Partial<ReportTest>;
+    const sheet = String(x.sheetId ?? "");
+    return {
+      name: str(x.name, LIMIT.short, "the test name"),
+      method: str(x.method, LIMIT.line, "the test method"),
+      date: date(x.date, "a test"),
+      equipment: equipment(x.equipment),
+      settings: spec(x.settings).slice(0, 20),
+      table: obsTable(x.table, "the observation table"),
+      sheetId: UUID.test(sheet) ? sheet : null,
+    };
+  });
+}
+
 function annex1(a: unknown): Annex1 {
   const x = (a ?? {}) as Partial<Annex1>;
   const base = emptyAnnex1();
@@ -70,6 +115,7 @@ function annex1(a: unknown): Annex1 {
     spec: spec(x.spec),
     setupPhotos: photos(x.setupPhotos, "the test set-up photos"),
     observation: str(x.observation, LIMIT.text, "the test observation"),
+    table: obsTable(x.table, "the test observation table"),
   };
 }
 
@@ -78,13 +124,13 @@ function annexures(list: unknown): OtherAnnex[] {
   if (arr.length > 20) throw new ContentError("Please keep the report to 20 more annexures or fewer.");
   return arr.map((raw, i) => {
     const x = raw as Partial<OtherAnnex>;
-    const kind = x.kind === "TEXT" ? "TEXT" : "PHOTOS";
+    const kind = x.kind === "TEXT" ? "TEXT" : x.kind === "BOTH" ? "BOTH" : "PHOTOS";
     return {
       title: str(x.title, 100, "the annexure title") || `Annexure ${i + 2}`,
       kind,
       included: x.included !== false,
-      photos: kind === "PHOTOS" ? photos(x.photos, "an annexure") : [],
-      text: kind === "TEXT" ? str(x.text, LIMIT.text, "the annexure text") : "",
+      photos: kind !== "TEXT" ? photos(x.photos, "an annexure") : [],
+      text: kind !== "PHOTOS" ? str(x.text, LIMIT.text, "the annexure text") : "",
     };
   });
 }
@@ -109,6 +155,11 @@ export function cleanReportContent(input: unknown): ReportContent {
     sampleCount: str(c.sampleCount, 20, "the number of samples"),
     conclusion: str(c.conclusion, LIMIT.text, "the test conclusion"),
     placeOfIssue: str(c.placeOfIssue, 80, "the place of issue"),
+    sampleDescription: str(c.sampleDescription, 1000, "the sample description"),
+    testRequested: str(c.testRequested, LIMIT.line, "the test requested"),
+    preConditioning: str(c.preConditioning, LIMIT.line, "the sample pre-conditioning"),
+    sampleCondition: str(c.sampleCondition, LIMIT.short, "the sample condition"),
+    tests: tests(c.tests),
     annex1Included: c.annex1Included !== false,
     annex1: annex1(c.annex1),
     annexures: annexures(c.annexures),
@@ -117,15 +168,18 @@ export function cleanReportContent(input: unknown): ReportContent {
 
 /** Every file id a report uses (photos), for the check that they exist and are pictures. */
 export function photoIdsOf(c: ReportContent): string[] {
-  return [...c.annex1.setupPhotos, ...c.annexures.flatMap((a) => a.photos)].map((p) => p.fileId);
+  return [...(c.annex1?.setupPhotos ?? []), ...(c.annexures ?? []).flatMap((a) => a.photos)].map((p) => p.fileId);
 }
 
 /** What must be filled in before a report goes for review, in plain words (an empty list means it is ready). */
-export function missingForReview(c: ReportContent): string[] {
+export function missingForReview(c: ReportContent, format: ReportFormat = "CONSOLIDATED", choices: FieldChoices = {}): string[] {
+  const shown = new Set<string>(coverFields(format, choices));
   const m: string[] = [];
   if (!c.reportDate) m.push("the report date");
   if (!c.customerName) m.push("the customer name");
-  if (!c.testName) m.push("the test name");
-  if (!c.conclusion) m.push("the test conclusion");
+  // Only what the department's form shows is asked for: the polymer lab's form has no conclusion, for example.
+  if (shown.has("testRequested") && !c.testRequested) m.push("the test requested");
+  if (shown.has("testName") && !c.testName) m.push("the test name");
+  if (shown.has("conclusion") && !c.conclusion) m.push("the test conclusion");
   return m;
 }

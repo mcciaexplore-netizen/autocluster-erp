@@ -3036,6 +3036,40 @@ export const labSettings = pgTable("lab_settings", {
   placeOfIssue: text("place_of_issue"),
   /** May a report (or an amendment) be authorised although a machine has no valid calibration date, when the authoriser records why? On unless switched off. */
   allowExpiredCalibration: boolean("allow_expired_calibration").notNull().default(true),
+  // ---- Test report layout (Issue #52, Settings > Lab work > Report layout). All empty until typed; an empty header line falls back to the Quotations one. ----
+  /** The institute name as the report prints it (a line break gives the two lines); empty: the organisation's name. */
+  reportOrgName: text("report_org_name"),
+  reportSupportLine: text("report_support_line"),
+  reportIsoLine: text("report_iso_line"),
+  /** The phone and fax lines of the footer, one per line. */
+  reportPhone: text("report_phone"),
+  /** The disclaimer paragraph and the sample-keeping paragraph ({months} is the retention period above). */
+  reportDisclaimer: text("report_disclaimer"),
+  reportKeepingText: text("report_keeping_text"),
+  /** The "Sample Condition" line a new sample-wise report starts with. */
+  reportSampleCondition: text("report_sample_condition"),
+  /** The label printed before the date on the request row of the sample-wise report. */
+  reportTrfDateLabel: text("report_trf_date_label"),
+  reportLogoFileId: uuid("report_logo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  reportSealFileId: uuid("report_seal_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  /** The labels over the two signature blocks of each layout; empty: the form's own wording. */
+  reportSignSampleLeft: text("report_sign_sample_left"),
+  reportSignSampleRight: text("report_sign_sample_right"),
+  reportSignConsLeft: text("report_sign_cons_left"),
+  reportSignConsRight: text("report_sign_cons_right"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * What each lab department chooses for its test reports (Settings > Lab work > Report layout): its email (printed in the header), which
+ * layout it uses (SAMPLE_WISE or CONSOLIDATED; a department with no row prints CONSOLIDATED) and which cover fields it switches on or off
+ * (only the choices that differ from the layout's own are kept). Made by the app when an admin saves; nothing is put here for ACDRI.
+ */
+export const labDeptReportSettings = pgTable("lab_dept_report_settings", {
+  deptCode: text("dept_code").primaryKey().references(() => departments.code),
+  email: text("email"),
+  reportFormat: text("report_format").notNull().default("CONSOLIDATED"),
+  fieldChoices: jsonb("field_choices").$type<Record<string, boolean>>().notNull().default({}),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -3392,6 +3426,7 @@ export const labOutbox = pgTable(
 );
 
 export type LabSettings = typeof labSettings.$inferSelect;
+export type LabDeptReportSettings = typeof labDeptReportSettings.$inferSelect;
 export type LabForm = typeof labForms.$inferSelect;
 export type LabTemplate = typeof labTemplates.$inferSelect;
 export type LabTest = typeof labTests.$inferSelect;

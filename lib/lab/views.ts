@@ -4,6 +4,7 @@
  */
 import type { ControlDetails } from "./forms";
 import type { RowView } from "./jobcard";
+import type { CoverKey, ReportFormat } from "./report-format";
 import type { ReportContent, TemplateDefinition, MaterialSpecField, FieldValues, SheetRowValues } from "./types";
 
 export interface OrgHeader {
@@ -21,6 +22,35 @@ export interface SignView {
   name: string;
   signature: string | null;
   at: string | null;
+  /** The person's designation (Settings > Lists), printed under the name on a test report. */
+  designation?: string;
+}
+
+/**
+ * How a department's test report is laid out and what it says, all from Settings > Lab work (a Lab setting that is empty falls back to the
+ * Quotations header settings where there is one). The pictures are only ids here: the PDF route reads the files after checking permission.
+ */
+export interface ReportLayout {
+  format: ReportFormat;
+  /** The rows of the cover page, in order. */
+  fields: CoverKey[];
+  orgName: string;
+  isoLine: string;
+  supportLine: string;
+  website: string;
+  email: string;
+  /** The phone and fax lines of the footer, one per line. */
+  phoneLines: string;
+  cin: string;
+  registeredOffice: string;
+  disclaimer: string;
+  /** The sample-keeping paragraph, with the retention months already put in. */
+  keepingText: string;
+  sampleConditionDefault: string;
+  trfDateLabel: string;
+  signLabels: { left: string; right: string };
+  logoFileId: string | null;
+  sealFileId: string | null;
 }
 
 export interface ChangeView {
@@ -228,6 +258,12 @@ export interface ReportView {
   facilities: EquipmentOption[];
   ulrPrefix: string;
   siblings: { id: string; number: string; status: string }[];
+  /** How this department's report is laid out and what it says. */
+  layout: ReportLayout;
+  /** The data sheets of the job, for "read the figures from a data sheet". */
+  sheets: { id: string; testName: string; template: string; status: string }[];
+  /** The day the report was issued (India's day), for "Date of Issue". */
+  issuedOn: string | null;
   customerEmail: string;
   numberNotice: string | null;
   can: { edit: boolean; send: boolean; amend: boolean; askEdit: boolean; issue: boolean; mail: boolean; cancel: boolean; dispose: boolean; pdf: boolean; calibrationReason: boolean; withdraw: boolean };

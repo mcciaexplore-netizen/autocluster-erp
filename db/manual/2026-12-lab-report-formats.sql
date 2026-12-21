@@ -1,0 +1,32 @@
+-- Lab work test reports in ACDRI's two formats (Dec 2026, Issue #52): the sample-wise report and the consolidated report.
+--
+-- Additive only and safe to run twice: new columns on lab_settings (the report header lines, the footer phone lines, the disclaimer and
+-- sample-keeping paragraphs, the logo and the seal as uploaded files, the labels over the signature blocks) and one new table with what
+-- each lab department chooses (its email, which layout it prints, which cover fields it shows). Nothing is filled in for ACDRI: every
+-- new setting starts empty and an empty header line falls back to the Quotations header setting. No existing row is changed.
+BEGIN;
+
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_org_name" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_support_line" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_iso_line" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_phone" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_disclaimer" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_keeping_text" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_sample_condition" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_trf_date_label" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_logo_file_id" uuid CONSTRAINT "lab_settings_report_logo_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE SET NULL;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_seal_file_id" uuid CONSTRAINT "lab_settings_report_seal_file_id_files_id_fk" REFERENCES "files"("id") ON DELETE SET NULL;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_sign_sample_left" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_sign_sample_right" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_sign_cons_left" text;
+ALTER TABLE "lab_settings" ADD COLUMN IF NOT EXISTS "report_sign_cons_right" text;
+
+CREATE TABLE IF NOT EXISTS "lab_dept_report_settings" (
+	"dept_code" text PRIMARY KEY NOT NULL CONSTRAINT "lab_dept_report_settings_dept_code_departments_code_fk" REFERENCES "departments"("code"),
+	"email" text,
+	"report_format" text DEFAULT 'CONSOLIDATED' NOT NULL,
+	"field_choices" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMIT;

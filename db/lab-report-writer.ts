@@ -17,7 +17,9 @@ import { reportNumber } from "@/lib/lab/numbers";
 import { retentionDueOn } from "@/lib/lab/report";
 import { LIMIT } from "@/lib/lab/limits";
 import { equipmentIds } from "@/lib/lab/sheet";
-import { emptyReportContent, type ReportContent, type ReportEquipment } from "@/lib/lab/types";
+import { deptReportSettings } from "./lab-report-format";
+import { methodOf, readSheet, testFromReading, trfFactsOf } from "./lab-report-sheet";
+import { emptyObsTable, emptyReportContent, normaliseReportContent, type OtherAnnex, type ReportContent, type ReportEquipment, type ReportTest } from "@/lib/lab/types";
 import { formatDate } from "@/lib/format";
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { todayInIndia } from "@/lib/tickets";
@@ -82,7 +84,20 @@ export const testDateOf = (c: ReportContent, today: string = todayInIndia()): st
 
 export async function calibrationProblemsOf(tx: DB | Tx, c: ReportContent): Promise<string[]> {
   const live = await refreshEquipment(tx, c.annex1.equipment, testDateOf(c));
-  return calibrationWarnings(live, testDateOf(c), formatDate);
+  const out = calibrationWarnings(live, testDateOf(c), formatDate);
+  // The machines of each test of a sample-wise report are checked against the day that test was done.
+  for (const t of c.tests ?? []) {
+    const day = t.date ?? testDateOf(c);
+    out.push(...calibrationWarnings(await refreshEquipment(tx, t.equipment, day), day, formatDate));
+  }
+  return [...new Set(out)];
+}
+
+/** The report with every machine (Annexure 1 and each test) read from the facility list again, each as of the day its test was done. */
+export async function refreshContentEquipment(tx: DB | Tx, c: ReportContent): Promise<ReportContent> {
+  const tests: ReportTest[] = [];
+  for (const t of c.tests ?? []) tests.push({ ...t, equipment: await refreshEquipment(tx, t.equipment, t.date ?? testDateOf(c)) });
+  return { ...c, annex1: { ...c.annex1, equipment: await refreshEquipment(tx, c.annex1.equipment, testDateOf(c)) }, ...(c.tests ? { tests } : {}) };
 }
 
 /**
@@ -103,7 +118,7 @@ export const CALIBRATION_NOT_ALLOWED = "Authorising with an expired calibration 
 
 // ---- Making a report ----------------------------------------------------------------------------------------------------------------------
 
-async function seedContent(tx: Tx, cardId: string, sheetId: string | null): Promise<ReportContent> {
+async function seedContent(tx: Tx, cardId: string, sheetId: string | null, sampleNo: number): Promise<ReportContent> {
   const [card] = await tx.select().from(labJobCards).where(eq(labJobCards.id, cardId));
   const [p] = await tx.select().from(projects).where(eq(projects.id, card.projectId));
   const party = await leadParty(tx, p.leadId);
@@ -121,20 +136,53 @@ async function seedContent(tx: Tx, cardId: string, sheetId: string | null): Prom
     const ids = field ? equipmentIds(sheet.headerValues[field.key]) : [];
     equipment = await refreshEquipment(tx, ids.map((facilityId) => ({ facilityId, name: "", machineCode: "", calibrationDueOn: null, details: "" })), links.testStart ?? todayInIndia());
   }
+  const dept = await deptReportSettings(tx, p.deptCode);
+  const trf = await trfFactsOf(tx, p.leadId);
+  const reading = sheetId ? await readSheet(tx, sheetId) : null;
+  const method = test?.standard ?? "";
+  const sample = reading?.sampleDescription || trf.descriptions[sampleNo - 1] || trf.descriptions[0] || "";
+  const sampleLayout = dept.format === "SAMPLE_WISE";
   return {
     ...emptyReportContent(),
+    sampleDescription: sample,
+    testRequested: trf.tests.join(", ") || testName,
+    preConditioning: trf.preConditioning,
+    sampleCondition: settings.reportSampleCondition ?? "",
+    tests: sampleLayout && testName ? [reading ? testFromReading(reading, method, equipment) : { ...emptyReportTestFor(testName, method, links.testStart), equipment }] : [],
     ulrNo: ulr?.prefix ?? "",
     customerName: party?.customerName ?? "",
     customerAddress: party?.address ?? "",
     kindAttention: q?.kindAttention ?? party?.contactPerson ?? "",
-    requestRef: q?.refEmailSubject ?? "",
-    requestDate: q?.refEmailDate ?? null,
+    // The sample-wise form shows the request form's date; the consolidated form shows the customer's own reference (the quotation's email).
+    requestRef: sampleLayout ? "" : (q?.refEmailSubject ?? ""),
+    requestDate: sampleLayout ? trf.date : (q?.refEmailDate ?? null),
     testName,
     testStandard: test?.standard ?? "",
     sampleCount: "1",
     placeOfIssue: settings.placeOfIssue ?? "",
-    annex1: { date: links.testStart, testName, equipment, spec: [], setupPhotos: [], observation: "" },
+    annex1: { date: links.testStart, testName, equipment, spec: [], setupPhotos: [], observation: "", table: !sampleLayout && reading ? reading.table : emptyObsTable() },
+    annexures: sampleLayout ? [] : checklistAnnexures(),
   };
+}
+
+const emptyReportTestFor = (name: string, method: string, date: string | null): ReportTest => ({ name, method, date, equipment: [], settings: [], table: { columns: [], rows: [] }, sheetId: null });
+
+/** The consolidated form lists seven annexures: the sample photo comes ready, the rest are made when somebody ticks them. */
+function checklistAnnexures(): OtherAnnex[] {
+  const one = (title: string, included: boolean): OtherAnnex => ({ title, kind: "BOTH", included, photos: [], text: "" });
+  return [{ ...one("Test sample photo", true), kind: "PHOTOS" }, ...Array.from({ length: 5 }, () => one("", false))];
+}
+
+/** The figures of one data sheet of the job, for a test box of the report (the person chooses the sheet on the report). */
+export async function readReportSheet(db: DB, reportId: string, sheetId: string): Promise<ReportTest> {
+  const [r] = await db.select().from(labReports).where(eq(labReports.id, reportId));
+  if (!r) throw new UserFacingError("This test report could not be found.");
+  const [s] = await db.select({ id: labSheets.id }).from(labSheets).where(and(eq(labSheets.id, sheetId), eq(labSheets.cardId, r.cardId)));
+  if (!s) throw new UserFacingError("This data sheet does not belong to this job.");
+  const reading = await readSheet(db, sheetId);
+  if (!reading) throw new UserFacingError("This data sheet could not be found.");
+  const equipment = await refreshEquipment(db, reading.equipmentIds.map((facilityId) => ({ facilityId, name: "", machineCode: "", calibrationDueOn: null, details: "" })));
+  return testFromReading(reading, await methodOf(db, r.deptCode, reading.name), equipment);
 }
 
 /** Makes the next sample's report of a job card: its number is the card's base number and the next letter. Refuses until numbering is set up. */
@@ -157,7 +205,7 @@ export async function createReport(db: DB, cardId: string, userId: string, sheet
     if (sampleNo > LIMIT.samples) throw new UserFacingError(`A job can have up to ${LIMIT.samples} samples with a letter each.`);
     const number = reportNumber(base, sampleNo);
     const by = await nameOf(tx, userId);
-    const content = await seedContent(tx, cardId, sheetId ?? null);
+    const content = await seedContent(tx, cardId, sheetId ?? null, sampleNo);
     const inward = await inwardOf(tx, p.id);
     const [r] = await tx
       .insert(labReports)
@@ -214,9 +262,10 @@ export async function sendReportForReview(db: DB, id: string, userId: string) {
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
     if (r.status !== "DRAFT") throw new UserFacingError("Only a draft goes for review.");
-    const missing = missingForReview(r.content);
+    const dept = await deptReportSettings(tx, r.deptCode);
+    const missing = missingForReview(normaliseReportContent(r.content), dept.format, dept.choices);
     if (missing.length) throw new UserFacingError(`Please fill in ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]} before sending the report for review.`);
-    const content: ReportContent = { ...r.content, annex1: { ...r.content.annex1, equipment: await refreshEquipment(tx, r.content.annex1.equipment, testDateOf(r.content)) } };
+    const content: ReportContent = await refreshContentEquipment(tx, r.content);
     const by = await nameOf(tx, userId);
     const req = await raiseFlow(tx, {
       ruleKey: "final_report_review",
@@ -302,7 +351,7 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
   }
   const a = await approvers(tx, req.id);
   const reviewer = a.first ?? a.last;
-  const content: ReportContent = { ...r.content, annex1: { ...r.content.annex1, equipment: await refreshEquipment(tx, r.content.annex1.equipment, testDateOf(r.content)) } };
+  const content: ReportContent = await refreshContentEquipment(tx, r.content);
   const now = new Date();
   await tx
     .update(labReports)
@@ -399,7 +448,7 @@ export async function saveAmendment(db: DB, id: string, raw: unknown, userId: st
     const r = await lockReport(tx, id);
     if (r.status !== "AMENDING") throw new UserFacingError("This report is not open for an amendment. Ask for one first (Test report edit).");
     await checkPhotos(tx, typed);
-    const content: ReportContent = { ...typed, annex1: { ...typed.annex1, equipment: await refreshEquipment(tx, typed.annex1.equipment, testDateOf(typed)) } };
+    const content: ReportContent = await refreshContentEquipment(tx, typed);
     const no = r.amendNo + 1;
     const problems = await calibrationProblemsOf(tx, content);
     if (problems.length) {

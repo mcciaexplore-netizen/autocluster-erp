@@ -6,6 +6,7 @@ import { get } from "@/lib/storage";
 import { blobAuth, blobConfigured } from "@/lib/blob";
 import { photoIdsOf } from "@/lib/lab/content";
 import { reportPageCount } from "@/lib/lab/report";
+import { signatureDataUrl } from "@/lib/quotes/signature";
 import type { ReportView } from "@/lib/lab/views";
 
 /**
@@ -41,7 +42,13 @@ export async function pagesOf(pdf: Uint8Array): Promise<number> {
   return (await PDFDocument.load(pdf)).getPageCount();
 }
 
-export const estimatedPages = (r: ReportView) => reportPageCount(r.content);
+export const estimatedPages = (r: ReportView) => reportPageCount(r.content, r.layout.format);
+
+/** The logo and the seal of Settings > Lab work as data addresses (PNG or JPEG), read after the route has checked the permission. */
+export async function layoutImages(layout: ReportView["layout"]): Promise<{ logo: string | null; seal: string | null }> {
+  const [logo, seal] = await Promise.all([layout.logoFileId ? signatureDataUrl(layout.logoFileId) : null, layout.sealFileId ? signatureDataUrl(layout.sealFileId) : null]);
+  return { logo, seal };
+}
 
 /** A name that is safe in a download header. */
 export const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "document";

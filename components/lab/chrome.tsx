@@ -85,6 +85,7 @@ export function SignBlock({ signs, preparedBy }: { signs: SignView[]; preparedBy
           </div>
           <p className="mt-1 text-sm font-medium wrap-anywhere">{s.label}</p>
           <p className="text-sm wrap-anywhere">{s.name || "–"}</p>
+          {s.designation ? <p className="text-xs text-muted-foreground wrap-anywhere">{s.designation}</p> : null}
           {s.at ? <p className="text-xs text-muted-foreground">{formatDate(s.at)}</p> : null}
         </div>
       ))}

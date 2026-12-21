@@ -1,20 +1,24 @@
 "use client";
 
 import { Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { readReportSheetAction } from "@/lib/actions/lab-report";
 import { calibrationState } from "@/lib/lab/calibration";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList, reportPageCount } from "@/lib/lab/report";
+import { coverLabel, SIGN_LINE_INDEX } from "@/lib/lab/report-format";
 import type { OtherAnnex, PhotoItem, ReportContent, ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAct } from "@/components/projects/ui";
 import { ControlFooter, SheetHead, SignBlock } from "./chrome";
+import { ObservationEditor, TestsEditor } from "./report-parts";
 
 function Field({ label, hint, children, wide }: { label: string; hint?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   return (
@@ -33,11 +37,18 @@ const Fixed = ({ value, empty }: { value: string; empty?: string }) => (
 /** The report as the sheet ACDRI prints it: the first page, Annexure 1 and the other annexures. Editable while the report is a draft or being amended. */
 export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, status }: { data: ReportView; c: ReportContent; setC: React.Dispatch<React.SetStateAction<ReportContent>>; readOnly: boolean; uploadEnv: BlobEnv; testDate: string; status: string }) {
   const [facilityPick, setFacilityPick] = useState("");
+  const [sheetPick, setSheetPick] = useState("");
+  const { pending, run } = useAct();
+  const format = data.layout.format;
+  const sampleWise = format === "SAMPLE_WISE";
   const set = <K extends keyof ReportContent>(k: K, v: ReportContent[K]) => setC((x) => ({ ...x, [k]: v }));
   const setA1 = (p: Partial<ReportContent["annex1"]>) => setC((x) => ({ ...x, annex1: { ...x.annex1, ...p } }));
   const setAnnex = (i: number, p: Partial<OtherAnnex>) => setC((x) => ({ ...x, annexures: x.annexures.map((a, j) => (j === i ? { ...a, ...p } : a)) }));
   const list = annexureList(c);
-  const pages = reportPageCount(c);
+  const pages = reportPageCount(c, format);
+  // The two signature blocks as printed: the labels of this layout over the people who did the work.
+  const at = SIGN_LINE_INDEX[format];
+  const printedSigns = [data.signs[at.left] && { ...data.signs[at.left], label: data.layout.signLabels.left }, data.signs[at.right] && { ...data.signs[at.right], label: data.layout.signLabels.right }].filter((x): x is NonNullable<typeof x> => !!x);
 
   const photoGrid = (photos: PhotoItem[], onChange: (p: PhotoItem[]) => void, label: string) => (
     <div className="mt-2">
@@ -66,85 +77,174 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
         {data.amendNo > 0 ? <p className="text-sm font-medium">Amendment {data.amendNo}</p> : null}
       </SheetHead>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Field label="1. Test report number">
-          <Fixed value={data.number} />
-        </Field>
-        <Field label="Date">
-          <Input type="date" value={c.reportDate ?? ""} disabled={readOnly} onChange={(e) => set("reportDate", e.target.value || null)} />
-        </Field>
-        <Field label="2. ULR number" hint={data.ulrPrefix ? `Starts with ${data.ulrPrefix} (Settings > Lab work). Type the rest: it is not made automatically.` : "Type it as given. It is not made automatically."}>
-          <Input value={c.ulrNo} maxLength={100} disabled={readOnly} onChange={(e) => set("ulrNo", e.target.value)} />
-        </Field>
-        <Field label="3. Inward number">
-          <Fixed value={data.inwardNo} empty="Shows once the material is received (Projects)" />
-        </Field>
-        <Field label="4. Invoice number" hint={data.invoiceNote}>
-          <Input value={c.invoiceNo} maxLength={100} disabled={readOnly} onChange={(e) => set("invoiceNo", e.target.value)} />
-        </Field>
-        <Field label="5. Customer name">
-          <Input value={c.customerName} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("customerName", e.target.value)} />
-        </Field>
-        <Field label="6. Customer address" wide>
-          <textarea className={textareaCls} rows={2} maxLength={LIMIT.line} value={c.customerAddress} disabled={readOnly} onChange={(e) => set("customerAddress", e.target.value)} />
-        </Field>
-        <Field label="7. Kind attention">
-          <Input value={c.kindAttention} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("kindAttention", e.target.value)} />
-        </Field>
-        <Field label="8. Customer's request reference">
-          <Input value={c.requestRef} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("requestRef", e.target.value)} />
-        </Field>
-        <Field label="Date of the customer's request">
-          <Input type="date" value={c.requestDate ?? ""} disabled={readOnly} onChange={(e) => set("requestDate", e.target.value || null)} />
-        </Field>
-        <Field label="9. Environmental condition (temperature and humidity)">
-          <Input value={c.envCondition} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("envCondition", e.target.value)} />
-        </Field>
-        <Field label="10. Test name">
-          <Input value={c.testName} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("testName", e.target.value)} />
-        </Field>
-        <Field label="11. Test standard">
-          <Input value={c.testStandard} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("testStandard", e.target.value)} />
-        </Field>
-        <Field label="12. Number of test samples">
-          <Input value={c.sampleCount} maxLength={20} inputMode="numeric" disabled={readOnly} onChange={(e) => set("sampleCount", e.target.value)} />
-        </Field>
-        <Field label="13. Number of report pages" hint="Counted for you from the annexures.">
-          <Fixed value={String(pages)} />
-        </Field>
-        <Field label="14. Material inward date">
-          <Fixed value={data.materialIn ? formatDate(data.materialIn) : ""} empty="Comes from Material in (Projects)" />
-        </Field>
-        <Field label="Material outward date">
-          <Fixed value={data.materialOut ? formatDate(data.materialOut) : ""} empty="Comes from Material out (Projects)" />
-        </Field>
-        <Field label="15. Test conclusion" wide hint={`${c.conclusion.length.toLocaleString("en-IN")} of ${LIMIT.text.toLocaleString("en-IN")} characters`}>
-          <textarea className={textareaCls} rows={4} maxLength={LIMIT.text} value={c.conclusion} disabled={readOnly} onChange={(e) => set("conclusion", e.target.value)} />
-        </Field>
+        {data.layout.fields.map((k, i) => {
+          const label = `${i + 1}. ${coverLabel(k, format)}`;
+          switch (k) {
+            case "reportNo":
+              return (
+                <Field key={k} label={label}>
+                  <Fixed value={data.number} />
+                </Field>
+              );
+            case "reportDate":
+              return (
+                <Field key={k} label={label}>
+                  <Input type="date" value={c.reportDate ?? ""} disabled={readOnly} onChange={(e) => set("reportDate", e.target.value || null)} />
+                </Field>
+              );
+            case "ulrNo":
+              return (
+                <Field key={k} label={label} hint={data.ulrPrefix ? `Starts with ${data.ulrPrefix} (Settings > Lab work). Type the rest: it is not made automatically.` : "Type it as given. It is not made automatically."}>
+                  <Input value={c.ulrNo} maxLength={100} disabled={readOnly} onChange={(e) => set("ulrNo", e.target.value)} />
+                </Field>
+              );
+            case "inwardNo":
+              return (
+                <Field key={k} label={label}>
+                  <Fixed value={data.inwardNo} empty="Shows once the material is received (Projects)" />
+                </Field>
+              );
+            case "invoiceNo":
+              return (
+                <Field key={k} label={label} hint={`${data.invoiceNote} It prints as "-" while empty.`}>
+                  <Input value={c.invoiceNo} maxLength={100} disabled={readOnly} onChange={(e) => set("invoiceNo", e.target.value)} />
+                </Field>
+              );
+            case "customerName":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.customerName} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("customerName", e.target.value)} />
+                </Field>
+              );
+            case "customerAddress":
+              return (
+                <Field key={k} label={label} wide>
+                  <textarea className={textareaCls} rows={2} maxLength={LIMIT.line} value={c.customerAddress} disabled={readOnly} onChange={(e) => set("customerAddress", e.target.value)} />
+                </Field>
+              );
+            case "requestRef":
+              return (
+                <Fragment key={k}>
+                  {sampleWise ? null : (
+                    <Field label={label}>
+                      <Input value={c.requestRef} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("requestRef", e.target.value)} />
+                    </Field>
+                  )}
+                  <Field label={sampleWise ? `${label} (the date of the request form)` : "Date of the customer's request"}>
+                    <Input type="date" value={c.requestDate ?? ""} disabled={readOnly} onChange={(e) => set("requestDate", e.target.value || null)} />
+                  </Field>
+                </Fragment>
+              );
+            case "kindAttention":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.kindAttention} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("kindAttention", e.target.value)} />
+                </Field>
+              );
+            case "sampleReceived":
+              return (
+                <Field key={k} label={label}>
+                  <Fixed value={data.materialIn ? formatDate(data.materialIn) : ""} empty="Comes from Material in (Projects)" />
+                </Field>
+              );
+            case "sampleDescription":
+              return (
+                <Field key={k} label={label} wide hint="The name of the sample on the first line, then its dimensions, one on each line.">
+                  <textarea className={textareaCls} rows={3} maxLength={1000} value={c.sampleDescription} disabled={readOnly} onChange={(e) => set("sampleDescription", e.target.value)} />
+                </Field>
+              );
+            case "testRequested":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.testRequested} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("testRequested", e.target.value)} />
+                </Field>
+              );
+            case "testName":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.testName} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("testName", e.target.value)} />
+                </Field>
+              );
+            case "testStandard":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.testStandard} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("testStandard", e.target.value)} />
+                </Field>
+              );
+            case "preConditioning":
+              return (
+                <Field key={k} label={label}>
+                  <Input value={c.preConditioning} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("preConditioning", e.target.value)} />
+                </Field>
+              );
+            case "envCondition":
+              return (
+                <Field key={k} label={`${label} (temperature and humidity)`}>
+                  <Input value={c.envCondition} maxLength={LIMIT.line} disabled={readOnly} onChange={(e) => set("envCondition", e.target.value)} />
+                </Field>
+              );
+            case "sampleCount":
+              return (
+                <Field key={k} label={label} hint="Printed as typed: it is not counted for you.">
+                  <Input value={c.sampleCount} maxLength={20} disabled={readOnly} onChange={(e) => set("sampleCount", e.target.value)} />
+                </Field>
+              );
+            case "pageCount":
+              return (
+                <Field key={k} label={label} hint="Counted for you from the pages of the report.">
+                  <Fixed value={String(pages)} />
+                </Field>
+              );
+            case "conclusion":
+              return (
+                <Field key={k} label={label} wide hint={`${c.conclusion.length.toLocaleString("en-IN")} of ${LIMIT.text.toLocaleString("en-IN")} characters`}>
+                  <textarea className={textareaCls} rows={4} maxLength={LIMIT.text} value={c.conclusion} disabled={readOnly} onChange={(e) => set("conclusion", e.target.value)} />
+                </Field>
+              );
+          }
+        })}
       </div>
 
-      <h3 className="mt-5 mb-2 text-base font-semibold text-primary">Annexures</h3>
-      <ul className="flex flex-col gap-1 text-sm">
-        {list.map((a) => (
-          <li key={a.no}>
-            <label className="flex items-start gap-2">
-              <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={a.included} disabled={readOnly} onChange={(e) => (a.no === 1 ? set("annex1Included", e.target.checked) : setAnnex(a.no - 2, { included: e.target.checked }))} />
-              <span className="wrap-anywhere">
-                Annexure {a.no}: {a.title}
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
+      {sampleWise ? (
+        <section className="mt-5">
+          <h3 className="mb-2 text-base font-semibold text-primary">Results page</h3>
+          <Field label="Sample condition (printed at the head of the results page)">
+            <Input value={c.sampleCondition} maxLength={LIMIT.short} disabled={readOnly} onChange={(e) => set("sampleCondition", e.target.value)} />
+          </Field>
+          <div className="mt-3">
+            <TestsEditor data={data} tests={c.tests} onChange={(t) => set("tests", t)} readOnly={readOnly} testDate={testDate} />
+          </div>
+        </section>
+      ) : (
+        <>
+          <h3 className="mt-5 mb-2 text-base font-semibold text-primary">Annexures</h3>
+          <ul className="flex flex-col gap-1 text-sm">
+            {list.map((a) => (
+              <li key={a.no}>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={a.included} disabled={readOnly} onChange={(e) => (a.no === 1 ? set("annex1Included", e.target.checked) : setAnnex(a.no - 2, { included: e.target.checked }))} />
+                  <span className="wrap-anywhere">
+                    Annexure {a.no}: {a.title}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <Field label="Place of issue">
           <Input value={c.placeOfIssue} maxLength={80} disabled={readOnly} onChange={(e) => set("placeOfIssue", e.target.value)} />
         </Field>
+        <Field label="Date of issue" hint="Filled in when the report is issued.">
+          <Fixed value={data.issuedOn ? formatDate(data.issuedOn) : ""} empty="Not issued yet" />
+        </Field>
       </div>
-      <SignBlock signs={data.signs} />
+      <SignBlock signs={printedSigns} />
       <ControlFooter control={data.control} org={data.org} showOffice />
 
-      {c.annex1Included ? (
+      {!sampleWise && c.annex1Included ? (
         <section className="mt-8 border-t pt-4 print:break-before-page">
           <h3 className="text-lg font-semibold text-primary">Annexure 1</h3>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -262,13 +362,36 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
 
           <h4 className="mt-4 mb-1 text-sm font-semibold">Test set-up photo</h4>
           {photoGrid(c.annex1.setupPhotos, (p) => setA1({ setupPhotos: p }), "Test set-up")}
-          <Field label="Test observation" wide>
-            <textarea className={cn(textareaCls, "mt-3")} rows={4} maxLength={LIMIT.text} value={c.annex1.observation} disabled={readOnly} onChange={(e) => setA1({ observation: e.target.value })} />
+          <h4 className="mt-4 mb-1 text-sm font-semibold">Test observation</h4>
+          {!readOnly && data.sheets.length ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2 print:hidden">
+              <select className={`${selectCls} max-w-72`} aria-label="Data sheet to read the observation from" value={sheetPick} onChange={(e) => setSheetPick(e.target.value)}>
+                <option value="">Read the observation from a data sheet…</option>
+                {data.sheets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.testName} ({s.template})
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending || !sheetPick}
+                onClick={() => run(() => readReportSheetAction(data.id, sheetPick), "The observation table is read from the data sheet. Check it, then save.", (reading) => setA1({ table: reading.table }))}
+              >
+                Read the table
+              </Button>
+            </div>
+          ) : null}
+          <ObservationEditor table={c.annex1.table} onChange={(table) => setA1({ table })} readOnly={readOnly} label="Observation" />
+          <Field label="Notes on the observation (free text)" wide>
+            <textarea className={cn(textareaCls, "mt-1")} rows={3} maxLength={LIMIT.text} value={c.annex1.observation} disabled={readOnly} onChange={(e) => setA1({ observation: e.target.value })} />
           </Field>
         </section>
       ) : null}
 
-      {c.annexures.map((a, i) => (
+      {(sampleWise ? [] : c.annexures).map((a, i) => (
         <section key={i} className="mt-8 border-t pt-4 print:break-before-page">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold text-primary">Annexure {i + 2}</h3>
@@ -283,24 +406,24 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
               <Input value={a.title} maxLength={100} disabled={readOnly} onChange={(e) => setAnnex(i, { title: e.target.value })} />
             </Field>
             <Field label="Kind">
-              <select className={selectCls} value={a.kind} disabled={readOnly} onChange={(e) => setAnnex(i, { kind: e.target.value === "TEXT" ? "TEXT" : "PHOTOS" })}>
+              <select className={selectCls} value={a.kind} disabled={readOnly} onChange={(e) => setAnnex(i, { kind: e.target.value === "TEXT" ? "TEXT" : e.target.value === "BOTH" ? "BOTH" : "PHOTOS" })}>
                 <option value="PHOTOS">Photos</option>
                 <option value="TEXT">Text</option>
+                <option value="BOTH">Text and photos</option>
               </select>
             </Field>
           </div>
-          {a.kind === "PHOTOS" ? (
-            photoGrid(a.photos, (p) => setAnnex(i, { photos: p }), a.title)
-          ) : (
+          {a.kind !== "TEXT" ? photoGrid(a.photos, (p) => setAnnex(i, { photos: p }), a.title) : null}
+          {a.kind !== "PHOTOS" ? (
             <Field label="Text" wide>
               <textarea className={cn(textareaCls, "mt-1")} rows={5} maxLength={LIMIT.text} value={a.text} disabled={readOnly} onChange={(e) => setAnnex(i, { text: e.target.value })} />
             </Field>
-          )}
+          ) : null}
         </section>
       ))}
-      {!readOnly ? (
-        <Button type="button" variant="outline" size="sm" className="mt-6 print:hidden" onClick={() => c.annexures.length < 20 && setC((x) => ({ ...x, annexures: [...x.annexures, { title: "", kind: "PHOTOS", included: true, photos: [], text: "" }] }))}>
-          <Plus className="size-4" aria-hidden /> Add an annexure (photos or text)
+      {!readOnly && !sampleWise ? (
+        <Button type="button" variant="outline" size="sm" className="mt-6 print:hidden" onClick={() => c.annexures.length < 20 && setC((x) => ({ ...x, annexures: [...x.annexures, { title: "", kind: "BOTH", included: true, photos: [], text: "" }] }))}>
+          <Plus className="size-4" aria-hidden /> Add an annexure (text and photos)
         </Button>
       ) : null}
     </article>

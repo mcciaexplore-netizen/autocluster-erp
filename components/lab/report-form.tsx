@@ -44,7 +44,8 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const [mail, setMail] = useState({ toEmail: data.customerEmail, subject: `Test report ${data.number}`, body: `Dear ${data.content.kindAttention || "Sir/Madam"},\n\nPlease find the test report ${data.number} attached.\n\nRegards` });
   const readOnly = data.viewingVersion !== null || !(data.can.edit || data.can.amend);
   const testDate = c.annex1.date ?? c.reportDate ?? indiaToday();
-  const warnings = calibrationWarnings(c.annex1.equipment, testDate, formatDate);
+  // The machines of Annexure 1 and of each test of a sample-wise report (each against the day of its own test).
+  const warnings = [...new Set([...calibrationWarnings(c.annex1.equipment, testDate, formatDate), ...c.tests.flatMap((t) => calibrationWarnings(t.equipment, t.date ?? testDate, formatDate))])];
   const status = data.shownStatus as ReportStatus;
   const flow = data.flow;
   // An amendment needs a calibration reason of its own: the one recorded for the first authorisation does not count for it.

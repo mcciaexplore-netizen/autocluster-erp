@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { getLabSettings } from "@/db/lab-common";
+import { allDeptReportSettings, designationsOf, getReportLayout } from "@/db/lab-report-format";
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
@@ -40,6 +41,8 @@ import { need } from "@/lib/auth/guard";
 import { SIGNOFF_DEFAULTS, SIGN_FORMS, type SignForm } from "@/lib/lab/forms";
 import { reportNumberProblem, sampleLetter } from "@/lib/lab/numbers";
 import { disposalDue, reportPageCount, retentionDueOn, shownStatus } from "@/lib/lab/report";
+import { DEFAULT_FORMAT, type FieldChoices, type ReportFormat } from "@/lib/lab/report-format";
+import { normaliseReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { todayInIndia } from "@/lib/tickets";
@@ -58,7 +61,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
   const [card] = await db.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
   const [p] = await db.select().from(projects).where(eq(projects.id, card.projectId));
   const wanted = version && /^\d+$/.test(version) ? Number(version) : null;
-  const [versions, org, control, facilities, siblings, outbox, [ulr], party, waiting, notice] = await Promise.all([
+  const [versions, org, control, facilities, siblings, outbox, [ulr], party, waiting, notice, layout, sheets] = await Promise.all([
     db.select().from(labReportVersions).where(eq(labReportVersions.reportId, id)).orderBy(asc(labReportVersions.amendNo)),
     orgHeader(),
     controlOf("report"),
@@ -69,9 +72,12 @@ export async function getReportPage(id: string, version?: string | null): Promis
     leadParty(db, p.leadId),
     db.select().from(flowRequests).where(and(eq(flowRequests.subjectKind, "lab_report"), eq(flowRequests.subjectId, id), eq(flowRequests.status, "WAITING"))).orderBy(desc(flowRequests.requestedAt)),
     reportNumberNotice(db),
+    getReportLayout(db, r.deptCode),
+    db.select({ s: labSheets, t: labTemplates.name }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).where(eq(labSheets.cardId, r.cardId)).orderBy(asc(labSheets.createdAt)),
   ]);
   const shown = wanted !== null ? versions.find((v) => v.amendNo === wanted) : null;
-  const content = shown?.content ?? r.content;
+  // A report saved before the new fields existed is read with them empty.
+  const content = normaliseReportContent(shown?.content ?? r.content);
   const wait = waiting[0] ?? null;
   const fl = wait ? await flowLineFor(db, wait.id, me.id) : null;
   const flow = wait && fl ? { requestId: wait.id, kind: ((wait.payload as { kind?: string } | null)?.kind === "EDIT" ? "EDIT" : "REVIEW") as "REVIEW" | "EDIT", stage: fl.stage, waitingFor: fl.waitingFor, mine: fl.mine } : null;
@@ -89,6 +95,9 @@ export async function getReportPage(id: string, version?: string | null): Promis
     ],
     r.deptCode,
   );
+  const designations = await designationsOf(db, [r.testedBy, r.reviewedBy, r.authorisedBy]);
+  const people = [r.testedBy, r.reviewedBy, r.authorisedBy];
+  const signed = signs.map((s, i) => ({ ...s, designation: (people[i] && designations.get(people[i]!)) || "" }));
   const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
   const reqFinal = wait ? resolveApprovers(wait.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
   // While Maintenance is on and its policy is Warn or Block, that policy decides (Warn: a reason is recorded; Block: refused); otherwise Settings > Lab work does.
@@ -113,9 +122,9 @@ export async function getReportPage(id: string, version?: string | null): Promis
     invoiceNote: "The invoice number comes with Invoices (a later module). Type it here until then.",
     materialIn: r.issuedAt ? r.inwardOn : liveInward?.firstOn ?? r.inwardOn,
     materialOut: r.issuedAt ? r.outwardOn : out?.d ?? r.outwardOn,
-    pages: reportPageCount(content),
+    pages: reportPageCount(content, layout.format),
     testedByName: r.testedByName,
-    signs,
+    signs: signed,
     calibrationProblems: problems,
     calibrationNote: r.calibrationNote,
     calibrationNoteBy: r.calibrationNoteBy,
@@ -135,6 +144,9 @@ export async function getReportPage(id: string, version?: string | null): Promis
     facilities,
     ulrPrefix: ulr?.prefix ?? "",
     siblings,
+    layout,
+    sheets: sheets.map((x) => ({ id: x.s.id, testName: x.s.testName, template: x.t, status: x.s.status })),
+    issuedOn: r.issuedAt ? todayInIndia(r.issuedAt) : null,
     customerEmail: party?.email ?? "",
     numberNotice: notice,
     can: {
@@ -244,13 +256,33 @@ export interface LabSettingsData {
   tests: { id: string; deptCode: string; name: string; standard: string; templateId: string | null; isActive: boolean }[];
   templates: { id: string; code: string | null; name: string; deptCode: string | null; isGeneral: boolean; formNo: string; issueNo: string; issueDate: string; amendNo: string; amendDate: string; isActive: boolean; definition: import("@/lib/lab/types").TemplateDefinition }[];
   signoffs: { formKey: SignForm; position: number; label: string; token: string; signatureFileId: string | null; holders: string }[];
+  /** The report layout texts (Settings > Lab work > Report layout), what each falls back to, and each lab department's choices. */
+  report: {
+    orgName: string;
+    supportLine: string;
+    isoLine: string;
+    phone: string;
+    disclaimer: string;
+    keepingText: string;
+    sampleCondition: string;
+    trfDateLabel: string;
+    logoFileId: string | null;
+    sealFileId: string | null;
+    signSampleLeft: string;
+    signSampleRight: string;
+    signConsLeft: string;
+    signConsRight: string;
+    fallbackOrgName: string;
+    fallbackIsoLine: string;
+  };
+  deptReport: { code: string; name: string; email: string; format: ReportFormat; choices: FieldChoices }[];
 }
 
 export async function getLabSettingsPage(): Promise<LabSettingsData> {
   await connection();
   await need("lab.settings");
   await ensureLabDefaults(db);
-  const [s, forms, lists, depts, ulr, tests, templates, signs, [q]] = await Promise.all([
+  const [s, forms, lists, depts, ulr, tests, templates, signs, [q], deptReports] = await Promise.all([
     getLabSettings(db),
     db.select().from(labForms),
     db.select().from(labLists).orderBy(asc(labLists.listKey), asc(labLists.sortOrder)),
@@ -259,7 +291,8 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
     db.select().from(labTests).orderBy(asc(labTests.deptCode), asc(labTests.sortOrder), asc(labTests.name)),
     db.select().from(labTemplates).orderBy(asc(labTemplates.sortOrder), asc(labTemplates.name)),
     db.select().from(labSignoffs).orderBy(asc(labSignoffs.formKey), asc(labSignoffs.position)),
-    db.select({ p: settings.quoteNumberPrefix }).from(settings).where(eq(settings.id, 1)),
+    db.select({ p: settings.quoteNumberPrefix, orgName: settings.orgName, iso: settings.quoteIsoLine }).from(settings).where(eq(settings.id, 1)),
+    allDeptReportSettings(db),
   ]);
   const dir = await loadDirectory(db);
   const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
@@ -282,6 +315,25 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
     ulr: Object.fromEntries(ulr.map((u) => [u.deptCode, u.prefix])),
     tests: tests.map((t) => ({ id: t.id, deptCode: t.deptCode, name: t.name, standard: d(t.standard), templateId: t.templateId, isActive: t.isActive })),
     templates: templates.map((t) => ({ id: t.id, code: t.code, name: t.name, deptCode: t.deptCode, isGeneral: t.isGeneral, formNo: d(t.formNo), issueNo: d(t.issueNo), issueDate: d(t.issueDate), amendNo: d(t.amendNo), amendDate: d(t.amendDate), isActive: t.isActive, definition: t.definition })),
+    report: {
+      orgName: d(s.reportOrgName),
+      supportLine: d(s.reportSupportLine),
+      isoLine: d(s.reportIsoLine),
+      phone: d(s.reportPhone),
+      disclaimer: d(s.reportDisclaimer),
+      keepingText: d(s.reportKeepingText),
+      sampleCondition: d(s.reportSampleCondition),
+      trfDateLabel: d(s.reportTrfDateLabel),
+      logoFileId: s.reportLogoFileId,
+      sealFileId: s.reportSealFileId,
+      signSampleLeft: d(s.reportSignSampleLeft),
+      signSampleRight: d(s.reportSignSampleRight),
+      signConsLeft: d(s.reportSignConsLeft),
+      signConsRight: d(s.reportSignConsRight),
+      fallbackOrgName: q?.orgName ?? "",
+      fallbackIsoLine: q?.iso ?? "",
+    },
+    deptReport: depts.map((x) => ({ code: x.code, name: x.name, email: deptReports[x.code]?.email ?? "", format: deptReports[x.code]?.format ?? DEFAULT_FORMAT, choices: deptReports[x.code]?.choices ?? {} })),
     signoffs: SIGN_FORMS.flatMap((form) => {
       const rows = signs.filter((x) => x.formKey === form);
       const list = rows.length ? rows : SIGNOFF_DEFAULTS[form].map((x) => ({ ...x, signatureFileId: null as string | null }));

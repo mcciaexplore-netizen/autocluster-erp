@@ -18,6 +18,7 @@ import {
   queueReportEmail,
   recordCalibrationReason,
   recordDisposal,
+  readReportSheet,
   reportDept,
   saveAmendment,
   saveReport,
@@ -34,6 +35,19 @@ export async function createReportAction(cardId: string, sheetId?: string | null
       const cid = uuid.parse(cardId);
       inDept(me, "lab.prepare", await jobCardDept(db, cid));
       return createReport(db, cid, me.id, sheetId ? uuid.parse(sheetId) : null);
+    },
+    { module: "lab" },
+  );
+}
+
+/** The figures of one data sheet of the job, for a test box of the report: read, not saved (the person saves the report). */
+export async function readReportSheetAction(reportId: string, sheetId: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(reportId);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return readReportSheet(db, rid, uuid.parse(sheetId));
     },
     { module: "lab" },
   );

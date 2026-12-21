@@ -1108,6 +1108,14 @@ CREATE TABLE "lab_counters" (
 	"last_seq" integer DEFAULT 0 NOT NULL
 );
 
+CREATE TABLE "lab_dept_report_settings" (
+	"dept_code" text PRIMARY KEY NOT NULL,
+	"email" text,
+	"report_format" text DEFAULT 'CONSOLIDATED' NOT NULL,
+	"field_choices" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "lab_feasibility" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"lead_id" uuid NOT NULL,
@@ -1280,6 +1288,20 @@ CREATE TABLE "lab_settings" (
 	"sample_retention_months" integer DEFAULT 1 NOT NULL,
 	"place_of_issue" text,
 	"allow_expired_calibration" boolean DEFAULT true NOT NULL,
+	"report_org_name" text,
+	"report_support_line" text,
+	"report_iso_line" text,
+	"report_phone" text,
+	"report_disclaimer" text,
+	"report_keeping_text" text,
+	"report_sample_condition" text,
+	"report_trf_date_label" text,
+	"report_logo_file_id" uuid,
+	"report_seal_file_id" uuid,
+	"report_sign_sample_left" text,
+	"report_sign_sample_right" text,
+	"report_sign_cons_left" text,
+	"report_sign_cons_right" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -4115,6 +4137,7 @@ ALTER TABLE "job_time_logs" ADD CONSTRAINT "job_time_logs_operator_id_team_membe
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_ticket_id_tickets_id_fk" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_operator_id_team_members_id_fk" FOREIGN KEY ("operator_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lab_changes" ADD CONSTRAINT "lab_changes_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_dept_report_settings" ADD CONSTRAINT "lab_dept_report_settings_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_prepared_by_app_users_id_fk" FOREIGN KEY ("prepared_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -4140,6 +4163,8 @@ ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_reviewed_by_app_users_id_f
 ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_authorised_by_app_users_id_fk" FOREIGN KEY ("authorised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_issued_by_app_users_id_fk" FOREIGN KEY ("issued_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lab_reports" ADD CONSTRAINT "lab_reports_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_settings" ADD CONSTRAINT "lab_settings_report_logo_file_id_files_id_fk" FOREIGN KEY ("report_logo_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lab_settings" ADD CONSTRAINT "lab_settings_report_seal_file_id_files_id_fk" FOREIGN KEY ("report_seal_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lab_sheet_rows" ADD CONSTRAINT "lab_sheet_rows_sheet_id_lab_sheets_id_fk" FOREIGN KEY ("sheet_id") REFERENCES "public"."lab_sheets"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_card_id_lab_job_cards_id_fk" FOREIGN KEY ("card_id") REFERENCES "public"."lab_job_cards"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "lab_sheets" ADD CONSTRAINT "lab_sheets_template_id_lab_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."lab_templates"("id") ON DELETE restrict ON UPDATE no action;
