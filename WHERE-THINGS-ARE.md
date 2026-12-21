@@ -51,7 +51,7 @@ Preview's rules below apply to the test ERP too, because it is the same database
 - **Before any one-time query** on it:
   1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
   2. post the query on its GitHub Issue first, with what it changes in plain words.
-- **Never delete the two 18 Dec backups** (`before-main-merge-2026-12-18`, `before-demo-roles-2026-12-18`) until the live rehearsal base is chosen ("Put X live", step 3).
+- **Keep the two 18 Dec backups** (`before-main-merge-2026-12-18`, `before-demo-roles-2026-12-18`) until after the 24 Dec live install. Then ask Pratik before deleting them.
 - **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the frozen copy) or `preview` (the shared test database).
 - **Live never gets a query run by hand, and the frozen `production` branch is never changed.** Live's changes always come as `db/manual` files (at "put X live"), or through a screen in the app, like the stage mapping in Settings > CRM.
 
@@ -151,18 +151,23 @@ When Pratik says "put X live":
 
 1. Show Pratik what will change: the modules on now and on after, and the database changes. Wait for Pratik's OK.
 2. Back up the database: an RDS snapshot of `erpone-db`.
-3. **First, rehearse: try the new `db/manual` files on a copy whose database has exactly the same `db/manual` files applied as live**, and install only if every file applies cleanly.
-   - **The rehearsal base is not chosen yet.** Checked on 21 Dec 2026, read-only: live runs `de6fa90`, and its database has no `db_manual_applied` table, so the comparison was by schema. **No saved Neon copy matches live:**
-     - `before-main-merge-2026-12-18` is older: it lacks 75 of live's tables.
-     - `before-demo-roles-2026-12-18` has all of live's tables, plus 32 more. They come from `2026-12-attendance.sql`, `2026-12-events.sql`, and Recruitment/HR tables from an earlier branch.
-     - The frozen `production` has round 1's files.
+3. **First, rehearse on a temporary copy of live** (Pratik's decision, 21 Dec 2026). Do this before every live install that adds `db/manual` files:
+   - **Restore** the latest snapshot of `erpone-db` (RDS → Snapshots; the automatic ones are made every night) to a **temporary** database:
+     - name `erpone-rehearsal-<date>`;
+     - the smallest size `db.t4g.micro`, in the same region (Mumbai);
+     - the same subnet group (`default`) and security group as `erpone-db`;
+     - not public, Single-AZ, no backups kept (retention 0).
+   - **Run the exact install steps against it** from the server: the same tools image and the same `psql --single-transaction -v ON_ERROR_STOP=1 -f db/manual/<file>.sql` commands as step 3 below, in `ORDER.txt` order. Only `DATABASE_URL` points at the temporary database's address instead of `erpone-db`'s.
+   - **Rehearse the record table too** (see below): create it, fill it, then add each new file.
+   - **Report** to Pratik what applied and what failed. If anything fails, stop: fix it in a new file on `preview`, and rehearse again.
+   - **Delete the temporary database the same day**, without a final snapshot.
+   - **Cost:** pre-approved up to **Rs 200 per rehearsal**. A few hours of `db.t4g.micro` comes to a few rupees. Show Pratik the actual cost afterwards (AWS Billing → Bills, a day later). Ask first only if it would cost more.
+   - **Record of applied files on live, from the 24 Dec install onward:** live's database has no record of which `db/manual` files it has (checked 21 Dec 2026), so the install adds one.
+     1. Create `db_manual_applied` with the same definition as on Vercel (`scripts/vercel-db-manual.mjs`).
+     2. Fill it once with every file in `ORDER.txt` of the version live runs before that install (`de6fa90` on 24 Dec), with `env` = `live-backfill`.
+     3. Add a row for each file the install applies, with `env` = `live` and the commit.
 
-     **Until Pratik chooses the base, ask Pratik before any live install that adds `db/manual` files.**
-   - Once the base is chosen, the rehearsal is:
-     - make a branch from it named `try-live-<date>`;
-     - run the files not yet on AWS with `psql -v ON_ERROR_STOP=1 -f <file>`, in `ORDER.txt` order;
-     - if one fails, stop, fix it in a new file on `preview`, and try again on a new copy;
-     - delete the `try-live-<date>` branch afterwards. Never delete the base.
+     Rehearse all three on the temporary copy first.
 
    Then apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
