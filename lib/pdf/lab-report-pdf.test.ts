@@ -4,6 +4,7 @@ import { coverFields, SIGN_LABEL_DEFAULTS, type ReportFormat } from "@/lib/lab/r
 import { emptyAnnex1, emptyReportContent, type ObsTable, type ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import { ReportPdf } from "./lab-report-pdf";
+import { readPdf } from "./pdf-read";
 
 /**
  * The test report PDF is drawn here without a database, from a report made up for the test (Issue #52). Only the parts of the view the PDF
@@ -104,6 +105,18 @@ describe("the test report PDF", () => {
     const pdf = await draw(view("SAMPLE_WISE", { tests: 3 }), 3);
     expect(pagesOf(pdf)).toBe(3);
   });
+
+  it("every page of both formats says Page x of N at the foot, with the real page count", async () => {
+    for (const [format, over] of [["SAMPLE_WISE", { tests: 3 }], ["CONSOLIDATED", { sampleAnnexure: true }]] as const) {
+      const pdf = await draw(view(format, over), 0);
+      const read = await readPdf(pdf);
+      expect(read.pages, format).toBeGreaterThanOrEqual(2);
+      for (let p = 1; p <= read.pages; p++) {
+        const foot = read.runs.filter((x) => x.page === p - 1 && /^Page \d+ of \d+$/.test(x.text.trim()));
+        expect(foot.map((x) => x.text.trim()), `${format} page ${p}`).toEqual([`Page ${p} of ${read.pages}`]);
+      }
+    }
+  }, 60_000);
 
   it("the consolidated report draws its first page and its annexure", async () => {
     const pdf = await draw(view("CONSOLIDATED"), 2);
