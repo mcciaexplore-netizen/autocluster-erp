@@ -14,11 +14,13 @@ export function MovementsFilters({
   items,
   suppliers,
   team,
+  departments = [],
   ticketLabel,
 }: {
   items: { id: string; name: string }[];
   suppliers: { id: string; name: string }[];
   team: { id: string; name: string }[];
+  departments?: { code: string; name: string }[];
   ticketLabel?: string | null;
 }) {
   const router = useRouter();
@@ -34,7 +36,7 @@ export function MovementsFilters({
     const qs = next.toString();
     start(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   };
-  const keys = ["type", "item", "supplier", "ticket", "doneBy", "from", "to"];
+  const keys = ["type", "item", "supplier", "dept", "ticket", "doneBy", "from", "to"];
   const any = keys.some((k) => params.get(k));
   const pick = (key: string, label: string, all: string, options: { value: string; label: string }[]) => {
     const v = params.get(key);
@@ -73,6 +75,7 @@ export function MovementsFilters({
         ])}
         {pick("item", "Item", "All items", items.map((i) => ({ value: i.id, label: i.name })))}
         {pick("supplier", "Supplier", "All suppliers", suppliers.map((s) => ({ value: s.id, label: s.name })))}
+        {departments.length ? pick("dept", "Department", "All departments", departments.map((d) => ({ value: d.code, label: `${d.code} ${d.name}` }))) : null}
         {pick("doneBy", "Done by", "Anyone", team.map((t) => ({ value: t.id, label: t.name })))}
         <div className="flex min-w-0 items-center gap-2">
           <label htmlFor="m-from" className="text-sm whitespace-nowrap text-muted-foreground">

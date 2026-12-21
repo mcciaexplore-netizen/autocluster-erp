@@ -44,7 +44,7 @@ async function List({ searchParams }: { searchParams: Sp }) {
   const ticketLabel = f.ticket ? (docs.find((d) => d.ticketId === f.ticket)?.ticketNo ?? null) : null;
   return (
     <>
-      <MovementsFilters items={items.map((i) => ({ id: i.id, name: i.name }))} suppliers={form.suppliers} team={form.team} ticketLabel={ticketLabel} />
+      <MovementsFilters items={items.map((i) => ({ id: i.id, name: i.name }))} suppliers={form.suppliers} team={form.team} departments={form.departments} ticketLabel={ticketLabel} />
       {!docs.length ? (
         <EmptyState icon={ArrowLeftRight} title="No records here" description="Records appear when stock is received, used or adjusted." />
       ) : (
