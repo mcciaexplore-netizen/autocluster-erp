@@ -40,6 +40,10 @@ describe("only the board scrolls sideways (issue #51)", () => {
     }
   });
 
+  it("the Approvals timeline page is one column on a phone, so a long line in its list cannot widen the page", () => {
+    expect(lineWith(read("components/approvals/TimelineScreen.tsx"), "lg:grid-cols-[22rem_1fr]")).toContain("grid-cols-1");
+  });
+
   it("the CRM loading placeholder is clipped, so five wide boxes cannot widen the page", () => {
     const text = read("components/crm/crm-skeleton.tsx");
     const row = lineWith(text, "Array.from({ length: 5 })");
