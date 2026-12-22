@@ -44,7 +44,7 @@ export const PERMISSIONS = {
   "lab.prepare": { area: "Lab work", label: "Prepare job cards, data sheets and test reports (the Execution team), and ask to change a report after it is authorised", scoped: true },
   "lab.review": { area: "Lab work", label: "Check feasibility forms, job cards and data sheets (the Assistant Manager)", scoped: true },
   "lab.authorise": { area: "Lab work", label: "Approve feasibility forms, job cards and data sheets, reopen a job card for rework, issue authorised reports, record sample disposal (the HOD)", scoped: true },
-  "lab.send": { area: "Lab work", label: "Send an issued test report to the customer (the outbox)" },
+  "lab.send": { area: "Lab work", label: "Issue an authorised test report and send it to the customer (the outbox)", scoped: true },
   "lab.settings": { area: "Lab work", label: "Set up Lab work: document-control details, lists, data sheet templates, report numbers, sign-off roles (Settings > Lab work)" },
   // Invoicing (Module 7): sales orders, tax invoices, credit and debit notes, payments received. Money in; Payment Desk is money out.
   "invoicing.view": { area: "Invoicing", label: "See sales orders, invoices, credit and debit notes, payments received and what is due (a head of department sees only their own departments' invoices)", scoped: true },

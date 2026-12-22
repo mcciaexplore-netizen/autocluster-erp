@@ -137,7 +137,9 @@ export async function issueReportAction(id: string) {
     "lab.send",
     async (me) => {
       const rid = uuid.parse(id);
-      if ((await reportDept(db, rid)) === undefined) throw new UserFacingError("This test report could not be found.");
+      const dept = await reportDept(db, rid);
+      if (dept === undefined) throw new UserFacingError("This test report could not be found.");
+      inDept(me, "lab.send", dept); // a person limited to their own departments issues only those departments' reports (Issue #96)
       return issueReport(db, rid, me.id);
     },
     { module: "lab" },
@@ -202,7 +204,9 @@ export async function queueReportEmailAction(id: string, input: unknown) {
     "lab.send",
     async (me) => {
       const rid = uuid.parse(id);
-      if ((await reportDept(db, rid)) === undefined) throw new UserFacingError("This test report could not be found.");
+      const dept = await reportDept(db, rid);
+      if (dept === undefined) throw new UserFacingError("This test report could not be found.");
+      inDept(me, "lab.send", dept);
       return queueReportEmail(db, rid, me.id, mail.parse(input));
     },
     { module: "lab" },
