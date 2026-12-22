@@ -24,7 +24,7 @@ Last checked: 21 December 2026. Update this file whenever any of it changes.
    - **During a round, retesting a fixed Issue** (labelled `retest`) needs only the quick checks: lint, typecheck, the tests for that area, and a hand test of what changed (see "Retesting one fixed Issue" below). If it passes, he closes the Issue; if not, he takes off `retest` and comments what still fails.
    - **Once per round, just before merging:** the full checks, including the page check (about 3 hours in all). He starts them **in the morning** and tests by hand on the Preview link while they run.
    - Also before merging: the GitHub "Docker and S3 check" on `preview` must pass. It runs by itself only on `main`, so start it by hand: GitHub → Actions → "Docker and S3 check" → Run workflow → branch `preview`. It builds the AWS image and sets up a fresh empty database (`npm run setup:fresh`). A run started by hand never sends anything to AWS.
-   - **Right before merging: a Neon backup of `preview`**, the shared test database that the test ERP also uses (below). The merge's Vercel build applies any `db/manual` file it hasn't had yet. Neon console → Branches → Create branch, from `preview`, named `before-<round>-merge-<date>`. The "keep the 3 newest" rule below applies.
+   - **No Neon backup before merging** (Pratik, 22 Dec 2026): Preview and the test ERP hold only made-up demo data. The merge's Vercel build applies any `db/manual` file the shared test database hasn't had yet (below).
 4. When the round's full checks and the Docker and S3 check pass and no `blocker` Issue is open, **Pratham merges `preview` into `main`.** `main` is the test ERP, https://autocluster-erp.vercel.app. The merge starts the Docker and S3 check on `main` by itself (see "Put X live").
 5. **Pratik** checks the test ERP and says what goes live on AWS ("put X live").
 
@@ -48,9 +48,12 @@ Preview's rules below apply to the test ERP too, because it is the same database
 - **Vedshri has its connection string**, so she can load demo data and run one-time fixes there herself. Pratik sends it to her privately. She keeps it in her `.env.local` (as `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), which git ignores, so it is never committed. It is the shared test database's string (the test ERP uses the same one). Live's is not shared.
 - **Demo data:** `npm run db:seed` only works on an **empty** database; on this one it stops and changes nothing. Use the module demo loaders that add only what's missing instead: the ones whose header says "Safe to run again" (`scripts/demo-crm3.ts`, `demo-quotes.ts`, `demo-projects.ts`, `demo-lab.ts`). **Never `npm run db:reset`** here: it wipes everything, including what Pratham is testing. A loader should find its demo companies and enquiries by name. One that looks for enquiry numbers made by a fresh reset (`DMC/EN/…`) finds nothing here and skips.
 - **Database files** (`db/manual`) reach this database only through a green Vercel build of `preview` or `main`. A red build applies nothing, so fix the build; don't run the files by hand.
-- **Before any one-time query** on it:
-  1. make a Neon backup branch of `preview` (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
-  2. post the query on its GitHub Issue first, with what it changes in plain words.
+- **Backups (Pratik, 22 Dec 2026).** Preview and the test ERP hold only made-up demo data, so:
+  - **no Neon backup** for add-only loaders or demo top-ups (`npm run demo:load`, the module demo loaders);
+  - **back up `preview` only before something that changes or deletes existing rows in bulk** (Neon console → Branches → Create branch, from `preview`, named `before-<what>-<date>`);
+  - Pratham's pre-merge Neon backup is no longer needed;
+  - **live (AWS) always gets an RDS snapshot before any change**, as before.
+- **Before any one-time query** on it, post the query on its GitHub Issue first, with what it changes in plain words (and make the backup above if it changes or deletes existing rows in bulk).
 - **Keep the two 18 Dec backups** (`before-main-merge-2026-12-18`, `before-demo-roles-2026-12-18`) until after the 24 Dec live install. Then ask Pratik before deleting them.
 - **Backup branches: keep the 3 newest, delete older ones when space is needed.** The Neon project allows 10 branches in all, counting `production` and `preview`, so a new backup fails with "branches limit exceeded" when it is full. Then delete the oldest backups, keeping the 3 newest (Neon console → Branches). Never delete `production` (the frozen copy) or `preview` (the shared test database).
 - **Live never gets a query run by hand, and the frozen `production` branch is never changed.** Live's changes always come as `db/manual` files (at "put X live"), or through a screen in the app, like the stage mapping in Settings > CRM.
