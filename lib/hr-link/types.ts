@@ -29,4 +29,8 @@ export interface ErpLinks {
   attendanceAdmin: boolean;
   /** The "ERP modules" tab (the overview of what every module knows about HR Studio's people): the same door as Attendance Admin (HR and the ERP Admin). */
   hub: boolean;
+  /** The Recruitment tab (HR > Recruitment, /hr/recruitment): the people who may see job applications (careers.applications: HR and Admin). Issue #92. */
+  recruitment: boolean;
+  /** For HR Studio's Overview card "Open positions": open job openings (null for people without the Recruitment tab). */
+  openPositions: number | null;
 }
