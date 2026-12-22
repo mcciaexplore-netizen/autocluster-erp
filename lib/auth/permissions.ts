@@ -87,6 +87,7 @@ export const PERMISSIONS = {
   "orders.billing": { area: "Orders & Billing", label: "Upload invoices and billing exports" },
   "orders.payments": { area: "Orders & Billing", label: "Record payments, reminders and follow-ups" },
   "orders.cancel": { area: "Orders & Billing", label: "Cancel tickets and move them back" },
+  "orders.amounts": { area: "Orders & Billing", label: "See the amounts on the Orders board: ticket values, purchase orders, invoices and payments" },
   // Planning
   "planning.view": { area: "Planning", label: "See the timeline, jobs, machines and Today" },
   "planning.book": { area: "Planning", label: "Book, move and cancel machine time; change job details", scoped: true },
@@ -206,7 +207,14 @@ export interface DefaultRole {
 const PRICE_VIEWS: Permission[] = ["money.sale_prices", "money.stock_costs"];
 
 /** Section 3.1. */
-export const DEFAULT_ROLES: DefaultRole[] = [
+/**
+ * Everyone who sees sale prices sees the amounts on Orders & Billing too, except Store: Store keeps the prices it has (Issue #67, #68) but
+ * not the customer billing amounts (Pratham's list, item 7). db/manual/2026-12-orders-amounts.sql gives the same to existing databases.
+ */
+const withOrdersAmounts = (r: DefaultRole): DefaultRole =>
+  r.permissions.includes("money.sale_prices") && r.name !== "Store" && r.authorityLevel !== 8 && !r.permissions.includes("orders.amounts") ? { ...r, permissions: [...r.permissions, "orders.amounts"] } : r;
+
+export const DEFAULT_ROLES: DefaultRole[] = ([
   { name: "Admin", description: "Everything, including users, roles and settings (except recording venue payments, which Accounts does).", scopeOwnDepartments: false, permissions: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record") },
   {
     name: "Manager",
@@ -285,4 +293,4 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [...new Set<Permission>([...MODULE_DOORS, ...PRICE_VIEWS, ...l.permissions])],
     authorityLevel: l.no,
   })),
-];
+] satisfies DefaultRole[]).map(withOrdersAmounts);

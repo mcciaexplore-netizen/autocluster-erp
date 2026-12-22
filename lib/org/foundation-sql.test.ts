@@ -93,6 +93,8 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "maintenance.manage", file: "2026-12-maintenance-permissions.sql", levels: [8, 9, 10], statement: /'maintenance\.manage' FROM "roles" r WHERE .*authority_level IN \(8, 9, 10\)/ },
     { permission: "maintenance.amc", file: "2026-12-maintenance-permissions.sql", levels: [9, 10], statement: /'maintenance\.amc' FROM "roles" r WHERE .*authority_level IN \(9, 10\)/ },
     { permission: "maintenance.settings", file: "2026-12-maintenance-permissions.sql", levels: [], statement: /'maintenance\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
+    // Pratham's list, item 7: the Orders & Billing amounts go to every level that sees sale prices (all of them) except Level 8, Store
+    { permission: "orders.amounts", file: "2026-12-orders-amounts.sql", levels: [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13], statement: /SELECT rp\."role_id", 'orders\.amounts'[\s\S]*?rp\."permission" = 'money\.sale_prices'[\s\S]*?coalesce\(r\."authority_level", 0\) <> 8/ },
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 

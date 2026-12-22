@@ -93,6 +93,8 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
   "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
 };
+// Orders & Billing amounts (Pratham's list, item 7): everyone who sees sale prices holds orders.amounts too, except Store (the Store role and Level 8).
+for (const [name, perms] of Object.entries(ROLE_TABLE)) if (perms.includes("money.sale_prices") && name !== "Store" && name !== "Level 8: Store" && !perms.includes("orders.amounts")) perms.push("orders.amounts");
 
 // ---- What each action and route needs ------------------------------------------------------------
 /** any: allowed with any one of these. all: needs every one. args: what to call it with. */
@@ -283,7 +285,7 @@ const EXEMPT: Record<string, string> = {
 };
 
 const ROUTE_NEEDS: Record<string, Need[]> = {
-  "billing-export:POST": p("orders.billing"),
+  "billing-export:POST": [{ all: ["orders.billing", "orders.amounts"] }],
   "activity/export:GET": p("users.manage"),
   // Settings > Users > Import from Excel (the onboarding workbook).
   "settings/onboarding-template:GET": p("users.manage"),
@@ -460,8 +462,8 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     const fileOf = async (kind: string) => (await db.execute<{ id: string }>(sql`select id from files where kind = ${kind} limit 1`)).rows[0]?.id;
     const [po, inv, bill] = [await fileOf("PO"), await fileOf("INVOICE"), await fileOf("BILL")];
     const fileNeeds: Need[] = [];
-    if (po) fileNeeds.push({ all: ["orders.view", "money.sale_prices"], args: [po] });
-    if (inv) fileNeeds.push({ all: ["orders.view", "money.sale_prices"], args: [inv] });
+    if (po) fileNeeds.push({ all: ["orders.view", "orders.amounts"], args: [po] });
+    if (inv) fileNeeds.push({ all: ["orders.view", "orders.amounts"], args: [inv] });
     if (bill) fileNeeds.push({ all: ["inventory.view", "money.stock_costs"], args: [bill] });
     expect(fileNeeds.length).toBeGreaterThanOrEqual(2);
     const item = (await db.execute<{ id: string }>(sql`select id from inv_items limit 1`)).rows[0]?.id ?? "00000000-0000-4000-8000-000000000000";

@@ -1,6 +1,7 @@
 /** Read-only queries for the Orders & Billing board. */
 import "server-only";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { can } from "@/lib/auth/can";
 import { moneyView, need } from "@/lib/auth/guard";
 import { blankKeys } from "@/lib/auth/redact";
 import { hideRupees } from "@/lib/money-text";
@@ -31,7 +32,7 @@ export interface BoardInvoice {
   date: string;
   dueDate: string;
   creditDays: number;
-  /** Money fields are null for people who may not see sale prices. */
+  /** Money fields are null for people who do not hold orders.amounts (Orders & Billing amounts). */
   amountPaise: number | null;
   leftPaise: number | null;
   /** Something is still to be paid (kept even when the amounts are hidden). */
@@ -136,7 +137,9 @@ export async function invoiceSummaries(invoiceIds: string[]): Promise<Map<string
 export async function getBoardTickets(customerId?: string): Promise<BoardTicket[]> {
   await connection();
   const me = await need(["orders.view", "customers.view"]);
-  const { sale, stock } = moneyView(me);
+  const stock = moneyView(me).stock;
+  // The amounts on Orders & Billing follow their own right, not the sale prices (Pratham's list, item 7: Store sees prices, not billing amounts).
+  const sale = can(me, "orders.amounts");
   const m = <T,>(v: T) => (sale ? v : null);
   const rows = await db
     .select({
@@ -204,7 +207,7 @@ export async function getBoardTickets(customerId?: string): Promise<BoardTicket[
   }));
 }
 
-/** An invoice without amounts, for people who may not see sale prices. */
+/** An invoice without amounts, for people who do not hold orders.amounts. */
 function hideInvoiceMoney(i: BoardInvoice | null, sale: boolean): BoardInvoice | null {
   return !i || sale ? i : { ...i, amountPaise: null, leftPaise: null, paidPaise: null, tdsPaise: null };
 }
@@ -230,7 +233,7 @@ async function materialsByTicket() {
 export async function getTicketDetail(id: string) {
   await connection();
   const me = await need(["orders.view", "planning.view"]);
-  const sale = moneyView(me).sale;
+  const sale = can(me, "orders.amounts");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [t] = await db.select().from(tickets).where(eq(tickets.id, id));
   if (!t) return null;
@@ -263,7 +266,7 @@ export async function getTicketDetail(id: string) {
   ]);
   const serviceId = svcRow[0]?.serviceId ?? null;
   const suggestions = serviceId ? suggestMaterials(t.snapshot.billableQty, t.snapshot.unitLabel, svcMaterials[serviceId] ?? []) : [];
-  // For people who may not see sale prices: no amounts anywhere, not even inside history lines.
+  // For people who do not hold orders.amounts: no amounts anywhere, not even inside history lines.
   const m = <T,>(v: T) => (sale ? v : null);
   const ticket = sale ? t : blankKeys(t, ["listAmount", "discountAmount", "taxableValue", "cgst", "sgst", "igst", "totalAmount"] as const);
   return {
@@ -297,12 +300,12 @@ export async function getOrdersStats() {
   await connection();
   const me = await need(["orders.view"]);
   const all = await getBoardTickets();
-  const sale = moneyView(me).sale;
+  const sale = can(me, "orders.amounts");
   const today = todayInIndia();
   const live = all.filter((t) => t.stage !== "CANCELLED");
   const invoicesSeen = new Map<string, BoardInvoice>();
   for (const t of live) if (t.stage === "PAYMENT" && t.invoice) invoicesSeen.set(t.invoice.id, t.invoice);
-  // Amounts only for people who may see sale prices.
+  // Amounts only for people who hold orders.amounts.
   const outstanding = sale ? [...invoicesSeen.values()].reduce((s, i) => s + (i.leftPaise ?? 0), 0) : null;
   const overdue = sale ? [...invoicesSeen.values()].filter((i) => daysBetween(today, i.dueDate) < 0).reduce((s, i) => s + (i.leftPaise ?? 0), 0) : null;
   return {

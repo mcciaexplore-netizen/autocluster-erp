@@ -73,3 +73,4 @@
 2026-12-hr-no-crm.sql
 2026-12-maintenance-warn-default.sql
 2026-12-lab-keeping-one-month.sql
+2026-12-orders-amounts.sql
