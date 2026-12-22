@@ -294,8 +294,9 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       busy={busy}
       onNavigate={navigate}
     >
+      {/* The banner sits above the page's cards but BELOW every menu, dropdown and popover (z-50 in components/ui): Issue #86. */}
       {error && (
-        <div className="sticky top-2 z-[100] space-y-1">
+        <div className="sticky top-2 z-30 space-y-1">
           <ErrorMessage message={error} />
           <button
             className="text-xs underline bg-white dark:bg-slate-900 p-1 rounded"
