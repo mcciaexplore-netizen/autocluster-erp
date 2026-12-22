@@ -82,6 +82,11 @@ export const PERMISSIONS = {
   "dashboard.targets": { area: "Management dashboard", label: "Set the targets and budgets for each department and for ACDRI as a whole" },
   "dashboard.view_spend": { area: "Management dashboard", label: "See Purchase spend (paid through the Payment Desk, totals only), budgets and expenditure targets on the dashboard" },
   "dashboard.settings": { area: "Management dashboard", label: "Set up the dashboard: the month the financial year starts (Settings > Dashboard)" },
+  // Admin (Module 10, part 1): the Admin department's records. A head of department or an Assistant Manager holds these only for their own department, so only the Admin department's heads use them.
+  "admin.view": { area: "Admin", label: "Open Admin: tenants, spaces, agreements, rent and electricity, expenses, bills and maintenance requests", scoped: true },
+  "admin.manage": { area: "Admin", label: "Add and change tenants, spaces and agreements, record meter readings and space-wise expenses", scoped: true },
+  "admin.rates": { area: "Admin", label: "Ask to change a rent or electricity rate (it goes through the approval table: Admin asks, the HR and Admin head approves, then the MD)" },
+  "admin.settings": { area: "Admin", label: "Set up Admin: when agreement-expiry reminders go out and the yearly rent increase (Settings > Admin)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -233,7 +238,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view"],
   },
   {
     name: "Planner",

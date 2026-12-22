@@ -4135,6 +4135,15 @@ CREATE TABLE "dash_settings" (
 	CONSTRAINT "dash_settings_fy_month_check" CHECK ("dash_settings"."fy_start_month" between 1 and 12)
 );
 
+CREATE TABLE "adm_settings" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"expiry_reminder_first_days" integer DEFAULT 60 NOT NULL,
+	"expiry_reminder_second_days" integer DEFAULT 30 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_settings_one_row" CHECK ("adm_settings"."id" = 1),
+	CONSTRAINT "adm_settings_reminder_days_check" CHECK ("adm_settings"."expiry_reminder_first_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" < "adm_settings"."expiry_reminder_first_days")
+);
+
 ALTER TABLE "activity_log" ADD CONSTRAINT "activity_log_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "activity_log" ADD CONSTRAINT "activity_log_on_behalf_of_user_id_app_users_id_fk" FOREIGN KEY ("on_behalf_of_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "app_users" ADD CONSTRAINT "app_users_auth_user_id_auth_users_id_fk" FOREIGN KEY ("auth_user_id") REFERENCES "public"."auth_users"("id") ON DELETE no action ON UPDATE no action;
