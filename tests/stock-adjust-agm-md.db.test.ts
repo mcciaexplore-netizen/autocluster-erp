@@ -85,6 +85,17 @@ describe.skipIf(skip)("only the AGM or the MD adjusts stock (item 15)", () => {
     expect({ docs: await adjustDocs(), qty: await qtyOf() }).toEqual(before);
   });
 
+  it("an AGM or MD still on a temporary password gets the same answer as for every other action, and nothing is written", async () => {
+    const { adjustStockAction } = await import("@/lib/actions/stock");
+    const { CHANGE_PASSWORD_FIRST } = await import("@/lib/auth/guard");
+    const before = { docs: await adjustDocs(), qty: await qtyOf() };
+    for (const level of ["L12", "L13"]) {
+      current = { ...people[level], mustChangePassword: true };
+      expect(await adjustStockAction(remove("A note that explains why.")), level).toEqual({ ok: false, message: CHANGE_PASSWORD_FIRST });
+    }
+    expect({ docs: await adjustDocs(), qty: await qtyOf() }).toEqual(before);
+  });
+
   it("the AGM and the MD each adjust stock with a note; the stock moves and the note is in History, against the person who did it", async () => {
     const { adjustStockAction } = await import("@/lib/actions/stock");
     for (const [level, note] of [["L12", "Two bottles cracked in transit"], ["L13", "Count came out one short"]] as const) {

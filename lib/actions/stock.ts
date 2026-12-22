@@ -12,7 +12,8 @@ import { UserFacingError } from "@/db/quote-writer";
 import { holdsAnyAuthorityLevel } from "@/db/stock-adjust-access";
 import { adjustStock, receiveStock, reverseDocument, issueStock } from "@/db/stock-writer";
 import { ONLY_AGM_OR_MD_ADJUSTS, STOCK_ADJUST_LEVELS } from "@/lib/inventory/adjust-rule";
-import { allow, moduleOffMessage } from "@/lib/auth/guard";
+import { allow, CHANGE_PASSWORD_FIRST, moduleOffMessage } from "@/lib/auth/guard";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
 import { moduleOn } from "@/lib/module-switches";
 import type { Permission } from "@/lib/auth/permissions";
@@ -132,7 +133,10 @@ export type AdjustFormInput = z.input<typeof adjustSchema>;
  * MD see every department, so no department check applies.
  */
 export async function adjustStockAction(input: AdjustFormInput): Promise<Result<Awaited<ReturnType<typeof adjustStock>>>> {
-  const me = await signedInUser();
+  // The same two refusals every other action gives (lib/auth/guard.ts allow): still on a temporary password, and not signed in.
+  const raw = await getCurrentUser();
+  if (raw?.mustChangePassword) return { ok: false, message: CHANGE_PASSWORD_FIRST };
+  const me = raw;
   if (!me) return { ok: false, message: SIGNED_OUT_MESSAGE };
   if (!(await holdsAnyAuthorityLevel(db, me.id, STOCK_ADJUST_LEVELS))) return { ok: false, message: ONLY_AGM_OR_MD_ADJUSTS };
   if (!(await moduleOn("inventory"))) return { ok: false, message: moduleOffMessage("inventory") };
