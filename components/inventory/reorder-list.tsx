@@ -33,7 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { clearOrderedAction, markOrderedAction } from "@/lib/actions/reorder";
+import { clearOrderedAction, markOrderedAction, sendToPurchaseAction } from "@/lib/actions/reorder";
 import { formatDate } from "@/lib/format";
 import type { ReorderData, ReorderItem } from "@/lib/inventory-data";
 import {
@@ -238,24 +238,37 @@ export function ReorderList({ data, team }: { data: ReorderData; team: Team }) {
                   </span>
                 ) : null}
               </p>
-              <SendButton
-                supplier={g.supplier}
-                suppliers={data.suppliers}
-                team={team}
-                templates={data.templates}
-                orgName={data.orgName}
-                disabled={!chosen.length || bad.length > 0}
-                lines={chosen.map((i) => ({
-                  item: i,
-                  units: unitsOf(i, text(i)) ?? "0",
-                }))}
-                onSent={() =>
-                  setTicked((s) => ({
-                    ...s,
-                    ...Object.fromEntries(chosen.map((i) => [i.id, false])),
-                  }))
-                }
-              />
+              {data.toPurchase.on ? (
+                data.toPurchase.may ? (
+                  <SendToPurchaseButton
+                    departments={data.toPurchase.departments}
+                    disabled={!chosen.length || bad.length > 0}
+                    lines={chosen.map((i) => ({ item: i, units: unitsOf(i, text(i)) ?? "0" }))}
+                    onSent={() => setTicked((s) => ({ ...s, ...Object.fromEntries(chosen.map((i) => [i.id, false])) }))}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">Store or Purchase sends this list to Purchase.</p>
+                )
+              ) : (
+                <SendButton
+                  supplier={g.supplier}
+                  suppliers={data.suppliers}
+                  team={team}
+                  templates={data.templates}
+                  orgName={data.orgName}
+                  disabled={!chosen.length || bad.length > 0}
+                  lines={chosen.map((i) => ({
+                    item: i,
+                    units: unitsOf(i, text(i)) ?? "0",
+                  }))}
+                  onSent={() =>
+                    setTicked((s) => ({
+                      ...s,
+                      ...Object.fromEntries(chosen.map((i) => [i.id, false])),
+                    }))
+                  }
+                />
+              )}
             </footer>
           </section>
         );
@@ -312,6 +325,99 @@ function openLink(
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/**
+ * "Send to Purchase" (Pratham's list, item 13): the ticked items become a draft purchase request in the list of the head of the department
+ * (Admin's when urgent). The person who presses it writes and sends nothing. Shown while Purchase is on; "Send to supplier" is for when it is off.
+ */
+function SendToPurchaseButton({
+  departments,
+  disabled,
+  lines,
+  onSent,
+}: {
+  departments: ReorderData["toPurchase"]["departments"];
+  disabled: boolean;
+  lines: { item: ReorderItem; units: string }[];
+  onSent: () => void;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [dept, setDept] = useState("");
+  const [urgent, setUrgent] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [pending, start] = useTransition();
+
+  function send() {
+    setTouched(true);
+    if (!dept) return;
+    start(async () => {
+      const r = await sendToPurchaseAction({ deptCode: dept, urgent, lines: lines.map((l) => ({ itemId: l.item.id, qty: l.units })) });
+      if (!r.ok) return void toast.error(r.message);
+      toast.success(`Draft purchase request ${r.data.requestNo} is in the list of ${r.data.ownerName}. They complete it and send it for approval.`);
+      setOpen(false);
+      setTouched(false);
+      onSent();
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <Button size="lg" disabled={disabled} onClick={() => setOpen(true)}>
+        <Send aria-hidden /> Send to Purchase
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => (pending ? undefined : setOpen(o))}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Send to Purchase</DialogTitle>
+            <DialogDescription>
+              {lines.length} {lines.length === 1 ? "item goes" : "items go"} to Purchase as a draft request. The head of the department completes it and sends it for approval. Nothing is ordered from here.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="list-disc pl-5 text-sm wrap-anywhere">
+            {lines.map((l) => (
+              <li key={l.item.id}>{l.item.name}</li>
+            ))}
+          </ul>
+          <div className="flex flex-col gap-4">
+            <Field label="Department" required error={touched && !dept ? "Please choose the department." : undefined} helper="The head of this department gets the draft.">
+              {(p) => (
+                <Select value={dept} onValueChange={setDept}>
+                  <SelectTrigger id={p.id} className="w-full" aria-invalid={p["aria-invalid"]}>
+                    <SelectValue placeholder="Choose the department" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {departments.map((d) => (
+                      <SelectItem key={d.code} value={d.code}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <label className="flex items-start gap-3 text-sm">
+              <Checkbox checked={urgent} onCheckedChange={(c) => setUrgent(c === true)} className="mt-0.5" />
+              <span>
+                <span className="font-medium">Urgent</span>
+                <span className="block text-muted-foreground">An urgent draft goes to Admin, not to the head of the department.</span>
+              </span>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+              Not yet
+            </Button>
+            <Button onClick={send} disabled={pending}>
+              {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />} Send to Purchase
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 function SendButton({

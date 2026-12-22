@@ -94,7 +94,7 @@ async function checkPreferredVendors(tx: Tx, ids: string[], requestId: string | 
 }
 
 /** Writes a request (a new draft, or a change to a draft or a rejected request, which becomes a draft again). */
-export async function saveRequest(db: DB, id: string | null, raw: Partial<RequestInput>, userId: string): Promise<{ id: string; requestNo: string }> {
+export async function saveRequest(db: DB, id: string | null, raw: Partial<RequestInput>, userId: string, opts: { via?: string } = {}): Promise<{ id: string; requestNo: string }> {
   const v = plain(() => cleanRequestInput(raw));
   const today = todayInIndia();
   return db.transaction(async (tx) => {
@@ -123,7 +123,9 @@ export async function saveRequest(db: DB, id: string | null, raw: Partial<Reques
       requestNo = await takeNumber(tx, "REQUEST", v.deptCode, today);
       const [made] = await tx.insert(purRequests).values({ ...row, requestNo, requestedBy: userId, requestedByName: by, status: "DRAFT" }).returning({ id: purRequests.id });
       rid = made.id;
-      await purLog(tx, { type: REQUEST_ENTITY, id: rid }, "created", `${by} wrote purchase request ${requestNo} for ${v.deptCode}: ${v.title}.`);
+      // `via`: somebody else made the draft for this person (the Reorder list's "Send to Purchase"): History says who, and whose list it waits in.
+      const madeBy = opts.via ? await nameOf(tx, opts.via) : null;
+      await purLog(tx, { type: REQUEST_ENTITY, id: rid }, "created", madeBy ? `${madeBy} sent the Reorder list to Purchase: draft purchase request ${requestNo} for ${v.deptCode} waits in the list of ${by}: ${v.title}.` : `${by} wrote purchase request ${requestNo} for ${v.deptCode}: ${v.title}.`);
     }
     if (lines.length) await tx.insert(purRequestLines).values(lines.map((l, i) => ({ requestId: rid!, lineNo: i + 1, itemId: l.itemId, description: l.description, quantity: l.quantity, unit: l.unit })));
     if (v.fileIds.length) await tx.insert(purRequestFiles).values(v.fileIds.map((fileId) => ({ requestId: rid!, fileId })));

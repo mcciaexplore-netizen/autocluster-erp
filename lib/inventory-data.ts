@@ -4,7 +4,10 @@
  */
 import "server-only";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { canAny } from "@/lib/auth/can";
 import { moneyView, need } from "@/lib/auth/guard";
+import { moduleOn } from "@/lib/module-switches";
+import { REORDER_TO_PURCHASE_PERMS } from "@/lib/inventory/to-purchase";
 import { stripStockCosts } from "@/lib/auth/redact";
 import { connection } from "next/server";
 import { db } from "@/db";
@@ -808,6 +811,7 @@ export async function getOpenCount() {
 export async function getReorderList() {
   await connection();
   const me = await need(["inventory.view"]);
+  const purchaseOn = await moduleOn("purchase");
   const [[set], use, rows, sups] = await Promise.all([
     db.select().from(settings).where(eq(settings.id, 1)),
     getDailyUse(),
@@ -877,6 +881,12 @@ export async function getReorderList() {
     useDays: use.days,
     templates: { whatsapp: set?.invOrderWhatsappTemplate ?? "", emailSubject: set?.invOrderEmailSubjectTemplate ?? "", emailBody: set?.invOrderEmailBodyTemplate ?? "" },
     orgName: set?.orgName ?? "",
+    // "Send to Purchase" replaces "Send to supplier" while Purchase is on (Pratham's list, item 13); the departments are the ones to ask for.
+    toPurchase: {
+      on: purchaseOn,
+      may: purchaseOn && canAny(me, [...REORDER_TO_PURCHASE_PERMS]),
+      departments: purchaseOn ? await db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder), asc(departments.name)) : [],
+    },
   });
 }
 export type ReorderData = Awaited<ReturnType<typeof getReorderList>>;

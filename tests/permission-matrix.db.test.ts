@@ -250,7 +250,7 @@ args: [{ kind: "CRM" }] },
   saveItemAction: p("inventory.items"), saveSupplierAction: p("inventory.suppliers"), previewItemImportAction: p("inventory.items"), importItemsAction: p("inventory.items"), itemProblemRowsAction: p("inventory.items"),
   receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), adjustStockAction: p("inventory.adjust"), reverseDocumentAction: p("inventory.adjust"),
   startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
-  markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"),
+  markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"), sendToPurchaseAction: [{ all: ["inventory.view"], any: ["inventory.reorder", "inventory.receive"] }],
   // Purchase (Module 8): vendors
   savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
   previewItemMasterAction: p("purchase.import"), importItemMasterAction: p("purchase.import"),
