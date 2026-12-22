@@ -144,6 +144,8 @@ export async function getBoardTickets(customerId?: string): Promise<BoardTicket[
   const rows = await db
     .select({
       t: tickets,
+      // The company's name as it is now: a ticket keeps the name from the day it was made, and a company that was renamed would still show its old name here.
+      companyName: customers.companyName,
       c: {
         name: customers.pocName,
         phone: customers.pocPhone,
@@ -176,13 +178,13 @@ export async function getBoardTickets(customerId?: string): Promise<BoardTicket[
     ) b on true
     left join machines m on m.id = b.machine_id`);
   const jobOf = new Map(jobRows.rows.map((r) => [r.ticket_id, r]));
-  return rows.map(({ t, c, po }) => ({
+  return rows.map(({ t, c, po, companyName }) => ({
     id: t.id,
     ticketNo: t.ticketNo,
     quoteNo: t.snapshot.quoteNo,
     quotationId: t.quotationId,
     customerId: t.customerId,
-    companyName: t.snapshot.companyName,
+    companyName: companyName || t.snapshot.companyName,
     description: t.snapshot.description,
     deptCode: t.snapshot.deptCode,
     quantityText: t.snapshot.quantityText,
