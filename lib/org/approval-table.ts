@@ -52,7 +52,10 @@ export const HR_ADMIN_HEAD_ROWS: { key: string; step: "first" | "final" }[] = [
  * invoice too, not only Level 4). The foundation file that is already applied still has `applied`;
  * db/manual/2026-12-invoicing-answers.sql moves the row where nobody has edited it since.
  */
-export const REQUESTER_ROWS: { key: string; applied: Token[] }[] = [{ key: "invoice_or_order_cancel", applied: ["level:4"] }];
+export const REQUESTER_ROWS: { key: string; applied: Token[]; appliedFirst?: Token[] }[] = [
+  // `appliedFirst`: the first-approval cell the foundation file has, where a later file changed it too (Pratham's item 16, db/manual/2026-12-invoice-cancel-steps.sql).
+  { key: "invoice_or_order_cancel", applied: ["level:4"], appliedFirst: ["level:11"] },
+];
 
 /** The 23 actions of ACDRI's approval table, as the starting rows. */
 export const APPROVAL_RULES: ApprovalRuleSeed[] = [
@@ -60,7 +63,7 @@ export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(2, "quote_revision", "Quotation revision or amendment", ["level:2"], ["dept_head"], ["agm", "md"], "Only when rates are below the approved rates or the payment terms change."),
   r(3, "quote_supplementary", "Supplementary quotation", ["level:2"], ["dept_head"], ["agm", "md"], "Same condition as a quotation revision."),
   r(4, "project_cancel", "Project cancellation", ["level:4"], ["agm"], ["md"]),
-  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:3", "level:4", "level:11"], ["level:11"], ["agm", "md"]),
+  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:3", "level:11"], ["dept_head+level:11"], ["agm", "md"]),
   r(6, "planning_change", "Planning change (priority, schedule)", ["level:6"], ["dept_head"], ["agm"]),
   r(7, "backdated_change", "Change after a test has started, or a backdated change", ["level:6"], ["dept_head"], ["agm"]),
   r(8, "test_report_edit", "Test report edit", ["level:6"], ["dept_head"], ["agm"]),
@@ -230,6 +233,29 @@ export function isApproved(tokens: readonly string[], approvedBy: readonly strin
     const parts = partsOf(t);
     return parts.length > 0 && covers(parts, new Set());
   });
+}
+
+/**
+ * Every way the choices of one step can be met by people other than `exclude` (the asker): one person for each part of a choice, all
+ * different. A single token gives one set per person; a "both" choice (the head of the department and Level 11) gives one set per pair.
+ * Empty when no choice can be met. For the "can anybody else approve this?" check at asking time.
+ */
+export function approverSets(tokens: readonly string[], ctx: { deptCode?: string | null }, dir: Directory, exclude: ReadonlySet<string> = new Set()): string[][] {
+  const out: string[][] = [];
+  for (const t of tokens) {
+    const parts = partsOf(t);
+    if (!parts.length) continue;
+    const pick = (i: number, taken: string[]): void => {
+      if (out.length >= 2000) return; // a long list of people only needs to show that one way exists
+      if (i === parts.length) {
+        out.push(taken);
+        return;
+      }
+      for (const id of peopleFor(parts[i], ctx, dir)) if (!exclude.has(id) && !taken.includes(id)) pick(i + 1, [...taken, id]);
+    };
+    pick(0, []);
+  }
+  return out;
 }
 
 /** May this person raise the action? Holding one of the levels, belonging to one of the departments, or (for the website) coming in through the website. */
