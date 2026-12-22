@@ -3,6 +3,7 @@
 /** Settings > Lab work: numbering, document-control details, lists, ULR prefixes, tests, data sheet templates and sign-off lines. */
 import { z } from "zod";
 import { db } from "@/db";
+import { saveAlternateSignatory } from "@/db/lab-issuer";
 import { saveDeptReport, saveReportLayout } from "@/db/lab-report-format";
 import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
@@ -112,6 +113,14 @@ export async function saveLabSignoffAction(input: unknown) {
   return runAction("lab.settings", async () => {
     const v = z.object({ formKey: z.string().max(30), position: z.number().int().min(1).max(5), label: z.string().max(60), token: z.string().max(60), signatureFileId: uuid.nullable() }).parse(input);
     await saveSignoff(db, v);
+    return {};
+  }, OPTS);
+}
+
+/** Issue #96: the one person besides the head who may issue a lab department's test reports, or nobody (empty). */
+export async function saveAlternateSignatoryAction(deptCode: string, userId: string | null) {
+  return runAction("lab.settings", async () => {
+    await saveAlternateSignatory(db, z.string().min(1).max(10).parse(deptCode), userId ? uuid.parse(userId) : null);
     return {};
   }, OPTS);
 }

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   addListValueAction,
+  saveAlternateSignatoryAction,
   saveFormControlAction,
   saveCalibrationRuleAction,
   saveNumberingAction,
@@ -56,10 +57,58 @@ export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; up
       {tab === "layout" ? <ReportLayoutSettings data={data} uploadEnv={uploadEnv} /> : null}
       {tab === "control" ? <Control data={data} /> : null}
       {tab === "lists" ? <Lists data={data} /> : null}
-      {tab === "signs" ? <Signs data={data} uploadEnv={uploadEnv} /> : null}
+      {tab === "signs" ? (
+        <>
+          <Signs data={data} uploadEnv={uploadEnv} />
+          <Issuers data={data} />
+        </>
+      ) : null}
       {tab === "tests" ? <Tests data={data} /> : null}
       {tab === "templates" ? <Templates data={data} /> : null}
     </div>
+  );
+}
+
+// ---- Who issues test reports (Issue #96) ----------------------------------------------------------------------------------------------------
+
+function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; people: LabSettingsData["people"] }) {
+  const { pending, run } = useAct();
+  const [alt, setAlt] = useState(row.alternateId ?? "");
+  return (
+    <li className="flex flex-wrap items-center gap-2 py-2">
+      <span className="w-44 font-medium wrap-anywhere">{row.name}</span>
+      <span className="min-w-40 text-sm text-muted-foreground wrap-anywhere">Head: {row.heads || "nobody yet (Settings > Organisation)"}</span>
+      <select className={cn(selectCls, "max-w-xs")} value={alt} onChange={(e) => setAlt(e.target.value)} aria-label={`Alternate authorised signatory for ${row.name}`}>
+        <option value="">No alternate signatory</option>
+        {people.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={() => run(() => saveAlternateSignatoryAction(row.code, alt || null), "Saved.")}>
+        Save
+      </Button>
+    </li>
+  );
+}
+
+function Issuers({ data }: { data: LabSettingsData }) {
+  return (
+    <Panel title="Who issues test reports">
+      <p className="mb-3 text-sm text-muted-foreground">
+        Only the head (HOD) of the report&apos;s own department issues a test report. A department may also name one alternate authorised signatory, who may issue its reports too. Customer Support (Level 1) only sends a report once it is issued.
+      </p>
+      {data.issuers.length ? (
+        <ul className="flex flex-col divide-y">
+          {data.issuers.map((r) => (
+            <IssuerRow key={r.code} row={r} people={data.people} />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No lab department is set up yet (Settings &gt; Organisation).</p>
+      )}
+    </Panel>
   );
 }
 

@@ -329,9 +329,15 @@ describe.skipIf(skip)("Maintenance and Lab work together (database)", () => {
         await as(exec);
         expect(await getReportPage(j.reportId)).toMatchObject({ allowExpiredCalibration: false, maintenanceBlock: true });
         // A report whose machines are all in date goes through, and its amendment is checked the same way.
+        // The amendment is checked when it is authorised again (Issue #97): the machine out of date is refused there.
         const k = await openForAmendment("Block, amendment", contentOf(today, sscFacility));
-        await expect(saveAmendment(db, k.reportId, contentOf(today, sscFacility, r3), exec)).rejects.toThrow(/Not allowed: .*DEMO\/R\/03/);
+        await saveAmendment(db, k.reportId, contentOf(today, sscFacility, r3), exec);
+        const amend = await toReview(k.reportId);
+        await expect(decideFlow(db, amend, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not allowed: .*DEMO\/R\/03/);
+        await decideFlow(db, amend, hod, "REJECT", "Use a machine in date.");
         expect((await saveAmendment(db, k.reportId, contentOf(today, sscFacility, r2), exec)).amendNo).toBe(1);
+        await authorise(k.reportId);
+        expect((await reportRow(k.reportId)).amendNo).toBe(1);
       } finally {
         await setPolicy("OFF");
       }

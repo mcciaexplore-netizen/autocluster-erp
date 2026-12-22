@@ -14,7 +14,9 @@ export async function GET(request: Request, ctx: RouteContext<"/lab/reports/[id]
   if (gate.denied) return gate.denied;
   const { id } = await ctx.params;
   const version = new URL(request.url).searchParams.get("version");
-  const r = await getReportPage(id, version);
+  const first = await getReportPage(id, version);
+  // While an amendment is under way the PDF is of the version the customer holds (Issue #97), not of the amendment being prepared.
+  const r = first && version === null && first.pdfVersion !== null ? await getReportPage(id, String(first.pdfVersion)) : first;
   if (!r) return new Response("This report could not be found.", { status: 404 });
   if (!r.can.pdf) return new Response("The PDF can be downloaded once the report is issued.", { status: 409 });
   const photos = await photoDataUrls(r.content);
@@ -30,7 +32,7 @@ export async function GET(request: Request, ctx: RouteContext<"/lab/reports/[id]
   return new Response(new Blob([pdf as BlobPart], { type: "application/pdf" }), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Test-report-${fileSafe(r.number)}.pdf"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Test-report-${fileSafe(r.number)}${r.amendNo > 0 ? `-Amendment-${r.amendNo}` : ""}.pdf"`,
       "Cache-Control": "no-store",
     },
   });

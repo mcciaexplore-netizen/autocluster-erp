@@ -189,11 +189,11 @@ const NEEDS: Record<string, Need[]> = {
   createReportAction: p("lab.prepare"), saveReportAction: p("lab.prepare"), sendReportForReviewAction: p("lab.prepare"), chooseReportLayoutAction: p("lab.prepare"), withdrawReportRequestAction: p("lab.prepare"),
   // Deciding a report's approval row and recording the calibration reason are open to anyone who sees Lab work: the approval flow itself decides who the approver is.
   decideReportAction: p("lab.view"), recordCalibrationReasonAction: p("lab.view"),
-  issueReportAction: p("lab.send"), askReportEditAction: p("lab.prepare"), saveAmendmentAction: p("lab.prepare"), cancelReportAction: p("lab.prepare"),
+  issueReportAction: p("lab.view"), askReportEditAction: p("lab.prepare"), saveAmendmentAction: p("lab.prepare"), cancelReportAction: p("lab.prepare"),
   recordDisposalAction: p("lab.authorise"), queueReportEmailAction: p("lab.send"),
   endTestAction: p("projects.run"),
   saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
-  saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
+  saveUlrPrefixAction: p("lab.settings"), saveAlternateSignatoryAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
   saveReportLayoutAction: p("lab.settings"), saveDeptReportAction: p("lab.settings"), readReportSheetAction: p("lab.prepare"),
   // Invoicing (Module 7): Settings > Invoicing
   saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"), saveFacilityCodeAction: p("invoicing.settings"),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, withLayoutParts } from "./report";
+import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, replacesText, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, supersededText, withLayoutParts } from "./report";
 import { emptyReportContent, emptyReportTest, type PhotoItem, type ReportContent } from "./types";
 
 const photo = (n: number): PhotoItem => ({ fileId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, caption: "" });
@@ -136,5 +136,18 @@ describe("withLayoutParts: what a report needs when it prints in the other layou
   it("sample-wise: a report with nothing in Annexure 1 and no test name is returned as it is (no empty box is invented)", () => {
     const c = emptyReportContent();
     expect(withLayoutParts(c, "SAMPLE_WISE")).toBe(c);
+  });
+});
+
+describe("replacesText and supersededText (Issue #97)", () => {
+  const d = (x: string) => x.split("-").reverse().join(".");
+  it("names the issued version an amendment replaces, with its issue date", () => {
+    expect(replacesText("ACDRI/ENV/1226/0003A", null, d)).toBe("");
+    expect(replacesText("ACDRI/ENV/1226/0003A", { amendNo: 0, issuedOn: "2026-12-20" }, d)).toBe("This report replaces report no. ACDRI/ENV/1226/0003A, issued on 20.12.2026.");
+    expect(replacesText("ACDRI/ENV/1226/0003A", { amendNo: 1, issuedOn: null }, d)).toBe("This report replaces report no. ACDRI/ENV/1226/0003A (Amendment 1).");
+  });
+  it("marks a superseded version only when it was superseded", () => {
+    expect(supersededText(null, d)).toBe("");
+    expect(supersededText("2026-12-23", d)).toMatch(/^Superseded on 23\.12\.2026: .*not sent any more/);
   });
 });

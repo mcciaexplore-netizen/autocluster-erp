@@ -3083,6 +3083,8 @@ export const labDeptReportSettings = pgTable("lab_dept_report_settings", {
   email: text("email"),
   reportFormat: text("report_format").notNull().default("CONSOLIDATED"),
   fieldChoices: jsonb("field_choices").$type<Record<string, boolean>>().notNull().default({}),
+  /** Issue #96: who may issue this department's test reports besides its head (HOD). Empty: only the head. */
+  alternateSignatoryId: uuid("alternate_signatory_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -3363,10 +3365,16 @@ export const labReports = pgTable(
     number: text("number").notNull(),
     reportBase: text("report_base").notNull(),
     sampleNo: integer("sample_no").notNull(),
-    /** DRAFT, IN_REVIEW, AUTHORISED, ISSUED, AMENDING or CANCELLED. */
+    /** DRAFT, IN_REVIEW, AUTHORISED, ISSUED, AMENDING or CANCELLED. An amendment of an issued report goes AMENDING, IN_REVIEW, AUTHORISED, ISSUED again. */
     status: text("status").notNull().default("DRAFT"),
     amendNo: integer("amend_no").notNull().default(0),
     content: jsonb("content").$type<LabReportContent>().notNull(),
+    /**
+     * The version the customer holds (Issue #97): the amendment number of the issued version, null until the report is first issued. While an
+     * amendment is prepared, reviewed and authorised, this earlier version stays the valid one (it can still be downloaded and sent); when the
+     * HOD issues the amendment it moves on and the earlier version is superseded.
+     */
+    issuedAmendNo: integer("issued_amend_no"),
     /** From Projects, kept when the report is issued so a later change does not rewrite an issued report. */
     inwardNo: text("inward_no"),
     inwardOn: date("inward_on"),
@@ -3415,6 +3423,10 @@ export const labReportVersions = pgTable(
     reason: text("reason").notNull().default(""),
     byName: text("by_name").notNull().default(""),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** When this version was issued to the customer (Issue #97); empty for a version that was authorised but never issued. */
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    /** When a later amendment was issued in its place: a superseded version is kept, but it is not sent any more. */
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
   },
   (t) => [index("lab_report_versions_report_idx").on(t.reportId)],
 );
@@ -3428,7 +3440,9 @@ export const labOutbox = pgTable(
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
     body: text("body").notNull(),
-    /** WAITING, SENT or FAILED. */
+    /** The version of the report the email goes with (Issue #97). */
+    amendNo: integer("amend_no").notNull().default(0),
+    /** WAITING, SENT, FAILED or SUPERSEDED (a waiting email of a version that a later amendment replaced: it is not sent). */
     status: text("status").notNull().default("WAITING"),
     error: text("error"),
     createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),

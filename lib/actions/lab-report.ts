@@ -132,14 +132,18 @@ export async function recordCalibrationReasonAction(id: string, reason: string) 
   );
 }
 
+/**
+ * Issue #96: only the head of the report's own department (the HOD), or the department's alternate authorised signatory (Settings > Lab
+ * work), issues a report. That is checked in issueReport itself, against the person and the department, not against a right: Level 1, an
+ * Assistant Manager, the AGM, the MD and an Admin do not issue (Level 1 only sends an issued report).
+ */
 export async function issueReportAction(id: string) {
   return runAction(
-    "lab.send",
+    "lab.view",
     async (me) => {
       const rid = uuid.parse(id);
       const dept = await reportDept(db, rid);
       if (dept === undefined) throw new UserFacingError("This test report could not be found.");
-      inDept(me, "lab.send", dept); // a person limited to their own departments issues only those departments' reports (Issue #96)
       return issueReport(db, rid, me.id);
     },
     { module: "lab" },

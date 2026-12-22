@@ -55,13 +55,15 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const flow = data.flow;
   // An amendment needs a calibration reason of its own: the one recorded for the first authorisation does not count for it.
   const noteHere = !!data.calibrationNote && (status !== "AMENDING" || data.calibrationNoteFor === data.amendNo + 1);
+  // Issue #97: an amendment under way (open, in review, or authorised and not yet issued) while the customer holds an earlier version.
+  const amendingIssued = data.issuedAmendNo !== null && data.status !== "ISSUED" && data.viewingVersion === null;
 
-  const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. The earlier version is kept.") : run(() => saveReportAction(data.id, c), "Saved."));
+  const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. Send it for review when it is ready.") : run(() => saveReportAction(data.id, c), "Saved."));
 
   /** The review is of the saved report, so what is on the screen is saved first. */
   const sendForReview = () =>
     run(async () => {
-      const saved = await saveReportAction(data.id, c);
+      const saved = data.can.amend ? await saveAmendmentAction(data.id, c) : await saveReportAction(data.id, c);
       if (!saved.ok) return saved;
       const sent = await sendReportForReviewAction(data.id, reviewer || null);
       if (sent.ok) setReviewOpen(false);
@@ -174,7 +176,13 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           </Button>
         </Notice>
       ) : null}
-      {status === "AMENDING" && data.can.amend ? <Notice>The change was approved. Make the change, then press &quot;Save the amendment&quot;: a new version is kept and the earlier one stays.</Notice> : null}
+      {status === "AMENDING" && data.can.amend ? <Notice>The change was approved. Make the change, save it, then send it for review: Amendment {data.amendNo + 1} is reviewed and authorised again, and the HOD issues it.</Notice> : null}
+      {amendingIssued ? (
+        <Notice>
+          {data.issuedAmendNo === 0 ? "The report as first issued" : `Amendment ${data.issuedAmendNo}`} is still the valid one: the PDF and the email to the customer are of that version until the HOD issues
+          the amendment. Then it is marked superseded and is not sent any more.
+        </Notice>
+      ) : null}
 
       {data.can.chooseLayout ? (
         <label className="flex flex-wrap items-center gap-2 text-sm print:hidden">
@@ -201,7 +209,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         ) : null}
         {data.can.send ? (
           <Button type="button" variant="secondary" disabled={pending} onClick={() => setReviewOpen(true)}>
-            Send for review
+            {data.can.amend ? "Send the amendment for review" : "Send for review"}
           </Button>
         ) : null}
         {flow?.mine ? (
@@ -220,8 +228,8 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           </Button>
         ) : null}
         {data.can.issue ? (
-          <Button type="button" disabled={pending} onClick={() => run(() => issueReportAction(data.id), "The report is issued. The PDF can be downloaded now.")}>
-            Issue the report
+          <Button type="button" disabled={pending} onClick={() => run(() => issueReportAction(data.id), data.issuedAmendNo !== null ? `Amendment ${data.amendNo} is issued. The earlier version is superseded.` : "The report is issued. The PDF can be downloaded now.")}>
+            {data.issuedAmendNo !== null ? `Issue amendment ${data.amendNo}` : "Issue the report"}
           </Button>
         ) : null}
         {data.can.askEdit ? (
@@ -244,9 +252,9 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           {data.can.pdf ? (
             <>
               {/* Print and PDF are the same file, the ACDRI layout: the screen is never what is printed. */}
-              <PrintPdfButton href={reportPdfHref(data.id, data.viewingVersion)} />
+              <PrintPdfButton href={reportPdfHref(data.id, data.pdfVersion)} />
               <Button asChild variant="ghost" size="sm">
-                <Link href={reportPdfHref(data.id, data.viewingVersion)} prefetch={false}>
+                <Link href={reportPdfHref(data.id, data.pdfVersion)} prefetch={false}>
                   <Download className="size-4" aria-hidden /> PDF
                 </Link>
               </Button>
@@ -266,6 +274,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
             {data.versions.map((v) => (
               <li key={v.amendNo} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="font-medium">{v.amendNo === 0 ? "As authorised" : `Amendment ${v.amendNo}`}</span>
+                {v.supersededAt ? <Tag tone="cancelled">Superseded</Tag> : v.issuedAt ? <Tag tone="ok">Issued</Tag> : <Tag tone="soon">Not issued yet</Tag>}
                 <span className="text-muted-foreground">
                   {v.byName} · {formatDate(v.at)}
                 </span>
@@ -303,7 +312,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         ) : null}
       </section>
 
-      {data.status === "ISSUED" || data.outbox.length ? (
+      {data.issuedAmendNo !== null || data.outbox.length ? (
         <section className="rounded-2xl border bg-card p-4 print:hidden">
           <h3 className="mb-2 text-base font-semibold text-primary">Outbox</h3>
           <p className="mb-2 text-sm text-muted-foreground">Email is not connected yet, so the email waits here. You can read it and download the PDF to send it yourself. The invoice goes with the report once Invoices are built (a later module).</p>
@@ -312,7 +321,10 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
               {data.outbox.map((o) => (
                 <li key={o.id} className="py-2 text-sm">
                   <span className="font-medium wrap-anywhere">{o.subject}</span> to {o.toEmail} · {formatDate(o.createdAt)}{" "}
-                  <Tag tone={o.status === "SENT" ? "ok" : o.status === "FAILED" ? "special" : "soon"}>{o.status === "WAITING" ? "Waiting (not connected)" : o.status === "SENT" ? "Sent" : "Failed"}</Tag>
+                  {o.amendNo > 0 ? <span className="text-muted-foreground">(Amendment {o.amendNo}) </span> : null}
+                  <Tag tone={o.status === "SENT" ? "ok" : o.status === "FAILED" ? "special" : o.status === "SUPERSEDED" ? "cancelled" : "soon"}>
+                    {o.status === "WAITING" ? "Waiting (not connected)" : o.status === "SENT" ? "Sent" : o.status === "SUPERSEDED" ? "Not sent: superseded by a later amendment" : "Failed"}
+                  </Tag>
                   <pre className="mt-1 max-h-40 overflow-auto rounded-lg bg-muted/50 p-2 text-xs wrap-anywhere whitespace-pre-wrap">{o.body}</pre>
                 </li>
               ))}
