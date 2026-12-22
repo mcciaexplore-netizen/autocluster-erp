@@ -274,7 +274,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     name: "HR",
     description: "People: runs HR Studio, the job openings on the website and the careers applications that come in.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
+    // No CRM and no Customers (Issue #79): only authority Levels 2, 3 and 11 edit the CRM. db/manual/2026-12-hr-no-crm.sql removes the old grants from existing databases.
+    permissions: ["openings.manage", "careers.applications", ...MODULE_DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   },
   // ACDRI's 13 authority levels: sets of permissions, so one person can hold several (lib/org/authority-levels.ts).
   ...AUTHORITY_LEVELS.map((l): DefaultRole => ({

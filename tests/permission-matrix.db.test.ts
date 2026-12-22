@@ -75,7 +75,7 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
   // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
-  HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
+  HR: ["openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
   // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
   "Level 1: Customer Support": ["projects.view", "lab.view", "lab.send", "invoicing.view", "invoicing.send", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
