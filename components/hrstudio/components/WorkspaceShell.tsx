@@ -144,15 +144,13 @@ export function WorkspaceShell({
   return (
     <div className="min-w-0">
       <div className="relative mb-6 flex items-start gap-3 print:hidden">
-        {/* Every section is a tile of the same size with the same gap, so the row reads as even steps; on wide screens the tiles fill
-            two even rows, on narrower ones the row scrolls sideways with the same tile size. */}
-        <nav
-          aria-label="HR Studio"
-          className="-mx-4 min-w-0 flex-1 overflow-x-auto px-4 py-1 md:mx-0 md:px-1 lg:overflow-visible lg:px-0"
-        >
+        {/* Every section is a tile of the same size with the same gap, so the rows read as even steps; on wide screens the tiles fill
+            two even rows, and on narrower ones they wrap onto more rows. Nothing scrolls sideways, so no tab runs off the edge and none is
+            cut in half (Issue #87). */}
+        <nav aria-label="HR Studio" className="min-w-0 flex-1 py-1">
           <ul
             style={{ "--hrs-cols": columns } as CSSProperties}
-            className="grid auto-cols-[9.5rem] grid-flow-col gap-2 lg:auto-cols-auto lg:grid-flow-row lg:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] xl:grid-cols-[repeat(var(--hrs-cols),minmax(0,1fr))]"
+            className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] xl:grid-cols-[repeat(var(--hrs-cols),minmax(0,1fr))]"
           >
             {tabs.map((item) => (
               <li key={item.id} className="min-w-0">

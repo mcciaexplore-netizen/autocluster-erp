@@ -217,6 +217,11 @@ Commands reach the server through AWS Systems Manager from the Mac (profile `aut
 
 Modules on, on AWS today: Venues, CRM, Job openings, Meals, Payment Desk, Approvals, HR. Everything else is off there, but still in the code.
 
+**HR Studio's Recruitment tab is on** (Pratik's decision, 22 December 2026; `components/hrstudio/features.ts`, `HR_STUDIO_RECRUITMENT_ON`). It keeps
+its own openings and candidates inside HR Studio. The website's careers applications still arrive in Settings > Job openings (Careers
+applications), not in Recruitment: the two are not linked, so an opening posted on the website has to be added in Recruitment by hand if HR
+wants to track it there. Recruitment's "AI evaluate" sends resume text to Google Gemini only when `GEMINI_API_KEY` is set; it is not set on AWS.
+
 ## What ACDRI needs, in order
 
 Confirmed by ACDRI, 19 December 2026.
@@ -226,7 +231,7 @@ Confirmed by ACDRI, 19 December 2026.
 3. **Purchase and Inventory.**
 4. **Admin, Skill Development (Training Programmes) and Incubation.** All three are needed.
 
-Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, Recruitment, Audio Translation.
+Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, a separate Recruitment module (HR Studio's own Recruitment tab is on inside the HR module), Audio Translation.
 
 Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`) for now.
 

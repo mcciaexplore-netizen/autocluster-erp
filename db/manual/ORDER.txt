@@ -70,3 +70,6 @@
 2026-12-dashboard-lab-index.sql
 2026-12-dashboard-targets.sql
 2026-12-dashboard-spend-permission.sql
+2026-12-hr-no-crm.sql
+2026-12-maintenance-warn-default.sql
+2026-12-lab-keeping-one-month.sql

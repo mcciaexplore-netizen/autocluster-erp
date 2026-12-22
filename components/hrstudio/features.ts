@@ -1,8 +1,9 @@
 /**
- * ERPOne: HR Studio's own Recruitment tab is switched off.
+ * ERPOne: HR Studio's own Recruitment tab is ON.
  *
- * ACDRI's job applications stay in Job openings (Settings > Job openings and the Careers applications), and the ERP has no Recruitment
- * module in this version. Nothing is deleted: the screen (components/modules/RecruitmentView.tsx), its records and its server routes are
- * all still here. Set this to true to show the tab again (it also comes back in Company modules under Configuration).
+ * It is HR Studio's own screen (components/modules/RecruitmentView.tsx): job openings and candidates with their stages, kept in HR Studio.
+ * The website's job applications still arrive in Settings > Job openings and Careers applications; the two are not linked. Set this to
+ * false to hide the tab again (it also leaves Company modules under Configuration). Nothing is deleted either way.
+ * The Performance tab is not touched here: it stays as it is.
  */
-export const HR_STUDIO_RECRUITMENT_ON = false;
+export const HR_STUDIO_RECRUITMENT_ON = true;

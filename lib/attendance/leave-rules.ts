@@ -15,6 +15,7 @@
 
 import type { HalfDay, LeaveType } from "@/db/schema-attendance";
 import { dayKind, type Calendar } from "./calendar";
+import { noticeWords } from "./notice-words";
 import { addDays, daysBetween, eachDay, formatDay, isDay } from "./time";
 
 export const floorHalf = (n: number) => Math.floor(n * 2 + 1e-9) / 2;
@@ -109,7 +110,7 @@ export function checkLeave(c: LeaveCheck): string | null {
     if (c.start < addDays(c.today, -c.windowDays)) return `Leave can be applied at most ${c.windowDays} days back.`;
   } else if (daysBetween(c.today, c.start) < c.type.noticePeriodDays) {
     const n = c.type.noticePeriodDays;
-    return `${c.type.name} needs ${n} day${n === 1 ? "" : "s"}' notice: the earliest start is ${formatDay(addDays(c.today, n))}.`;
+    return `${c.type.name} needs ${noticeWords(n)}: the earliest start is ${formatDay(addDays(c.today, n))}.`;
   }
   if (c.type.requiresReason && c.reason.trim().length < 3) return `Give a reason for ${c.type.name}.`;
   if (c.type.requiresDocumentAfterDays != null && c.days > c.type.requiresDocumentAfterDays && !c.hasAttachment)

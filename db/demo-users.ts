@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isDemoMode, NOT_DEMO_MESSAGE } from "../lib/auth/demo-mode";
+import { AUTHORITY_LEVELS } from "../lib/org/authority-levels";
 import type { Auth } from "../lib/auth/better-auth";
 import type { DB } from "./client";
 import { ensureDefaultRoles, setUserRoles } from "./role-writer";
@@ -27,27 +28,66 @@ export interface DemoUser {
   nameOnly?: boolean;
 }
 
-export const DEMO_USERS: DemoUser[] = [
-  { name: "Demo Admin", roles: ["Admin"], depts: "all", tryAs: "Admin" },
-  { name: "Sunita Joshi", roles: ["Manager", "Level 12: AGM"], depts: "all", tryAs: "Manager" },
-  { name: "Neha Kulkarni", roles: ["Sales", "Level 2: Quotation", "Level 3: ERP / Sales Order"], depts: "all", tryAs: "Sales" },
-  { name: "Vikram Shah", roles: ["Accounts", "Level 11: Finance"], depts: "all", tryAs: "Accounts" },
-  { name: "Meera Iyer", roles: ["Planner", "Store", "Level 4: HOD"], depts: ["RPT", "PPF", "MET"], tryAs: "Planner" },
-  { name: "Amit Patil", roles: ["Operator", "Level 6: Execution Team"], depts: ["PPF", "MET"] },
-  { name: "Rohan Deshpande", roles: ["Operator", "Level 6: Execution Team"], depts: ["RPT", "ENV", "RPL"], tryAs: "Operator" },
-  { name: "Priya Shah", roles: ["Operator", "Level 5: Assistant Manager"], depts: ["ENV", "RPL"], tryAs: "Assistant Manager" },
-  { name: "Sanjay More", roles: ["Store", "Level 7: Material Planning", "Level 8: Store"], depts: "all", tryAs: "Store" },
-  { name: "Board Member", roles: ["Viewer", "Level 13: MD"], depts: "all", tryAs: "Viewer" },
-  // The website's roles (website enquiries now; venues and training in later phases).
-  { name: "Kavita Rao", roles: ["Marketing", "Level 1: Customer Support"], depts: "all", tryAs: "Marketing" },
-  { name: "Suresh Nair", roles: ["HOD", "Level 4: HOD"], depts: ["RPL", "ENV"], tryAs: "HOD" },
-  { name: "Pooja Bhide", roles: ["Venue manager", "Level 10: Admin"], depts: "all", tryAs: "Venue manager" },
-  { name: "Arjun Mehta", roles: ["Training coordinator", "Level 9: Purchase"], depts: "all", tryAs: "Training coordinator" },
-  { name: "Anjali Pawar", roles: ["HR"], depts: "all", tryAs: "HR" },
-  { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
+/**
+ * One made-up person for each of ACDRI's 13 authority levels (Issue #81), each holding ONLY that level's role, in "Try it as..." and in the
+ * Switch role menu. Every name starts with "Demo " and is not a real person. The people below them (Sunita Joshi ... Ravi Contract) stay,
+ * because the CRM, Lab, Invoicing, Approvals and HR demos are written to them by name, but they have no "Try it as" button. The loader that
+ * adds these people to a database that already has data is scripts/demo-levels.ts (it only adds; it never changes a person who is there).
+ */
+const LEVEL_PERSON: Record<number, string> = {
+  1: "Demo Customer Support",
+  2: "Demo Quotation",
+  3: "Demo Sales Order",
+  4: "Demo HOD",
+  5: "Demo Assistant Manager",
+  6: "Demo Execution",
+  7: "Demo Material Planning",
+  8: "Demo Store",
+  9: "Demo Purchase",
+  10: "Demo Office Admin",
+  11: "Demo Finance",
+  12: "Demo AGM",
+  13: "Demo MD",
+};
+export const LEVEL_DEMO_USERS: DemoUser[] = [
+  ...AUTHORITY_LEVELS.map((l) => ({
+    name: LEVEL_PERSON[l.no],
+    roles: [l.roleName],
+    // Levels 4, 5 and 6 work in their own departments (the department-scoped levels): they show those two.
+    depts: l.no >= 4 && l.no <= 6 ? ["RPL", "ENV"] : ("all" as const),
+    tryAs: `${l.no} ${l.name}`,
+  })),
+  // HR is not one of the 13 levels; it keeps its own button.
+  { name: "Demo HR", roles: ["HR"], depts: "all", tryAs: "HR" },
 ];
 
-export const TRY_AS_ROLES = DEMO_USERS.filter((u) => u.tryAs).map((u) => ({ role: u.tryAs!, name: u.name }));
+export const DEMO_USERS: DemoUser[] = [
+  { name: "Demo Admin", roles: ["Admin"], depts: "all", tryAs: "Admin (ERP)" },
+  { name: "Sunita Joshi", roles: ["Manager", "Level 12: AGM"], depts: "all" },
+  { name: "Neha Kulkarni", roles: ["Sales", "Level 2: Quotation", "Level 3: ERP / Sales Order"], depts: "all" },
+  { name: "Vikram Shah", roles: ["Accounts", "Level 11: Finance"], depts: "all" },
+  { name: "Meera Iyer", roles: ["Planner", "Store", "Level 4: HOD"], depts: ["RPT", "PPF", "MET"] },
+  { name: "Amit Patil", roles: ["Operator", "Level 6: Execution Team"], depts: ["PPF", "MET"] },
+  { name: "Rohan Deshpande", roles: ["Operator", "Level 6: Execution Team"], depts: ["RPT", "ENV", "RPL"] },
+  { name: "Priya Shah", roles: ["Operator", "Level 5: Assistant Manager"], depts: ["ENV", "RPL"] },
+  { name: "Sanjay More", roles: ["Store", "Level 7: Material Planning", "Level 8: Store"], depts: "all" },
+  { name: "Board Member", roles: ["Viewer", "Level 13: MD"], depts: "all" },
+  // The website's roles (website enquiries now; venues and training in later phases).
+  { name: "Kavita Rao", roles: ["Marketing", "Level 1: Customer Support"], depts: "all" },
+  { name: "Suresh Nair", roles: ["HOD", "Level 4: HOD"], depts: ["RPL", "ENV"] },
+  { name: "Pooja Bhide", roles: ["Venue manager", "Level 10: Admin"], depts: "all" },
+  { name: "Arjun Mehta", roles: ["Training coordinator", "Level 9: Purchase"], depts: "all" },
+  { name: "Anjali Pawar", roles: ["HR"], depts: "all" },
+  { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
+  ...LEVEL_DEMO_USERS,
+];
+
+/** "Try it as..." in ACDRI's level order (Pratik, 22 Dec 2026): the ERP Admin, the 13 levels by name, then HR. A label not listed here goes last. */
+const TRY_AS_ORDER = ["Admin (ERP)", ...LEVEL_DEMO_USERS.map((u) => u.tryAs!)];
+const tryAsRank = (role: string) => (TRY_AS_ORDER.indexOf(role) + TRY_AS_ORDER.length + 1) % (TRY_AS_ORDER.length + 1);
+export const TRY_AS_ROLES = DEMO_USERS.filter((u) => u.tryAs)
+  .map((u) => ({ role: u.tryAs!, name: u.name }))
+  .sort((a, b) => tryAsRank(a.role) - tryAsRank(b.role));
 export const demoEmail = (name: string) => `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@${DEMO_EMAIL_DOMAIN}`;
 const OPERATORS_BEFORE = ["Amit Patil", "Rohan Deshpande", "Priya Shah"];
 

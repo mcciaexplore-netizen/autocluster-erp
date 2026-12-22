@@ -170,7 +170,7 @@ export async function tryAsAction(role: string): Promise<FormState> {
     .select()
     .from(appUsers)
     .where(and(eq(appUsers.fullName, pick.name), eq(appUsers.isDemo, true), eq(appUsers.canSignIn, true), isNull(appUsers.deactivatedAt)));
-  if (!u?.authUserId || !u.email) return { error: "That demo account isn't set up. Reset the demo data (db:reset) and try again." };
+  if (!u?.authUserId || !u.email) return { error: "That demo account isn't set up on this site yet. Ask whoever looks after the demo data to run the demo top-up." };
   const h = await headers();
   // Switching role: leave the current account first.
   try {

@@ -27,7 +27,7 @@ import { ageing } from "@/lib/invoicing/dues";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
 import { addDays, todayInIndia } from "@/lib/tickets";
-import { TEST_DB_URL, testDb } from "./helpers";
+import { clearWipeLeftovers, TEST_DB_URL, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -61,6 +61,7 @@ async function coreWithUsers() {
   process.env.DEMO_MODE = "true";
   await db.transaction(async (tx) => {
     await wipe(tx);
+    await clearWipeLeftovers(tx); // settings an earlier test file left set (Issues #73, #74)
     await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
   });
   await setUpDemoUsers(db, createAuth(db), { now: new Date("2026-12-20T06:00:00Z") });

@@ -16,6 +16,7 @@ import {
   Settings,
 } from "lucide-react";
 import { api, ApiError } from "./api";
+import { refreshQuietly } from "./quiet-refresh";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { SessionUser, WorkspaceState } from "./types";
 import { awaitingVerification } from "./onboarding";
@@ -101,7 +102,14 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
     () => localStorage.getItem("hrstudio-language") || "",
   );
   const refreshSequence = useRef(0),
-    mutationPending = useRef(false);
+    mutationPending = useRef(false),
+    // True while the message on screen came from a refresh (opening the page, coming back to the window, Retry), not from something the
+    // person did: only such a message is cleared when a later refresh works (Issue #85). A message about a change they made stays.
+    errorFromRefresh = useRef(false);
+  const showRefreshError = (message: string) => {
+    errorFromRefresh.current = true;
+    setError(message);
+  };
   async function refresh() {
     const sequence = ++refreshSequence.current;
     try {
@@ -112,6 +120,10 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       if (sequence === refreshSequence.current) {
         setUser(session.user);
         setWorkspace(state);
+        if (errorFromRefresh.current) {
+          errorFromRefresh.current = false;
+          setError("");
+        }
       }
     } catch (error: any) {
       if (sequence !== refreshSequence.current) return;
@@ -127,16 +139,21 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
   }
   useEffect(() => {
     refresh()
-      .catch((error) => setError(error.message))
+      .catch((error) => showRefreshError(error.message))
       .finally(() => setLoading(false));
   }, []);
   useEffect(() => {
+    let gone = false;
     const onFocus = () => {
+      // One failed background refresh stays quiet and is tried again; only a second failure shows a message (Issue #85).
       if (user && !mutationPending.current)
-        refresh().catch((error) => setError(error.message));
+        void refreshQuietly(refresh, showRefreshError, { cancelled: () => gone || mutationPending.current });
     };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", onFocus);
+    };
   }, [user?.id]);
   async function mutate(
     path: string,
@@ -146,6 +163,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
     if (mutationPending.current) return false;
     mutationPending.current = true;
     setBusy(true);
+    errorFromRefresh.current = false;
     setError("");
     try {
       await api(path, method, body);
@@ -158,6 +176,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       }
       return true;
     } catch (error: any) {
+      errorFromRefresh.current = false;
       setError(error.message);
       if (error.status === 401) window.location.assign("/sign-in?next=%2Fhr");
       if (error.status === 409) await refresh().catch(() => {});
@@ -204,7 +223,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
         <ErrorMessage message={error || "Workspace could not load."} />
         <Button
           onClick={() =>
-            void refresh().catch((error) => setError(error.message))
+            void refresh().catch((error) => showRefreshError(error.message))
           }
         >
           Retry
@@ -294,8 +313,9 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       busy={busy}
       onNavigate={navigate}
     >
+      {/* The banner sits above the page's cards but BELOW every menu, dropdown and popover (z-50 in components/ui): Issue #86. */}
       {error && (
-        <div className="sticky top-2 z-[100] space-y-1">
+        <div className="sticky top-2 z-30 space-y-1">
           <ErrorMessage message={error} />
           <button
             className="text-xs underline bg-white dark:bg-slate-900 p-1 rounded"

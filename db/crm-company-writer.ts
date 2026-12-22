@@ -28,7 +28,7 @@ import { companyKey } from "@/lib/crm/company-key";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
-import { GSTIN_REGEX, PAN_REGEX, PINCODE_REGEX, stateByCode } from "@/lib/india";
+import { GSTIN_REGEX, PAN_REGEX, PINCODE_REGEX, stateByCode, tidyUdyam, udyamProblem, websiteProblem } from "@/lib/india";
 import { gstinProblem } from "@/lib/validation/customer";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
@@ -113,6 +113,11 @@ function cleanCompany(input: CompanyInput) {
   if (pan && !PAN_REGEX.test(pan)) throw new UserFacingError("The PAN doesn't look right. It has 10 characters, e.g. AABCU9603R.");
   const website = clean(input.website);
   if (website && website.length > 200) throw new UserFacingError("Please keep the website under 200 characters.");
+  const websiteIssue = websiteProblem(website);
+  if (websiteIssue) throw new UserFacingError(websiteIssue);
+  const udyamIssue = udyamProblem(input.udyamNo);
+  if (udyamIssue) throw new UserFacingError(udyamIssue);
+  const udyamNo = tidyUdyam(input.udyamNo) || null;
   return {
     name,
     addressLine1: clean(input.addressLine1),
@@ -124,7 +129,7 @@ function cleanCompany(input: CompanyInput) {
     gstRegistered,
     gstin: gstRegistered === false ? null : gstin,
     pan,
-    udyamNo: clean(input.udyamNo),
+    udyamNo,
     website,
     notes: clean(input.notes) ? (input.notes ?? "").trim() : null,
   };

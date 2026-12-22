@@ -21,7 +21,7 @@ import { rangeFor } from "@/lib/date-ranges";
 import { formatINRShort, toPaise } from "@/lib/pricing";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadModuleDemos } from "@/scripts/demo-modules";
-import { TEST_DB_URL, testDb } from "./helpers";
+import { clearWipeLeftovers, TEST_DB_URL, testDb } from "./helpers";
 import { userFor } from "./maintenance-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -67,6 +67,7 @@ describe.skipIf(skip)("the Management dashboard: count cards (database)", () => 
     process.env.DEMO_MODE = "true";
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx); // settings an earlier test file left set (Issues #73, #74)
       await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
     });
     await setUpDemoUsers(db, createAuth(db), { now: new Date("2026-12-20T06:00:00Z") });

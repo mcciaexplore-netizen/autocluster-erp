@@ -60,11 +60,11 @@ export function DemoChip({ label, roles }: { label: string; roles: Role[] }) {
           <ChevronDown className="size-3.5 shrink-0" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-max min-w-60 max-w-[calc(100vw-1rem)]">
         <DropdownMenuLabel>Switch role</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {roles.map((r) => (
-          <DropdownMenuItem key={r.role} disabled={pending} onSelect={() => go(r.role)}>
+          <DropdownMenuItem key={r.role} disabled={pending} onSelect={() => go(r.role)} className="gap-4 whitespace-nowrap">
             <span className="font-medium">{r.role}</span>
             <span className="ml-auto text-xs text-muted-foreground">{r.name}</span>
           </DropdownMenuItem>

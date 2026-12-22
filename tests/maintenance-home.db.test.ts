@@ -3,7 +3,7 @@
  * behind them, read from the demo (scripts/demo-maintenance.ts). Run it on its OWN test database:
  *     TEST_DATABASE_URL=postgres://postgres@localhost:5432/acdri_test_mnt_home npx vitest run --project db tests/maintenance-home.db.test.ts
  */
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setUpDemoUsers } from "@/db/demo-users";
 import { ensureFoundation } from "@/db/org-writer";
@@ -14,7 +14,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { setMaintenance, userFor } from "./maintenance-helpers";
-import { TEST_DB_URL, testDb } from "./helpers";
+import { clearWipeLeftovers, TEST_DB_URL, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -44,8 +44,11 @@ describe.skipIf(skip)("the Maintenance home page", () => {
   beforeAll(async () => {
     delete process.env.BLOB_READ_WRITE_TOKEN;
     process.env.DEMO_MODE = "true";
+    // What an earlier test file leaves behind: the out-of-calibration policy at Block (Issue #73). The demo must start from the default all the same.
+    await db.execute(sql`INSERT INTO mnt_settings (id, hard_block_policy) VALUES (1, 'BLOCK') ON CONFLICT (id) DO UPDATE SET hard_block_policy = 'BLOCK'`);
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx); // settings an earlier test file left set (Issues #73, #74)
       await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
     });
     await setUpDemoUsers(db, createAuth(db), { now: new Date("2026-12-20T06:00:00Z") });

@@ -251,3 +251,85 @@ describe("the sales order layout", () => {
     expect(overlapping(r.runs)).toEqual([]);
   });
 });
+
+describe("a long word in a line's description (#68)", () => {
+  const LONG = "ACDRI-PN-0000123456789-REVISION-B-SERIAL-9876543210ABCDEF";
+  const REALLY_LONG = "Z".repeat(500);
+  const PAGE_W = 595.28;
+  /** The Particulars column of the invoice table: from the end of S.N to the start of HSN / SAC (4.5% and 33% of the page less the frame). */
+  const columns = (r: PdfRead) => {
+    const table = r.width - 2 * FRAME;
+    return { left: FRAME + 0.045 * table, right: FRAME + 0.045 * table + 0.33 * table };
+  };
+  const inColumn = (r: PdfRead, page: number, rowsBetween: [number, number]) => r.runs.filter((x) => x.page === page && x.y > rowsBetween[0] && x.y < rowsBetween[1] && x.x >= columns(r).left - 1 && x.x < columns(r).right);
+
+  it("wraps onto lines that stay inside the Particulars column, and prints every character once, in order", async () => {
+    const r = await renderInvoice(invoiceModel(doc(), [line(1, { description: `J1 test calibration of part ${LONG}` }), line(2)]));
+    expect(r.width).toBeCloseTo(PAGE_W, 0);
+    const head = find(r, "Particulars");
+    const cell = inColumn(r, 0, [head.y + 5, head.y + 60]).filter((x) => x.y < find(r, "2").y - 2);
+    const { left, right } = columns(r);
+    expect(cell.length).toBeGreaterThan(2);
+    for (const x of cell) {
+      expect(x.x).toBeGreaterThanOrEqual(left);
+      expect(x.x + x.w).toBeLessThanOrEqual(right);
+    }
+    // The pieces, line by line, are the part number again: nothing added (no hyphen) and nothing lost.
+    const printed = cell.map((x) => x.text).join("").replace(/\s+/g, "");
+    expect(printed).toBe(`J1testcalibrationofpart${LONG}`);
+    expect(overlapping(r.runs)).toEqual([]);
+    // The other columns of the line are where they always are, not pushed or covered.
+    expect(find(r, "998346").x).toBeGreaterThan(right - 40);
+  }, 60_000);
+
+  it("keeps a really long word (500 characters, what the box takes) inside its column, and the quantity, rate and amount still print", async () => {
+    const r = await renderInvoice(invoiceModel(doc(), [line(1, { description: REALLY_LONG }), line(2)]));
+    const { left, right } = columns(r);
+    const zs = r.runs.filter((x) => x.page === 0 && /^Z+$/.test(x.text));
+    expect(zs.length).toBeGreaterThan(5);
+    for (const x of zs) {
+      expect(x.x).toBeGreaterThanOrEqual(left);
+      expect(x.x + x.w).toBeLessThanOrEqual(right);
+    }
+    expect(zs.map((x) => x.text).join("")).toBe(REALLY_LONG);
+    expect(r.runs.filter((x) => x.text.trim() === "9,000.00")).toHaveLength(2);
+    expect(overlapping(r.runs)).toEqual([]);
+  }, 60_000);
+
+  it("does the same on every copy, on a proforma, a credit note and a debit note, and on the sales order", async () => {
+    const three = await renderInvoice(invoiceModel(doc(), [line(1, { description: LONG })], {}, { copies: ["Original for Recipient", "Duplicate for Transporter", "Triplicate for Supplier"] }));
+    expect(three.pages).toBeGreaterThanOrEqual(3);
+    for (let p = 0; p < three.pages; p++) {
+      const { left, right } = columns(three);
+      const pieces = three.runs.filter((x) => x.page === p && x.text.length > 3 && LONG.includes(x.text.replace(/\s+/g, "")));
+      expect(pieces.length, `page ${p + 1}`).toBeGreaterThan(1);
+      for (const x of pieces) expect(x.x + x.w).toBeLessThanOrEqual(right);
+      expect(Math.min(...pieces.map((x) => x.x))).toBeGreaterThanOrEqual(left);
+    }
+    const others = {
+      PROFORMA: invoiceModel(doc({ kind: "PROFORMA", number: "PF202600001", irn: null, ackNo: null, ackAt: null, signedQr: null }), [line(1, { description: LONG })]),
+      CREDIT: { ...invoiceModel(doc({ kind: "CREDIT", number: "CN202600001" }), [line(1, { description: LONG })]), refInvoice: { number: "ENV/202600001", date: "2026-12-05" } },
+      DEBIT: { ...invoiceModel(doc({ kind: "DEBIT", number: "DN202600001" }), [line(1, { description: LONG })]), refInvoice: { number: "ENV/202600001", date: "2026-12-05" } },
+    };
+    for (const [kind, model] of Object.entries(others)) {
+      const r = await renderInvoice(model);
+      const { right } = columns(r);
+      const pieces = r.runs.filter((x) => x.text.length > 3 && LONG.includes(x.text.replace(/\s+/g, "")));
+      expect(pieces.length, kind).toBeGreaterThan(1);
+      for (const x of pieces) expect(x.x + x.w, kind).toBeLessThanOrEqual(right);
+    }
+    // The sales order's table is a little different (Particulars 30%).
+    const so = await renderOrder({ ...orderModel(), lines: orderModel().lines.map((l, i) => (i === 0 ? { ...l, description: LONG } : l)) });
+    const table = so.width - 2 * FRAME;
+    const right = FRAME + 0.045 * table + 0.3 * table;
+    const pieces = so.runs.filter((x) => x.text.length > 3 && LONG.includes(x.text.replace(/\s+/g, "")));
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const x of pieces) expect(x.x + x.w).toBeLessThanOrEqual(right);
+  }, 120_000);
+
+  it("leaves an ordinary description alone: words wrap at spaces as before, and a long but normal part number stays in one piece", async () => {
+    const r = await renderInvoice(invoiceModel(doc(), [line(1, { description: "Calibration of a digital pressure gauge, with the certificate, ABC-1234567" }), line(2)]));
+    expect(r.runs.some((x) => x.text.includes("ABC-1234567"))).toBe(true);
+    expect(r.runs.filter((x) => x.page === 0 && /Calibration of a digital/.test(x.text))).toHaveLength(1);
+  }, 60_000);
+});

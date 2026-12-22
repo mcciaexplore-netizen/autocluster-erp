@@ -34,16 +34,16 @@ describe("HR Studio tab bar with the ERP1 modules", () => {
   });
 });
 
-describe("HR Studio's own Recruitment tab (switched off: applications stay in Job openings)", () => {
-  it("is off, and the two places that list it (the tab bar and Company modules) both follow the switch", () => {
-    expect(HR_STUDIO_RECRUITMENT_ON).toBe(false);
+describe("HR Studio's own Recruitment tab is on (the website's applications stay in Job openings, not linked to it)", () => {
+  it("is on, and the two places that list it (the tab bar and Company modules) both follow the switch", () => {
+    expect(HR_STUDIO_RECRUITMENT_ON).toBe(true);
     const app = readFileSync("components/hrstudio/App.tsx", "utf8");
     const config = readFileSync("components/hrstudio/components/suite/Configuration.tsx", "utf8");
     expect(app).toContain('item.id !== "recruitment" || HR_STUDIO_RECRUITMENT_ON');
     expect(config).toContain('module !== "recruitment" || HR_STUDIO_RECRUITMENT_ON');
   });
 
-  it("the code is kept, not deleted: the screen is still there to switch back on", () => {
+  it("the code is kept, not deleted: the screen is still there to switch off again", () => {
     expect(readFileSync("components/hrstudio/components/modules/RecruitmentView.tsx", "utf8")).toContain("RecruitmentView");
   });
 });
