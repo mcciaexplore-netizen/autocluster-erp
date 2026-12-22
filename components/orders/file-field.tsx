@@ -5,7 +5,7 @@ import { FileText, Loader2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { registerUpload } from "@/lib/actions/orders";
-import { FILE_ACCEPT, fileProblem, fileTypeOf, formatFileSize, uploadPath, type BlobEnv, type FileKindName, type UploadedFile } from "@/lib/files";
+import { FILE_ACCEPT, FILE_HINT, fileProblem, fileTypeOf, formatFileSize, uploadPath, type BlobEnv, type FileKindName, type UploadedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 
 /**
@@ -114,7 +114,7 @@ export function FileField({
             ) : (
               <>
                 <span className="font-medium text-primary">Choose a file</span> or drop it here
-                <span className="block text-xs text-muted-foreground">PDF, JPG or PNG, up to 10 MB</span>
+                <span className="block text-xs text-muted-foreground">{FILE_HINT}</span>
               </>
             )}
           </span>

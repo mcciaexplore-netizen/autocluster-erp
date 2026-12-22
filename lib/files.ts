@@ -1,8 +1,15 @@
 /** Rules for uploaded files (PO copies, tax invoices). Safe to use in the browser and on the server. */
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const ALLOWED_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
-export const FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+/** Email files kept with a record (Pratham's list, item 18): saved as they are, and only ever downloaded, never shown in the browser. */
+export const EMAIL_FILE_TYPES: Record<string, string> = { eml: "message/rfc822", msg: "application/vnd.ms-outlook" };
+export const EMAIL_CONTENT_TYPES = Object.values(EMAIL_FILE_TYPES);
+export const ALLOWED_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png", ...EMAIL_CONTENT_TYPES] as const;
+export const FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.eml,.msg,application/pdf,image/jpeg,image/png,message/rfc822,application/vnd.ms-outlook";
+/** For the "drop it here" hint of the PDF / picture / email fields. */
+export const FILE_HINT = "PDF, JPG, PNG or an email file (EML, MSG), up to 10 MB";
+/** An email file is handed over as a download, whatever the page asks: the browser never opens it. */
+export const downloadOnly = (mime: string): boolean => EMAIL_CONTENT_TYPES.includes(mime.toLowerCase());
 export type FileKindName = "PO" | "INVOICE" | "BILL" | "JOB" | "CRM";
 
 /** Storage sub-folder for each kind of file. */
@@ -18,16 +25,23 @@ export interface UploadedFile {
   size: number;
 }
 
-/** Guesses the type from the name when the browser leaves it blank. */
+/**
+ * Guesses the type from the name when the browser leaves it blank. An email file is known by its ending alone: browsers give .msg files
+ * no type, or "application/octet-stream", and .eml files different ones.
+ */
 export function fileTypeOf(file: { name: string; type: string }): string {
+  const ext = file.name.toLowerCase().split(".").pop() ?? "";
+  if (EMAIL_FILE_TYPES[ext]) return EMAIL_FILE_TYPES[ext];
   if (file.type) return file.type === "image/jpg" ? "image/jpeg" : file.type;
-  const ext = file.name.toLowerCase().split(".").pop();
   return ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "";
 }
 
 /** A friendly reason the file can't be used, or null when it's fine. */
 export function fileProblem(file: { name: string; type: string; size: number }): string | null {
-  if (!(ALLOWED_FILE_TYPES as readonly string[]).includes(fileTypeOf(file))) return "Please choose a PDF, JPG or PNG file.";
+  const type = fileTypeOf(file);
+  // A file called .eml or .msg is an email file; a file that only SAYS it is one (another ending) is not accepted.
+  const emailEnding = !!EMAIL_FILE_TYPES[file.name.toLowerCase().split(".").pop() ?? ""];
+  if (!(ALLOWED_FILE_TYPES as readonly string[]).includes(type) || (EMAIL_CONTENT_TYPES.includes(file.type) && !emailEnding)) return "Please choose a PDF, JPG or PNG file, or an email file (EML, MSG).";
   if (file.size > MAX_FILE_BYTES) return `This file is ${formatFileSize(file.size)}. Please choose one up to 10 MB.`;
   if (file.size === 0) return "This file is empty. Please choose another one.";
   return null;

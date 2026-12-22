@@ -9,6 +9,7 @@ import { files } from "@/db/schema";
 import { signedInUser } from "@/lib/auth/guard";
 import { blobAuth, blobConfigured } from "@/lib/blob";
 import { mayOpenFile } from "@/lib/file-access";
+import { downloadOnly } from "@/lib/files";
 
 export async function GET(request: Request, ctx: RouteContext<"/api/files/[id]">) {
   const me = await signedInUser();
@@ -32,7 +33,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/files/[id]">
   });
   if (!blob || blob.statusCode !== 200) return new Response("This file is no longer available.", { status: 404 });
 
-  const download = new URL(request.url).searchParams.get("download") === "1";
+  // An email file is only ever downloaded, whatever the link asks for (Pratham's list, item 18).
+  const download = new URL(request.url).searchParams.get("download") === "1" || downloadOnly(f.mime);
   const ascii = f.fileName.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
   return new Response(blob.stream, {
     headers: {

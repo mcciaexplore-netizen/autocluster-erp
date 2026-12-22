@@ -116,7 +116,7 @@ function InvoiceForm({
     number: !number.trim() ? "Please enter the invoice number, e.g. MCCIA/2026-27/0456." : (usedMessage ?? undefined),
     date: !date ? "Please enter the invoice date." : date > today ? "The invoice date can't be in the future." : undefined,
     amount: !amountText.trim() ? "Please enter the invoice amount including GST." : amount === null || amount <= 0 ? "Please enter the amount in rupees, e.g. 8496 or 8496.50." : undefined,
-    file: !file ? "Please upload the tax invoice (PDF, JPG or PNG)." : undefined,
+    file: !file ? "Please upload the tax invoice (PDF, JPG, PNG or an email file)." : undefined,
     credit: creditDays === null || creditDays > 365 ? "Please enter the number of days, from 0 to 365." : undefined,
     due: !due ? "Please enter the due date." : date && due < date ? "The due date can't be before the invoice date." : undefined,
   };
