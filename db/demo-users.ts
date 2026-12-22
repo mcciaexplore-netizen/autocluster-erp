@@ -47,7 +47,12 @@ export const DEMO_USERS: DemoUser[] = [
   { name: "Ravi Contract", roles: ["Operator"], depts: ["PPF"], nameOnly: true },
 ];
 
-export const TRY_AS_ROLES = DEMO_USERS.filter((u) => u.tryAs).map((u) => ({ role: u.tryAs!, name: u.name }));
+/** "Try it as..." in ACDRI's level order (Pratik, 22 Dec 2026). A label not listed here goes last. */
+const TRY_AS_ORDER = ["Admin (ERP)", "1 Customer Support", "2 Quotation / 3 Sales Order", "4 HOD", "4 HOD (second)", "5 Asst Manager", "6 Execution", "7 Material Planning / 8 Store", "9 Purchase", "10 Admin", "11 Accounts", "12 AGM", "13 MD", "HR"];
+const tryAsRank = (role: string) => (TRY_AS_ORDER.indexOf(role) + TRY_AS_ORDER.length + 1) % (TRY_AS_ORDER.length + 1);
+export const TRY_AS_ROLES = DEMO_USERS.filter((u) => u.tryAs)
+  .map((u) => ({ role: u.tryAs!, name: u.name }))
+  .sort((a, b) => tryAsRank(a.role) - tryAsRank(b.role));
 export const demoEmail = (name: string) => `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@${DEMO_EMAIL_DOMAIN}`;
 const OPERATORS_BEFORE = ["Amit Patil", "Rohan Deshpande", "Priya Shah"];
 
