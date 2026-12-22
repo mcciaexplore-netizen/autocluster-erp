@@ -8,6 +8,7 @@ import { CompleteCountButton, CountSheet } from "@/components/inventory/counts";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { getCount, getInvLists, type CountDetail } from "@/lib/inventory-data";
+import { mayAdjustStock } from "@/lib/inventory/adjust-access";
 import { formatQty } from "@/lib/inventory/numbers";
 import { UUID_RE } from "@/lib/inventory/uuid";
 import { formatINR } from "@/lib/pricing";
@@ -38,7 +39,7 @@ export default function CountPage({ params, searchParams }: { params: Promise<{ 
 async function Detail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Sp }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
-  const [c, lists, sp] = await Promise.all([getCount(id), getInvLists(), searchParams]);
+  const [c, lists, sp, mayChangeStock] = await Promise.all([getCount(id), getInvLists(), searchParams, mayAdjustStock()]);
   if (!c) notFound();
   const open = c.status === "IN_PROGRESS";
   const review = !open || sp.step === "review";
@@ -80,12 +81,12 @@ async function Detail({ params, searchParams }: { params: Promise<{ id: string }
         </nav>
       ) : null}
 
-      {review ? <Review c={c} team={lists.team.filter((t) => t.isActive)} /> : <CountSheet countId={c.id} lines={c.lines} />}
+      {review ? <Review c={c} team={lists.team.filter((t) => t.isActive)} mayChangeStock={mayChangeStock} /> : <CountSheet countId={c.id} lines={c.lines} />}
     </div>
   );
 }
 
-function Review({ c, team }: { c: CountDetail; team: { id: string; name: string }[] }) {
+function Review({ c, team, mayChangeStock }: { c: CountDetail; team: { id: string; name: string }[]; mayChangeStock: boolean }) {
   const open = c.status === "IN_PROGRESS";
   const counted = c.lines.filter((l) => l.countedQty != null);
   const diffs = counted.filter((l) => l.diff != null && Number(l.diff) !== 0);
@@ -190,6 +191,7 @@ function Review({ c, team }: { c: CountDetail; team: { id: string; name: string 
               changes={diffs.length}
               notCounted={c.lines.filter((l) => l.countedQty == null).map((l) => ({ id: l.id, name: l.name, code: l.code, batchNo: l.batchNo }))}
               team={team}
+              mayChangeStock={mayChangeStock}
             />
           ) : (
             <Button asChild size="lg">

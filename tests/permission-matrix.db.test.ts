@@ -249,8 +249,8 @@ args: [{ kind: "CRM" }] },
   updateRates: p("ratecard.rates"), setServiceActive: p("ratecard.rates"), setNoMaterialsNeeded: p("ratecard.time_materials"), saveServiceTimeAction: p("ratecard.time_materials"), setServiceMaterialsAction: p("ratecard.time_materials"),
   // Inventory
   saveItemAction: p("inventory.items"), saveSupplierAction: p("inventory.suppliers"), previewItemImportAction: p("inventory.items"), importItemsAction: p("inventory.items"), itemProblemRowsAction: p("inventory.items"),
-  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), reverseDocumentAction: p("inventory.adjust"),
-  startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
+  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), 
+  startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), discardCountAction: p("inventory.count"),
   markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"), sendToPurchaseAction: [{ all: ["inventory.view"], any: ["inventory.reorder", "inventory.receive"] }],
   // Purchase (Module 8): vendors
   savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
@@ -283,6 +283,8 @@ const EXEMPT: Record<string, string> = {
   runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
   adjustStockAction: "only the AGM or the MD (authority levels 12 and 13) adjusts stock, checked by level and not by a right (Pratham's list, item 15); locked in stock-adjust-agm-md.db.test.ts",
+  reverseDocumentAction: "only the AGM or the MD (levels 12 and 13) reverses a stock record, checked by level and not by a right; locked in stock-count-reverse-agm-md.db.test.ts",
+  completeCountAction: "a count that changes quantities is completed only by the AGM or the MD (levels 12 and 13), with a note; a count with no differences by whoever holds inventory.count; locked in stock-count-reverse-agm-md.db.test.ts",
   inDept: "a helper the Lab work actions call (lib/actions/lab-common.ts), not an action: it refuses a scoped permission outside the person's departments",
 };
 

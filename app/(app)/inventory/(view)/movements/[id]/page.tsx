@@ -9,6 +9,8 @@ import { ReverseButton } from "@/components/inventory/reverse-button";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { getInvDocument, getInvLists } from "@/lib/inventory-data";
+import { mayAdjustStock } from "@/lib/inventory/adjust-access";
+import { ONLY_AGM_OR_MD_REVERSES } from "@/lib/inventory/adjust-rule";
 import { formatQty, formatRate } from "@/lib/inventory/numbers";
 import { UUID_RE } from "@/lib/inventory/uuid";
 import { formatINR } from "@/lib/pricing";
@@ -36,10 +38,11 @@ export default function DocPage({ params }: { params: Promise<{ id: string }> })
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
-  const [d, lists] = await Promise.all([getInvDocument(id), getInvLists()]);
+  const [d, lists, mayReverse] = await Promise.all([getInvDocument(id), getInvLists(), mayAdjustStock()]);
   if (!d) notFound();
   const total = d.lines.reduce((a, l) => a + (Number(l.qtyIn) > 0 ? l.value : -l.value), 0);
-  const canReverse = !d.reverses && !d.reversedBy;
+  const reversible = !d.reverses && !d.reversedBy;
+  const canReverse = reversible && mayReverse; // only the AGM or the MD reverses a record
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -175,7 +178,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           </tfoot>
         </table>
       </section>
-      {!canReverse ? null : <p className="text-sm text-muted-foreground">To fix a mistake, reverse it and enter it again.</p>}
+      {canReverse ? <p className="text-sm text-muted-foreground">To fix a mistake, reverse it and enter it again.</p> : reversible ? <p className="text-sm text-muted-foreground wrap-anywhere">{ONLY_AGM_OR_MD_REVERSES}</p> : null}
     </div>
   );
 }

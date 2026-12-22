@@ -78,8 +78,8 @@ async function newDocument(
     .values({ ...fields, type, fy, seq, docNo })
     .returning({ id: invDocuments.id, docNo: invDocuments.docNo });
   const words = { IN: "Stock received", OUT: "Stock used", ADJ: "Stock adjusted" } as Record<string, string>;
-  // An adjustment carries its narration into History (Pratham's list, item 15).
-  const narration = type === "ADJ" && fields.note?.trim() ? ` Note: ${fields.note.trim().slice(0, 400)}` : "";
+  // An adjustment, and the reversal of any record, carries its narration into History (Pratham's list, item 15, and the same for reversals).
+  const narration = (type === "ADJ" || fields.reversesDocId) && fields.note?.trim() ? ` Note: ${fields.note.trim().slice(0, 400)}` : "";
   await reportActivity(tx, { area: "Inventory", action: type.toLowerCase(), summary: `${words[type] ?? "Stock record"}: ${d.docNo}${fields.reversesDocId ? " (reversal)" : ""}.${narration}`, entityType: "inv_document", entityId: d.id });
   return d;
 }
@@ -466,7 +466,18 @@ export const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}
  * the start plus or minus anything that moved since. Gains and losses are valued at the average
  * cost, so the average doesn't change. Lines not counted are left as they are.
  */
-export async function completeCount(db: DB | Tx, countId: string, opts: { doneBy?: string | null; today?: string } = {}) {
+export async function completeCount(
+  db: DB | Tx,
+  countId: string,
+  opts: {
+    doneBy?: string | null;
+    today?: string;
+    /** The narration for the stock record a count that changes quantities makes (it is written after the count's number). */
+    note?: string;
+    /** Called once, in the transaction, as soon as a counted line differs from the stock; it throws to stop the count from being completed (who may complete it, and the narration). */
+    beforeChanging?: () => void;
+  } = {},
+) {
   const today = opts.today ?? todayInIndia();
   return db.transaction(async (tx) => {
     const [count] = await tx.select().from(invCounts).where(eq(invCounts.id, countId)).for("update");
@@ -488,6 +499,7 @@ export async function completeCount(db: DB | Tx, countId: string, opts: { doneBy
       const now = l.batchId ? (ledger.batchQty.get(l.batchId) ?? D(0)) : ledger.qty(item.id);
       const diff = D(l.countedQty!).sub(now);
       if (diff.isZero()) continue;
+      if (!changes.length) opts.beforeChanging?.();
       if (diff.gt(0) && item.trackBatches && !l.batchId)
         throw new UserFacingError(`${item.name} keeps batches. Add the ${formatQty(diff, item.unit)} found with Adjust stock (with its batch number and expiry), then count it here again.`);
       if (diff.gt(0) && D(ledger.avg(item.id)).lte(0))
@@ -497,7 +509,7 @@ export async function completeCount(db: DB | Tx, countId: string, opts: { doneBy
 
     let doc: { id: string; docNo: string } | null = null;
     if (changes.length) {
-      doc = await newDocument(tx, "ADJ", { docDate: today, doneBy, note: `Stock count ${ddmmyyyy(today)} (${count.countNo})` });
+      doc = await newDocument(tx, "ADJ", { docDate: today, doneBy, note: `Stock count ${ddmmyyyy(today)} (${count.countNo})${opts.note ? `: ${opts.note}` : ""}` });
       for (const c of changes) {
         const q = qtyText(c.diff.abs());
         if (c.diff.gt(0)) ledger.in(doc.id, c.itemId, c.batchId, q, ledger.avg(c.itemId));

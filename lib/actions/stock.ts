@@ -11,7 +11,8 @@ import { db } from "@/db";
 import { UserFacingError } from "@/db/quote-writer";
 import { holdsAnyAuthorityLevel } from "@/db/stock-adjust-access";
 import { adjustStock, receiveStock, reverseDocument, issueStock } from "@/db/stock-writer";
-import { ONLY_AGM_OR_MD_ADJUSTS, STOCK_ADJUST_LEVELS } from "@/lib/inventory/adjust-rule";
+import { runAgmOrMd } from "@/lib/inventory/adjust-gate";
+import { ONLY_AGM_OR_MD_ADJUSTS, ONLY_AGM_OR_MD_REVERSES, STOCK_ADJUST_LEVELS } from "@/lib/inventory/adjust-rule";
 import { allow, CHANGE_PASSWORD_FIRST, moduleOffMessage } from "@/lib/auth/guard";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
@@ -155,8 +156,9 @@ export async function adjustStockAction(input: AdjustFormInput): Promise<Result<
   }
 }
 
+/** A reversal puts stock back after the fact, like an adjustment, so only the AGM (level 12) or the MD (level 13) reverses a record, with the reason that is also written into History. */
 export async function reverseDocumentAction(docId: string, reason: string, doneBy: string | null) {
-  return run("inventory.adjust", async () => {
+  return runAgmOrMd(ONLY_AGM_OR_MD_REVERSES, async () => {
     const who = await doneByFor(doneBy ? id.parse(doneBy) : null);
     const r = await reverseDocument(db, id.parse(docId), z.string().max(500).parse(reason), { doneBy: who.id });
     await logOnBehalf(who, "Inventory", "reversed a stock record", { type: "inv_document", id: docId });

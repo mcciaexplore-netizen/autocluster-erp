@@ -12,9 +12,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { completeCountAction, discardCountAction, saveCountLineAction, startCountAction } from "@/lib/actions/counts";
 import { formatDate } from "@/lib/format";
 import type { CountLine } from "@/lib/inventory-data";
+import { ONLY_AGM_OR_MD_COMPLETES_COUNT } from "@/lib/inventory/adjust-rule";
 import { formatQty, parseQty } from "@/lib/inventory/numbers";
 import { cn } from "@/lib/utils";
 import { DoneBySelect, useDoneBy } from "./pickers";
@@ -303,11 +305,37 @@ export function CountSheet({ countId, lines }: { countId: string; lines: CountLi
 
 type Uncounted = { id: number; name: string; code: string; batchNo: string | null };
 
-export function CompleteCountButton({ countId, countNo, changes, notCounted, team }: { countId: string; countNo: string; changes: number; notCounted: Uncounted[]; team: Team }) {
+export function CompleteCountButton({
+  countId,
+  countNo,
+  changes,
+  notCounted,
+  team,
+  mayChangeStock,
+}: {
+  countId: string;
+  countNo: string;
+  changes: number;
+  notCounted: Uncounted[];
+  team: Team;
+  /** The AGM or the MD: only they complete a count that changes the stock. */
+  mayChangeStock: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [doneBy, setDoneBy] = useDoneBy(team);
+  const [narration, setNarration] = useState("");
+  const [touched, setTouched] = useState(false);
   const [pending, start] = useTransition();
+  const needsNarration = changes > 0;
+  const narrationError = needsNarration && narration.trim().length < 3 ? "Please write a short note about why the stock is changing." : undefined;
+  if (changes > 0 && !mayChangeStock) {
+    return (
+      <p className="max-w-md rounded-xl border bg-secondary p-3 text-sm wrap-anywhere" role="note">
+        {ONLY_AGM_OR_MD_COMPLETES_COUNT}
+      </p>
+    );
+  }
   return (
     <>
       <Button size="lg" onClick={() => setOpen(true)}>
@@ -339,6 +367,11 @@ export function CompleteCountButton({ countId, countNo, changes, notCounted, tea
               </ul>
             </div>
           ) : null}
+          {needsNarration ? (
+            <Field label="Why is the stock changing?" required helper="Written into the stock record and History, e.g. Two found short at the recount" error={touched ? narrationError : undefined}>
+              {(p) => <Textarea {...p} rows={2} value={narration} onChange={(e) => setNarration(e.target.value)} maxLength={500} />}
+            </Field>
+          ) : null}
           <Field label="Done by" optional>
             {(p) => <DoneBySelect id={p.id} team={team} value={doneBy} onChange={setDoneBy} />}
           </Field>
@@ -348,16 +381,18 @@ export function CompleteCountButton({ countId, countNo, changes, notCounted, tea
             </Button>
             <Button
               disabled={pending}
-              onClick={() =>
+              onClick={() => {
+                setTouched(true);
+                if (narrationError) return;
                 start(async () => {
-                  const r = await completeCountAction(countId, doneBy || null);
+                  const r = await completeCountAction(countId, doneBy || null, needsNarration ? narration : "");
                   if (!r.ok) return void toast.error(r.message);
                   toast.success(r.data.adjustment ? `Count ${countNo} completed. Stock adjusted: ${r.data.adjustment.docNo}` : `Count ${countNo} completed. No differences.`);
                   setOpen(false);
                   router.replace(`/inventory/counts/${countId}`);
                   router.refresh();
-                })
-              }
+                });
+              }}
             >
               {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />} {notCounted.length ? "Yes, complete count" : "Complete count"}
             </Button>
