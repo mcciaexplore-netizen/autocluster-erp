@@ -201,7 +201,7 @@ const NEEDS: Record<string, Need[]> = {
   startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
   askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
   startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"), startTaxFromProformaAction: p("invoicing.raise"), addOrderToInvoiceDraftAction: p("invoicing.raise"),
-  saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
+  saveEinvoiceAction: p("invoicing.einvoice"), saveNarrationAction: p("invoicing.raise"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
   // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
   startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
   recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),

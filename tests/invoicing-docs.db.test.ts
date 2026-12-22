@@ -26,7 +26,8 @@ import "@/db/flow-hooks";
 import { cancelFlow, decideFlow, mayAsk } from "@/db/flow-writer";
 import { getInvoiceSettings } from "@/db/invoicing-common";
 import { getInvoiceDetail, getSalesOrderDetail, listInvoiceDocs, listSalesOrders, poPositions, waitingQuotations } from "@/db/invoicing-read";
-import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, saveRaisedNarration, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { DOC_LIMIT } from "@/lib/invoicing/docs";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
 import { cleanOverride } from "@/db/invoicing-po";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder, type SalesOrderForm } from "@/db/invoicing-so-writer";
@@ -584,10 +585,43 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(d.signedQr).toBe(einv.signedQr);
       // the number and amounts of the raised invoice did not change
       expect(d.status).toBe("RAISED");
-      await saveEinvoiceDetails(db, id, { ...einv, irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id);
-      expect(await getDoc(id)).toMatchObject({ irn: null, ewayNo: "123456789012", transportMode: "Road" });
+      // The IRN is registered: it cannot be cleared or changed (Pratham's list, item 17). The e-way bill and the transport details go with the goods, so they can still be added.
+      await expect(saveEinvoiceDetails(db, id, { ...einv, irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await expect(saveEinvoiceDetails(db, id, { ...einv, ackNo: "112010000999999" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await expect(saveEinvoiceDetails(db, id, { ...einv, signedQr: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJvdGhlciJ9.b3RoZXI" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await saveEinvoiceDetails(db, id, { ...einv, ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id);
+      expect(await getDoc(id)).toMatchObject({ irn: IRN, ackNo: "112010000123456", ewayNo: "123456789012", transportMode: "Road" });
       await expect(saveEinvoiceDetails(db, id, { ...einv, irn: "short" }, fiona.id)).rejects.toThrow(/64 letters and digits/);
       expect((await history("invoice_doc", id)).filter((h) => h.action === "e-invoice")).toHaveLength(2);
+    });
+
+    it("after raising only the narration changes, by the people who made the invoice, and not once the IRN is in (Pratham's list, item 17)", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await expect(saveRaisedNarration(db, id, "Too early", rita.id)).rejects.toThrow(/draft is changed in its form/);
+      await raiseInvoiceDoc(db, id, rita.id);
+      const before = await getDoc(id);
+      expect(await saveRaisedNarration(db, id, "  Against PO 1234, delivery in two lots  ", rita.id)).toBe(true);
+      expect(await saveRaisedNarration(db, id, "Against PO 1234, delivery in two lots", rita.id)).toBe(false); // the same words: nothing changes, nothing is logged
+      const after = await getDoc(id);
+      expect(after.notes).toBe("Against PO 1234, delivery in two lots");
+      // Nothing else on the raised invoice moved: number, amounts, parties, dates.
+      expect({ ...after, notes: before.notes, updatedAt: before.updatedAt }).toEqual(before);
+      expect((await history("invoice_doc", id)).filter((h) => h.action === "narration")).toHaveLength(1);
+      await expect(saveRaisedNarration(db, id, "x".repeat(DOC_LIMIT.notes + 1), rita.id)).rejects.toThrow(/up to/);
+      // With the IRN in, nothing changes any more, the narration included.
+      await saveEinvoiceDetails(db, id, einv, fiona.id);
+      await expect(saveRaisedNarration(db, id, "Changed after the IRN", rita.id)).rejects.toThrow(/nothing on it can change any more/);
+      expect((await getDoc(id)).notes).toBe("Against PO 1234, delivery in two lots");
+    });
+
+    it("a cancelled invoice keeps its words; a proforma invoice's narration still changes before it is cancelled", async () => {
+      const o = await confirmedOrder();
+      const pro = await startInvoiceDraft(db, o.id, "PROFORMA", rita.id);
+      await raiseInvoiceDoc(db, pro.id, rita.id);
+      expect(await saveRaisedNarration(db, pro.id, "Advance against delivery", rita.id)).toBe(true);
+      await cancelProforma(db, pro.id, rita.id, "Customer asked for a tax invoice instead");
+      await expect(saveRaisedNarration(db, pro.id, "After cancelling", rita.id)).rejects.toThrow(/was cancelled/);
     });
 
     it("an unregistered buyer has no IRN; only the e-way bill and transport can be entered", async () => {
