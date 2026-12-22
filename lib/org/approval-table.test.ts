@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACDRI_DEPARTMENTS } from "./departments";
-import { APPROVAL_RULES, bothToken, HR_ADMIN_HEAD_ROWS, cleanTokens, emptyDirectory, isApproved, isApproverToken, isRequesterToken, LEVEL_COUNT, mayRequest, nobodyMessage, parseToken, resolveApprovers, tokenLabel, type Directory } from "./approval-table";
+import { APPROVAL_RULES, bothToken, fixedFinalProblem, fixedFinalTokens, HR_ADMIN_HEAD_ROWS, cleanTokens, emptyDirectory, isApproved, isApproverToken, isRequesterToken, LEVEL_COUNT, mayRequest, nobodyMessage, parseToken, resolveApprovers, tokenLabel, type Directory } from "./approval-table";
 
 const dir = (over: Partial<Directory> = {}): Directory => ({ ...emptyDirectory(), ...over });
 const deptCodes = new Set(ACDRI_DEPARTMENTS.map((d) => d.code));
@@ -192,5 +192,21 @@ describe("who approves", () => {
     expect(mayRequest(hall.requestedBy, { levels: [], deptCodes: [], viaWebsite: true })).toBe(true);
     expect(mayRequest(hall.requestedBy, { levels: [10], deptCodes: [] })).toBe(true);
     expect(mayRequest(hall.requestedBy, { levels: [4], deptCodes: [] })).toBe(false);
+  });
+});
+
+describe("the MD is fixed in the special-discount row (Issue #102)", () => {
+  it("the final approval of a special discount can gain people but never lose the MD; other rows are free", () => {
+    expect(fixedFinalTokens("quote_special_rate")).toEqual(["md"]);
+    expect(fixedFinalTokens("quote_revision")).toEqual([]);
+    expect(fixedFinalProblem("quote_special_rate", ["md"])).toBeNull();
+    expect(fixedFinalProblem("quote_special_rate", ["agm", "md"])).toBeNull();
+    expect(fixedFinalProblem("quote_special_rate", ["agm"])).toBe("The MD always approves a special discount. You can add people, but not remove the MD.");
+    expect(fixedFinalProblem("quote_special_rate", [])).toMatch(/MD always approves/);
+    expect(fixedFinalProblem("quote_revision", ["agm"])).toBeNull();
+  });
+
+  it("the starting row has the MD in its final approval", () => {
+    expect(APPROVAL_RULES.find((r) => r.key === "quote_special_rate")?.final).toContain("md");
   });
 });

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { QuotationListRow } from "@/lib/data";
 import { formatDate, money, todayIso } from "@/lib/format";
+import { quotationPdfBlock } from "@/lib/quotes/pdf-gate";
 import { QuotationRowActions } from "./row-actions";
 
 /** The extra marks of a quotation on ACDRI's own sheet: version, approval state, cancelled, and the customer's red flag. */
@@ -71,7 +72,7 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                   <StatusChip status={q.status} />
                 </TableCell>
                 <TableCell className="pr-5">
-                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} />
+                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} pdfBlock={q.layout === "ACDRI" ? quotationPdfBlock({ approvalState: q.approvalState }) : null} />
                 </TableCell>
               </TableRow>
             ))}
@@ -98,7 +99,7 @@ export function QuotationList({ rows, hideCompany }: { rows: QuotationListRow[];
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-xl font-semibold text-primary tabular-nums">{money(q.grandTotal)}</span>
-                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} />
+                  <QuotationRowActions id={q.id} quoteNo={q.quoteNo} status={q.status} ownSheet={q.layout === "ACDRI"} pdfBlock={q.layout === "ACDRI" ? quotationPdfBlock({ approvalState: q.approvalState }) : null} />
                 </div>
               </div>
             </Card>

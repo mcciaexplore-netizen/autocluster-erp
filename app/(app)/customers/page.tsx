@@ -1,4 +1,5 @@
 import { Can } from "@/components/auth/permissions-provider";
+import { departmentChoices } from "@/lib/org/department-choices";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -73,7 +74,7 @@ export default function CustomersPage({ searchParams }: PageProps<"/customers">)
 /** Department filter: every department in the table. */
 async function DeptChips() {
   const depts = await getDepartments();
-  return <ChipGroup label="Department" name="dept" options={depts.map((d) => ({ value: d.code, label: d.code }))} />;
+  return <ChipGroup label="Department" name="dept" options={departmentChoices(depts).map((d) => ({ value: d.code, label: d.code }))} />;
 }
 
 async function CustomerResults({ searchParams }: { searchParams: PageProps<"/customers">["searchParams"] }) {

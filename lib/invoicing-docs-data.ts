@@ -243,6 +243,8 @@ export interface InvoicePageData {
     raise: boolean;
     discard: boolean;
     einvoice: boolean;
+    /** May change the narration of this raised document (not once it has its IRN). */
+    narration: boolean;
     cancel: boolean;
     replace: boolean;
     /** May turn this raised proforma invoice into a tax invoice. */
@@ -303,6 +305,7 @@ export async function getInvoicePage(id: string): Promise<InvoicePageData | null
       raise: draft && mayDraft,
       discard: draft && mayDraft,
       einvoice: raised && d.doc.kind !== "PROFORMA" && can(me, "invoicing.einvoice"),
+      narration: raised && !d.doc.irn && !isNote && mayDraft,
       // A raised note stays: it is put right with a note the other way, not cancelled.
       cancel: raised && !isNote && !d.doc.cancelRequestId && can(me, "invoicing.cancel", { dept }),
       replace: d.doc.status === "CANCELLED" && (d.doc.kind === "TAX" || d.doc.kind === "PROFORMA") && !d.replacedBy && can(me, "invoicing.raise", { dept }),

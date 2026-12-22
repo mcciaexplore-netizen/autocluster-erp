@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { ReceiveForm } from "@/components/inventory/receive-form";
 import { AdjustForm, UseForm } from "@/components/inventory/use-adjust-forms";
 import { blobEnv } from "@/lib/blob";
+import { mayAdjustStock } from "@/lib/inventory/adjust-access";
+import { ONLY_AGM_OR_MD_ADJUSTS } from "@/lib/inventory/adjust-rule";
 import { getServiceMaterials, getStockFormData, getTicketsForUse } from "@/lib/inventory-data";
 import { UUID_RE } from "@/lib/inventory/uuid";
 
@@ -42,6 +44,15 @@ async function Form({ searchParams }: { searchParams: Sp }) {
   const startTicketId = ticket && UUID_RE.test(ticket) ? ticket : undefined;
   const [data, tickets, materials] = await Promise.all([getStockFormData(), type === "out" ? getTicketsForUse() : Promise.resolve([]), type === "out" ? getServiceMaterials() : Promise.resolve({})]);
   const [title, description] = TITLES[type];
+  // Only the AGM or the MD adjusts stock (Pratham's list, item 15): anyone else who opens the link is told so, in plain words.
+  if (type === "adj" && !(await mayAdjustStock())) {
+    return (
+      <>
+        <PageHeader title={title} description={description} />
+        <p className="rounded-2xl border bg-card p-4 text-sm">{ONLY_AGM_OR_MD_ADJUSTS}</p>
+      </>
+    );
+  }
   return (
     <>
       <PageHeader title={title} description={description} />

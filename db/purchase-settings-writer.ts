@@ -55,6 +55,9 @@ export interface LimitsInput {
   /** Rupees as typed; empty means no amount is set. */
   pcsRequiredAbove: string;
   waitDays: number;
+  /** The two warnings before an agreement ends, in days (left out: unchanged). */
+  contractWarnFirstDays?: number;
+  contractWarnSecondDays?: number;
 }
 
 export async function saveLimits(db: DB, input: LimitsInput, userId: string) {
@@ -62,6 +65,10 @@ export async function saveLimits(db: DB, input: LimitsInput, userId: string) {
   if (!Number.isInteger(min) || min < 1 || min > 3) throw new UserFacingError("The minimum number of suppliers to compare is 1, 2 or 3.");
   const days = Number(input.waitDays);
   if (!Number.isInteger(days) || days < 1 || days > 60) throw new UserFacingError("Please give the days a request may wait as a whole number from 1 to 60.");
+  const warnFirst = input.contractWarnFirstDays;
+  const warnSecond = input.contractWarnSecondDays;
+  const warnWhole = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 365;
+  if ((warnFirst !== undefined && !warnWhole(warnFirst)) || (warnSecond !== undefined && !warnWhole(warnSecond))) throw new UserFacingError("Please give the days before an agreement ends as whole numbers from 1 to 365.");
   const text = String(input.pcsRequiredAbove ?? "").trim();
   let above: number | null = null;
   if (text) {
@@ -70,12 +77,16 @@ export async function saveLimits(db: DB, input: LimitsInput, userId: string) {
   }
   return db.transaction(async (tx) => {
     const before = await getPurSettings(tx);
-    await tx.update(purSettings).set({ minSuppliers: min, pcsRequiredAbovePaise: above, waitDays: days, updatedAt: new Date() }).where(eq(purSettings.id, 1));
+    const first = warnFirst ?? before.contractWarnFirstDays;
+    const second = warnSecond ?? before.contractWarnSecondDays;
+    if (second >= first) throw new UserFacingError("The second warning must be closer to the end of the agreement than the first: use fewer days for it.");
+    await tx.update(purSettings).set({ minSuppliers: min, pcsRequiredAbovePaise: above, waitDays: days, contractWarnFirstDays: first, contractWarnSecondDays: second, updatedAt: new Date() }).where(eq(purSettings.id, 1));
     const rs = (p: number | null) => (p == null ? "not set" : `Rs ${(p / 100).toLocaleString("en-IN")}`);
     const changes: string[] = [];
     if (before.minSuppliers !== min) changes.push(`minimum suppliers ${min} (was ${before.minSuppliers})`);
     if (before.pcsRequiredAbovePaise !== above) changes.push(`PCS needed above ${rs(above)} (was ${rs(before.pcsRequiredAbovePaise)})`);
     if (before.waitDays !== days) changes.push(`a request may wait ${days} days (was ${before.waitDays})`);
+    if (before.contractWarnFirstDays !== first || before.contractWarnSecondDays !== second) changes.push(`agreements are warned about ${first} and ${second} days before they end (were ${before.contractWarnFirstDays} and ${before.contractWarnSecondDays})`);
     if (changes.length) await purLog(tx, { type: SETTING_ENTITY, id: "limits" }, "changed", `${await nameOf(tx, userId)} changed: ${changes.join("; ")}.`);
     return { changed: changes.length };
   });

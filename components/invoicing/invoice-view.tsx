@@ -10,7 +10,7 @@ import { useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addOrderToInvoiceDraftAction, askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveInvoiceAction, saveNoteAction, startReplacementAction, startTaxFromProformaAction } from "@/lib/actions/invoicing";
+import { addOrderToInvoiceDraftAction, askCancelInvoiceAction, cancelProformaAction, discardInvoiceAction, discardNoteAction, raiseInvoiceAction, raiseNoteAction, saveEinvoiceAction, saveNarrationAction, saveInvoiceAction, saveNoteAction, startReplacementAction, startTaxFromProformaAction } from "@/lib/actions/invoicing";
 import { formatDate } from "@/lib/format";
 import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
@@ -419,6 +419,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             </div>
           </Panel>
 
+          {doc.status === "RAISED" && !note ? <NarrationPanel data={data} /> : null}
           {taxLike && doc.status !== "DRAFT" ? <EinvoicePanel data={data} /> : null}
           {doc.status === "RAISED" && tax ? <PaymentsPanel data={data} /> : null}
           {doc.status === "RAISED" && tax ? <NotesPanel data={data} /> : null}
@@ -463,6 +464,44 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
 function totalsOf(x: { subtotal: string; discountTotal: string; taxableTotal: string; cgst: string; sgst: string; igst: string; roundOff: string; grandTotal: string }) {
   const p = (s: string) => Math.round(Number(s) * 100);
   return { lines: [], subtotalPaise: p(x.subtotal), discountPaise: p(x.discountTotal), taxablePaise: p(x.taxableTotal), cgstPaise: p(x.cgst), sgstPaise: p(x.sgst), igstPaise: p(x.igst), taxPaise: p(x.cgst) + p(x.sgst) + p(x.igst), exactPaise: p(x.grandTotal) - p(x.roundOff), roundOffPaise: p(x.roundOff), grandPaise: p(x.grandTotal) };
+}
+
+/**
+ * The narration of a raised document: the one thing that can still be changed (by the people who made it), until the IRN is entered. After the
+ * IRN nothing changes: a wrong invoice is cancelled and replaced.
+ */
+function NarrationPanel({ data }: { data: InvoicePageData }) {
+  const doc = data.d.doc;
+  const { pending, run } = useAct();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(doc.notes);
+  return (
+    <Panel
+      title="Narration"
+      action={data.can.narration && !open ? <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>Change</Button> : undefined}
+    >
+      {!open ? (
+        <>
+          <p className="wrap-anywhere whitespace-pre-wrap text-base">{doc.notes || <span className="text-muted-foreground">No narration.</span>}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {doc.irn
+              ? "This invoice has its IRN, so nothing on it can change any more. If it is wrong, cancel it with a reason and make a new one."
+              : "The narration is the only thing that can change after raising, until the IRN is entered. Every change is kept in History."}
+          </p>
+        </>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Labelled label="Narration" hint={`Printed on the invoice as its notes. Up to ${DOC_LIMIT.notes} letters.`}>
+            <Input value={text} maxLength={DOC_LIMIT.notes} onChange={(e) => setText(e.target.value)} />
+          </Labelled>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={() => { setText(doc.notes); setOpen(false); }}>Cancel</Button>
+            <Button type="button" disabled={pending} onClick={() => run(() => saveNarrationAction(doc.id, text), "Narration saved", () => setOpen(false))}>{pending ? "Saving…" : "Save the narration"}</Button>
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
 }
 
 /** The e-invoice details of a raised tax invoice: shown to everyone who sees it; typed in only by people with invoicing.einvoice. */

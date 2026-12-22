@@ -15,7 +15,7 @@ import { cancelTicket, moveTicketBack } from "@/db/ticket-writer";
 import { allow } from "@/lib/auth/guard";
 import type { Permission } from "@/lib/auth/permissions";
 import { BLOB_NOT_SET_MESSAGE, blobAuth, blobConfigured, blobEnv } from "@/lib/blob";
-import { ALLOWED_FILE_TYPES, CRM_ALLOWED_CONTENT_TYPES, CRM_MAX_FILE_BYTES, crmFileProblem, isValidUploadPath, KIND_FOLDER, MAX_FILE_BYTES, type UploadedFile } from "@/lib/files";
+import { ALLOWED_FILE_TYPES, CRM_ALLOWED_CONTENT_TYPES, CRM_MAX_FILE_BYTES, crmFileProblem, fileProblem, isValidUploadPath, KIND_FOLDER, MAX_FILE_BYTES, type UploadedFile } from "@/lib/files";
 import { getTicketDetail, type TicketDetail } from "@/lib/orders-data";
 import { todayInIndia } from "@/lib/tickets";
 
@@ -87,8 +87,10 @@ export async function registerUpload(input: z.input<typeof uploadInput>): Promis
       // Documents, pictures and CAD files up to 50 MB (lib/files.ts CRM_FILE_TYPES).
       const bad = crmFileProblem({ name: fileName, size: info.size });
       if (bad || !(CRM_ALLOWED_CONTENT_TYPES as readonly string[]).includes(info.contentType) || info.size > CRM_MAX_FILE_BYTES) return { ok: false, message: bad ?? "That kind of file can't be uploaded." };
-    } else if (!(ALLOWED_FILE_TYPES as readonly string[]).includes(info.contentType) || info.size > MAX_FILE_BYTES) {
-      return { ok: false, message: "Please choose a PDF, JPG or PNG file up to 10 MB." };
+    } else {
+      // PDF, JPG, PNG and email files (EML, MSG) up to 10 MB; an email file is known by its ending as well as its stored type.
+      const bad = fileProblem({ name: fileName, type: info.contentType, size: info.size });
+      if (bad || !(ALLOWED_FILE_TYPES as readonly string[]).includes(info.contentType) || info.size > MAX_FILE_BYTES) return { ok: false, message: bad ?? "Please choose a PDF, JPG or PNG file, or an email file (EML, MSG), up to 10 MB." };
     }
     const id = await registerFile(db, { kind, blobPath: pathname, fileName, size: info.size, mime: info.contentType });
     return { ok: true, data: { id, name: fileName, size: info.size } };

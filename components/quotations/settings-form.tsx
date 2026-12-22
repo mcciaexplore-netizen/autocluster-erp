@@ -124,7 +124,7 @@ function General({ data }: { data: QuoteSettingsData }) {
           <Labelled label="SAC code" hint="Shown on the sheet. Left empty until ACDRI gives it.">
             <Input value={v.sacCode} onChange={set("sacCode")} maxLength={40} />
           </Labelled>
-          <Labelled label="Tax rate (%)" hint="Empty = the sheet says “tax as applicable”.">
+          <Labelled label="Tax rate (%)" hint={`Empty = the standard GST rate in Settings (now ${data.standardGstPct}%). Type 0 for no tax. The sheet shows CGST + SGST for a customer in the home state, IGST for any other.`}>
             <Input inputMode="decimal" value={v.taxRate} onChange={set("taxRate")} />
           </Labelled>
           <Labelled label="Lead time (days)" hint="Empty until ACDRI gives it.">

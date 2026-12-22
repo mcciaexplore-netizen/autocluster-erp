@@ -9,7 +9,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { afterApproval, askerIds, deciders, FLOW_STAGE_LABEL, mayDecide, nobodyAtStart, startStage, type FlowStage, type FlowState, type FlowStatus } from "@/lib/flow/flow";
-import { mayRequest, nobodyMessage, type Directory } from "@/lib/org/approval-table";
+import { mayRequest, nobodyMessage, withFixedFinal, type Directory } from "@/lib/org/approval-table";
 import { cleanReason, withReason } from "@/lib/reason";
 import type { DB, Tx } from "./client";
 import { sendNotices } from "./notice-writer";
@@ -107,7 +107,8 @@ export async function raiseFlow(db: DB | Tx, input: RaiseInput): Promise<FlowReq
       if (!mayRequest(rule.requestedBy, me)) throw new UserFacingError("The approval table does not list you as someone who may ask for this.");
     }
     const first = [...rule.firstApprovers];
-    const final = [...rule.finalApprovers];
+    // A row that must keep its fixed approver (the MD for a special discount, Issue #102) asks them even if the saved row lost them.
+    const final = withFixedFinal(rule.key, rule.finalApprovers);
     if (!first.length && !final.length) throw new UserFacingError("Nobody is set to approve this yet. Ask your admin to fill in the approval table (Settings > Organisation).");
     const nobody = nobodyAtStart(first, final, input.deptCode ?? null, dir);
     if (nobody.length) throw new UserFacingError(`${nobodyMessage(nobody)} Ask your admin to assign them (Settings > Organisation).`);

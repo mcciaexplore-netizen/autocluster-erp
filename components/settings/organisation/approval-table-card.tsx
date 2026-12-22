@@ -10,7 +10,7 @@ import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { saveApprovalRuleAction } from "@/lib/actions/org";
-import { bothToken } from "@/lib/org/approval-table";
+import { bothToken, fixedFinalTokens } from "@/lib/org/approval-table";
 import type { OrgRule, Option } from "@/lib/org-data";
 import { ChipPicker } from "./chip-picker";
 
@@ -93,7 +93,8 @@ function Editor({ rule, approverOptions, requesterOptions, onDone }: { rule: Org
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Final approval</span>
-          <ChipPicker label="Final approval" options={approverOptions} value={final} onChange={setFinal} addLabel="Add…" labelOf={label} />
+          <ChipPicker label="Final approval" options={approverOptions} value={final} onChange={setFinal} addLabel="Add…" labelOf={label} locked={fixedFinalTokens(rule.key)} />
+          {fixedFinalTokens(rule.key).length ? <p className="text-sm text-muted-foreground">The MD is fixed here. You can add people, but not remove the MD.</p> : null}
           <BothAdder options={approverOptions} onAdd={addBoth(setFinal, final)} />
         </div>
       </div>
@@ -142,7 +143,7 @@ export function ApprovalTableCard({ rules, approverOptions, requesterOptions }: 
               <dl className="grid gap-x-6 gap-y-2 text-sm md:grid-cols-3">
                 <div><dt className="text-muted-foreground">Asked for by</dt><dd><Choices tokens={r.requestedBy} options={requesterOptions} /></dd></div>
                 <div><dt className="text-muted-foreground">First approval</dt><dd><Choices tokens={r.first} options={approverOptions} /></dd></div>
-                <div><dt className="text-muted-foreground">Final approval</dt><dd><Choices tokens={r.final} options={approverOptions} /></dd></div>
+                <div><dt className="text-muted-foreground">Final approval</dt><dd><Choices tokens={r.final} options={approverOptions} />{fixedFinalTokens(r.key).length ? <span className="text-muted-foreground"> (the MD is fixed)</span> : null}</dd></div>
               </dl>
             )}
             {r.note && editing !== r.key ? <p className="text-sm text-muted-foreground">{r.note}</p> : null}

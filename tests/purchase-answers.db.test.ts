@@ -222,8 +222,13 @@ describe.skipIf(skip)("Purchase: Pratik's answers", () => {
       expect(h?.orders).toBeGreaterThanOrEqual(2);
       expect(h?.flags.map((f) => f.key)).not.toContain("late");
       expect(typeof h?.orderedPaise).toBe("number");
-      current = userAs("Viewer", c.store);
-      expect((await getVendorHistory(v1))?.orderedPaise).toBeNull(); // the amounts are for those who make orders
+      // Purchase and Store are one department at ACDRI: Store sees the amounts too. The others (a Viewer, a head of department) do not.
+      current = userAs("Level 8: Store", c.store);
+      expect(typeof (await getVendorHistory(v1))?.orderedPaise).toBe("number");
+      for (const role of ["Viewer", "Level 4: HOD"]) {
+        current = userAs(role, c.store);
+        expect((await getVendorHistory(v1))?.orderedPaise, role).toBeNull();
+      }
       current = null;
     });
   });

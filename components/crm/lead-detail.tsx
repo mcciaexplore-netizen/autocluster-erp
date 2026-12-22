@@ -272,9 +272,12 @@ export function LeadDetailView({
         <Button size="sm" onClick={() => flow.openPlan({ leadId: l.id, title: l.title, assignedTo: l.assignedTo })}>
           <CalendarClock aria-hidden /> Plan activity
         </Button>
-        <Button size="sm" variant="outline" onClick={createQuotation}>
-          <FilePlus2 aria-hidden /> Create quotation
-        </Button>
+        {/* Only for a person who may make quotations. The right is taken away while Quotations is switched off (Settings > Modules), so the button is gone then too (Issue #103). */}
+        {can("quotes.edit") ? (
+          <Button size="sm" variant="outline" onClick={createQuotation}>
+            <FilePlus2 aria-hidden /> Create quotation
+          </Button>
+        ) : null}
         {isOpen ? (
           <>
             <Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => mover.markWon(movable)} disabled={mover.pending}>

@@ -6,6 +6,7 @@
 import type { QuoteContent } from "@/db/schema";
 import { lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
+import { taxLines, type TaxLine } from "./tax";
 
 export interface SheetOrg {
   isoLine: string;
@@ -50,6 +51,8 @@ export interface SheetModel {
   specialPct: number | null;
   totals: Totals;
   taxRate: number | null;
+  /** The tax rows to print: CGST + SGST, IGST, or the single "Tax at x%" row of an older quotation. Empty when there is no tax. */
+  taxLines: TaxLine[];
   terms: string[];
   signs: SheetSign[];
   /** A cancelled quotation or a draft waiting for approval is marked on screen (not on the printed sheet). */
@@ -82,6 +85,7 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     specialPct: c.specialDiscountPct,
     totals,
     taxRate,
+    taxLines: taxLines({ taxPaise: totals.taxPaise, taxRate, mode: c.taxMode }),
     terms: c.terms.split("\n").map((t) => t.trim()).filter(Boolean),
     signs: a.signs,
     validUntil: c.validUntil,

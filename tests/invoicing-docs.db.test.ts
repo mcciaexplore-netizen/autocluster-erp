@@ -26,7 +26,8 @@ import "@/db/flow-hooks";
 import { cancelFlow, decideFlow, mayAsk } from "@/db/flow-writer";
 import { getInvoiceSettings } from "@/db/invoicing-common";
 import { getInvoiceDetail, getSalesOrderDetail, listInvoiceDocs, listSalesOrders, poPositions, waitingQuotations } from "@/db/invoicing-read";
-import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, saveRaisedNarration, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { DOC_LIMIT } from "@/lib/invoicing/docs";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
 import { cleanOverride } from "@/db/invoicing-po";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder, type SalesOrderForm } from "@/db/invoicing-so-writer";
@@ -232,6 +233,12 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
     await saveNumberRule(db, "PROFORMA", { prefix: "", pattern: "PF{fy4}{seq5}", scope: "INSTITUTE", reset: "YEAR", startNo: 1 });
   }, 240_000);
   afterAll(() => pool.end());
+
+  /** Row 5: the first approval needs the head of the department AND a Level 11 person (two people, any order); then the AGM or MD give the final one. */
+  const firstApproval = async (requestId: string, note: string, accounts = fiona) => {
+    await decideFlow(db, requestId, hod.id, "APPROVE", "The department's head agrees");
+    await decideFlow(db, requestId, accounts.id, "APPROVE", note);
+  };
 
   describe("a sales order from a quotation", () => {
     it("is made only from an ACCEPTED quotation", async () => {
@@ -578,10 +585,43 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(d.signedQr).toBe(einv.signedQr);
       // the number and amounts of the raised invoice did not change
       expect(d.status).toBe("RAISED");
-      await saveEinvoiceDetails(db, id, { ...einv, irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id);
-      expect(await getDoc(id)).toMatchObject({ irn: null, ewayNo: "123456789012", transportMode: "Road" });
+      // The IRN is registered: it cannot be cleared or changed (Pratham's list, item 17). The e-way bill and the transport details go with the goods, so they can still be added.
+      await expect(saveEinvoiceDetails(db, id, { ...einv, irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await expect(saveEinvoiceDetails(db, id, { ...einv, ackNo: "112010000999999" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await expect(saveEinvoiceDetails(db, id, { ...einv, signedQr: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJvdGhlciJ9.b3RoZXI" }, fiona.id)).rejects.toThrow(/registered and cannot be changed or cleared/);
+      await saveEinvoiceDetails(db, id, { ...einv, ewayNo: "123456789012", ewayAt: "2026-12-21T09:00", transportMode: "Road" }, fiona.id);
+      expect(await getDoc(id)).toMatchObject({ irn: IRN, ackNo: "112010000123456", ewayNo: "123456789012", transportMode: "Road" });
       await expect(saveEinvoiceDetails(db, id, { ...einv, irn: "short" }, fiona.id)).rejects.toThrow(/64 letters and digits/);
       expect((await history("invoice_doc", id)).filter((h) => h.action === "e-invoice")).toHaveLength(2);
+    });
+
+    it("after raising only the narration changes, by the people who made the invoice, and not once the IRN is in (Pratham's list, item 17)", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await expect(saveRaisedNarration(db, id, "Too early", rita.id)).rejects.toThrow(/draft is changed in its form/);
+      await raiseInvoiceDoc(db, id, rita.id);
+      const before = await getDoc(id);
+      expect(await saveRaisedNarration(db, id, "  Against PO 1234, delivery in two lots  ", rita.id)).toBe(true);
+      expect(await saveRaisedNarration(db, id, "Against PO 1234, delivery in two lots", rita.id)).toBe(false); // the same words: nothing changes, nothing is logged
+      const after = await getDoc(id);
+      expect(after.notes).toBe("Against PO 1234, delivery in two lots");
+      // Nothing else on the raised invoice moved: number, amounts, parties, dates.
+      expect({ ...after, notes: before.notes, updatedAt: before.updatedAt }).toEqual(before);
+      expect((await history("invoice_doc", id)).filter((h) => h.action === "narration")).toHaveLength(1);
+      await expect(saveRaisedNarration(db, id, "x".repeat(DOC_LIMIT.notes + 1), rita.id)).rejects.toThrow(/up to/);
+      // With the IRN in, nothing changes any more, the narration included.
+      await saveEinvoiceDetails(db, id, einv, fiona.id);
+      await expect(saveRaisedNarration(db, id, "Changed after the IRN", rita.id)).rejects.toThrow(/nothing on it can change any more/);
+      expect((await getDoc(id)).notes).toBe("Against PO 1234, delivery in two lots");
+    });
+
+    it("a cancelled invoice keeps its words; a proforma invoice's narration still changes before it is cancelled", async () => {
+      const o = await confirmedOrder();
+      const pro = await startInvoiceDraft(db, o.id, "PROFORMA", rita.id);
+      await raiseInvoiceDoc(db, pro.id, rita.id);
+      expect(await saveRaisedNarration(db, pro.id, "Advance against delivery", rita.id)).toBe(true);
+      await cancelProforma(db, pro.id, rita.id, "Customer asked for a tax invoice instead");
+      await expect(saveRaisedNarration(db, pro.id, "After cancelling", rita.id)).rejects.toThrow(/was cancelled/);
     });
 
     it("an unregistered buyer has no IRN; only the e-way bill and transport can be entered", async () => {
@@ -596,14 +636,14 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
   });
 
   describe("cancelling a raised tax invoice (approval table row 5)", () => {
-    it("the approval table says Levels 3, 4 and 11 can ask to cancel an invoice; Invoicing checks its own permission and department too; the reason is needed; nothing changes until it is approved", async () => {
+    it("the approval table says Levels 3 and 11 ask to cancel an invoice; Invoicing checks its own permission and department too; the reason is needed; nothing changes until it is approved", async () => {
       const o = await confirmedOrder();
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       const raised = await raiseInvoiceDoc(db, id, rita.id);
-      // Row 5 says Levels 3, 4 and 11 ask (Pratik's answer 1); Finance approves first, then the AGM or the MD.
+      // Row 5 says Levels 3 and 11 ask (Pratham's item 16); the department's head and Level 11 approve first (two people), then the AGM or the MD.
       const [row5] = await db.select().from(s.approvalRules).where(eq(s.approvalRules.key, "invoice_or_order_cancel"));
-      expect(row5).toMatchObject({ requestedBy: ["level:3", "level:4", "level:11"], firstApprovers: ["level:11"], finalApprovers: ["agm", "md"] });
-      expect(await mayAsk(db, "invoice_or_order_cancel", hod.id)).toBe(true);
+      expect(row5).toMatchObject({ requestedBy: ["level:3", "level:11"], firstApprovers: ["dept_head+level:11"], finalApprovers: ["agm", "md"] });
+      expect(await mayAsk(db, "invoice_or_order_cancel", hod.id)).toBe(false);
       expect(await mayAsk(db, "invoice_or_order_cancel", rita.id)).toBe(true);
       expect(await mayAsk(db, "invoice_or_order_cancel", fiona.id)).toBe(true);
       // Invoicing asks from its own permission checks (the action has already checked invoicing.cancel and the department).
@@ -612,9 +652,9 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(await getDoc(id)).toMatchObject({ status: "RAISED", cancelRequestId: requestId });
       expect((await db.select().from(s.invoices).where(eq(s.invoices.id, raised.invoiceId!))).length).toBe(1);
       await expect(askCancelInvoice(db, id, rita.id, "Wrong customer name on it")).rejects.toThrow(/already a request waiting/);
-      // the asker cannot approve their own request; Finance approves first, then the AGM or MD
+      // the asker cannot approve their own request; the head and Finance approve first, then the AGM or MD
       await expect(decideFlow(db, requestId, rita.id, "APPROVE", "I approve my own")).rejects.toThrow();
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer name is wrong");
+      await firstApproval(requestId, "Customer name is wrong");
       expect((await getDoc(id)).status).toBe("RAISED");
       await decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel");
       const d = await getDoc(id);
@@ -658,8 +698,31 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       await raiseInvoiceDoc(db, id, rita.id);
       const { requestId } = await askCancelInvoice(db, id, fiona.id, "Wrong customer name on it");
       await expect(decideFlow(db, requestId, fiona.id, "APPROVE", "Approving my own")).rejects.toThrow();
-      await decideFlow(db, requestId, finn.id, "APPROVE", "Looks right to cancel");
+      await firstApproval(requestId, "Looks right to cancel", finn);
       await decideFlow(db, requestId, md.id, "APPROVE", "Approved to cancel");
+      expect((await getDoc(id)).status).toBe("CANCELLED");
+    });
+
+    it("the first approval needs the department's head AND a Level 11 person (either one first); one alone does not move it on, and the AGM cannot jump in", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
+      const stage = async () => (await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId)))[0];
+      expect(await stage()).toMatchObject({ status: "WAITING", stage: "FIRST", firstTokens: ["dept_head+level:11"], finalTokens: ["agm", "md"] });
+      // the AGM and the MD wait for the first approval
+      await expect(decideFlow(db, requestId, agm.id, "APPROVE", "Too early")).rejects.toThrow(/waiting for the first approval/);
+      // Accounts alone: still the first step
+      await decideFlow(db, requestId, fiona.id, "APPROVE", "Accounts agrees");
+      expect(await stage()).toMatchObject({ status: "WAITING", stage: "FIRST" });
+      await expect(decideFlow(db, requestId, fiona.id, "APPROVE", "Again")).rejects.toThrow(/already approved/);
+      await expect(decideFlow(db, requestId, agm.id, "APPROVE", "Still too early")).rejects.toThrow(/waiting for the first approval/);
+      // the head completes the first step: now the AGM or MD, and not the two who gave the first approval
+      await decideFlow(db, requestId, hod.id, "APPROVE", "The department's head agrees");
+      expect(await stage()).toMatchObject({ status: "WAITING", stage: "FINAL" });
+      await expect(decideFlow(db, requestId, fiona.id, "APPROVE", "Again as the final one")).rejects.toThrow();
+      expect((await getDoc(id)).status).toBe("RAISED");
+      await decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel");
       expect((await getDoc(id)).status).toBe("CANCELLED");
     });
 
@@ -668,7 +731,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       await raiseInvoiceDoc(db, id, rita.id);
       const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer name is wrong");
+      await firstApproval(requestId, "Customer name is wrong");
       await decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel");
       await db.transaction((tx) => applyInvoiceCancel(tx, id, "again", rita.id));
       expect((await getDoc(id)).cancelReason).toBe("Wrong customer name on it");
@@ -682,7 +745,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       await expect(askCancelSalesOrder(db, o.id, rita.id, "no")).rejects.toThrow(/at least 5 letters/);
       const { requestId } = await askCancelSalesOrder(db, o.id, rita.id, "The customer withdrew the order");
       expect((await getSo(o.id)).status).toBe("CONFIRMED");
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer withdrew the order");
+      await firstApproval(requestId, "Customer withdrew the order");
       await decideFlow(db, requestId, md.id, "APPROVE", "Approved to cancel");
       expect(await getSo(o.id)).toMatchObject({ status: "CANCELLED", number: o.number, cancelReason: "The customer withdrew the order", cancelRequestId: null });
       expect(await getDoc(draftInvoice.id)).toBeUndefined();
@@ -696,7 +759,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const { requestId } = await askCancelSalesOrder(db, o.id, rita.id, "The customer withdrew the order");
       const doc = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       await raiseInvoiceDoc(db, doc.id, rita.id);
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer withdrew the order");
+      await firstApproval(requestId, "Customer withdrew the order");
       await expect(decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel")).rejects.toThrow(/documents have been raised on this sales order/);
       expect((await getSo(o.id)).status).toBe("CONFIRMED");
       const o2 = await confirmedOrder();
@@ -713,6 +776,14 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
   });
 
   describe("asking to cancel when nobody else could approve", () => {
+    it("the head of the department who asks cannot be the head who approves: with one head, the ask is refused in plain words", async () => {
+      const o = await confirmedOrder();
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      await expect(askCancelInvoice(db, id, hod.id, "Wrong customer name on it")).rejects.toThrow(/first approval of this request needs two different people \(the head of the department and Level 11\).*no other approver exists/);
+      expect(await getDoc(id)).toMatchObject({ status: "RAISED", cancelRequestId: null });
+    });
+
     it("a Level 11 asker who is the only Level 11 person gets a plain notice that no other approver exists; nothing is asked, nothing is approved on their own", async () => {
       const o = await confirmedOrder();
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
@@ -786,7 +857,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect((await history("invoice_doc", proforma.id)).map((x) => x.action)).not.toContain("PO balance");
       // cancelled: the room is back
       const { requestId } = await askCancelInvoice(db, id, rita.id, "Wrong customer name on it");
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Customer name is wrong");
+      await firstApproval(requestId, "Customer name is wrong");
       await decideFlow(db, requestId, agm.id, "APPROVE", "Approved to cancel");
       const again = await startReplacementDraft(db, id, rita.id);
       await raiseInvoiceDoc(db, again.id, rita.id);
@@ -935,7 +1006,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       expect(detail.leftBySoLine[lines[1].id]).toBe("4.000");
       expect(detail.salesOrder).toMatchObject({ id: o.id, number: o.number });
       const { requestId } = await askCancelInvoice(db, a.id, rita.id, "The customer asked for a change");
-      await decideFlow(db, requestId, fiona.id, "APPROVE", "Agreed with the customer");
+      await firstApproval(requestId, "Agreed with the customer");
       await decideFlow(db, requestId, agm.id, "APPROVE", "Approved");
       const r = await startReplacementDraft(db, a.id, rita.id);
       const rd = (await getInvoiceDetail(db, r.id))!;

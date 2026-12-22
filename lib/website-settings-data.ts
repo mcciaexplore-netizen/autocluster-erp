@@ -3,6 +3,7 @@ import "server-only";
 import { asc, eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { departments, settings, teamMembers } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -16,7 +17,7 @@ export async function getWebsiteSettings() {
   const me = await need(["crm.routing.view"]);
   const [routes, depts, people, [s], counts] = await Promise.all([
     listWebsiteRoutes(db),
-    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name, isActive: departments.isActive }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
     db.select({ id: teamMembers.id, name: teamMembers.name, isActive: teamMembers.isActive }).from(teamMembers).orderBy(asc(teamMembers.sortOrder), asc(teamMembers.name)),
     db.select().from(settings).where(eq(settings.id, 1)),
     recentEmailCounts(db),
@@ -24,7 +25,8 @@ export async function getWebsiteSettings() {
   return {
     canEdit: can(me, "crm.routing.edit"),
     routes,
-    departments: depts,
+    // A route that already points at a department switched off in Settings > Organisation keeps it in its own dropdown; no other route is offered it.
+    departments: departmentChoices(depts, routes.map((r) => r.deptCode).filter((c): c is string => !!c)).map((d) => ({ code: d.code, name: d.name })),
     people,
     emails: {
       websiteAckEnabled: s.websiteAckEnabled,

@@ -19,6 +19,7 @@ export function AcdriActions({
   cancelled,
   autoPrint,
   canAsk,
+  pdfBlock,
 }: {
   id: string;
   quoteNo: string;
@@ -28,6 +29,8 @@ export function AcdriActions({
   autoPrint: boolean;
   /** A rate or discount waits for the request for approval, and the signed-in person is one the approval table lets ask. */
   canAsk: boolean;
+  /** The sentence for why the PDF and the print are not given yet (the rate or discount is not approved), or null (Issue #101). */
+  pdfBlock: string | null;
 }) {
   const router = useRouter();
   const can = useCan();
@@ -79,15 +82,33 @@ export function AcdriActions({
   return (
     <div className="flex flex-col gap-3 print:hidden">
       {reasonDialog}
+      {pdfBlock ? (
+        <p role="status" className="text-sm text-amber-900">
+          {pdfBlock}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button asChild size="lg">
-          <a href={`/quotations/${id}/pdf?download=1`} download>
-            <Download aria-hidden /> Download PDF
-          </a>
-        </Button>
-        <Button variant="outline" size="lg" onClick={() => window.print()}>
-          <Printer aria-hidden /> Print
-        </Button>
+        {pdfBlock ? (
+          <>
+            <Button size="lg" disabled title={pdfBlock}>
+              <Download aria-hidden /> Download PDF
+            </Button>
+            <Button variant="outline" size="lg" disabled title={pdfBlock}>
+              <Printer aria-hidden /> Print
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button asChild size="lg">
+              <a href={`/quotations/${id}/pdf?download=1`} download>
+                <Download aria-hidden /> Download PDF
+              </a>
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => window.print()}>
+              <Printer aria-hidden /> Print
+            </Button>
+          </>
+        )}
         {live && status === "DRAFT" && can("quotes.edit") ? (
           <Button asChild variant="outline" size="lg">
             <Link href={`/quotations/${id}/edit`}>

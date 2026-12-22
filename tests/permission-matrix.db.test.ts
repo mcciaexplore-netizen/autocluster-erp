@@ -93,6 +93,8 @@ const ROLE_TABLE: Record<string, Permission[]> = {
   "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
   "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
 };
+// Orders & Billing amounts (Pratham's list, item 7): everyone who sees sale prices holds orders.amounts too, except Store (the Store role and Level 8).
+for (const [name, perms] of Object.entries(ROLE_TABLE)) if (perms.includes("money.sale_prices") && name !== "Store" && name !== "Level 8: Store" && !perms.includes("orders.amounts")) perms.push("orders.amounts");
 
 // ---- What each action and route needs ------------------------------------------------------------
 /** any: allowed with any one of these. all: needs every one. args: what to call it with. */
@@ -200,7 +202,7 @@ const NEEDS: Record<string, Need[]> = {
   startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
   askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
   startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"), startTaxFromProformaAction: p("invoicing.raise"), addOrderToInvoiceDraftAction: p("invoicing.raise"),
-  saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
+  saveEinvoiceAction: p("invoicing.einvoice"), saveNarrationAction: p("invoicing.raise"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
   // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
   startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
   recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
@@ -247,9 +249,9 @@ args: [{ kind: "CRM" }] },
   updateRates: p("ratecard.rates"), setServiceActive: p("ratecard.rates"), setNoMaterialsNeeded: p("ratecard.time_materials"), saveServiceTimeAction: p("ratecard.time_materials"), setServiceMaterialsAction: p("ratecard.time_materials"),
   // Inventory
   saveItemAction: p("inventory.items"), saveSupplierAction: p("inventory.suppliers"), previewItemImportAction: p("inventory.items"), importItemsAction: p("inventory.items"), itemProblemRowsAction: p("inventory.items"),
-  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), adjustStockAction: p("inventory.adjust"), reverseDocumentAction: p("inventory.adjust"),
-  startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
-  markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"),
+  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), 
+  startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), discardCountAction: p("inventory.count"),
+  markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"), sendToPurchaseAction: [{ all: ["inventory.view"], any: ["inventory.reorder", "inventory.receive"] }],
   // Purchase (Module 8): vendors
   savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
   previewItemMasterAction: p("purchase.import"), importItemMasterAction: p("purchase.import"),
@@ -280,11 +282,14 @@ const EXEMPT: Record<string, string> = {
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
   runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
+  adjustStockAction: "only the AGM or the MD (authority levels 12 and 13) adjusts stock, checked by level and not by a right (Pratham's list, item 15); locked in stock-adjust-agm-md.db.test.ts",
+  reverseDocumentAction: "only the AGM or the MD (levels 12 and 13) reverses a stock record, checked by level and not by a right; locked in stock-count-reverse-agm-md.db.test.ts",
+  completeCountAction: "a count that changes quantities is completed only by the AGM or the MD (levels 12 and 13), with a note; a count with no differences by whoever holds inventory.count; locked in stock-count-reverse-agm-md.db.test.ts",
   inDept: "a helper the Lab work actions call (lib/actions/lab-common.ts), not an action: it refuses a scoped permission outside the person's departments",
 };
 
 const ROUTE_NEEDS: Record<string, Need[]> = {
-  "billing-export:POST": p("orders.billing"),
+  "billing-export:POST": [{ all: ["orders.billing", "orders.amounts"] }],
   "activity/export:GET": p("users.manage"),
   // Settings > Users > Import from Excel (the onboarding workbook).
   "settings/onboarding-template:GET": p("users.manage"),
@@ -461,8 +466,8 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     const fileOf = async (kind: string) => (await db.execute<{ id: string }>(sql`select id from files where kind = ${kind} limit 1`)).rows[0]?.id;
     const [po, inv, bill] = [await fileOf("PO"), await fileOf("INVOICE"), await fileOf("BILL")];
     const fileNeeds: Need[] = [];
-    if (po) fileNeeds.push({ all: ["orders.view", "money.sale_prices"], args: [po] });
-    if (inv) fileNeeds.push({ all: ["orders.view", "money.sale_prices"], args: [inv] });
+    if (po) fileNeeds.push({ all: ["orders.view", "orders.amounts"], args: [po] });
+    if (inv) fileNeeds.push({ all: ["orders.view", "orders.amounts"], args: [inv] });
     if (bill) fileNeeds.push({ all: ["inventory.view", "money.stock_costs"], args: [bill] });
     expect(fileNeeds.length).toBeGreaterThanOrEqual(2);
     const item = (await db.execute<{ id: string }>(sql`select id from inv_items limit 1`)).rows[0]?.id ?? "00000000-0000-4000-8000-000000000000";

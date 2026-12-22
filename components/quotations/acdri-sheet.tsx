@@ -3,11 +3,16 @@ import { formatINR } from "@/lib/pricing";
 import type { SheetModel } from "@/lib/quotes/sheet";
 
 /** ACDRI's quotation sheet on screen and on paper (print from the browser, or download the PDF). Built from lib/quotes/sheet.ts. */
-export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
+export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A line printed across the top while the rate or discount is not approved yet (Issue #101); it prints too. */ notApproved?: string | null }) {
   const { org, totals } = sheet;
   const rupees = (p: number | null) => (p == null ? "" : formatINR(p));
   return (
     <article className="mx-auto w-full max-w-[210mm] rounded-xl border bg-white p-4 text-[13px] sm:p-8 leading-snug text-neutral-900 shadow-sm print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none" aria-label="Quotation">
+      {notApproved ? (
+        <p role="status" className="mb-3 rounded border-2 border-red-700 bg-red-50 px-3 py-2 text-center text-sm font-bold uppercase tracking-wide text-red-800 wrap-anywhere print:border-red-700 print:bg-white">
+          {notApproved}
+        </p>
+      ) : null}
       <header className="mb-4 border-b-2 border-neutral-800 pb-3 text-center wrap-anywhere">
         {org.isoLine ? <p className="text-xs text-neutral-600">{org.isoLine}</p> : null}
         {org.orgName ? <h2 className="text-xl font-semibold">{org.orgName}</h2> : null}
@@ -66,12 +71,12 @@ export function AcdriSheet({ sheet }: { sheet: SheetModel }) {
               </tr>
             </>
           ) : null}
-          {totals.taxPaise > 0 ? (
-            <tr>
-              <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">Tax at {sheet.taxRate}%</td>
-              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(totals.taxPaise)}</td>
+          {sheet.taxLines.map((t) => (
+            <tr key={t.label}>
+              <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">{t.label}</td>
+              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(t.paise)}</td>
             </tr>
-          ) : null}
+          ))}
           <tr className="font-semibold">
             <td colSpan={5} className="border border-neutral-700 px-2 py-1.5 text-right">Total amount in Rs</td>
             <td className="border border-neutral-700 px-2 py-1.5 text-right tabular-nums">{rupees(totals.totalPaise)}</td>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CRM_ALLOWED_CONTENT_TYPES, CRM_FILE_ACCEPT, CRM_MAX_FILE_BYTES, crmContentTypeOf, crmFileProblem, fileProblem, formatFileSize, isValidUploadPath, safeFileName, uploadPath } from "./files";
+import { ALLOWED_FILE_TYPES, CRM_ALLOWED_CONTENT_TYPES, CRM_FILE_ACCEPT, CRM_MAX_FILE_BYTES, crmContentTypeOf, crmFileProblem, downloadOnly, FILE_ACCEPT, fileProblem, fileTypeOf, MAX_FILE_BYTES, formatFileSize, isValidUploadPath, safeFileName, uploadPath } from "./files";
 
 describe("uploaded files", () => {
   it("accepts PDF, JPG and PNG up to 10 MB only", () => {
@@ -9,6 +9,33 @@ describe("uploaded files", () => {
     expect(fileProblem({ name: "po.png", type: "image/png", size: 10 * 1024 * 1024 + 1 })).toMatch(/up to 10 MB/);
     expect(fileProblem({ name: "po.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 10 })).toMatch(/PDF, JPG or PNG/);
     expect(fileProblem({ name: "x.html", type: "text/html", size: 10 })).not.toBeNull();
+  });
+  it("takes email files (EML, MSG) on the PO, invoice, bill and job fields too: known by their ending, same 10 MB limit (Pratham's list, item 18)", () => {
+    // Browsers give a .msg file no type, or a general one, and a .eml file one of several: the ending decides.
+    for (const type of ["", "application/octet-stream", "message/rfc822", "application/vnd.ms-outlook"]) {
+      expect(fileProblem({ name: "Quote request.eml", type, size: 5000 }), type).toBeNull();
+      expect(fileProblem({ name: "Quote request.MSG", type, size: 5000 }), type).toBeNull();
+    }
+    expect(fileTypeOf({ name: "a.eml", type: "" })).toBe("message/rfc822");
+    expect(fileTypeOf({ name: "a.msg", type: "application/octet-stream" })).toBe("application/vnd.ms-outlook");
+    expect(fileProblem({ name: "mail.eml", type: "message/rfc822", size: MAX_FILE_BYTES })).toBeNull();
+    expect(fileProblem({ name: "mail.eml", type: "message/rfc822", size: MAX_FILE_BYTES + 1 })).toMatch(/up to 10 MB/);
+    expect(fileProblem({ name: "mail.msg", type: "", size: 0 })).toMatch(/empty/);
+    // A file that only SAYS it is an email is not one; other documents stay refused.
+    expect(fileProblem({ name: "run.exe", type: "message/rfc822", size: 10 })).toMatch(/PDF, JPG or PNG/);
+    expect(fileProblem({ name: "page.html", type: "application/vnd.ms-outlook", size: 10 })).not.toBeNull();
+    expect(fileProblem({ name: "notes.docx", type: "", size: 10 })).not.toBeNull();
+    expect(fileProblem({ name: "po.pdf", type: "application/pdf", size: 10 })).toBeNull();
+    // What the upload ticket, the server check and the file picker allow.
+    expect(ALLOWED_FILE_TYPES).toEqual(expect.arrayContaining(["application/pdf", "image/jpeg", "image/png", "message/rfc822", "application/vnd.ms-outlook"]));
+    expect(FILE_ACCEPT).toContain(".eml");
+    expect(FILE_ACCEPT).toContain(".msg");
+  });
+  it("hands an email file over as a download only, never to be opened in the browser", () => {
+    expect(downloadOnly("message/rfc822")).toBe(true);
+    expect(downloadOnly("application/vnd.ms-outlook")).toBe(true);
+    expect(downloadOnly("Message/RFC822")).toBe(true);
+    for (const shown of ["application/pdf", "image/png", "image/jpeg"]) expect(downloadOnly(shown)).toBe(false);
   });
   it("keeps storage paths tidy and inside the right folder", () => {
     expect(safeFileName("PO 4500/12 (final).pdf")).toBe("PO-4500-12-final-.pdf");

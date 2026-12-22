@@ -19,7 +19,8 @@ export async function mayOpenFile(db: DB, me: Me, f: Pick<typeof files.$inferSel
   if (f.kind === "CRM") return mayOpenCrmFile(db, me, f.id);
   if (f.kind === "JOB") return can(me, "planning.view");
   if (f.kind === "BILL") return can(me, "inventory.view") && can(me, "money.stock_costs");
-  if (f.kind !== "WEBSITE") return can(me, "orders.view") && can(me, "money.sale_prices");
+  // A PO copy or a tax invoice shows the customer's billing amounts (Pratham's list, item 7).
+  if (f.kind !== "WEBSITE") return can(me, "orders.view") && can(me, "orders.amounts");
   const [cv] = await db.select({ id: jobApplications.id }).from(jobApplications).where(eq(jobApplications.cvFileId, f.id)).limit(1);
   if (cv) return can(me, "careers.applications");
   if (!can(me, "crm.view")) return false;

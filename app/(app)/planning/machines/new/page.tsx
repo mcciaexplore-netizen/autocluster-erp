@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { MachineForm } from "@/components/planning/machine-form";
 import { Button } from "@/components/ui/button";
@@ -31,5 +32,6 @@ export default function Page() {
 }
 
 async function Body() {
-  return <MachineForm machineId={null} initial={EMPTY_MACHINE_FORM} options={await getMachineFormOptions()} />;
+  const options = await getMachineFormOptions();
+  return <MachineForm machineId={null} initial={EMPTY_MACHINE_FORM} options={{ ...options, departments: departmentChoices(options.departments) }} />;
 }

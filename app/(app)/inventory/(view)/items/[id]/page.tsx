@@ -13,6 +13,7 @@ import { OrderedChip } from "@/components/inventory/ordered-chip";
 import { ClearOrdered } from "@/components/inventory/reorder-list";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
+import { mayAdjustStock } from "@/lib/inventory/adjust-access";
 import { getDailyUse, getInvItem, getItemHistory, getItemPriceHistory, getItemUsageByMonth, type ItemHistoryRow } from "@/lib/inventory-data";
 import { formatQty, formatRate } from "@/lib/inventory/numbers";
 import { UUID_RE } from "@/lib/inventory/uuid";
@@ -43,7 +44,7 @@ export default function ItemPage({ params }: { params: Promise<{ id: string }> }
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
-  const [d, use, history, usage, prices] = await Promise.all([getInvItem(id), getDailyUse(), getItemHistory(id), getItemUsageByMonth(id), getItemPriceHistory(id)]);
+  const [d, use, history, usage, prices, mayAdjust] = await Promise.all([getInvItem(id), getDailyUse(), getItemHistory(id), getItemUsageByMonth(id), getItemPriceHistory(id), mayAdjustStock()]);
   if (!d) notFound();
   const daily = use.perItem.get(id) ?? 0;
   const runsOut = runsOutInDays(d.item.qtyOnHand, daily);
@@ -95,11 +96,13 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             <PackagePlus aria-hidden /> Stock received
           </Link>
         </Button>
-        <Button asChild size="lg" variant="outline">
-          <Link href={`/inventory/movements/new?type=adj&item=${i.id}`}>
-            <SlidersHorizontal aria-hidden /> Adjust stock
-          </Link>
-        </Button>
+        {mayAdjust ? (
+          <Button asChild size="lg" variant="outline">
+            <Link href={`/inventory/movements/new?type=adj&item=${i.id}`}>
+              <SlidersHorizontal aria-hidden /> Adjust stock
+            </Link>
+          </Button>
+        ) : null}
         <LabelButton itemId={i.id} />
       </div>
 

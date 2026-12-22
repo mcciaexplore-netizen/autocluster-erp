@@ -9,8 +9,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { UserFacingError } from "@/db/quote-writer";
+import { holdsAnyAuthorityLevel } from "@/db/stock-adjust-access";
 import { adjustStock, receiveStock, reverseDocument, issueStock } from "@/db/stock-writer";
-import { allow } from "@/lib/auth/guard";
+import { runAgmOrMd } from "@/lib/inventory/adjust-gate";
+import { ONLY_AGM_OR_MD_ADJUSTS, ONLY_AGM_OR_MD_REVERSES, STOCK_ADJUST_LEVELS } from "@/lib/inventory/adjust-rule";
+import { allow, CHANGE_PASSWORD_FIRST, moduleOffMessage } from "@/lib/auth/guard";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
+import { moduleOn } from "@/lib/module-switches";
 import type { Permission } from "@/lib/auth/permissions";
 
 type Result<T> = { ok: true; data: T } | { ok: false; message: string };
@@ -121,19 +127,38 @@ const adjustSchema = z.object({
 });
 export type AdjustFormInput = z.input<typeof adjustSchema>;
 
-export async function adjustStockAction(input: AdjustFormInput) {
-  return run("inventory.adjust", async () => {
+/**
+ * Only the AGM (authority level 12) or the MD (level 13) adjusts stock, with a note that says why, which goes to History (Pratham's list,
+ * item 15; Pratik: "AGM or MD only"). The AGM and MD roles hold no stock rights, and the roles that hold `inventory.adjust` (Store and others)
+ * are neither, so the person is checked by their level here instead of by that right; nothing is taken away from any role. The AGM and the
+ * MD see every department, so no department check applies.
+ */
+export async function adjustStockAction(input: AdjustFormInput): Promise<Result<Awaited<ReturnType<typeof adjustStock>>>> {
+  // The same two refusals every other action gives (lib/auth/guard.ts allow): still on a temporary password, and not signed in.
+  const raw = await getCurrentUser();
+  if (raw?.mustChangePassword) return { ok: false, message: CHANGE_PASSWORD_FIRST };
+  const me = raw;
+  if (!me) return { ok: false, message: SIGNED_OUT_MESSAGE };
+  if (!(await holdsAnyAuthorityLevel(db, me.id, STOCK_ADJUST_LEVELS))) return { ok: false, message: ONLY_AGM_OR_MD_ADJUSTS };
+  if (!(await moduleOn("inventory"))) return { ok: false, message: moduleOffMessage("inventory") };
+  try {
     const v = adjustSchema.parse(input);
-    await assertItemsInScope("inventory.adjust", v.lines.map((l) => l.itemId));
     const who = await doneByFor(v.doneBy);
     const r = await adjustStock(db, { ...v, doneBy: who.id });
     await logOnBehalf(who, "Inventory", "adjusted stock");
-    return r;
-  });
+    revalidatePath("/", "layout");
+    return { ok: true, data: r };
+  } catch (e) {
+    if (e instanceof UserFacingError) return { ok: false, message: e.message };
+    if (e instanceof z.ZodError) return { ok: false, message: "Some details didn't come through. Please check the lines and try again." };
+    console.error("stock", e);
+    return { ok: false, message: "We couldn't save that right now. Please try again." };
+  }
 }
 
+/** A reversal puts stock back after the fact, like an adjustment, so only the AGM (level 12) or the MD (level 13) reverses a record, with the reason that is also written into History. */
 export async function reverseDocumentAction(docId: string, reason: string, doneBy: string | null) {
-  return run("inventory.adjust", async () => {
+  return runAgmOrMd(ONLY_AGM_OR_MD_REVERSES, async () => {
     const who = await doneByFor(doneBy ? id.parse(doneBy) : null);
     const r = await reverseDocument(db, id.parse(docId), z.string().max(500).parse(reason), { doneBy: who.id });
     await logOnBehalf(who, "Inventory", "reversed a stock record", { type: "inv_document", id: docId });

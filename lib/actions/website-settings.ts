@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -30,7 +30,9 @@ export async function saveWebsiteRoutesAction(rows: z.input<typeof routeRow>[]):
     if (bad) return { ok: false, message: `"${bad}" doesn't look like an email address. Separate several with commas.` };
   }
   await ensureWebsiteRoutes(db);
+  // A route may be changed to an active department; one already on a department switched off in Settings > Organisation may stay as it is.
   const depts = new Set((await db.select({ code: departments.code }).from(departments).where(eq(departments.isLab, true))).map((d) => d.code));
+  const activeDepts = new Set((await db.select({ code: departments.code }).from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true)))).map((d) => d.code));
   const ids = parsed.data.map((r) => r.assigneeId).filter((x): x is string => !!x);
   const people = new Map((ids.length ? await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(inArray(teamMembers.id, ids)) : []).map((p) => [p.id, p.name]));
   const before = new Map((await db.select().from(websiteRoutes)).map((r) => [r.serviceId, r]));
@@ -39,6 +41,7 @@ export async function saveWebsiteRoutesAction(rows: z.input<typeof routeRow>[]):
     const was = before.get(r.serviceId);
     if (!was) return { ok: false, message: "That topic isn't on the list any more. Please reload the page." };
     if (r.deptCode && !depts.has(r.deptCode)) return { ok: false, message: "One of the departments could not be found." };
+    if (r.deptCode && r.deptCode !== was.deptCode && !activeDepts.has(r.deptCode)) return { ok: false, message: "One of the departments is switched off in Settings > Organisation. Choose another, or switch it back on there." };
     if (r.assigneeId && !people.has(r.assigneeId)) return { ok: false, message: "One of the people could not be found." };
     const notifyEmail = r.notifyEmail.toLowerCase() || null;
     if (was.deptCode === r.deptCode && was.assigneeId === r.assigneeId && (was.notifyEmail ?? null) === notifyEmail) continue;

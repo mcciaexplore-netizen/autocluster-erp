@@ -20,6 +20,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { saveCustomerDetails, saveCustomerLinks } from "@/lib/actions/customers";
 import { linkLeadToCustomerAction } from "@/lib/actions/crm";
+import { useCan } from "@/components/auth/permissions-provider";
 import { DeptIcon } from "@/components/customers/dept-icons";
 import { Field, FormSection, StepProgress } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,7 @@ const CATEGORY_OPTIONS = [
 export function CustomerWizard({ departments, services, pricing, initial, onSaved, onCancel, defaultCreditDays = 30, fromLead }: CustomerWizardProps) {
   const blank: CustomerDetailsInput = { ...EMPTY_CUSTOMER_DETAILS, creditDays: String(defaultCreditDays), ...fromLead?.details };
   const router = useRouter();
+  const mayQuote = useCan()("quotes.edit"); // taken away while Quotations is switched off, so no quotation button then (Issue #103)
   const editing = !!initial;
   const embedded = !!onSaved;
   const storageKey = editing
@@ -289,7 +291,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
         const link = await linkLeadToCustomerAction(fromLead.id, res.data.id);
         if (!link.ok) toast.error(`The customer was saved, but linking the enquiry failed: ${link.message}`);
         else toast.success(`Enquiry ${fromLead.leadNo} linked to ${res.data.companyName}`);
-        if (fromLead.next === "quote") {
+        if (fromLead.next === "quote" && mayQuote) {
           router.push(`/quotations/new?customer=${res.data.id}&lead=${fromLead.id}`);
           return;
         }
@@ -318,11 +320,13 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
         <h1 className="font-title text-3xl text-primary md:text-4xl">{savedName} saved</h1>
         <p className="mt-2 text-muted-foreground">The customer is ready. What would you like to do next?</p>
         <div className="mt-8 flex flex-col gap-3">
-          <Button asChild size="lg">
-            <Link href={`/quotations/new?customer=${customerId}${fromLead ? `&lead=${fromLead.id}` : ""}`}>
-              <FilePlus2 aria-hidden /> Create a quotation for this customer
-            </Link>
-          </Button>
+          {mayQuote ? (
+            <Button asChild size="lg">
+              <Link href={`/quotations/new?customer=${customerId}${fromLead ? `&lead=${fromLead.id}` : ""}`}>
+                <FilePlus2 aria-hidden /> Create a quotation for this customer
+              </Link>
+            </Button>
+          ) : null}
           {fromLead ? (
             <Button asChild size="lg" variant="outline">
               <Link href={`/crm/enquiries/${fromLead.id}`}>Back to the enquiry</Link>

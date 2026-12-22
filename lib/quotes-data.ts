@@ -44,6 +44,7 @@ import {
 } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
 import { toPaise } from "@/lib/pricing";
+import { customerPlace, effectiveTaxRate } from "@/lib/quotes/tax";
 import { DISCOUNT_KINDS, type RateRow } from "@/lib/quotes/rates";
 import { buildSheet, type SheetModel, type SheetOrg, type SheetSign } from "@/lib/quotes/sheet";
 import { resolveApprovers } from "@/lib/org/approval-table";
@@ -70,6 +71,8 @@ export interface QuoteSettingsData {
   chequePayee: string;
   sacCode: string;
   taxRate: string;
+  /** The standard GST rate in Settings, used when "Tax rate" is left empty. */
+  standardGstPct: string;
   leadTimeDays: string;
   maxDiscountPct: string;
   defaultTerms: string;
@@ -110,6 +113,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
     chequePayee: row.quoteChequePayee,
     sacCode: row.quoteSacCode,
     taxRate: s(row.quoteTaxRate),
+    standardGstPct: String(Number(row.gstPct)),
     leadTimeDays: s(row.quoteLeadTimeDays),
     maxDiscountPct: s(row.quoteMaxDiscountPct),
     defaultTerms: row.quoteDefaultTerms,
@@ -175,6 +179,8 @@ export interface BuilderData {
   discountKinds: { key: string; label: string; pct: number | null; certificate: "MCCIA" | "MSME" | null }[];
   maxDiscountPct: number | null;
   paymentTerms: { id: string; name: string }[];
+  /** Where the tax is split by (Issue #100): the institute's home state (Settings) and the customer's state read from the company. */
+  tax: { homeStateCode: string; customerStateCode: string | null; outsideIndia: boolean };
   defaults: { sacCode: string; taxRate: string | null; leadTimeDays: number | null; validityDays: number; chequePayee: string; generalTerms: string; deptTerms: Record<string, string> };
   alertDays: number;
   /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
@@ -186,6 +192,47 @@ export interface BuilderData {
 }
 
 /** Everything the quotation form needs: from an enquiry (new), or from a saved quotation (edit and revise). */
+/** One enquiry on the "choose an enquiry" page: what a person needs to pick the right one. */
+export interface QuotableEnquiry {
+  id: string;
+  leadNo: string;
+  title: string;
+  companyName: string;
+  stageName: string;
+  deptCodes: string[];
+}
+
+/**
+ * The enquiries a quotation can be made from, as the page "Create quotation" lists them (a quotation is made from an enquiry, never from
+ * nothing): the quoting steps only (QUOTE_STAGE_KEYS), not deleted, and only the ones this person may open, which is the rule the sheet
+ * itself applies. `customerId`: just that customer's. Newest move first, at most 100.
+ */
+export async function listQuotableEnquiries(opts: { customerId?: string | null } = {}): Promise<QuotableEnquiry[]> {
+  await connection();
+  const me = await need("quotes.edit");
+  const { leadScopeOf, leadScopeWhere } = await import("@/lib/crm/lead-scope");
+  const rows = await db
+    .select({ id: leads.id, leadNo: leads.leadNo, title: leads.title, companyName: leads.companyName, stageName: crmStages.name })
+    .from(leads)
+    .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
+    .where(
+      and(
+        isNull(leads.deletedAt),
+        inArray(crmStages.key, [...QUOTE_STAGE_KEYS]),
+        opts.customerId ? eq(leads.customerId, opts.customerId) : undefined,
+        leadScopeWhere(leadScopeOf(me)),
+      ),
+    )
+    .orderBy(desc(leads.stageChangedAt))
+    .limit(100);
+  if (!rows.length) return [];
+  const depts = await db
+    .select({ leadId: leadDepartments.leadId, code: leadDepartments.deptCode })
+    .from(leadDepartments)
+    .where(inArray(leadDepartments.leadId, rows.map((r) => r.id)));
+  return rows.map((r) => ({ ...r, deptCodes: depts.filter((d) => d.leadId === r.id).map((d) => d.code).sort() }));
+}
+
 export async function getBuilderData(opts: { leadId?: string | null; quotationId?: string | null; mode: BuilderData["mode"]; uploadEnv: BuilderData["uploadEnv"] }): Promise<BuilderData | { error: string }> {
   await connection();
   const me = await need(opts.mode === "new" ? "quotes.edit" : "quotes.edit");
@@ -258,9 +305,13 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     }),
     maxDiscountPct: row.quoteMaxDiscountPct != null ? Number(row.quoteMaxDiscountPct) : null,
     paymentTerms: terms.map((t) => ({ id: t.id, name: t.name })),
+    tax: (() => {
+      const place = customerPlace({ stateCode: c.stateCode, gstin: c.gstin, country: c.country });
+      return { homeStateCode: row.homeStateCode, customerStateCode: place.stateCode, outsideIndia: place.outsideIndia };
+    })(),
     defaults: {
       sacCode: row.quoteSacCode,
-      taxRate: row.quoteTaxRate != null ? String(row.quoteTaxRate) : null,
+      taxRate: String(effectiveTaxRate(row.quoteTaxRate, row.gstPct)),
       leadTimeDays: row.quoteLeadTimeDays,
       validityDays: row.quoteValidityDays,
       chequePayee: row.quoteChequePayee,

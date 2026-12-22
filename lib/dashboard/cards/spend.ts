@@ -29,7 +29,7 @@ export const spendCard: DashboardCard = {
   async load({ range, fyStartMonth }) {
     const { from, to } = istBounds(range);
     const [depts, figs, spent, ordered] = await Promise.all([
-      db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+      db.select({ code: departments.code, name: departments.name, isActive: departments.isActive }).from(departments).orderBy(asc(departments.sortOrder)),
       listFigures(db),
       purchaseSpendByDept(db, from, to),
       orderedNotPaidByDept(db, from, to),
@@ -48,6 +48,8 @@ export const spendCard: DashboardCard = {
     for (const d of depts) {
       const s = spent.get(d.code) ?? 0;
       const o = ordered.get(d.code) ?? 0;
+      // A department switched off in Settings > Organisation only appears when money moved in this period (a budget or target left from before is not enough).
+      if (!d.isActive && !s && !o) continue;
       const b = figureFor(rows, "BUDGET", d.code, range, fyStartMonth);
       const t = figureFor(rows, "EXPENDITURE_TARGET", d.code, range, fyStartMonth);
       if (s || b) {

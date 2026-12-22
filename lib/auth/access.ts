@@ -25,6 +25,14 @@ export async function readAccess(conn: DB | Tx, authUserId: string): Promise<Acc
   return accessFor(conn, u);
 }
 
+/** A person by their app_users id (not a sign-in session): their roles, departments and grants, as they would have signed in. null when deactivated or name only. */
+export async function readAccessOfUser(conn: DB | Tx, appUserId: string): Promise<Access | null> {
+  const [u] = await conn.select().from(appUsers).where(eq(appUsers.id, appUserId));
+  if (!u || u.deactivatedAt || !u.canSignIn) return null;
+  if (u.isDemo && !isDemoMode()) return null;
+  return accessFor(conn, u);
+}
+
 /**
  * A shop-floor PIN session (section 7): the person by their app_users id. Name-only people may
  * use a PIN on a shared device; deactivated people and people without a PIN may not.

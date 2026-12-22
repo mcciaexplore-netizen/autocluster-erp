@@ -11,7 +11,7 @@
 import { and, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { istMinutes } from "../lib/attendance/time";
 import { formatDate } from "../lib/format";
-import { contractEndingNotice, contractWarning, CONTRACT_WARN_DAYS } from "../lib/purchase/notice-text";
+import { contractEndingNotice, contractWarning } from "../lib/purchase/notice-text";
 import { addDays, daysBetween, todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
 import { sendNotices, type NoticeInput } from "./notice-writer";
@@ -151,17 +151,18 @@ export async function sendPurchaseNotices(db: DB | Tx, now: Date = new Date()): 
   }
 
   // ---- Vendor agreements that are about to end ------------------------------------------------------------------------------------------
-  // An active agreement whose last day is within 30 days: told at 30 days and again at 7 days (one notice per person and warning).
+  // An active agreement whose last day is within the first warning (30 days until Settings > Purchase says otherwise): told then and again at the second (7 days), one notice per person and warning.
+  const warnDays = [set.contractWarnFirstDays, set.contractWarnSecondDays] as const;
   const ending = await db
     .select({ id: purVendorContracts.id, title: purVendorContracts.title, validTo: purVendorContracts.validTo, deptCode: purVendorContracts.deptCode, vendor: vendors.name })
     .from(purVendorContracts)
     .innerJoin(vendors, eq(vendors.id, purVendorContracts.vendorId))
-    .where(and(eq(purVendorContracts.status, "ACTIVE"), gte(purVendorContracts.validTo, today), lte(purVendorContracts.validTo, addDays(today, CONTRACT_WARN_DAYS[0]))))
+    .where(and(eq(purVendorContracts.status, "ACTIVE"), gte(purVendorContracts.validTo, today), lte(purVendorContracts.validTo, addDays(today, warnDays[0]))))
     .limit(LIMIT);
   let endingContracts = 0;
   for (const k of ending) {
     const daysLeft = daysBetween(today, k.validTo);
-    const warning = contractWarning(daysLeft);
+    const warning = contractWarning(daysLeft, warnDays);
     if (!warning) continue;
     endingContracts++;
     const text = contractEndingNotice({ vendor: k.vendor, title: k.title, daysLeft, endsOnText: formatDate(k.validTo) });

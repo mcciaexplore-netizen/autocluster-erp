@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { CustomerWizard } from "@/components/customers/customer-wizard";
 import { toDetailsInput } from "@/lib/customer-form";
@@ -35,7 +36,7 @@ async function Wizard({ params }: { params: Promise<{ id: string }> }) {
   if (!customer) notFound();
   return (
     <CustomerWizard
-      departments={departments}
+      departments={departmentChoices(departments, customer.deptCodes)}
       services={services}
       pricing={toPricingSettings(settings)}
       initial={{ id: customer.id, details: toDetailsInput(customer), deptCodes: customer.deptCodes, serviceIds: customer.serviceIds }}

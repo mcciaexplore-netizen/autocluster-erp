@@ -21,6 +21,7 @@ export function ChipPicker({
   label,
   emptyText = "Not assigned",
   labelOf,
+  locked,
 }: {
   options: PickOption[];
   value: string[];
@@ -33,6 +34,8 @@ export function ChipPicker({
   emptyText?: string;
   /** How a chosen value reads, when it is not simply one of the options (a "both" choice). */
   labelOf?: (v: string) => string;
+  /** Values that stay: their chip has no remove button and says "fixed" (the MD in the special-discount row, Issue #102). */
+  locked?: readonly string[];
 }) {
   const name = (v: string) => labelOf?.(v) ?? options.find((o) => o.value === v)?.label ?? v;
   const left = options.filter((o) => !value.includes(o.value));
@@ -44,7 +47,8 @@ export function ChipPicker({
         {value.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-sm text-secondary-foreground">
             {name(v)}
-            {disabled ? null : (
+            {locked?.includes(v) ? <span className="text-xs text-muted-foreground">(fixed)</span> : null}
+            {disabled || locked?.includes(v) ? null : (
               <button type="button" className="rounded-full p-0.5 hover:bg-muted" aria-label={`Remove ${name(v)}`} onClick={() => onChange(value.filter((x) => x !== v))}>
                 <X className="size-3.5" aria-hidden />
               </button>

@@ -93,6 +93,8 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "maintenance.manage", file: "2026-12-maintenance-permissions.sql", levels: [8, 9, 10], statement: /'maintenance\.manage' FROM "roles" r WHERE .*authority_level IN \(8, 9, 10\)/ },
     { permission: "maintenance.amc", file: "2026-12-maintenance-permissions.sql", levels: [9, 10], statement: /'maintenance\.amc' FROM "roles" r WHERE .*authority_level IN \(9, 10\)/ },
     { permission: "maintenance.settings", file: "2026-12-maintenance-permissions.sql", levels: [], statement: /'maintenance\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
+    // Pratham's list, item 7: the Orders & Billing amounts go to every level that sees sale prices (all of them) except Level 8, Store
+    { permission: "orders.amounts", file: "2026-12-orders-amounts.sql", levels: [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13], statement: /SELECT rp\."role_id", 'orders\.amounts'[\s\S]*?rp\."permission" = 'money\.sale_prices'[\s\S]*?coalesce\(r\."authority_level", 0\) <> 8/ },
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 
@@ -139,8 +141,12 @@ describe("db/manual/2026-12-foundation.sql", () => {
   it("has the 23 approval rows as the app has them, and gives the Admin role the new permission", () => {
     // This file was applied before Issue #31, so it still says "dept_head" where the app now says "hr_admin_head" (rows 18, 20, 21);
     // db/manual/2026-12-org-hr-admin-head.sql moves those three cells.
-    const asApplied = (key: string, step: "first" | "final", a: string[]) => (HR_ADMIN_HEAD_ROWS.some((h) => h.key === key && h.step === step) ? a.map((t) => (t === "hr_admin_head" ? "dept_head" : t)) : a);
-    // Row 5's "asked by" cell was widened later too (Levels 3 and 11): db/manual/2026-12-invoicing-answers.sql moves it.
+    const asApplied = (key: string, step: "first" | "final", a: string[]) =>
+      step === "first" && REQUESTER_ROWS.find((x) => x.key === key)?.appliedFirst
+        ? REQUESTER_ROWS.find((x) => x.key === key)!.appliedFirst!
+        : HR_ADMIN_HEAD_ROWS.some((h) => h.key === key && h.step === step) ? a.map((t) => (t === "hr_admin_head" ? "dept_head" : t)) : a;
+    // Row 5's "asked by" cell was widened later too (Levels 3 and 11): db/manual/2026-12-invoicing-answers.sql moves it, and
+    // db/manual/2026-12-invoice-cancel-steps.sql moves "asked by" and the first approval again (Pratham's item 16).
     const askedAsApplied = (key: string, a: string[]) => REQUESTER_ROWS.find((x) => x.key === key)?.applied ?? a;
     for (const r of APPROVAL_RULES) {
       const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;

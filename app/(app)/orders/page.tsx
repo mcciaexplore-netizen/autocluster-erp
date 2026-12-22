@@ -35,7 +35,7 @@ async function Board() {
   const customers = [...new Map(tickets.map((t) => [t.customerId, { id: t.customerId, name: t.companyName }])).values()].sort((a, b) =>
     a.name.localeCompare(b.name),
   );
-  return <OrdersBoard tickets={tickets} customers={customers} uploadEnv={blobEnv()} departments={depts.map((d) => d.code)} />;
+  return <OrdersBoard tickets={tickets} customers={customers} uploadEnv={blobEnv()} departments={depts.filter((d) => d.isActive).map((d) => d.code)} />;
 }
 
 function BoardSkeleton() {

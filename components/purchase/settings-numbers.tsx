@@ -74,7 +74,7 @@ export function PurchaseNumbers({ values }: { values: PurchaseSettingsValues }) 
 /** Minimum suppliers, the PCS amount, how long a request may wait, and the emergency receipt limit. */
 export function PurchaseLimits({ values }: { values: PurchaseSettingsValues }) {
   const { pending, run } = useAct();
-  const [v, setV] = useState({ minSuppliers: String(values.minSuppliers), pcsRequiredAbove: values.pcsRequiredAbove, waitDays: String(values.waitDays) });
+  const [v, setV] = useState({ minSuppliers: String(values.minSuppliers), pcsRequiredAbove: values.pcsRequiredAbove, waitDays: String(values.waitDays), contractWarnFirstDays: String(values.contractWarnFirstDays), contractWarnSecondDays: String(values.contractWarnSecondDays) });
   const [emergency, setEmergency] = useState(String(values.emergencyLimit));
   return (
     <Panel title="Limits">
@@ -88,8 +88,14 @@ export function PurchaseLimits({ values }: { values: PurchaseSettingsValues }) {
         <Labelled label="A request may wait (days)" hint="After this many days with no answer, the request shows as waiting too long and the Purchase team and the requester get a notice.">
           <Input inputMode="numeric" value={v.waitDays} maxLength={2} onChange={(e) => setV({ ...v, waitDays: e.target.value })} />
         </Labelled>
+        <Labelled label="First warning before an agreement ends (days)" hint="The Purchase team and the head of the department are told this many days before a vendor agreement's last day. Whole days, 1 to 365.">
+          <Input inputMode="numeric" value={v.contractWarnFirstDays} maxLength={3} onChange={(e) => setV({ ...v, contractWarnFirstDays: e.target.value })} />
+        </Labelled>
+        <Labelled label="Second warning (days)" hint="Told again this many days before. It must be closer to the end than the first warning, so a smaller number.">
+          <Input inputMode="numeric" value={v.contractWarnSecondDays} maxLength={3} onChange={(e) => setV({ ...v, contractWarnSecondDays: e.target.value })} />
+        </Labelled>
       </div>
-      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseLimitsAction({ minSuppliers: Number(v.minSuppliers), pcsRequiredAbove: v.pcsRequiredAbove, waitDays: Number(v.waitDays) }), "Saved.")}>
+      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseLimitsAction({ minSuppliers: Number(v.minSuppliers), pcsRequiredAbove: v.pcsRequiredAbove, waitDays: Number(v.waitDays), contractWarnFirstDays: Number(v.contractWarnFirstDays), contractWarnSecondDays: Number(v.contractWarnSecondDays) }), "Saved.")}>
         {pending ? "Saving…" : "Save limits"}
       </Button>
       <div className="mt-6 border-t pt-4">

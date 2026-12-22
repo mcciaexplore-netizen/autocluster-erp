@@ -27,7 +27,7 @@ export const revenueCard: DashboardCard = {
   async load({ me, range, fyStartMonth }) {
     const scope = viewDepts(me); // Invoicing's own rule: null = every department
     const [depts, figs, revenue] = await Promise.all([
-      db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)),
+      db.select({ code: departments.code, name: departments.name, isActive: departments.isActive }).from(departments).orderBy(asc(departments.sortOrder)),
       listFigures(db),
       revenueByDept(db, range.from, range.to),
     ]);
@@ -48,6 +48,8 @@ export const revenueCard: DashboardCard = {
     for (const d of mine) {
       const actual = revenue.get(d.code) ?? 0;
       const t = figureFor(rows, "REVENUE_TARGET", d.code, range, fyStartMonth);
+      // A department switched off in Settings > Organisation only appears when it was invoiced in this period (a target left from before is not enough).
+      if (!d.isActive && !actual) continue;
       if (!actual && !t) continue;
       if (t && t.missingMonths) partial = true;
       if (t?.spread) spread = true;

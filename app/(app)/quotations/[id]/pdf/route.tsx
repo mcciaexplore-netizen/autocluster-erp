@@ -6,6 +6,7 @@ import { QuotationPdf } from "@/lib/pdf/quotation-pdf";
 import { viewFromSaved } from "@/lib/quote-view";
 import { AcdriQuotationPdf } from "@/lib/pdf/acdri-quotation-pdf";
 import { getAcdriDetail } from "@/lib/quotes-data";
+import { quotationPdfBlock } from "@/lib/quotes/pdf-gate";
 
 export async function GET(request: Request, ctx: RouteContext<"/quotations/[id]/pdf">) {
   const gate = await routeAllow("quotes.view");
@@ -16,7 +17,11 @@ export async function GET(request: Request, ctx: RouteContext<"/quotations/[id]/
   const acdri = await getAcdriDetail(id);
   if (acdri) {
     const rev = new URL(request.url).searchParams.get("version");
-    const chosen = rev ? acdri.revisions.find((r) => r.id === rev)?.sheet : null;
+    const picked = rev ? acdri.revisions.find((r) => r.id === rev) : undefined;
+    // Not before the rate or discount is approved (Issue #101): the same sentence as on the page, with 409 like the lab report.
+    const blocked = quotationPdfBlock({ approvalState: acdri.q.approvalState, version: picked ? { kind: picked.kind, status: picked.status } : null });
+    if (blocked) return new Response(blocked, { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    const chosen = picked?.sheet ?? null;
     const rendered = await renderToBuffer(<AcdriQuotationPdf sheet={chosen ?? acdri.sheet} />);
     const pdf = await stampPageNumbers(new Uint8Array(rendered), acdri.q.quoteNo);
     return new Response(new Blob([pdf as BlobPart], { type: "application/pdf" }), {

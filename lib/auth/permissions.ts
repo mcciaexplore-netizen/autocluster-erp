@@ -44,7 +44,7 @@ export const PERMISSIONS = {
   "lab.prepare": { area: "Lab work", label: "Prepare job cards, data sheets and test reports (the Execution team), and ask to change a report after it is authorised", scoped: true },
   "lab.review": { area: "Lab work", label: "Check feasibility forms, job cards and data sheets (the Assistant Manager)", scoped: true },
   "lab.authorise": { area: "Lab work", label: "Approve feasibility forms, job cards and data sheets, reopen a job card for rework, issue authorised reports, record sample disposal (the HOD)", scoped: true },
-  "lab.send": { area: "Lab work", label: "Send an issued test report to the customer (the outbox)" },
+  "lab.send": { area: "Lab work", label: "Issue an authorised test report and send it to the customer (the outbox)", scoped: true },
   "lab.settings": { area: "Lab work", label: "Set up Lab work: document-control details, lists, data sheet templates, report numbers, sign-off roles (Settings > Lab work)" },
   // Invoicing (Module 7): sales orders, tax invoices, credit and debit notes, payments received. Money in; Payment Desk is money out.
   "invoicing.view": { area: "Invoicing", label: "See sales orders, invoices, credit and debit notes, payments received and what is due (a head of department sees only their own departments' invoices)", scoped: true },
@@ -87,6 +87,7 @@ export const PERMISSIONS = {
   "orders.billing": { area: "Orders & Billing", label: "Upload invoices and billing exports" },
   "orders.payments": { area: "Orders & Billing", label: "Record payments, reminders and follow-ups" },
   "orders.cancel": { area: "Orders & Billing", label: "Cancel tickets and move them back" },
+  "orders.amounts": { area: "Orders & Billing", label: "See the amounts on the Orders board: ticket values, purchase orders, invoices and payments" },
   // Planning
   "planning.view": { area: "Planning", label: "See the timeline, jobs, machines and Today" },
   "planning.book": { area: "Planning", label: "Book, move and cancel machine time; change job details", scoped: true },
@@ -206,7 +207,14 @@ export interface DefaultRole {
 const PRICE_VIEWS: Permission[] = ["money.sale_prices", "money.stock_costs"];
 
 /** Section 3.1. */
-export const DEFAULT_ROLES: DefaultRole[] = [
+/**
+ * Everyone who sees sale prices sees the amounts on Orders & Billing too, except Store: Store keeps the prices it has (Issue #67, #68) but
+ * not the customer billing amounts (Pratham's list, item 7). db/manual/2026-12-orders-amounts.sql gives the same to existing databases.
+ */
+const withOrdersAmounts = (r: DefaultRole): DefaultRole =>
+  r.permissions.includes("money.sale_prices") && r.name !== "Store" && r.authorityLevel !== 8 && !r.permissions.includes("orders.amounts") ? { ...r, permissions: [...r.permissions, "orders.amounts"] } : r;
+
+export const DEFAULT_ROLES: DefaultRole[] = ([
   { name: "Admin", description: "Everything, including users, roles and settings (except recording venue payments, which Accounts does).", scopeOwnDepartments: false, permissions: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record") },
   {
     name: "Manager",
@@ -285,4 +293,4 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [...new Set<Permission>([...MODULE_DOORS, ...PRICE_VIEWS, ...l.permissions])],
     authorityLevel: l.no,
   })),
-];
+] satisfies DefaultRole[]).map(withOrdersAmounts);

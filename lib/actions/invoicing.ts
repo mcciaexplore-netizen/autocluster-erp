@@ -8,7 +8,7 @@
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
-import { addOrderToDraft, askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, startInvoiceDraft, startReplacementDraft, startTaxFromProforma } from "@/db/invoicing-doc-writer";
+import { addOrderToDraft, askCancelInvoice, cancelProforma, discardInvoiceDraft, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, saveRaisedNarration, startInvoiceDraft, startReplacementDraft, startTaxFromProforma } from "@/db/invoicing-doc-writer";
 import { deptOfDoc, deptOfOutbox, deptOfQuotation, deptOfSalesOrder, logPlaceOfSupply } from "@/db/invoicing-doc-common";
 import { addFollowUp } from "@/db/invoicing-followups";
 import { discardNoteDraft, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
@@ -237,6 +237,19 @@ export async function addInvoiceFollowUpAction(id: string, input: unknown) {
   return runAction("invoicing.payments", async (me) => {
     await addFollowUp(db, uuid.parse(id), followUp.parse(input), me.id);
     return {};
+  }, OPTS);
+}
+
+/**
+ * The narration (the notes) of a raised tax or proforma invoice: the only thing that may change after raising, and not once the IRN is in. The
+ * people who may change a draft invoice (the sales side, by department) may change it.
+ */
+export async function saveNarrationAction(id: string, narration: string) {
+  return runAction("invoicing.raise", async (me) => {
+    const did = uuid.parse(id);
+    needDept(me, "invoicing.raise", await deptOfDoc(db, did));
+    const changed = await saveRaisedNarration(db, did, z.string().max(2000).parse(narration), me.id);
+    return { changed };
   }, OPTS);
 }
 

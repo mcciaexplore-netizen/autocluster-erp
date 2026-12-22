@@ -444,6 +444,33 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
   });
 }
 
+// ---- After raising: the narration, and nothing once the IRN is in -----------------------------------------------------------------------
+
+/** The IRN is the government's registration of the document: from then on nothing on the document changes, the notes included. */
+export const IRN_LOCK = "This invoice has its IRN, so nothing on it can change any more. If it is wrong, it is cancelled with a reason and a new one replaces it.";
+
+/**
+ * The one thing that may change on a raised tax or proforma invoice: its notes (the narration printed under the lines). Never on a draft (the form
+ * changes everything there), never on a cancelled document, never on a credit or debit note (its reason is part of the record: it is put right with a
+ * note the other way), and never once the IRN has been entered. The old and the new words are kept in History.
+ */
+export async function saveRaisedNarration(db: DB, id: string, narration: string, userId: string): Promise<boolean> {
+  const t = cleanTexts({ notes: narration });
+  const bad = textsProblem(t);
+  if (bad) throw new UserFacingError(bad);
+  return db.transaction(async (tx) => {
+    const d = await lockDoc(tx, id);
+    if (d.status === "DRAFT") throw new UserFacingError("A draft is changed in its form. Only the narration of a raised document is changed here.");
+    if (d.status !== "RAISED") throw new UserFacingError("This document was cancelled, so nothing on it changes.");
+    if (d.kind === "CREDIT" || d.kind === "DEBIT") throw new UserFacingError("The reason on a credit or debit note does not change after it is raised. Put it right with a note the other way.");
+    if (d.irn) throw new UserFacingError(IRN_LOCK);
+    if (d.notes === t.notes) return false;
+    await tx.update(invoiceDocs).set({ notes: t.notes, updatedAt: new Date() }).where(eq(invoiceDocs.id, id));
+    await invLog(tx, { type: DOC_ENTITY, id }, "narration", `${await personName(tx, userId)} changed the narration (notes) of ${d.number}. It was "${d.notes || "empty"}"; it is now "${t.notes || "empty"}".`.slice(0, 900));
+    return true;
+  });
+}
+
 // ---- E-invoice details ----------------------------------------------------------------------------------------------------------------
 
 /** Accounts types in the IRN and the rest after raising. An empty form clears them. Never for an unregistered buyer or a cancelled invoice. */
@@ -456,6 +483,11 @@ export async function saveEinvoiceDetails(db: DB, id: string, input: EinvoiceInp
     const r = einvoiceProviderFor((await getInvoiceSettings(tx)).einvoiceMode).prepare(input);
     if (!r.ok) throw new UserFacingError(r.message);
     const v = r.value;
+    // Once the IRN is in it stays as it is (with its acknowledgement and QR): it cannot be changed or cleared. The e-way bill and the transport
+    // details go with the goods, not with the document, so they may still be added or changed.
+    if (d.irn && (v.irn !== d.irn || v.ackNo !== d.ackNo || (v.ackAt?.getTime() ?? null) !== (d.ackAt?.getTime() ?? null) || v.signedQr !== d.signedQr)) {
+      throw new UserFacingError("The IRN, its acknowledgement and its QR text are registered and cannot be changed or cleared. Only the e-way bill and the transport details can still change.");
+    }
     await tx
       .update(invoiceDocs)
       .set({ irn: v.irn, ackNo: v.ackNo, ackAt: v.ackAt, signedQr: v.signedQr, ewayNo: v.ewayNo, ewayAt: v.ewayAt, transportMode: v.transportMode, einvoiceBy: userId, einvoiceAt: new Date(), updatedAt: new Date() })

@@ -7,7 +7,7 @@ import { saveBands, saveLimits, savePurchaseEmergencyLimit, saveSeries } from "@
 import { runAction } from "@/lib/actions/run-action";
 
 const series = z.object({ prefix: z.string().max(100), pattern: z.string().max(300), scope: z.string().max(30), reset: z.string().max(30) });
-const limits = z.object({ minSuppliers: z.number().int().min(0).max(100), pcsRequiredAbove: z.string().max(40), waitDays: z.number().int().min(0).max(1000) });
+const limits = z.object({ minSuppliers: z.number().int().min(0).max(100), pcsRequiredAbove: z.string().max(40), waitDays: z.number().int().min(0).max(1000), contractWarnFirstDays: z.number().int().min(0).max(1000).optional(), contractWarnSecondDays: z.number().int().min(0).max(1000).optional() });
 const band = z.object({ from: z.string().max(40), to: z.string().max(40), method: z.string().max(1000), signatories: z.string().max(2000) });
 
 export async function savePurchaseNumberAction(kind: string, input: z.input<typeof series>) {

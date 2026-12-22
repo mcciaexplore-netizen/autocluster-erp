@@ -8,8 +8,8 @@ import { SIGNED_OUT_MESSAGE } from "@/lib/auth-messages";
 import "@/lib/plain-limits"; // every server action goes through here, so a text that is too long is said in plain words (issue #38)
 import { can, canAny } from "./can";
 import { getCurrentUser, type CurrentUser } from "./current-user";
-import { moduleOn } from "@/lib/module-switches";
-import { MODULES, type ModuleKey } from "@/lib/modules";
+import { moduleOn, switchedOffModules } from "@/lib/module-switches";
+import { MODULES, moduleOfPermission, type ModuleKey } from "@/lib/modules";
 import { touchFloor } from "./floor-session";
 import { PERMISSIONS, type Permission } from "./permissions";
 
@@ -56,6 +56,12 @@ export async function allow(perm: Permission | Permission[], opts: { dept?: stri
     if (opts.module && !(await moduleOn(opts.module))) return { ok: false, message: moduleOffMessage(opts.module) };
     await touchFloor(me); // a shop-floor PIN session stays open 10 minutes from its last action
     return { ok: true, me };
+  }
+  // Refused only because the module is switched off (Settings > Modules strips its rights from everybody): say so, not "you don't have permission".
+  const owners = perms.map((p) => moduleOfPermission(p));
+  if (owners.every((m): m is ModuleKey => !!m)) {
+    const off = await switchedOffModules();
+    if (owners.every((m) => off.includes(m))) return { ok: false, message: moduleOffMessage(owners[0]) };
   }
   const hasAnywhere = "dept" in opts && perms.some((p) => can(me, p));
   return { ok: false, message: denyMessage(perms[0], hasAnywhere ? opts.dept : undefined) };

@@ -728,7 +728,7 @@ export async function getGrnPage(id: string, start: { orderId?: string | null; e
       if (!mayEmergency) return null;
       const [vendorRows, deptRows, items, notice] = await Promise.all([
         receiptVendorChoices(),
-        db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)),
+        db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.name)),
         itemChoices(),
         numberNotice(db, "GRN"),
       ]);
@@ -792,7 +792,7 @@ export async function getGrnPage(id: string, start: { orderId?: string | null; e
     [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x).length ? db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, [g.challanFileId, g.inspectionFileId].filter((x): x is string => !!x))) : Promise.resolve([]),
     g.emergency && grnEditable(g.status) ? itemChoices() : Promise.resolve([]),
     g.emergency && grnEditable(g.status) ? receiptVendorChoices() : Promise.resolve([]),
-    g.emergency && grnEditable(g.status) ? db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.name)) : Promise.resolve([]),
+    g.emergency && grnEditable(g.status) ? db.select({ code: departments.code, name: departments.name }).from(departments).where(or(eq(departments.isActive, true), eq(departments.code, g.deptCode))).orderBy(asc(departments.name)) : Promise.resolve([]),
   ]);
   const waitingLine = open[0] ? await flowLineFor(db, open[0].id, me.id) : null;
   const orderById = new Map(ordered.map((l) => [l.id, l]));
@@ -869,6 +869,8 @@ export async function getPurchaseSettingsPage(): Promise<PurchaseSettingsView> {
       minSuppliers: s?.minSuppliers ?? 3,
       pcsRequiredAbove: s?.pcsRequiredAbovePaise != null ? String(s.pcsRequiredAbovePaise / 100) : "",
       waitDays: s?.waitDays ?? 7,
+      contractWarnFirstDays: s?.contractWarnFirstDays ?? 30,
+      contractWarnSecondDays: s?.contractWarnSecondDays ?? 7,
       emergencyLimit: emergency?.value ?? 5000,
       bands: bands.map((b) => ({ id: b.id, from: b.amountFromPaise ? String(b.amountFromPaise / 100) : "0", to: b.amountToPaise != null ? String(b.amountToPaise / 100) : "", method: b.method, signatories: b.signatories })),
     },

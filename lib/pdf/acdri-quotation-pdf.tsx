@@ -104,14 +104,14 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
               </View>
             </>
           ) : null}
-          {totals.taxPaise > 0 ? (
-            <View style={s.tr}>
-              <Text style={[s.td, { width: "86%", textAlign: "right" }]}>Tax at {sheet.taxRate}%</Text>
+          {sheet.taxLines.map((t) => (
+            <View key={t.label} style={s.tr}>
+              <Text style={[s.td, { width: "86%", textAlign: "right" }]}>{t.label}</Text>
               <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
-                <Money paise={totals.taxPaise} />
+                <Money paise={t.paise} />
               </View>
             </View>
-          ) : null}
+          ))}
           <View style={s.tr}>
             <Text style={[s.td, { width: "86%", textAlign: "right", fontWeight: 600 }]}>Total amount in Rs</Text>
             <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>

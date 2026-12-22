@@ -150,6 +150,8 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
     });
   }
 
+  // A quotation splits its GST by the customer's state (Issue #100) and is not saved without one, so a demo customer made without a state gets one here.
+  const giveState = (company: string) => db.update(s.crmCompanies).set({ stateCode: "27" }).where(and(eq(s.crmCompanies.id, company), isNull(s.crmCompanies.stateCode), isNull(s.crmCompanies.gstin)));
   const sheet = async (lead: string, company: string, dept: string, subject: string, lines: QuoteSheetInput["lines"], extra: Partial<QuoteSheetInput> = {}): Promise<QuoteSheetInput> => {
     const [contact] = await db.select().from(s.crmContacts).where(and(eq(s.crmContacts.companyId, company), isNull(s.crmContacts.deletedAt))).limit(1);
     const [phone] = contact ? await db.select().from(s.crmContactPhones).where(eq(s.crmContactPhones.contactId, contact.id)).limit(1) : [];
@@ -190,6 +192,7 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
       { testDetails: "Salt spray test, 96 hours, 12 housings", facility: "Salt spray chamber", ratePaise: 45000, hours: 96 },
       { testDetails: "Thermal shock, 50 cycles", facility: "Thermal shock chamber", ratePaise: 90000, hours: 20 },
     ], { discountKinds: ["MCCIA"] });
+  await giveState(lights!);
   const q1 = await createAcdriQuotation(db, lightsInput, neha);
     await setAcdriStatus(db, q1.id, "SENT", neha);
     await reviseAcdriQuotation(db, q1.id, { ...lightsInput, lines: [{ ...lightsInput.lines[0], hours: 72 }, lightsInput.lines[1]] }, neha, { kind: "REVISION", reason: "The customer asked for 72 hours of salt spray instead of 96." });
@@ -205,6 +208,7 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
   if (westernLead && westernCompany) {
     await kit.piece("quotes:quotation:western", "quotation for Western Drive (a rate that differs from the rate card)", async () => haveQuotes.has(westernLead), async () => {
   const wInput = await sheet(westernLead, westernCompany, "ENV", "Thermal shock and UTM tests for mounts", [{ testDetails: "Thermal shock, 100 cycles, 6 mounts", facility: "Thermal shock chamber", ratePaise: 80000, hours: 40 }]);
+  await giveState(westernCompany);
   await createAcdriQuotation(db, wInput, neha);
     });
   }

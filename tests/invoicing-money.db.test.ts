@@ -16,7 +16,7 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook, which History reads
 import "@/db/flow-hooks";
-import { askCancelInvoice, raiseInvoiceDoc, saveEinvoiceDetails, startInvoiceDraft } from "@/db/invoicing-doc-writer";
+import { askCancelInvoice, raiseInvoiceDoc, saveEinvoiceDetails, saveRaisedNarration, startInvoiceDraft } from "@/db/invoicing-doc-writer";
 import { discardNoteDraft, notesTotals, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { getInvoiceDetail } from "@/db/invoicing-read";
 import { cleanOverride } from "@/db/invoicing-po";
@@ -174,6 +174,8 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       await saveNoteDraft(db, n.id, await formOf(n.id, { reason: "Test cancelled" }), fiona().id);
       await expect(saveEinvoiceDetails(db, n.id, { irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "", transportMode: "Road" }, fiona().id)).rejects.toThrow(/Please raise the invoice first/);
       await raiseNote(db, n.id, fiona().id);
+      // The reason on a raised credit or debit note does not change (Pratham's list, item 17): it is put right with a note the other way.
+      await expect(saveRaisedNarration(db, n.id, "A different reason", fiona().id)).rejects.toThrow(/reason on a credit or debit note does not change/);
       await saveEinvoiceDetails(db, n.id, { irn: "ab12".repeat(16), ackNo: "112010000123456", ackAt: "2026-12-20T14:05", signedQr: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJkZW1vIn0.c2lnbmVk", ewayNo: "", ewayAt: "", transportMode: "" }, fiona().id);
       expect((await getDoc(n.id)).irn).toBe("ab12".repeat(16));
       const o = await kit.confirmedOrder();

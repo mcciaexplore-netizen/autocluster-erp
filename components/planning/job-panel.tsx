@@ -451,7 +451,7 @@ function Body({ data, reload, env, openMove }: { data: JobPanelData; reload: () 
             });
           }}
         />
-        <p className="mt-1 text-xs text-muted-foreground">Drawings or a test plan (PDF, JPG or PNG).</p>
+        <p className="mt-1 text-xs text-muted-foreground">Drawings or a test plan (PDF, JPG, PNG or an email file).</p>
       </Section>
 
       <Section title="Links" icon={<ExternalLink className="size-4" />}>

@@ -17,7 +17,8 @@ import { acceptGrn, createGrn, saveGrn } from "@/db/purchase-grn-writer";
 import { PURCHASE_NOTICE_KIND, sendPurchaseNotices } from "@/db/purchase-notices";
 import { askOrder, closeOrder, createOrder } from "@/db/purchase-order-writer";
 import { askRequest, saveRequest } from "@/db/purchase-request-writer";
-import { saveSeries } from "@/db/purchase-settings-writer";
+import { getPurSettings } from "@/db/purchase-common";
+import { saveLimits, saveSeries } from "@/db/purchase-settings-writer";
 import { askVendorApproval, saveVendorProfile } from "@/db/purchase-vendor-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
@@ -352,6 +353,40 @@ describe.skipIf(skip)("Purchase: reminders", () => {
       expect((await sendPurchaseNotices(db, MORNING)).endingContracts).toBe(1);
       expect([...new Set((await endings()).map((n) => n.userId))].sort()).toEqual([c.purchase, c.purchase2].sort());
       expect((await endings())[0].body).toMatch(/ends in 3 days/);
+    });
+  });
+
+  describe("the two warnings are a setting (Settings > Purchase > Limits)", () => {
+    const limits = async (over: { contractWarnFirstDays?: number; contractWarnSecondDays?: number }) => {
+      const cur = await getPurSettings(db);
+      return saveLimits(db, { minSuppliers: cur.minSuppliers, pcsRequiredAbove: cur.pcsRequiredAbovePaise == null ? "" : String(cur.pcsRequiredAbovePaise / 100), waitDays: cur.waitDays, ...over }, c.admin);
+    };
+    const endings = async () => (await purchaseNotices()).filter((n) => n.title.startsWith("Agreement ending: "));
+
+    it("starts at 30 and 7 days, refuses numbers that make no sense, and warns by the numbers that are set", async () => {
+      const cur = await getPurSettings(db);
+      expect([cur.contractWarnFirstDays, cur.contractWarnSecondDays]).toEqual([30, 7]);
+      await expect(limits({ contractWarnFirstDays: 7, contractWarnSecondDays: 30 })).rejects.toThrow(/second warning must be closer/);
+      await expect(limits({ contractWarnFirstDays: 30, contractWarnSecondDays: 30 })).rejects.toThrow(/second warning must be closer/);
+      await expect(limits({ contractWarnFirstDays: 0 })).rejects.toThrow(/1 to 365/);
+      await expect(limits({ contractWarnFirstDays: 366 })).rejects.toThrow(/1 to 365/);
+      await expect(limits({ contractWarnFirstDays: 30.5 })).rejects.toThrow(/1 to 365/);
+      await db.delete(purVendorContracts);
+      await clear();
+      await db.insert(purVendorContracts).values({ vendorId: vendor, deptCode: "ENV", title: "Demo far agreement", validFrom: "2026-01-01", validTo: "2027-02-04", status: "ACTIVE" }); // 45 days after TODAY
+      expect((await sendPurchaseNotices(db, MORNING)).endingContracts).toBe(0); // 30 and 7: too far off
+      try {
+        expect(await limits({ contractWarnFirstDays: 60, contractWarnSecondDays: 14 })).toEqual({ changed: 1 });
+        expect((await sendPurchaseNotices(db, MORNING)).endingContracts).toBe(1); // 60 and 14: now told, with the days left
+        expect((await endings())[0].body).toMatch(/ends in 45 days/);
+        const n = (await endings()).length;
+        await sendPurchaseNotices(db, NEXT_DAY); // 44 days left: the same first warning, not a new one
+        expect(await endings()).toHaveLength(n);
+        expect(await limits({ contractWarnFirstDays: 60, contractWarnSecondDays: 14 })).toEqual({ changed: 0 });
+      } finally {
+        await limits({ contractWarnFirstDays: 30, contractWarnSecondDays: 7 });
+      }
+      expect([(await getPurSettings(db)).contractWarnFirstDays, (await getPurSettings(db)).contractWarnSecondDays]).toEqual([30, 7]);
     });
   });
 

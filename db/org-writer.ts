@@ -4,7 +4,7 @@
  * the permission, ask for the reason and write the Activity log, using the summary these return.
  */
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { APPROVAL_RULES, cleanTokens, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
+import { APPROVAL_RULES, cleanTokens, fixedFinalProblem, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
 import { ACDRI_DEPARTMENTS } from "../lib/org/departments";
 import { EMERGENCY_LIMIT_MAX, EMERGENCY_LIMIT_PROBLEM } from "../lib/org/limits";
 import type { DB, Tx } from "./client";
@@ -204,6 +204,8 @@ export async function saveApprovalRule(db: DB, key: string, input: RuleInput, us
   if (!requestedBy.length) throw new UserFacingError("Choose at least one person or level who can ask for this.");
   if (!first.length) throw new UserFacingError("Choose who gives the first approval.");
   if (!final.length) throw new UserFacingError("Choose who gives the final approval.");
+  const fixedProblem = fixedFinalProblem(key, final);
+  if (fixedProblem) throw new UserFacingError(fixedProblem);
   const note = (input.note ?? "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
   return db.transaction(async (tx) => {
     const [before] = await tx.select().from(approvalRules).where(eq(approvalRules.key, key)).for("update");

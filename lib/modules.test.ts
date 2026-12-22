@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS } from "@/lib/auth/permissions";
-import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, MODULE_NEEDS, moduleDependencyProblem, moduleOfPermission, modulesOfPublicPath, offFor, PRESETS, withoutOffModules, type ModuleKey } from "./modules";
+import { AUTOCLUSTER_GO_LIVE_ON, effectiveOff, MODULE_KEYS, MODULE_NEEDS, MODULE_REPLACES, moduleDependencyProblem, moduleExclusionProblem, moduleOfPermission, moduleReplaceNote, moduleSetProblem, modulesOfPublicPath, offFor, PRESETS, withoutOffModules, type ModuleKey } from "./modules";
 
 describe("module switches", () => {
   it("every permission belongs to a module, except Settings, Users, Money and General ones", () => {
@@ -58,12 +58,58 @@ describe("Quotations and Organisation go live together (issue #30)", () => {
     expect(moduleDependencyProblem(without("orders"), MODULE_KEYS)).toBeNull(); // Invoicing has its own pages: the older Orders & Billing module can stay off
   });
   it("every ready-made set respects it", () => {
-    for (const p of PRESETS) expect(moduleDependencyProblem(p.on, MODULE_KEYS), p.key).toBeNull();
-    expect(moduleDependencyProblem(AUTOCLUSTER_GO_LIVE_ON)).toBeNull();
+    for (const p of PRESETS) expect(moduleSetProblem(p.on, MODULE_KEYS), p.key).toBeNull();
+    expect(moduleSetProblem(AUTOCLUSTER_GO_LIVE_ON)).toBeNull();
   });
   it("a database that is already in the broken state is only told to fix it, whatever else is changed", () => {
     expect(moduleDependencyProblem(without("organisation", "audio"), without("organisation"))).toMatch(/Quotations can't be switched on while Organisation is off/);
     expect(moduleDependencyProblem(without("organisation", "quotations", "invoicing", "purchase"), without("organisation"))).toBeNull();
+  });
+});
+
+describe("Invoicing replaces Orders & Billing: the two are never both on", () => {
+  const without = (...off: ModuleKey[]) => MODULE_KEYS.filter((k) => !off.includes(k));
+  it("the only pair that replaces each other is Invoicing and Orders & Billing", () => {
+    expect(MODULE_REPLACES).toEqual([["invoicing", "orders"]]);
+  });
+  it("refuses Orders & Billing switched on while Invoicing is on, in plain words", () => {
+    expect(moduleExclusionProblem(MODULE_KEYS, without("orders"))).toBe(
+      "Orders & Billing can't be switched on while Invoicing is on. Invoicing replaces Orders & Billing, so they can't both be on. Switch Invoicing off first, or leave Orders & Billing off.",
+    );
+  });
+  it("refuses Invoicing switched on while Orders & Billing is on, in plain words", () => {
+    expect(moduleExclusionProblem(MODULE_KEYS, without("invoicing"))).toBe(
+      "Invoicing can't be switched on while Orders & Billing is on. Invoicing replaces Orders & Billing, so they can't both be on. Switch Orders & Billing off first, or leave Invoicing off.",
+    );
+  });
+  it("refuses both on in one save, and a database that already has both on, with the same plain sentence", () => {
+    const both = "Invoicing and Orders & Billing can't both be on. Invoicing replaces Orders & Billing, so they can't both be on. Switch one of them off.";
+    expect(moduleExclusionProblem(MODULE_KEYS, without("invoicing", "orders"))).toBe(both);
+    expect(moduleExclusionProblem(MODULE_KEYS, MODULE_KEYS)).toBe(both);
+    expect(moduleExclusionProblem(without("audio"), MODULE_KEYS)).toBe(both);
+    expect(moduleExclusionProblem(MODULE_KEYS)).toBe(both);
+  });
+  it("allows either one alone, neither, and the swap in one save", () => {
+    expect(moduleExclusionProblem(without("orders"), MODULE_KEYS)).toBeNull();
+    expect(moduleExclusionProblem(without("invoicing"), MODULE_KEYS)).toBeNull();
+    expect(moduleExclusionProblem(without("invoicing", "orders"), MODULE_KEYS)).toBeNull();
+    expect(moduleExclusionProblem(without("invoicing"), without("orders"))).toBeNull(); // Invoicing off, Orders & Billing on, in one save
+    expect(moduleExclusionProblem(without("orders"), without("invoicing"))).toBeNull();
+  });
+  it("the combined check gives the needs rule first, then this one", () => {
+    expect(moduleSetProblem(without("quotations"), without("invoicing", "quotations"))).toMatch(/^Invoicing can't be switched on while Quotations is off/);
+    expect(moduleSetProblem(MODULE_KEYS, without("orders"))).toMatch(/^Orders & Billing can't be switched on while Invoicing is on/);
+    expect(moduleSetProblem(without("orders"), MODULE_KEYS)).toBeNull();
+  });
+  it("\"Everything on\" leaves only Orders & Billing off, and the go-live set has neither", () => {
+    expect(offFor(PRESETS.find((p) => p.key === "all")!.on)).toEqual(["orders"]);
+    expect(AUTOCLUSTER_GO_LIVE_ON).not.toContain("invoicing");
+    expect(AUTOCLUSTER_GO_LIVE_ON).not.toContain("orders");
+  });
+  it("each switch says so on the Settings > Modules screen, and no other module does", () => {
+    expect(moduleReplaceNote("invoicing")).toBe("Replaces Orders & Billing: the two can't both be on.");
+    expect(moduleReplaceNote("orders")).toBe("Replaced by Invoicing: the two can't both be on.");
+    expect(MODULE_KEYS.filter((k) => moduleReplaceNote(k) !== null).sort()).toEqual(["invoicing", "orders"]);
   });
 });
 
@@ -87,8 +133,8 @@ describe("effectiveOff: a new module arrives switched off on the real ERP only",
 describe("Settings > Modules runs its check when Save is pressed (issue #30)", () => {
   const src = readFileSync(path.join(__dirname, "../components/settings/module-switches.tsx"), "utf8");
   it("the rule is checked in one place, inside save, and not on each switch or ready-made set", () => {
-    expect(src.match(/moduleDependencyProblem\(/g)).toHaveLength(1);
-    expect(src.indexOf("moduleDependencyProblem(")).toBeGreaterThan(src.indexOf("const save = "));
+    expect(src.match(/moduleSetProblem\(/g)).toHaveLength(1);
+    expect(src.indexOf("moduleSetProblem(")).toBeGreaterThan(src.indexOf("const save = "));
     expect(src).not.toMatch(/const change = /);
   });
 });

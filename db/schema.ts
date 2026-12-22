@@ -2482,6 +2482,11 @@ export type QuoteContent = {
   sacCode: string;
   leadTimeDays: number | null;
   taxRate: string | null;
+  /**
+   * How the tax is split (Issue #100): CGST + SGST for a customer in the institute's own state, IGST for another state or abroad. Left out
+   * (undefined) on a quotation saved before the split existed, which keeps its single tax row.
+   */
+  taxMode?: "CGST_SGST" | "IGST" | null;
   company: CompanySnapshot;
   contactId: string | null;
   kindAttention: string;

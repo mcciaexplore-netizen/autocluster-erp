@@ -7,6 +7,7 @@ import { AcdriActions } from "@/components/quotations/acdri/actions";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
 import { ApprovalPanel, NegotiationPanel, RevisionList } from "@/components/quotations/acdri/panels";
 import { AcdriSheet } from "@/components/quotations/acdri-sheet";
+import { quotationPdfBlock } from "@/lib/quotes/pdf-gate";
 import { Chip } from "@/components/quotations/ui";
 import { may } from "@/lib/auth/guard";
 import { formatDate } from "@/lib/format";
@@ -21,6 +22,8 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
   const showNegotiation = q.status !== "DRAFT" || d.lead?.stageKey === "negotiation";
   const total = q.grandTotal != null ? toPaise(q.grandTotal) : 0;
   const stateLabel = q.cancelledAt ? "CANCELLED" : q.status;
+  // The PDF, the print and the sheet say "not approved" until the rate or discount is approved (Issue #101).
+  const pdfBlock = quotationPdfBlock({ approvalState: q.approvalState });
   return (
     <>
       <div className="mb-6 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between print:hidden">
@@ -49,7 +52,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             <HistoryButton kind="quotation" id={q.id} name={q.quoteNo} />
           </div>
         </div>
-        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint} canAsk={d.ask.needed && d.ask.mayAsk} />
+        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint && !pdfBlock} canAsk={d.ask.needed && d.ask.mayAsk} pdfBlock={pdfBlock} />
       </div>
 
       {d.company?.redFlag ? (
@@ -90,7 +93,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
       ) : null}
 
       <div className="mb-8">
-        <AcdriSheet sheet={d.sheet} />
+        <AcdriSheet sheet={d.sheet} notApproved={pdfBlock ? "DRAFT, NOT APPROVED: not to be sent to the customer until the approval is given." : null} />
       </div>
 
       <div className="flex flex-col gap-6 print:hidden">
