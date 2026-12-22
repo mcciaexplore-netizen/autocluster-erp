@@ -16,6 +16,7 @@ import { loadDashboardDemo } from "./demo-dashboard";
 import { loadHrDemo } from "./demo-hr";
 import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
+import { loadLevelDemo } from "./demo-levels";
 import { loadLabDemo } from "./demo-lab";
 import { loadMaintenanceDemo } from "./demo-maintenance";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
@@ -27,6 +28,8 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   const run = new DemoRun(db, log, opts);
   // The office departments (Admin, Accounts, HR...) are ACDRI's own list, with the approval table: lib/org/departments.ts.
   if (!run.dryRun) await ensureFoundation(db);
+  // One made-up "Demo ..." person for each of the 13 authority levels (Issue #81): only added, never changed. After the departments exist.
+  await loadLevelDemo(db, log, run);
   await loadPaymentDeskDemo(db, log, run);
   await loadApprovalsLists(db, log, run);
   await loadApprovalsDemo(db, log, run);
