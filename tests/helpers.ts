@@ -22,6 +22,13 @@ export async function clearWipeLeftovers(db: DB | Tx) {
   await db.execute(sql`DELETE FROM dash_settings`);
   await db.execute(sql`DELETE FROM dash_figures`);
   await db.execute(sql`DELETE FROM dash_history`);
+  // Settings that a test file may have left set and that the demo loaders read (Issues #73 and #74): a database made by db:reset has Maintenance
+  // on its default (Warn, row made on first use) and Purchase with nothing set up, so the loaders start from that.
+  await db.execute(sql`DELETE FROM mnt_settings`);
+  await db.execute(sql`DELETE FROM pur_number_series`);
+  await db.execute(sql`DELETE FROM pur_counters WHERE key LIKE 'REQUEST|%' OR key LIKE 'PCS|%' OR key LIKE 'PO|%' OR key LIKE 'GRN|%'`);
+  await db.execute(sql`DELETE FROM pur_settings`);
+  await db.execute(sql`DELETE FROM pur_bands`);
 }
 
 export async function freshDemoData(db: DB) {

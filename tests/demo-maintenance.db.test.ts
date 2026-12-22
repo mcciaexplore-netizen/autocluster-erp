@@ -19,7 +19,7 @@ import { calibrationStatus } from "@/lib/maintenance/calibration";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadModuleDemos } from "@/scripts/demo-modules";
-import { TEST_DB_URL, testDb } from "./helpers";
+import { clearWipeLeftovers, TEST_DB_URL, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -61,6 +61,7 @@ describe.skipIf(skip)("the Maintenance demo loader", () => {
     process.env.DEMO_MODE = "true";
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx); // settings an earlier test file left set (Issues #73, #74)
       await tx.delete(s.mntSettings); // no Settings > Maintenance row yet, as on a new database (an earlier test file may have saved another policy)
       await loadDemoData(tx, { quiet: true, orders: { blobFolder: "local" }, crm: true, inventory: true, planning: true });
     });
