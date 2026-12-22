@@ -25,7 +25,7 @@ import { approveFeasibility, checkFeasibility, openFeasibility, saveFeasibility,
 import { approveJobCard, checkJobCard, openJobCard, reworkJobCard, saveJobCard, sendBackJobCard, type JobCardInput } from "@/db/lab-jobcard-writer";
 import { linkedDatesOf } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
-import { askReportEdit, cancelReport, createReport, issueReport, queueReportEmail, recordCalibrationReason, recordDisposal, saveAmendment, saveReport, sendDisposalReminders, sendReportForReview } from "@/db/lab-report-writer";
+import { askReportEdit, cancelReport, chooseReportLayout, createReport, issueReport, queueReportEmail, recordCalibrationReason, recordDisposal, saveAmendment, saveReport, sendDisposalReminders, sendReportForReview } from "@/db/lab-report-writer";
 import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { approveSheet, checkSheet, createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -616,6 +616,36 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await reportRow(j.reportId)).content.conclusion).toBe("The samples passed the 96 hour test.");
       await expect(cancelReport(db, j.reportId, exec, "Not wanted any more.")).rejects.toThrow(/Only a draft/);
       await expect(issueReport(db, "00000000-0000-4000-8000-000000000000", hod)).rejects.toThrow(/could not be found/);
+    });
+
+    it("an issued report refuses every way of changing it in place; only an approved request opens it (Pratham's list, item 2)", async () => {
+      const j = await jobWithReport("Issued is locked");
+      await saveReport(db, j.reportId, contentOf(), exec);
+      await authorise(j.reportId);
+      await issueReport(db, j.reportId, support);
+      const frozen = await reportRow(j.reportId);
+      expect(frozen.status).toBe("ISSUED");
+      const changed = contentOf({ conclusion: "Changed after it was issued" });
+      await expect(saveReport(db, j.reportId, changed, exec)).rejects.toThrow(/not a draft any more/);
+      await expect(saveReport(db, j.reportId, changed, hod)).rejects.toThrow(/not a draft any more/);
+      await expect(saveAmendment(db, j.reportId, changed, exec)).rejects.toThrow();
+      await expect(saveAmendment(db, j.reportId, changed, hod)).rejects.toThrow();
+      await expect(chooseReportLayout(db, j.reportId, "SAMPLE_WISE", changed, exec)).rejects.toThrow(/draft/i);
+      await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow();
+      await expect(cancelReport(db, j.reportId, hod, "Not wanted any more.")).rejects.toThrow(/Only a draft/);
+      await expect(recordCalibrationReason(db, j.reportId, hod, "A reason given after the report was issued.")).rejects.toThrow();
+      await expect(issueReport(db, j.reportId, support)).rejects.toThrow(/already issued/);
+      // Nothing moved: status, content, number, versions.
+      const after = await reportRow(j.reportId);
+      expect(after.status).toBe("ISSUED");
+      expect(after.content).toEqual(frozen.content);
+      expect(after.number).toBe(frozen.number);
+      expect(after.amendNo).toBe(frozen.amendNo);
+      // The only door is a request, and asking does not change the report either.
+      await askReportEdit(db, j.reportId, exec, "The conclusion has a wrong figure.");
+      const asked = await reportRow(j.reportId);
+      expect(asked.status).toBe("ISSUED");
+      expect(asked.content).toEqual(frozen.content);
     });
   });
 
