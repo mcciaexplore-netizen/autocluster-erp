@@ -95,6 +95,25 @@ async function main() {
     "/events/[id]": (await one(sql`select id from events limit 1`)) ?? NONE,
     "/website/events/[slug]": (await one(sql`select slug as id from events where show_on_website limit 1`)) ?? "no-such-event",
     "/pd/edit/[token]": (await one(sql`select edit_token as id from pa_requests where edit_token is not null limit 1`)) ?? "no-such-link",
+    // The record pages of CRM, Lab work, Maintenance, Projects and Purchase (Issue #75): a real record where the demo has one, otherwise an id that
+    // matches nothing, so the page must answer "not found" and never fail.
+    "/crm/companies/[id]": (await one(sql`select id from crm_companies limit 1`)) ?? NONE,
+    "/lab/feasibility/[id]": (await one(sql`select id from lab_feasibility limit 1`)) ?? NONE,
+    "/lab/job-cards/[id]": (await one(sql`select id from lab_job_cards limit 1`)) ?? NONE,
+    "/lab/reports/[id]": (await one(sql`select id from lab_reports limit 1`)) ?? NONE,
+    "/lab/sheets/[id]": (await one(sql`select id from lab_sheets limit 1`)) ?? NONE,
+    "/maintenance/amcs/[id]": (await one(sql`select id from mnt_amcs limit 1`)) ?? NONE,
+    "/maintenance/amcs/[id]/edit": (await one(sql`select id from mnt_amcs limit 1`)) ?? NONE,
+    "/maintenance/machines/[id]": (await one(sql`select id from mnt_equipment limit 1`)) ?? NONE,
+    "/maintenance/requests/[id]": (await one(sql`select id from mnt_requests limit 1`)) ?? NONE,
+    "/projects/[id]": (await one(sql`select id from projects limit 1`)) ?? NONE,
+    "/projects/challans/[id]": (await one(sql`select id from project_challans limit 1`)) ?? NONE,
+    "/purchase/grn/[id]": (await one(sql`select id from pur_grns limit 1`)) ?? NONE,
+    "/purchase/orders/[id]": (await one(sql`select id from pur_orders limit 1`)) ?? NONE,
+    // The quotations page is the price comparison of one purchase request: it is opened by the request's id.
+    "/purchase/quotations/[id]": (await one(sql`select request_id as id from pur_pcs limit 1`)) ?? (await one(sql`select id from pur_requests limit 1`)) ?? NONE,
+    "/purchase/requests/[id]": (await one(sql`select id from pur_requests limit 1`)) ?? NONE,
+    "/purchase/vendors/[id]": (await one(sql`select id from vendors limit 1`)) ?? NONE,
   };
   const urls: string[] = [];
   const problems: string[] = [];
