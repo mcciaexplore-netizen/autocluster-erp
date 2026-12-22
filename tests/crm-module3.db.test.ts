@@ -143,6 +143,13 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       await expect(createCompany(db, { name: "Bad Gst Co", gstRegistered: true, gstin: "123" })).rejects.toThrow();
       await expect(createCompany(db, { name: "No Gst Co", gstRegistered: false, gstin: "27AABCU9603R1ZM" })).rejects.toThrow(/not registered/);
       await expect(createCompany(db, { name: "Bad Pan Co", pan: "123" })).rejects.toThrow(/PAN/);
+      // Issue #77: the website and the Udyam number are checked like the PIN code and PAN, and nothing is saved when one is wrong.
+      await expect(createCompany(db, { name: "J3 test Co JS link", pincode: "411001", website: "javascript:alert(document.domain)", udyamNo: "UDYAM-??" })).rejects.toThrow(/web address that starts with https/);
+      await expect(createCompany(db, { name: "J3 test Co JS link", website: "https://www.acdri.org", udyamNo: "UDYAM-??" })).rejects.toThrow(/Udyam number should look like/);
+      await expect(createCompany(db, { name: "J3 test Co mailto", website: "mailto:a@b.co" })).rejects.toThrow(/web address/);
+      expect((await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(inArray(s.crmCompanies.name, ["J3 test Co JS link", "J3 test Co mailto"]))).length).toBe(0);
+      const web = await createCompany(db, { name: "J3 test Co Web", website: "www.acdri.org", udyamNo: " udyam-mh-26-0123456 " });
+      expect([web.website, web.udyamNo]).toEqual(["www.acdri.org", "UDYAM-MH-26-0123456"]);
       const ok = await createCompany(db, { name: "Demo Auto Lights Pvt Ltd", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [await typeId("MSME")] });
       expect(ok.gstin).toBe("27AABCU9603R1ZM");
     });

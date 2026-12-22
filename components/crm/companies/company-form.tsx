@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { createCompanyAction, updateCompanyAction } from "@/lib/actions/crm-companies";
-import { GSTIN_REGEX, INDIAN_STATES, PAN_REGEX, PINCODE_REGEX } from "@/lib/india";
+import { GSTIN_REGEX, INDIAN_STATES, PAN_REGEX, PINCODE_REGEX, udyamProblem, websiteProblem } from "@/lib/india";
 import { gstinProblem } from "@/lib/validation/customer";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +50,8 @@ export function CompanyForm({ companyId, initial, lists, onSaved, onCancel }: { 
     pincode: india && v.pincode.trim() && !PINCODE_REGEX.test(v.pincode.trim()) ? "The PIN code should have 6 digits, e.g. 411019." : undefined,
     gstin: v.gst === "yes" ? (gstinProblem(v.gstin.trim().toUpperCase()) ?? undefined) : v.gst === "" && v.gstin.trim() && !GSTIN_REGEX.test(v.gstin.trim().toUpperCase()) ? "This GST number doesn't look right." : undefined,
     pan: v.pan.trim() && !PAN_REGEX.test(v.pan.trim().toUpperCase()) ? "The PAN has 10 characters, e.g. AABCU9603R." : undefined,
+    website: websiteProblem(v.website) ?? undefined,
+    udyamNo: udyamProblem(v.udyamNo) ?? undefined,
   };
   const bad = Object.values(errors).some(Boolean);
   const toggle = (k: "typeIds" | "tagIds", id: string) => set(k, v[k].includes(id) ? v[k].filter((x) => x !== id) : [...v[k], id]);
@@ -131,10 +133,10 @@ export function CompanyForm({ companyId, initial, lists, onSaved, onCancel }: { 
         <Field label={india ? "PIN code" : "Postal code"} optional error={touched ? errors.pincode : undefined}>
           {(p) => <Input {...p} inputMode={india ? "numeric" : "text"} value={v.pincode} onChange={(e) => set("pincode", e.target.value)} maxLength={12} />}
         </Field>
-        <Field label="Website" optional>
+        <Field label="Website" optional error={touched ? errors.website : undefined}>
           {(p) => <Input {...p} value={v.website} onChange={(e) => set("website", e.target.value)} maxLength={200} />}
         </Field>
-        <Field label="Udyam (MSME) registration no." optional>
+        <Field label="Udyam (MSME) registration no." optional error={touched ? errors.udyamNo : undefined}>
           {(p) => <Input {...p} value={v.udyamNo} onChange={(e) => set("udyamNo", e.target.value)} maxLength={40} />}
         </Field>
 

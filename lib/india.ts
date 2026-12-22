@@ -51,6 +51,32 @@ export const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 export const TAN_REGEX = /^[A-Z]{4}[0-9]{5}[A-Z]$/;
 export const MOBILE_REGEX = /^[6-9][0-9]{9}$/;
 export const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
+/** An Udyam (MSME) registration number: UDYAM-XX-00-0000000 (state letters, two digits, seven digits). */
+export const UDYAM_REGEX = /^UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}$/;
+/** A web address a person may type: https://..., http://... or www.... Nothing else (javascript:, mailto:, plain words) is accepted (Issue #77). */
+export const WEBSITE_REGEX = /^(https?:\/\/|www\.)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?([/?#]\S*)?$/i;
+
+/** The plain-words problem with a typed web address, or null when it is fine (or empty). */
+export function websiteProblem(value: string | null | undefined): string | null {
+  const v = (value ?? "").trim();
+  if (!v) return null;
+  return WEBSITE_REGEX.test(v) ? null : "The website should be a web address that starts with https:// or www., e.g. https://www.acdri.org.";
+}
+
+/** The tidy form of an Udyam number (capitals, no spaces), and the plain-words problem with it, or null when it is fine (or empty). */
+export const tidyUdyam = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, "").toUpperCase();
+export function udyamProblem(value: string | null | undefined): string | null {
+  const v = tidyUdyam(value);
+  if (!v) return null;
+  return UDYAM_REGEX.test(v) ? null : "The Udyam number should look like UDYAM-MH-26-0123456: UDYAM, two state letters, two digits and seven digits.";
+}
+
+/** Only http and https addresses may become links: a web address a person typed as a link target, or null. */
+export function websiteHref(value: string | null | undefined): string | null {
+  const v = (value ?? "").trim();
+  if (!v || websiteProblem(v)) return null;
+  return /^https?:\/\//i.test(v) ? v : `https://${v}`;
+}
 
 /** What we can read from a GST number as the user types it. */
 export function parseGstin(gstin: string) {
