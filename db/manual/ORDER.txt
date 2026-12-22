@@ -76,3 +76,4 @@
 2026-12-orders-amounts.sql
 2026-12-purchase-contract-warnings.sql
 2026-12-invoice-cancel-steps.sql
+2026-12-recruitment-one-list.sql

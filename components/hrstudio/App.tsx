@@ -26,8 +26,7 @@ import { ErrorMessage, SettingsView } from "./components/AccountViews";
 import { Lock } from "lucide-react";
 // ERP1 link (HR-LINK-INTEGRATION.md): the Attendance admin screens and the ERP modules overview, shown in a frame as more tabs.
 import { useErpLinks } from "../hr-link/useErpLinks";
-import { HR_STUDIO_RECRUITMENT_ON } from "./features";
-import { withErpTabs, ATTENDANCE_TAB, HUB_TAB, ATTENDANCE_SRC, HUB_SRC } from "../hr-link/tabs";
+import { withErpTabs, ATTENDANCE_TAB, HUB_TAB, ATTENDANCE_SRC, HUB_SRC, RECRUITMENT_TAB, RECRUITMENT_SRC } from "../hr-link/tabs";
 const ErpEmbed = lazy(() => import("../hr-link/ErpEmbed"));
 const DashboardView = lazy(() => import("./components/modules/DashboardView"));
 const EmployeesView = lazy(() => import("./components/modules/EmployeesView"));
@@ -36,9 +35,6 @@ const SuiteView = lazy(() => import("./components/suite/SuiteView"));
 const MyProfileView = lazy(() => import("./components/modules/MyProfileView"));
 const DocsView = lazy(() => import("./components/modules/DocsView"));
 const IDCardView = lazy(() => import("./components/IDCardView"));
-const RecruitmentView = lazy(
-  () => import("./components/modules/RecruitmentView"),
-);
 const PerformanceView = lazy(
   () => import("./components/modules/PerformanceView"),
 );
@@ -235,7 +231,6 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
       (item) =>
         (staff || !item.staff) &&
         (mode === "setup" || item.id !== "settings") &&
-        (item.id !== "recruitment" || HR_STUDIO_RECRUITMENT_ON) &&
         (item.id !== "profile" || (!staff && !!user.employeeId)) &&
         (!user.demo || item.id !== "emailhub") &&
         (!workspace.company.suite ||
@@ -243,7 +238,6 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
             "leaves",
             "payroll",
             "documents",
-            "recruitment",
             "performance",
             "assets",
             "emailhub",
@@ -289,7 +283,6 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
     attendance,
     documents,
     jobs,
-    candidates,
     assets,
     appraisals,
     emailLogs,
@@ -353,6 +346,7 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
               availableSections={allowed.map((item) => item.id)}
               leaveRequests={leaves}
               jobOpenings={jobs}
+              openPositions={erpLinks?.openPositions ?? null}
               assets={assets}
               currentUserName={user.name}
               onNavigate={navigate}
@@ -454,21 +448,8 @@ export default function App({ mode = "work" }: { mode?: "work" | "setup" }) {
               }
             />
           )}
-          {currentTab === "recruitment" && (
-            <RecruitmentView
-              jobOpenings={jobs}
-              candidates={candidates}
-              departments={company.departments}
-              onAddJobOpening={(data) => create("jobs", data)}
-              onAddCandidate={(data) => create("candidates", data)}
-              onUpdateCandidateStage={(id, stage) =>
-                update("candidates", id, { stage })
-              }
-              onEvaluateCandidateAI={(id) =>
-                mutate("/ai/evaluate", "POST", { candidateId: id })
-              }
-            />
-          )}
+          {/* Recruitment is the ERP's own page (Issue #92): the website's openings and applications, for HR and Admin. */}
+          {currentTab === RECRUITMENT_TAB && <ErpEmbed src={RECRUITMENT_SRC} title="Recruitment" />}
           {currentTab === ATTENDANCE_TAB && <ErpEmbed src={ATTENDANCE_SRC} title="Attendance admin" />}
           {currentTab === HUB_TAB && <ErpEmbed src={HUB_SRC} title="ERP modules" />}
           {currentTab === "performance" && (

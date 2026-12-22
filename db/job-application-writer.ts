@@ -78,9 +78,9 @@ export async function receiveJobApplication(db: DB, body: WebsiteEnquiryBody, no
   return { reference: app.applicationNo, applicationId: app.id };
 }
 
-/** New / Shortlisted / Rejected / Hired. */
+/** HR > Recruitment's hiring stage: Applied, Interview, Offered, Hired or Rejected. */
 export async function setApplicationStatus(db: DB | Tx, id: string, status: ApplicationStatus, by: string, now: Date) {
-  if (!isApplicationStatus(status)) throw new UserFacingError("Choose New, Shortlisted, Rejected or Hired.");
+  if (!isApplicationStatus(status)) throw new UserFacingError("Choose Applied, Interview, Offered, Hired or Rejected.");
   const [a] = await db
     .update(jobApplications)
     .set({ status, statusChangedAt: now, statusChangedBy: by, updatedAt: now })
@@ -88,4 +88,48 @@ export async function setApplicationStatus(db: DB | Tx, id: string, status: Appl
     .returning({ id: jobApplications.id, applicationNo: jobApplications.applicationNo });
   if (!a) throw new UserFacingError("That application could not be found. Please reload the page.");
   return { ...a, label: APPLICATION_STATUS[status].label };
+}
+
+export interface HandApplicant {
+  openingId: string;
+  name: string;
+  email: string;
+  phone: string;
+  /** What HR knows: where the CV came from, notes from a call. */
+  message: string;
+}
+
+/**
+ * HR > Recruitment's "Add an applicant": someone who applied outside the website (a walk-in, a referral, an emailed CV). Numbered in the
+ * same series as the website's, and it lands under Applied for an open opening. No consent time: that is the website form's tick.
+ */
+export async function addApplicantByHand(db: DB, input: HandApplicant, by: string, now: Date) {
+  const name = clip(input.name, 120);
+  const email = clip(input.email, 200);
+  if (name.length < 2) throw new UserFacingError("Enter the applicant's name.");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserFacingError("That email address doesn't look right.");
+  const openingId = clip(input.openingId, 36).toLowerCase();
+  const [opening] = /^[0-9a-f-]{36}$/.test(openingId) ? await db.select().from(jobOpenings).where(eq(jobOpenings.id, openingId)) : [];
+  if (!opening) throw new UserFacingError("Choose the opening this applicant is for.");
+  if (opening.status === "RETIRED") throw new UserFacingError("That opening is closed. Reopen it first, or choose another.");
+  const app = await db.transaction(async (tx) => {
+    const no = await nextApplicationNo(tx, now);
+    const [a] = await tx
+      .insert(jobApplications)
+      .values({
+        ...no,
+        openingId: opening.id,
+        position: opening.title,
+        name,
+        email,
+        phone: clip(input.phone, 30),
+        message: (input.message ?? "").trim().slice(0, 4000),
+        cameFrom: clip(`Added in HR > Recruitment by ${by}`, 500),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return a;
+  });
+  return { id: app.id, applicationNo: app.applicationNo };
 }
