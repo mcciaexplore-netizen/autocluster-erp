@@ -117,7 +117,7 @@ Confirmed by ACDRI, 19 December 2026.
 3. **Purchase and Inventory.**
 4. **Admin, Skill Development (Training Programmes) and Incubation.** All three are needed.
 
-Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, Recruitment, Audio Translation.
+Parked, not to be built now: Tally Sync, Customer Portal, R&D Projects, a separate Recruitment module (HR Studio's own Recruitment tab is on inside the HR module), Audio Translation.
 
 Auto Cluster Media stays on its branch (`feature/autocluster-media-integration`) for now.
 

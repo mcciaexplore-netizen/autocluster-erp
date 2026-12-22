@@ -1,9 +1,10 @@
 # HR Studio link: Attendance inside HR Studio
 
-> **This version (the "Attendance:" pull request into main) leaves Recruitment out.** The rest of this document is the original write-up and
+> **This version leaves the App Hub Recruitment module out.** The rest of this document is the original write-up and
 > still describes it; in this code:
-> - There is no Recruitment module, no Recruitment tab in HR Studio and no "hired candidate becomes an employee" button (sections 2, 2.1 and 8
->   describe them). HR Studio's own Recruitment screen stays as it is, and the website's job applications stay in Job openings as on main.
+> - There is no App Hub Recruitment module and no "hired candidate becomes an employee" button (sections 2, 2.1 and 8
+>   describe them). HR Studio's OWN Recruitment tab is on (`components/hrstudio/features.ts`, `HR_STUDIO_RECRUITMENT_ON`).
+>   The website's job applications stay in Job openings as on main; they are not linked to it.
 >   "Add to HR Studio" remains only on the ERP modules tab (section 13); its audit lines say "ERP modules overview".
 > - Nothing prepares the database at build time (section 15): `vercel.json` has no `buildCommand` and `scripts/vercel-hr-setup.mts` is gone.
 >   The tables, seeds, permissions and the campus office location (only when none is set) come from `db/manual/2026-12-attendance.sql`,
