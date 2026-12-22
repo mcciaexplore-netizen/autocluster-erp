@@ -205,6 +205,12 @@ When Pratik says "put X live":
    - **Only a commit whose "Docker and S3 check" on `main` passed can go live.** That check builds the image, sets up a fresh empty database with `npm run setup:fresh`, then runs the app against it. Only when it passes does it put the image on AWS (Amazon ECR, Mumbai), so a commit that failed has nothing to install. Check the green tick on the commit before step 1.
 5. Switch on only the modules Pratik names (Settings → Modules). A new module arrives switched off on AWS by itself.
 6. **Real staff get only their authority level(s)** (Pratik's rule, 22 Dec 2026). In Settings → Users, each real person holds only `Level N: …` roles, one or more, plus `Admin`, `HR` or `Venue manager` if Pratik names them. They never get the older generic roles (Manager, Sales, Accounts, Planner, Operator, Store, Viewer, Marketing, HOD, Training coordinator): those are for the demo's "Try it as" only, and they add permissions the levels don't have. Before each install, list live's users and their roles (read-only) and show Pratik anyone with an older role.
+   - **Temporary exception until handover** (Pratik, 22 Dec 2026): ACDRI's contact people for the ERP work keep **Admin**, alongside any levels they're given later:
+     - **Sweety** (Sweety Naykodi, Design): keeps Admin.
+     - **Pandurang** (Pandurang Khandagale, IT): Admin added, and keeps "Enquiries and bookings".
+     - **The HR account:** to be decided by Pratik. There's no hr@autoclusterpune.org sign-in on live; on the org chart hr@ is Amol Joshi's email.
+
+     **Review this at handover:** remove Admin, and give each person only their authority level(s).
 7. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
 
 Commands reach the server through AWS Systems Manager from the Mac (profile `autocluster`, server `i-0c18b834c346fb014`). There is no SSH. Full details: `AWS-SETUP.md` Part 12.
