@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { CustomerWizard, type CustomerWizardProps } from "@/components/customers/customer-wizard";
 import { getLeadDetail } from "@/lib/crm-data";
@@ -57,7 +58,7 @@ async function Wizard({ searchParams }: { searchParams: PageProps<"/customers/ne
   return (
     <CustomerWizard
       key={fromLead?.id ?? "new"}
-      departments={departments}
+      departments={departmentChoices(departments)}
       services={services}
       pricing={toPricingSettings(settings)}
       defaultCreditDays={settings.defaultCreditDays}

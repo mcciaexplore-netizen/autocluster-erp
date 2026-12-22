@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ListSkeleton } from "@/components/common/form-skeleton";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { RateCardEditor } from "@/components/rate-card/rate-card-editor";
 import { getDepartments, getServices } from "@/lib/data";
@@ -26,7 +27,7 @@ async function RateCard() {
   const [departments, services, materials, items] = await Promise.all([getDepartments(), getServices(), getServiceMaterials(), listInvItems()]);
   return (
     <RateCardEditor
-      departments={departments}
+      departments={departmentChoices(departments)}
       services={services}
       materials={Object.fromEntries(Object.entries(materials).map(([k, v]) => [k, v.map((m) => ({ itemId: m.itemId, qtyPerUnit: m.qtyPerUnit }))]))}
       items={items.filter((i) => i.isActive).map((i) => ({ id: i.id, name: i.name, code: i.code, qty: i.qty, unit: i.unit }))}

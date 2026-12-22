@@ -5,6 +5,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { canAny } from "@/lib/auth/can";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { moneyView, need } from "@/lib/auth/guard";
 import { moduleOn } from "@/lib/module-switches";
 import { REORDER_TO_PURCHASE_PERMS } from "@/lib/inventory/to-purchase";
@@ -64,7 +65,7 @@ export async function getInvLists() {
     list(invPurposes),
     list(invAdjustReasons),
     db.select({ id: teamMembers.id, name: teamMembers.name, isActive: teamMembers.isActive }).from(teamMembers).orderBy(asc(teamMembers.sortOrder), asc(teamMembers.name)),
-    db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
+    db.select({ code: departments.code, name: departments.name }).from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder)),
   ]);
   return { categories, units, purposes, reasons, team, departments: depts };
 }
@@ -207,15 +208,18 @@ export async function getInvItem(id: string) {
 export type InvItemDetail = NonNullable<Awaited<ReturnType<typeof getInvItem>>>;
 
 /** What the item form chooses from. */
-export async function getItemFormOptions() {
+/** `alsoKeepDepts`: the departments the item being edited already holds, so one switched off in Settings > Organisation stays selectable on it. */
+export async function getItemFormOptions(alsoKeepDepts: readonly string[] = []) {
   await connection();
   await need(["inventory.view"]);
-  const [lists, suppliers, nextCode] = await Promise.all([
+  const [lists, suppliers, nextCode, deptRows] = await Promise.all([
     getInvLists(),
     db.select({ id: invSuppliers.id, name: invSuppliers.name, isActive: invSuppliers.isActive }).from(invSuppliers).orderBy(asc(invSuppliers.name)),
     previewItemCode(db),
+    db.select({ code: departments.code, name: departments.name, isActive: departments.isActive }).from(departments).where(eq(departments.isLab, true)).orderBy(asc(departments.sortOrder)),
   ]);
-  return { ...lists, suppliers, nextCode };
+  const depts = departmentChoices(deptRows, alsoKeepDepts).map((d) => ({ code: d.code, name: d.name }));
+  return { ...lists, departments: depts, suppliers, nextCode };
 }
 export type ItemFormOptions = Awaited<ReturnType<typeof getItemFormOptions>>;
 

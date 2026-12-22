@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
 import { EmptyState } from "@/components/common/empty-state";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { Button } from "@/components/ui/button";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
@@ -68,6 +69,7 @@ async function Builder({ params }: { params: Promise<{ id: string }> }) {
   return (
     <QuotationBuilder
       {...data}
+      departments={departmentChoices(data.departments, q.items.map(itemToDraft).map((d) => d.deptCode).filter((c): c is string => !!c))}
       customers={customers}
       initialCustomerId={q.customerId}
       existing={{

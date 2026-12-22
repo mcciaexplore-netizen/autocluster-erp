@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/common/form-skeleton";
+import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { MachineForm } from "@/components/planning/machine-form";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <PageHeader title={`Edit ${m.name}`} />
       <MachineForm
         machineId={m.id}
-        options={options}
+        options={{ ...options, departments: departmentChoices(options.departments, [m.deptCode]) }}
         initial={{
           name: m.name,
           code: m.code,

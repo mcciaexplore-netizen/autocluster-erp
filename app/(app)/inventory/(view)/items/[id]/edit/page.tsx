@@ -25,8 +25,9 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
 async function Form({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
-  const [d, options] = await Promise.all([getInvItem(id), getItemFormOptions()]);
+  const d = await getInvItem(id);
   if (!d) notFound();
+  const options = await getItemFormOptions(d.depts);
   const i = d.item;
   return (
     <>
