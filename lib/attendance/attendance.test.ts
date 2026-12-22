@@ -193,6 +193,7 @@ function attendanceUnit(): void {
   const lc = (o: Partial<L.LeaveCheck>) => L.checkLeave({ type: CL, employmentType: "staff", start: "2026-11-23", end: "2026-11-23", halfDay: "none", days: 1, today: "2026-11-21", windowDays: 31, reason: "", hasAttachment: false, checkedInDays: new Set(), overlaps: false, available: 12, ...o });
   eq("att leave check: a normal CL request is fine", lc({}), null);
   eq("att leave check: CL needs 1 day's notice (today refused, tomorrow fine)", [lc({ start: "2026-11-21", end: "2026-11-21" }) !== null, lc({ start: "2026-11-22", end: "2026-11-22" })], [true, null]);
+  eq("att leave check: refusing a CL request for today says 1 day's notice (Issue #78)", lc({ start: "2026-11-21", end: "2026-11-21" }), "Casual Leave needs 1 day's notice: the earliest start is 22 Nov 2026.");
   eq("att leave check: PL needs 7 days' notice", lc({ type: PL, reason: "trip", start: "2026-11-25", end: "2026-11-25" }), "Privileged Leave needs 7 days' notice: the earliest start is 28 Nov 2026.");
   eq("att leave check: past dates refused for types with notice (CL, PL)", lc({ start: "2026-11-20", end: "2026-11-20" }), "Casual Leave cannot be applied for past dates.");
   eq("att leave check: Sick Leave may be backdated within the window, not beyond", [lc({ type: SL, reason: "fever", start: "2026-11-19", end: "2026-11-19" }), lc({ type: SL, reason: "fever", start: "2026-10-01", end: "2026-10-01" })], [null, "Leave can be applied at most 31 days back."]);

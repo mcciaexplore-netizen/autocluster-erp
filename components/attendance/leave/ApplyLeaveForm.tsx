@@ -7,6 +7,7 @@ import { Paperclip, X } from "lucide-react";
 import type { HalfDay } from "@/db/schema-attendance";
 import { applyLeaveAction, beginUploadAction, previewLeaveAction, searchPeopleAction } from "@/lib/attendance/actions/staff";
 import { ALLOWED_DOC_TYPES, MAX_FILE_MB, leaveColor } from "@/lib/attendance/att.manifest";
+import { noticeWords } from "@/lib/attendance/notice-words";
 import { useToast } from "@/components/attendance/host/Toast";
 import { Card, Field } from "../ui";
 import { useAct } from "../use-act";
@@ -115,7 +116,7 @@ export function ApplyLeaveForm({ types, today, approver }: { types: ApplyType[];
           {type && (
             <p className="mt-2 text-xs att-muted">
               {[
-                type.noticePeriodDays > 0 ? `${type.noticePeriodDays} day${type.noticePeriodDays === 1 ? "" : "s"}' notice` : "No notice needed (can be applied for recent past days)",
+                type.noticePeriodDays > 0 ? noticeWords(type.noticePeriodDays) : "No notice needed (can be applied for recent past days)",
                 type.maxConsecutiveDays ? `at most ${type.maxConsecutiveDays} days at a time` : null,
                 type.requiresDocumentAfterDays != null ? `document needed for more than ${type.requiresDocumentAfterDays} days` : null,
                 type.isCompoff ? "uses your earned comp-offs, oldest first" : null,

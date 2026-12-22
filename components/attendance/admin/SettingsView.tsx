@@ -23,6 +23,7 @@ import { formatDayShort } from "@/lib/attendance/time";
 import { Badge, Card, Field } from "../ui";
 import { useAct } from "../use-act";
 import { TimePicker } from "../TimePicker";
+import { noticeWords } from "@/lib/attendance/notice-words";
 
 /** The office network addresses a laptop may check in from (also on People). */
 export function IpEditor({ settings }: { settings: AttSettings }) {
@@ -396,7 +397,7 @@ function LeaveTypes({ types }: { types: LeaveType[] }) {
                   : [
                       `${Number(t.daysPerYear)} days/year (${t.accrualType === "monthly" ? "monthly" : "all at once"})`,
                       Number(t.carryForwardCap) > 0 ? `carry up to ${Number(t.carryForwardCap)}` : null,
-                      t.noticePeriodDays ? `${t.noticePeriodDays} days' notice` : "no notice",
+                      t.noticePeriodDays ? noticeWords(t.noticePeriodDays) : "no notice",
                       t.allowHalfDay ? "half days" : null,
                       t.requiresDocumentAfterDays != null ? `document after ${t.requiresDocumentAfterDays} days` : null,
                       t.maxConsecutiveDays ? `max ${t.maxConsecutiveDays} in a row` : null,
