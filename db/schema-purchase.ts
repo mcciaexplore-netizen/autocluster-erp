@@ -35,6 +35,9 @@ export const purSettings = pgTable(
     pcsRequiredAbovePaise: bigint("pcs_required_above_paise", { mode: "number" }),
     /** A request waiting for approval this many days gets a reminder (to Purchase and the person who asked). */
     waitDays: integer("wait_days").notNull().default(3),
+    /** A vendor agreement that is about to end is told about this many days before its last day, and again at the second number (always closer to the end). */
+    contractWarnFirstDays: integer("contract_warn_first_days").notNull().default(30),
+    contractWarnSecondDays: integer("contract_warn_second_days").notNull().default(7),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -42,6 +45,10 @@ export const purSettings = pgTable(
     check("pur_settings_min_suppliers_ck", sql`${t.minSuppliers} between 1 and 3`),
     check("pur_settings_pcs_above_ck", sql`${t.pcsRequiredAbovePaise} is null or ${t.pcsRequiredAbovePaise} > 0`),
     check("pur_settings_wait_days_ck", sql`${t.waitDays} between 1 and 60`),
+    check(
+      "pur_settings_contract_warn_ck",
+      sql`${t.contractWarnFirstDays} between 1 and 365 and ${t.contractWarnSecondDays} between 1 and 365 and ${t.contractWarnSecondDays} < ${t.contractWarnFirstDays}`,
+    ),
   ],
 );
 

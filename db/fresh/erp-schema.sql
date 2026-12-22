@@ -3997,11 +3997,14 @@ CREATE TABLE "pur_settings" (
 	"min_suppliers" integer DEFAULT 3 NOT NULL,
 	"pcs_required_above_paise" bigint,
 	"wait_days" integer DEFAULT 3 NOT NULL,
+	"contract_warn_first_days" integer DEFAULT 30 NOT NULL,
+	"contract_warn_second_days" integer DEFAULT 7 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "pur_settings_one_row" CHECK ("pur_settings"."id" = 1),
 	CONSTRAINT "pur_settings_min_suppliers_ck" CHECK ("pur_settings"."min_suppliers" between 1 and 3),
 	CONSTRAINT "pur_settings_pcs_above_ck" CHECK ("pur_settings"."pcs_required_above_paise" is null or "pur_settings"."pcs_required_above_paise" > 0),
-	CONSTRAINT "pur_settings_wait_days_ck" CHECK ("pur_settings"."wait_days" between 1 and 60)
+	CONSTRAINT "pur_settings_wait_days_ck" CHECK ("pur_settings"."wait_days" between 1 and 60),
+	CONSTRAINT "pur_settings_contract_warn_ck" CHECK ("pur_settings"."contract_warn_first_days" between 1 and 365 and "pur_settings"."contract_warn_second_days" between 1 and 365 and "pur_settings"."contract_warn_second_days" < "pur_settings"."contract_warn_first_days")
 );
 
 CREATE TABLE "pur_vendor_contracts" (

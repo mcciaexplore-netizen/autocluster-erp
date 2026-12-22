@@ -869,6 +869,8 @@ export async function getPurchaseSettingsPage(): Promise<PurchaseSettingsView> {
       minSuppliers: s?.minSuppliers ?? 3,
       pcsRequiredAbove: s?.pcsRequiredAbovePaise != null ? String(s.pcsRequiredAbovePaise / 100) : "",
       waitDays: s?.waitDays ?? 7,
+      contractWarnFirstDays: s?.contractWarnFirstDays ?? 30,
+      contractWarnSecondDays: s?.contractWarnSecondDays ?? 7,
       emergencyLimit: emergency?.value ?? 5000,
       bands: bands.map((b) => ({ id: b.id, from: b.amountFromPaise ? String(b.amountFromPaise / 100) : "0", to: b.amountToPaise != null ? String(b.amountToPaise / 100) : "", method: b.method, signatories: b.signatories })),
     },

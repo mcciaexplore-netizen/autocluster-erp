@@ -33,10 +33,14 @@ export function contractEndingNotice(x: { vendor: string; title: string; daysLef
   };
 }
 
-/** Agreements are told about this many days before they end, and again this many days before (each once, whatever the job's schedule). */
-export const CONTRACT_WARN_DAYS = [30, 7] as const;
-/** Which of the warnings an agreement that ends in `daysLeft` days is at: 7, 30, or null when it is too far off (or already over). */
-export function contractWarning(daysLeft: number): 7 | 30 | null {
-  if (daysLeft < 0 || daysLeft > CONTRACT_WARN_DAYS[0]) return null;
-  return daysLeft <= CONTRACT_WARN_DAYS[1] ? 7 : 30;
+/** The days Settings > Purchase starts with: agreements are told about 30 days before they end, and again 7 days before (each once, whatever the job's schedule). */
+export const DEFAULT_CONTRACT_WARN_DAYS = [30, 7] as const;
+/**
+ * Which of the two warnings an agreement that ends in `daysLeft` days is at: the second number of days, the first, or null when it is too far off
+ * (or already over). The two numbers are Settings > Purchase > Limits; the first is the farther from the end.
+ */
+export function contractWarning(daysLeft: number, days: readonly [number, number] = DEFAULT_CONTRACT_WARN_DAYS): number | null {
+  const [first, second] = days;
+  if (daysLeft < 0 || daysLeft > first) return null;
+  return daysLeft <= second ? second : first;
 }

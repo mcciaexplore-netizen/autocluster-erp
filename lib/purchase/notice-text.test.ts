@@ -43,9 +43,19 @@ describe("the notice before a vendor agreement ends", () => {
   });
 
   it("is told at 30 days and again at 7 days: the warning an agreement is at", () => {
-    expect([31, 40].map(contractWarning)).toEqual([null, null]);
-    expect([30, 29, 8].map(contractWarning)).toEqual([30, 30, 30]);
-    expect([7, 6, 1, 0].map(contractWarning)).toEqual([7, 7, 7, 7]);
+    expect([31, 40].map((d) => contractWarning(d))).toEqual([null, null]);
+    expect([30, 29, 8].map((d) => contractWarning(d))).toEqual([30, 30, 30]);
+    expect([7, 6, 1, 0].map((d) => contractWarning(d))).toEqual([7, 7, 7, 7]);
     expect(contractWarning(-1)).toBeNull();
+  });
+
+  it("follows the two numbers of Settings > Purchase when they are changed", () => {
+    expect([61, 90].map((d) => contractWarning(d, [60, 14]))).toEqual([null, null]);
+    expect([60, 30, 15].map((d) => contractWarning(d, [60, 14]))).toEqual([60, 60, 60]);
+    expect([14, 7, 0].map((d) => contractWarning(d, [60, 14]))).toEqual([14, 14, 14]);
+    // The old 30 and 7 are no longer special.
+    expect(contractWarning(30, [60, 14])).toBe(60);
+    expect(contractWarning(31, [45, 10])).toBe(45);
+    expect(contractWarning(46, [45, 10])).toBeNull();
   });
 });

@@ -136,6 +136,9 @@ export interface PurchaseSettingsValues {
   /** Rupees as text, empty when no amount is set. */
   pcsRequiredAbove: string;
   waitDays: number;
+  /** The two warnings before a vendor agreement ends, in days. */
+  contractWarnFirstDays: number;
+  contractWarnSecondDays: number;
   emergencyLimit: number;
   bands: { id: string; from: string; to: string; method: string; signatories: string }[];
 }
