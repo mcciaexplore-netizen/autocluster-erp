@@ -78,7 +78,9 @@ async function newDocument(
     .values({ ...fields, type, fy, seq, docNo })
     .returning({ id: invDocuments.id, docNo: invDocuments.docNo });
   const words = { IN: "Stock received", OUT: "Stock used", ADJ: "Stock adjusted" } as Record<string, string>;
-  await reportActivity(tx, { area: "Inventory", action: type.toLowerCase(), summary: `${words[type] ?? "Stock record"}: ${d.docNo}${fields.reversesDocId ? " (reversal)" : ""}`, entityType: "inv_document", entityId: d.id });
+  // An adjustment carries its narration into History (Pratham's list, item 15).
+  const narration = type === "ADJ" && fields.note?.trim() ? ` Note: ${fields.note.trim().slice(0, 400)}` : "";
+  await reportActivity(tx, { area: "Inventory", action: type.toLowerCase(), summary: `${words[type] ?? "Stock record"}: ${d.docNo}${fields.reversesDocId ? " (reversal)" : ""}.${narration}`, entityType: "inv_document", entityId: d.id });
   return d;
 }
 

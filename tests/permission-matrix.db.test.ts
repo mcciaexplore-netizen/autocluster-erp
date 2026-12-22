@@ -248,7 +248,7 @@ args: [{ kind: "CRM" }] },
   updateRates: p("ratecard.rates"), setServiceActive: p("ratecard.rates"), setNoMaterialsNeeded: p("ratecard.time_materials"), saveServiceTimeAction: p("ratecard.time_materials"), setServiceMaterialsAction: p("ratecard.time_materials"),
   // Inventory
   saveItemAction: p("inventory.items"), saveSupplierAction: p("inventory.suppliers"), previewItemImportAction: p("inventory.items"), importItemsAction: p("inventory.items"), itemProblemRowsAction: p("inventory.items"),
-  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), adjustStockAction: p("inventory.adjust"), reverseDocumentAction: p("inventory.adjust"),
+  receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), reverseDocumentAction: p("inventory.adjust"),
   startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
   markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"), sendToPurchaseAction: [{ all: ["inventory.view"], any: ["inventory.reorder", "inventory.receive"] }],
   // Purchase (Module 8): vendors
@@ -281,6 +281,7 @@ const EXEMPT: Record<string, string> = {
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
   runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
+  adjustStockAction: "only the AGM or the MD (authority levels 12 and 13) adjusts stock, checked by level and not by a right (Pratham's list, item 15); locked in stock-adjust-agm-md.db.test.ts",
   inDept: "a helper the Lab work actions call (lib/actions/lab-common.ts), not an action: it refuses a scoped permission outside the person's departments",
 };
 
