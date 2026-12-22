@@ -186,6 +186,47 @@ export interface BuilderData {
 }
 
 /** Everything the quotation form needs: from an enquiry (new), or from a saved quotation (edit and revise). */
+/** One enquiry on the "choose an enquiry" page: what a person needs to pick the right one. */
+export interface QuotableEnquiry {
+  id: string;
+  leadNo: string;
+  title: string;
+  companyName: string;
+  stageName: string;
+  deptCodes: string[];
+}
+
+/**
+ * The enquiries a quotation can be made from, as the page "Create quotation" lists them (a quotation is made from an enquiry, never from
+ * nothing): the quoting steps only (QUOTE_STAGE_KEYS), not deleted, and only the ones this person may open, which is the rule the sheet
+ * itself applies. `customerId`: just that customer's. Newest move first, at most 100.
+ */
+export async function listQuotableEnquiries(opts: { customerId?: string | null } = {}): Promise<QuotableEnquiry[]> {
+  await connection();
+  const me = await need("quotes.edit");
+  const { leadScopeOf, leadScopeWhere } = await import("@/lib/crm/lead-scope");
+  const rows = await db
+    .select({ id: leads.id, leadNo: leads.leadNo, title: leads.title, companyName: leads.companyName, stageName: crmStages.name })
+    .from(leads)
+    .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
+    .where(
+      and(
+        isNull(leads.deletedAt),
+        inArray(crmStages.key, [...QUOTE_STAGE_KEYS]),
+        opts.customerId ? eq(leads.customerId, opts.customerId) : undefined,
+        leadScopeWhere(leadScopeOf(me)),
+      ),
+    )
+    .orderBy(desc(leads.stageChangedAt))
+    .limit(100);
+  if (!rows.length) return [];
+  const depts = await db
+    .select({ leadId: leadDepartments.leadId, code: leadDepartments.deptCode })
+    .from(leadDepartments)
+    .where(inArray(leadDepartments.leadId, rows.map((r) => r.id)));
+  return rows.map((r) => ({ ...r, deptCodes: depts.filter((d) => d.leadId === r.id).map((d) => d.code).sort() }));
+}
+
 export async function getBuilderData(opts: { leadId?: string | null; quotationId?: string | null; mode: BuilderData["mode"]; uploadEnv: BuilderData["uploadEnv"] }): Promise<BuilderData | { error: string }> {
   await connection();
   const me = await need(opts.mode === "new" ? "quotes.edit" : "quotes.edit");
