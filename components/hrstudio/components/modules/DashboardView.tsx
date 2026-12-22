@@ -28,6 +28,8 @@ interface DashboardViewProps {
   attendance: AttendanceLog[];
   leaveRequests: LeaveRequest[];
   jobOpenings: JobOpening[];
+  /** ERPOne (Issue #92): open openings from HR > Recruitment, the one list. Null for people without Recruitment. */
+  openPositions?: number | null;
   assets: Asset[];
   currentUserName?: string;
   timezone: string;
@@ -44,6 +46,7 @@ export default function DashboardView({
   staff,
   leaveRequests,
   jobOpenings,
+  openPositions,
   assets,
   currentUserName,
   timezone,
@@ -99,7 +102,7 @@ export default function DashboardView({
         },
         {
           label: "Open positions",
-          value: jobOpenings.filter((job) => job.status === "Active").length,
+          value: openPositions ?? jobOpenings.filter((job) => job.status === "Active").length,
           detail: "Currently accepting applicants",
           icon: BriefcaseBusiness,
           tab: "recruitment",

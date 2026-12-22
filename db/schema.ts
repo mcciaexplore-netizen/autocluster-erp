@@ -1989,7 +1989,14 @@ export const jobOpenings = pgTable("job_openings", {
   summary: text("summary").notNull().default(""),
   /** Number of posts; null when not stated. */
   vacancies: integer("vacancies"),
-  /** DRAFT (not on the website yet), PUBLISHED, RETIRED (kept for history, off the website). */
+  /** HR > Recruitment (Issue #92): the department, where the work is, and Full-time / Part-time / Contract / Remote. Not sent to the website. */
+  department: text("department").notNull().default(""),
+  location: text("location").notNull().default(""),
+  employmentType: text("employment_type").notNull().default(""),
+  /**
+   * DRAFT (open, not on the website), PUBLISHED (open, "Show on website" on), RETIRED (closed: off the website, kept for history).
+   * HR > Recruitment is the one list of openings; the website's /careers page reads the PUBLISHED ones.
+   */
   status: text("status").notNull().default("DRAFT"),
   sortOrder: integer("sort_order").notNull().default(0),
   publishedAt: timestamp("published_at", { withTimezone: true }),
@@ -2006,7 +2013,8 @@ export const jobApplicationCounters = pgTable("job_application_counters", {
 
 /**
  * A job application from the website's careers form. Kept apart from the CRM: only careers.applications (HR and Admin)
- * may see it, its CV included (app/api/files/[id]). Status: NEW, SHORTLISTED, REJECTED, HIRED.
+ * may see it, its CV included (app/api/files/[id]). It is HR > Recruitment's pipeline (Issue #92). Status: NEW (Applied), SHORTLISTED
+ * (Interview), OFFERED, HIRED, REJECTED.
  */
 export const jobApplications = pgTable(
   "job_applications",

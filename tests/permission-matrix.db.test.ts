@@ -147,7 +147,8 @@ const NEEDS: Record<string, Need[]> = {
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
-  saveOpeningAction: p("openings.manage"), setOpeningStatusAction: p("openings.manage"), setApplicationStatusAction: p("careers.applications"),
+  // HR > Recruitment (Issue #92): the openings and the pipeline are one list, for HR and Admin only.
+  saveOpeningAction: p("careers.applications"), setOpeningStatusAction: p("careers.applications"), setApplicationStageAction: p("careers.applications"), addApplicantAction: p("careers.applications"),
   // Venue bookings (the booking on these ids doesn't exist: allowed roles get "not found", others are refused first)
   loadBookingDetail: [{ any: ["venues.view"], args: ["00000000-0000-4000-8000-000000000000"] }], loadBookingFormHalls: p("venues.bookings"), checkRangeAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10", "2027-01-10", null] }],
   createStaffBookingAction: p("venues.bookings"), extendVenueHoldAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000", "2027-01-10"] }], cancelVenuePreviewAction: [{ any: ["venues.bookings"], args: ["00000000-0000-4000-8000-000000000000"] }],
@@ -362,7 +363,7 @@ const ROUTE_EXEMPT: Record<string, string> = {
   "public/events/[slug]/poster:GET": "open to everyone on purpose: only the uploaded poster of an event switched on for the website is returned (tests/events.db.test.ts)",
   "public/events-widget:GET": "open to everyone on purpose: it is only the script that draws the public events feed on another website; it holds nothing private (404 while Events is switched off)",
   "cron/attendance-reminders:GET": "the scheduler only, by secret (tested below: refused without it)",
-  "hr-link/access:GET": "answers every signed-in person with two yes/no flags for HR Studio's tab bar, each Attendance Admin's door (tested below)",
+  "hr-link/access:GET": "answers every signed-in person with yes/no flags for HR Studio's tab bar: Attendance Admin's door, and Recruitment's (careers.applications) with its open-openings count (tested below)",
 };
 
 /**
@@ -533,23 +534,25 @@ describe.skipIf(skip)("permission matrix: every action and route, as every defau
     expect(wrong).toEqual([]);
   }, 60_000);
 
-  it("the HR Studio link's access answer (hr-link/access) follows Attendance Admin's door for every role; signed out gets all false", async () => {
+  it("the HR Studio link's access answer (hr-link/access) follows Attendance Admin's door, and Recruitment's (careers.applications), for every role; signed out gets all false", async () => {
     const route = (await import(/* @vite-ignore */ path.join(routesDir, "hr-link/access/route.ts"))) as { GET: () => Promise<Response> };
     const ask = async () => {
       const res = await route.GET();
-      return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { attendanceAdmin: boolean; hub: boolean } };
+      return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { attendanceAdmin: boolean; hub: boolean; recruitment: boolean; openPositions: number | null } };
     };
     const wrong: string[] = [];
     for (const role of ROLES) {
       current = roleUser(role);
       const got = await ask();
       const admin = expected(role, { any: ["attendance.admin", "users.manage"] });
-      const want = { attendanceAdmin: admin, hub: admin };
+      const recruitment = expected(role, { any: ["careers.applications"] });
+      const want = { attendanceAdmin: admin, hub: admin, recruitment, openPositions: recruitment ? got.body.openPositions : null };
+      if (recruitment && typeof got.body.openPositions !== "number") wrong.push(`${role}: Recruitment without an open-openings count`);
       if (got.status !== 200 || got.cache !== "private, no-store" || JSON.stringify(got.body) !== JSON.stringify(want)) wrong.push(`${role}: ${got.status} ${JSON.stringify(got.body)}, should be ${JSON.stringify(want)}`);
     }
     current = null;
     const out = await ask();
-    if (out.status !== 200 || out.body.attendanceAdmin || out.body.hub) wrong.push(`signed out: ${out.status} ${JSON.stringify(out.body)}`);
+    if (out.status !== 200 || out.body.attendanceAdmin || out.body.hub || out.body.recruitment || out.body.openPositions !== null) wrong.push(`signed out: ${out.status} ${JSON.stringify(out.body)}`);
     expect(wrong).toEqual([]);
   }, 60_000);
 

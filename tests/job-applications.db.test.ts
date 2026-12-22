@@ -158,12 +158,12 @@ describe.skipIf(skip)("job applications (database)", () => {
     await notifyNewJobApplication(db, r1.applicationId); // sent once only
     expect(sent.map((e) => e.to).sort()).toEqual(["anjali@lab.in", "asha@coep.ac.in"]);
     const notice = sent.find((e) => e.to === hr.email)!;
-    expect(notice.text).toContain("/settings/openings/applications");
+    expect(notice.text).toContain("/hr/recruitment"); // HR > Recruitment, Issue #92
     expect(`${notice.subject}\n${notice.text}`).not.toMatch(/Asha|Deshmukh|asha@coep|98220|COEP/);
     expect(sent.find((e) => e.to === "asha@coep.ac.in")!.text).toContain(r1.reference);
   });
 
-  it("status: New, Shortlisted, Rejected or Hired, with who changed it", async () => {
+  it("status (Recruitment's stage): Applied, Interview, Offered, Hired or Rejected, with who changed it", async () => {
     const r = await receiveJobApplication(db, careersForm(), NOW);
     await setApplicationStatus(db, r.applicationId, "SHORTLISTED", "Anjali Pawar", NOW);
     const [a] = await db.select().from(s.jobApplications).where(eq(s.jobApplications.id, r.applicationId));

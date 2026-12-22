@@ -52,13 +52,13 @@ export async function notifyNewJobApplication(db: DB, applicationId: string): Pr
     });
   }
   const { emails } = await applicationRecipients(db);
-  const link = `${appBaseUrl()}/settings/openings/applications`;
+  const link = `${appBaseUrl()}/hr/recruitment`;
   for (const to of emails) {
     await sendLogged(db, {
       kind: "careers-hr",
       to,
       subject: `New job application ${a.applicationNo}: ${role}`.slice(0, 300),
-      text: [`A new job application came in from the website's Careers page.`, ``, `Reference: ${a.applicationNo}`, `Role: ${role}`, ``, `Open it in the ERP: ${link}`].join("\n"),
+      text: [`A new job application came in from the website's Careers page. It is under "Applied" in HR > Recruitment.`, ``, `Reference: ${a.applicationNo}`, `Role: ${role}`, ``, `Open it in the ERP: ${link}`].join("\n"),
       dedupeKey: `careers-hr:${a.id}:${to}`,
     });
   }
