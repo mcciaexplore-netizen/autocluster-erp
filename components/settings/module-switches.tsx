@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { saveModulesAction } from "@/lib/actions/modules";
-import { MODULE_NEEDS, MODULES, moduleDependencyProblem, PRESETS, type ModuleKey } from "@/lib/modules";
+import { MODULE_NEEDS, MODULES, moduleReplaceNote, moduleSetProblem, PRESETS, type ModuleKey } from "@/lib/modules";
 
 /** Settings > Modules: one switch per module, the ready-made sets, and Save. */
 export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
@@ -19,10 +19,11 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
     else n.delete(k);
     setOn(n);
   };
-  // Quotations and Organisation go live together. The rule is checked when Save is pressed, on the set being saved (so both can be switched
-  // on in one save, in any order), and again by the server. Nothing is refused while the switches are being moved.
+  // Quotations and Organisation go live together, and Invoicing and Orders & Billing never both run. The rules are checked when Save is pressed,
+  // on the set being saved (so both can be switched on in one save, in any order), and again by the server. Nothing is refused while the
+  // switches are being moved.
   const save = () => {
-    const problem = moduleDependencyProblem([...on], [...saved]);
+    const problem = moduleSetProblem([...on], [...saved]);
     if (problem) return void toast.error(problem);
     start(async () => {
       const r = await saveModulesAction([...on]);
@@ -55,6 +56,7 @@ export function ModuleSwitches({ off }: { off: ModuleKey[] }) {
                 <span className="block font-medium">{m.label}</span>
                 <span className="block text-sm text-muted-foreground">{m.description}</span>
                 {MODULE_NEEDS[m.key] ? <span className="block text-xs text-muted-foreground">Goes live together with {MODULES.find((x) => x.key === MODULE_NEEDS[m.key])?.label}: it can&apos;t be on while that is off.</span> : null}
+                {moduleReplaceNote(m.key) ? <span className="block text-xs text-muted-foreground">{moduleReplaceNote(m.key)}</span> : null}
               </label>
               <Switch id={`module-${m.key}`} checked={on.has(m.key)} onCheckedChange={(v) => toggle(m.key, v)} />
             </li>

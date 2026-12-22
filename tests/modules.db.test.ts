@@ -31,6 +31,18 @@ function signed(path: string, at: Date) {
   return new Request(`http://erp.test${path}`, { method: "GET", headers });
 }
 
+/** Everything on that can be on together: Invoicing replaces Orders & Billing, so that one stays off (the "Everything on" set). */
+const EVERYTHING = MODULE_KEYS.filter((k) => k !== "orders");
+/** An Admin signed in, for the Settings > Modules actions. */
+function modulesAdmin(): CurrentUser {
+  const admin = DEFAULT_ROLES.find((r) => r.name === "Admin")!;
+  return {
+    id: "00000000-0000-4000-8000-0000000000cc", authUserId: "x", sessionId: "x", name: "Modules Test Admin", email: "modules.admin@example.com", mobile: null,
+    teamMemberId: "00000000-0000-4000-8000-0000000000dd", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [],
+    grants: buildGrants([{ scopeOwnDepartments: false, permissions: admin.permissions }], { allDepartments: true, departments: [] }),
+  } as CurrentUser;
+}
+
 describe.skipIf(skip)("module switches (database)", () => {
   let authUserId = "";
   beforeAll(async () => {
@@ -107,26 +119,21 @@ describe.skipIf(skip)("module switches (database)", () => {
 
   it("Settings > Modules refuses Quotations on while Organisation is off, and Organisation off while Quotations is on; the ready-made sets pass (issue #30)", async () => {
     const { saveModulesAction } = await import("@/lib/actions/modules");
-    const admin = DEFAULT_ROLES.find((r) => r.name === "Admin")!;
-    current = {
-      id: "00000000-0000-4000-8000-0000000000cc", authUserId: "x", sessionId: "x", name: "Modules Test Admin", email: "modules.admin@example.com", mobile: null,
-      teamMemberId: "00000000-0000-4000-8000-0000000000dd", mustChangePassword: false, isDemo: false, allDepartments: true, departments: [], roles: [],
-      grants: buildGrants([{ scopeOwnDepartments: false, permissions: admin.permissions }], { allDepartments: true, departments: [] }),
-    } as CurrentUser;
-    const without = (...off: string[]) => MODULE_KEYS.filter((k) => !off.includes(k));
+    current = modulesAdmin();
+    const without = (...off: string[]) => EVERYTHING.filter((k) => !off.includes(k));
     const saved = async () => (await db.select({ off: s.settings.disabledModules }).from(s.settings).where(eq(s.settings.id, 1)))[0].off;
     try {
-      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      expect(await saveModulesAction(EVERYTHING)).toEqual({ ok: true });
       // Organisation off while Quotations is on: refused, and nothing is saved.
       const a = await saveModulesAction(without("organisation"));
       expect(a).toMatchObject({ ok: false });
       expect(!a.ok && a.message).toMatch(/Organisation can't be switched off while Quotations is on/);
-      expect(await saved()).toEqual([]);
+      expect(await saved()).toEqual(["orders"]); // everything that can be on together is on; Orders & Billing is replaced by Invoicing
       // Quotations off while Invoicing is on: refused too (a sales order is made from an accepted quotation), and nothing is saved.
       const inv = await saveModulesAction(without("quotations"));
       expect(inv).toMatchObject({ ok: false });
       expect(!inv.ok && inv.message).toMatch(/Quotations can't be switched off while Invoicing is on/);
-      expect(await saved()).toEqual([]);
+      expect(await saved()).toEqual(["orders"]); // everything that can be on together is on; Orders & Billing is replaced by Invoicing
       // Invoicing off first, then Quotations off, then Organisation off: fine (Purchase asks for approvals too, so it goes off with them).
       expect(await saveModulesAction(without("quotations", "invoicing"))).toEqual({ ok: true });
       expect(await saveModulesAction(without("quotations", "invoicing", "organisation"))).toMatchObject({ ok: false, message: expect.stringMatching(/Organisation can't be switched off while Purchase is on/) });
@@ -137,12 +144,56 @@ describe.skipIf(skip)("module switches (database)", () => {
       expect(!b.ok && b.message).toMatch(/Quotations can't be switched on while Organisation is off/);
       expect(await saved()).toEqual(expect.arrayContaining(["quotations", "organisation"]));
       // Both off, both switched on in ONE save: fine (the rule looks at the set being saved, not at what was saved before; Pratham's catch).
-      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
-      expect(await saved()).toEqual([]);
+      expect(await saveModulesAction(EVERYTHING)).toEqual({ ok: true });
+      expect(await saved()).toEqual(["orders"]); // everything that can be on together is on; Orders & Billing is replaced by Invoicing
       // Organisation on, then Quotations on: fine. Every ready-made set is accepted.
       expect(await saveModulesAction(without("quotations", "invoicing"))).toEqual({ ok: true });
-      expect(await saveModulesAction(MODULE_KEYS)).toEqual({ ok: true });
+      expect(await saveModulesAction(EVERYTHING)).toEqual({ ok: true });
       for (const p of PRESETS) expect(await saveModulesAction(p.on), p.key).toEqual({ ok: true });
+    } finally {
+      current = null;
+      await db.update(s.settings).set({ disabledModules: [], knownModules: [] }).where(eq(s.settings.id, 1));
+    }
+  });
+
+  it("Settings > Modules refuses Invoicing and Orders & Billing both on; either one alone is fine, and a refused save changes nothing", async () => {
+    const { saveModulesAction } = await import("@/lib/actions/modules");
+    current = modulesAdmin();
+    const saved = async () => (await db.select({ off: s.settings.disabledModules }).from(s.settings).where(eq(s.settings.id, 1)))[0].off;
+    const refused = async (on: readonly (typeof MODULE_KEYS)[number][]) => {
+      const r = await saveModulesAction([...on]);
+      expect(r).toMatchObject({ ok: false });
+      return r.ok ? "" : r.message;
+    };
+    try {
+      // How ACDRI runs: Invoicing on, Orders & Billing off.
+      expect(await saveModulesAction(EVERYTHING)).toEqual({ ok: true });
+      expect(await saved()).toEqual(["orders"]);
+      // Orders & Billing switched on while Invoicing is on: refused, in plain words, and nothing is saved.
+      expect(await refused(MODULE_KEYS)).toBe("Orders & Billing can't be switched on while Invoicing is on. Invoicing replaces Orders & Billing, so they can't both be on. Switch Invoicing off first, or leave Orders & Billing off.");
+      expect(await saved()).toEqual(["orders"]);
+      // The swap in ONE save is fine: the rule looks at the set being saved. Quotations stays on, Orders & Billing is on, Invoicing is off.
+      expect(await saveModulesAction(MODULE_KEYS.filter((k) => k !== "invoicing"))).toEqual({ ok: true });
+      expect(await saved()).toEqual(["invoicing"]);
+      // Invoicing switched on while Orders & Billing is on: refused the same way round.
+      expect(await refused(MODULE_KEYS)).toBe("Invoicing can't be switched on while Orders & Billing is on. Invoicing replaces Orders & Billing, so they can't both be on. Switch Orders & Billing off first, or leave Invoicing off.");
+      expect(await saved()).toEqual(["invoicing"]);
+      // Both off is fine.
+      expect(await saveModulesAction(MODULE_KEYS.filter((k) => k !== "invoicing" && k !== "orders"))).toEqual({ ok: true });
+      expect(await saved()).toEqual(["invoicing", "orders"]);
+      // A database that already has both on (a Preview that has never been through Settings > Modules): any save that keeps both on is
+      // refused until one goes off, and nothing is changed. Saving with one off goes through.
+      await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+      expect(await refused(MODULE_KEYS)).toBe("Invoicing and Orders & Billing can't both be on. Invoicing replaces Orders & Billing, so they can't both be on. Switch one of them off.");
+      expect(await refused(MODULE_KEYS.filter((k) => k !== "audio"))).toMatch(/^Invoicing and Orders & Billing can't both be on/);
+      expect(await saved()).toEqual([]);
+      expect(await saveModulesAction(EVERYTHING)).toEqual({ ok: true });
+      // Orders & Billing is not removed, only off: its permissions come back the moment it is switched on (with Invoicing off).
+      await db.update(s.settings).set({ disabledModules: ["invoicing"] }).where(eq(s.settings.id, 1));
+      const a = (await readAccess(db, authUserId))!;
+      expect(can(a, "orders.view")).toBe(true);
+      await db.update(s.settings).set({ disabledModules: ["orders"] }).where(eq(s.settings.id, 1));
+      expect(can((await readAccess(db, authUserId))!, "orders.view")).toBe(false);
     } finally {
       current = null;
       await db.update(s.settings).set({ disabledModules: [], knownModules: [] }).where(eq(s.settings.id, 1));

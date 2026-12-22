@@ -67,7 +67,7 @@ export function withoutOffModules<G extends Partial<Record<Permission, unknown>>
 export const AUTOCLUSTER_GO_LIVE_ON: ModuleKey[] = ["venues", "crm", "openings", "meals", "payment-desk", "approvals", "hr"];
 export const PRESETS: { key: string; label: string; description: string; on: ModuleKey[] }[] = [
   { key: "autocluster", label: "AutoCluster go-live", description: "Venues (hall and event bookings), CRM (website enquiries), Job openings, Meals, Payment Desk, Approvals and HR. Everything else off.", on: AUTOCLUSTER_GO_LIVE_ON },
-  { key: "all", label: "Everything on", description: "Every module on.", on: MODULE_KEYS },
+  { key: "all", label: "Everything on", description: "Every module on, except Orders & Billing: Invoicing replaces it, and the two can't both be on.", on: MODULE_KEYS.filter((k) => k !== "orders") },
 ];
 export const offFor = (on: readonly ModuleKey[]): ModuleKey[] => MODULE_KEYS.filter((k) => !on.includes(k));
 
@@ -83,6 +83,38 @@ const NEED_WHY: Partial<Record<ModuleKey, string>> = { invoicing: "a sales order
 const labelOf = (k: string) => MODULES.find((m) => m.key === k)?.label ?? k;
 
 /**
+ * Modules that replace each other (decision of 22 Dec 2026): Invoicing takes over from Orders & Billing, so the pair can never both be on. Orders &
+ * Billing stays in the code, and stays off where Invoicing is used. Each pair is [the one that replaces, the one it replaces].
+ */
+export const MODULE_REPLACES: readonly (readonly [ModuleKey, ModuleKey])[] = [["invoicing", "orders"]];
+
+/** The line under a module's switch when it replaces another, or is replaced by one; null for every other module. */
+export function moduleReplaceNote(key: ModuleKey): string | null {
+  for (const [mod, old] of MODULE_REPLACES) {
+    if (key === mod) return `Replaces ${labelOf(old)}: the two can't both be on.`;
+    if (key === old) return `Replaced by ${labelOf(mod)}: the two can't both be on.`;
+  }
+  return null;
+}
+
+/**
+ * A plain-words refusal when this set of switched-on modules has two that replace each other, otherwise null. `wasOn` is what is saved now: when
+ * one of the two is on already, the message names the one being switched on and asks for the other to go off first.
+ */
+export function moduleExclusionProblem(on: readonly ModuleKey[], wasOn: readonly ModuleKey[] = []): string | null {
+  for (const [mod, old] of MODULE_REPLACES) {
+    if (!on.includes(mod) || !on.includes(old)) continue;
+    const m = labelOf(mod);
+    const o = labelOf(old);
+    const why = `${m} replaces ${o}, so they can't both be on.`;
+    if (wasOn.includes(old) && !wasOn.includes(mod)) return `${m} can't be switched on while ${o} is on. ${why} Switch ${o} off first, or leave ${m} off.`;
+    if (wasOn.includes(mod) && !wasOn.includes(old)) return `${o} can't be switched on while ${m} is on. ${why} Switch ${m} off first, or leave ${o} off.`;
+    return `${m} and ${o} can't both be on. ${why} Switch one of them off.`;
+  }
+  return null;
+}
+
+/**
  * A plain-words refusal when this set of switched-on modules breaks a MODULE_NEEDS rule, otherwise null. `wasOn` is what is saved now: it tells
  * whether the person switched the needed module off (while the other is on) or the other one on (while the needed one is off).
  */
@@ -96,6 +128,10 @@ export function moduleDependencyProblem(on: readonly ModuleKey[], wasOn: readonl
   }
   return null;
 }
+
+/** Every rule on the set of switches, in the order they are shown to the person: needs first, then replaces. */
+export const moduleSetProblem = (on: readonly ModuleKey[], wasOn: readonly ModuleKey[] = []): string | null =>
+  moduleDependencyProblem(on, wasOn) ?? moduleExclusionProblem(on, wasOn);
 
 /**
  * The public website API: which modules each endpoint serves (by its path after /api/public/v1). The endpoint is refused
