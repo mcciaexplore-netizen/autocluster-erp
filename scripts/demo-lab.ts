@@ -264,7 +264,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     const repA = await createReport(db, c1, rohan, sh1);
     await fill(repA.id, "Salt spray test", "ASTM B117");
     await review(repA.id, "ENV", "final");
-    await issueReport(db, repA.id, rohan);
+    await issueReport(db, repA.id, head("ENV")!); // only the head of the department issues (Issue #96)
     const repB = await createReport(db, c1, rohan, sh1);
     await fill(repB.id, "Salt spray test", "ASTM B117");
     await sendReportForReview(db, repB.id, rohan);
@@ -302,7 +302,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     const rep4 = await createReport(db, c4, rohan, sh4);
     await fill(rep4.id, "Compression set test", "ISO 815-1", { conclusion: "The compression set was 18% after 22 hours at 70 degrees C." });
     await review(rep4.id, "RPL", "final");
-    await issueReport(db, rep4.id, rohan);
+    await issueReport(db, rep4.id, head("RPL")!); // only the head of the department issues (Issue #96)
     const req4 = (await askReportEdit(db, rep4.id, rohan, "The customer's PO number was written wrongly in the request reference.")).requestId;
     await decideFlow(db, req4, head("RPL")!, "APPROVE", "Agreed.");
     await decideFlow(db, req4, agm, "APPROVE", "Agreed.");
@@ -324,7 +324,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     const rep6 = await createReport(db, c6, rohan, null);
     await fill(rep6.id, "Compression set test", "ISO 815-1", { reportDate: addDays(today, -45) });
     await review(rep6.id, "RPL", "final");
-    await issueReport(db, rep6.id, rohan);
+    await issueReport(db, rep6.id, head("RPL")!); // only the head of the department issues (Issue #96)
   });
   log(kit.summary("Lab work", from));
 }

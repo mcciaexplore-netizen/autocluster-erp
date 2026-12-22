@@ -276,7 +276,7 @@ export async function getLabPanel(projectId: string): Promise<LabPanel | null> {
     card: card ? { id: card.id, status: card.status, reworkNo: card.reworkNo, amendNo: card.amendNo } : null,
     sheets: sheets.map((s) => ({ id: s.id, testName: s.testName, status: s.status })),
     reports: reports.map((r) => ({ id: r.id, number: r.number, status: r.status, shown: shownStatus(r.status, null) })),
-    hints: { rawDataSheet: sheets.length > 0 && sheets.every((s) => s.status === "APPROVED"), reportToCustomer: reports.length > 0 && reports.every((r) => r.issuedAmendNo !== null) },
+    hints: { rawDataSheet: sheets.length > 0 && sheets.every((s) => s.status === "APPROVED"), reportToCustomer: reports.length > 0 && reports.every((r) => r.status === "ISSUED" || r.issuedAmendNo !== null) },
     can: { open: can(me, "lab.prepare", { dept: p.deptCode }) },
     numberNotice: await reportNumberNotice(db),
   };
