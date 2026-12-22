@@ -138,7 +138,7 @@ describe.skipIf(skip)("demo mode (database)", () => {
     expect(r).toEqual({ ok: false, message: "Email or password is not right." });
   });
 
-  it("demo sign-ins never sign out other sessions: two people using “Try it as Operator” at once both stay signed in", async () => {
+  it("demo sign-ins never sign out other sessions: two people using “Try it as 6 Execution” at once both stay signed in", async () => {
     demoOn();
     const { demoSignIn } = await import("@/lib/auth/demo-sign-in");
     const [rohan] = await db.select().from(s.appUsers).where(eq(s.appUsers.fullName, "Rohan Deshpande"));
@@ -156,7 +156,7 @@ describe.skipIf(skip)("demo mode (database)", () => {
   it("“Try it as...” refuses unless DEMO_MODE is true", async () => {
     demoOff();
     const { tryAsAction } = await import("@/lib/actions/session");
-    expect(await tryAsAction("Operator")).toEqual({ error: "Demo accounts are switched off on this site." });
+    expect(await tryAsAction("6 Execution")).toEqual({ error: "Demo accounts are switched off on this site." });
   });
 
   it("db:reset and db:seed refuse to run unless DEMO_MODE is true", () => {
