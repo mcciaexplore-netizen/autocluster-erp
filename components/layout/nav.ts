@@ -1,9 +1,9 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
-import { AudioLines, BadgeCheck, Building2, Contact, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptText, Settings, SquareKanban, Tags, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { AudioLines, BadgeCheck, Building2, Contact, LayoutDashboard, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptIndianRupee, ReceiptText, Settings, ShoppingCart, SquareKanban, Tags, Users, UsersRound, Wrench, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
-export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings"];
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings", "invoicing.settings", "purchase.settings", "purchase.import", "maintenance.settings", "dashboard.settings", "dashboard.targets"];
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -19,10 +19,15 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/quotations", label: "Quotations", icon: FileText, perms: ["quotes.view"] },
   { href: "/projects", label: "Projects", icon: FolderKanban, perms: ["projects.view"] },
   { href: "/lab", label: "Lab work", icon: FlaskConical, perms: ["lab.view"] },
+  { href: "/invoicing", label: "Invoicing", icon: ReceiptIndianRupee, perms: ["invoicing.view"] },
+  { href: "/maintenance", label: "Maintenance", icon: Wrench, perms: ["maintenance.view"] },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, perms: ["dashboard.view"] },
   { href: "/my-approvals", label: "My approvals", short: "Approvals", icon: BadgeCheck, perms: ["org.requests"] },
   { href: "/orders", label: "Orders & Billing", short: "Orders", icon: SquareKanban, bar: true, perms: ["orders.view"] },
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },
   { href: "/inventory", label: "Inventory", short: "Stock", icon: Package, bar: true, perms: ["inventory.view"] },
+  // Purchase: vendors, purchase requests, quotations and the PCS, purchase orders and goods receipts (tabs inside the area).
+  { href: "/purchase", label: "Purchase", icon: ShoppingCart, perms: ["purchase.view"] },
   { href: "/venues", label: "Venues", icon: Building2, perms: ["venues.view"] },
   { href: "/rate-card", label: "Rate Card", icon: Tags, perms: ["ratecard.view"] },
   // Events: registered here, shown automatically on the main website's Events page (public feed /api/public/events, public page /website/events).

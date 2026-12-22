@@ -47,13 +47,20 @@ export const HR_ADMIN_HEAD_ROWS: { key: string; step: "first" | "final" }[] = [
   { key: "rent_electricity_rate", step: "first" },
 ];
 
+/**
+ * Rows whose "asked by" cell was changed after the foundation SQL ran (Pratik's answer 1 for Module 7: Levels 3 and 11 can ask to cancel an
+ * invoice too, not only Level 4). The foundation file that is already applied still has `applied`;
+ * db/manual/2026-12-invoicing-answers.sql moves the row where nobody has edited it since.
+ */
+export const REQUESTER_ROWS: { key: string; applied: Token[] }[] = [{ key: "invoice_or_order_cancel", applied: ["level:4"] }];
+
 /** The 23 actions of ACDRI's approval table, as the starting rows. */
 export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(1, "quote_special_rate", "Special rate or rate deviation in a quotation", ["level:4"], ["agm"], ["md"], "A special discount needs the MD's approval. Other discounts are tick boxes with no approval."),
   r(2, "quote_revision", "Quotation revision or amendment", ["level:2"], ["dept_head"], ["agm", "md"], "Only when rates are below the approved rates or the payment terms change."),
   r(3, "quote_supplementary", "Supplementary quotation", ["level:2"], ["dept_head"], ["agm", "md"], "Same condition as a quotation revision."),
   r(4, "project_cancel", "Project cancellation", ["level:4"], ["agm"], ["md"]),
-  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:4"], ["level:11"], ["agm", "md"]),
+  r(5, "invoice_or_order_cancel", "Invoice or sales order cancellation", ["level:3", "level:4", "level:11"], ["level:11"], ["agm", "md"]),
   r(6, "planning_change", "Planning change (priority, schedule)", ["level:6"], ["dept_head"], ["agm"]),
   r(7, "backdated_change", "Change after a test has started, or a backdated change", ["level:6"], ["dept_head"], ["agm"]),
   r(8, "test_report_edit", "Test report edit", ["level:6"], ["dept_head"], ["agm"]),

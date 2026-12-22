@@ -12,7 +12,8 @@ export function CrmSkeleton() {
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading">
       <Skeleton className="h-11 w-48 rounded-xl" />
       <Skeleton className="h-12 rounded-xl" />
-      <div className="flex gap-3">
+      {/* Clipped, so five wide placeholders never make the whole page scroll sideways while the board loads (Issue #51). */}
+      <div className="flex min-w-0 gap-3 overflow-hidden">
         {Array.from({ length: 5 }).map((_, i) => (
           <Skeleton key={i} className="h-[60vh] w-72 shrink-0 rounded-2xl" />
         ))}

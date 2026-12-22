@@ -12,11 +12,15 @@ import type { DB } from "../db/client";
 import { ensureFoundation } from "../db/org-writer";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
+import { loadDashboardDemo } from "./demo-dashboard";
 import { loadHrDemo } from "./demo-hr";
+import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
 import { loadLabDemo } from "./demo-lab";
+import { loadMaintenanceDemo } from "./demo-maintenance";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 import { loadProjectsDemo } from "./demo-projects";
+import { loadPurchaseDemo } from "./demo-purchase";
 import { loadQuotesDemo } from "./demo-quotes";
 
 export async function loadModuleDemos(db: DB, url: string, log: (m: string) => void, opts: DemoOptions = {}): Promise<DemoRun> {
@@ -35,5 +39,13 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadProjectsDemo(db, log, run);
   // Lab work (Module 6): job cards, data sheets and test reports in every state. After the Projects demo.
   await loadLabDemo(db, log, run);
+  // Invoicing (Module 7): sales orders, invoices of every age, payments, a credit note, the outbox. After the demo users exist.
+  await loadInvoicingDemo(db, log, run);
+  // Purchase (Module 8): vendors in every state, requests in every state, a PCS of three suppliers, an order partly received and an emergency receipt.
+  await loadPurchaseDemo(db, log, run);
+  // Maintenance and calibration (Module 9): made-up machines in every status, requests, preventive tasks and two AMCs. After the Lab demo (its rate-card machines).
+  await loadMaintenanceDemo(db, log, run);
+  // Management dashboard (Module 11): made-up targets and budgets (not ACDRI's), and a payment advice linked to the demo order. After the Purchase and Payment Desk demos.
+  await loadDashboardDemo(db, log, run);
   return run;
 }

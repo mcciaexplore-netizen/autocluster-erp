@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { PageHeader } from "@/components/common/page-header";
 import { BlockTimeButton } from "@/components/planning/block-time";
-import { LiveStatusChip, MachineChips, pctText } from "@/components/planning/machine-bits";
+import { CalibrationChip, LiveStatusChip, MachineChips, pctText } from "@/components/planning/machine-bits";
 import { StillBrokenDown } from "@/components/planning/still-broken";
 import { Button } from "@/components/ui/button";
 import { getRecentInternalUse, listMachines, planningDeptChoice } from "@/lib/planning-data";
@@ -88,6 +88,7 @@ async function List({ searchParams }: { searchParams: Sp }) {
                             </span>
                           </span>
                           <LiveStatusChip live={m.live} className="self-start" />
+                          <CalibrationChip c={m.calibration} className="self-start" />
                           <MachineChips m={m} />
                           <span className="text-sm text-muted-foreground">{m.next ? `Next: ${formatWhen(m.next.startAt)}, ${m.next.ticketNo}` : "Nothing booked next"}</span>
                           <span className="mt-auto flex items-center gap-3 pt-1">

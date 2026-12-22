@@ -22,6 +22,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { nextInvSeq } from "./inv-master-writer";
 import { UserFacingError } from "./quote-writer";
+import { purGrns } from "./schema-purchase";
 import {
   files,
   invAdjustReasons,
@@ -525,6 +526,9 @@ export async function reverseDocument(db: DB | Tx, docId: string, reason: string
     if (!orig) throw new UserFacingError("This record could not be found.");
     if (orig.reversesDocId) throw new UserFacingError("This record is itself a reversal, so it can't be reversed. Enter the record again instead.");
     if (orig.reversedByDocId) throw new UserFacingError("This record has already been reversed.");
+    // Goods that came in through a Purchase goods receipt are taken out again only through that receipt's reversal (a stock adjustment that is approved first).
+    const [grn] = await tx.select({ no: purGrns.grnNo }).from(purGrns).where(eq(purGrns.invDocumentId, docId));
+    if (grn) throw new UserFacingError(`This record came from goods receipt ${grn.no}. It is reversed from Purchase > Goods receipt, and the reversal needs approval.`);
     const moves = await tx.select().from(invMovements).where(eq(invMovements.documentId, docId)).orderBy(asc(invMovements.id));
     const items = await lockItems(
       tx,

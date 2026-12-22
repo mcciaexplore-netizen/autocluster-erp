@@ -78,6 +78,13 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
       await saveFormControl(db, key, control(no));
     });
   }
+  // The default report layout of the two labs, as db/manual/2026-12-lab-report-default-formats.sql sets it: made only where the lab has no
+  // setting yet, and never replacing what somebody chose.
+  for (const [dept, format] of [["RPL", "SAMPLE_WISE"], ["ENV", "CONSOLIDATED"]] as const) {
+    await kit.piece(`lab:report-layout:${dept}`, `report layout of ${dept} (${format.toLowerCase().replace("_", "-")})`, async () => (await db.select().from(s.labDeptReportSettings).where(eq(s.labDeptReportSettings.deptCode, dept))).length > 0, async () => {
+      await db.insert(s.labDeptReportSettings).values({ deptCode: dept, reportFormat: format }).onConflictDoNothing();
+    });
+  }
   const saltTpl = (await db.select().from(s.labTemplates).where(eq(s.labTemplates.code, "salt_spray")))[0];
   const generalTpl = (await db.select().from(s.labTemplates).where(eq(s.labTemplates.code, "general")))[0];
   if (saltTpl) {

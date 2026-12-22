@@ -10,6 +10,7 @@ import type { DB } from "./client";
 import { doerOf, ensureProjectDefaults, getProjectSettings, projectColumnsInOrder, refreshProject } from "./project-writer";
 import { UserFacingError } from "./quote-writer";
 import { projectColumns, projectSettings, projectStages, projects, quoteFacilities, vendors } from "./schema";
+import { purVendorProfiles } from "./schema-purchase";
 
 const AREA = "Projects";
 const note = (db: unknown, summary: string, entityType = "project_settings", entityId = "settings") => reportActivity(db, { area: AREA, action: "settings", summary, entityType, entityId });
@@ -203,6 +204,9 @@ export async function saveVendor(db: DB, id: string | null, input: VendorInput) 
   const dup = await db.select({ id: vendors.id }).from(vendors).where(id ? sql`lower(${vendors.name}) = ${name.toLowerCase()} and ${vendors.id} <> ${id}` : sql`lower(${vendors.name}) = ${name.toLowerCase()}`).limit(1);
   if (dup.length) throw new UserFacingError("There is already a vendor with this name.");
   if (id) {
+    // A vendor with a Purchase registration is made inactive or active in Purchase > Vendors, where the reason is kept (Module 8).
+    const [now] = await db.select({ active: vendors.isActive, registered: purVendorProfiles.vendorId }).from(vendors).leftJoin(purVendorProfiles, eq(purVendorProfiles.vendorId, vendors.id)).where(eq(vendors.id, id));
+    if (now?.registered && now.active !== input.isActive) throw new UserFacingError("This vendor is registered in Purchase. Make it inactive or active again there (Purchase > Vendors), where the reason is kept.");
     const r = await db.update(vendors).set({ ...row, updatedAt: new Date() }).where(eq(vendors.id, id)).returning({ id: vendors.id });
     if (!r.length) throw new UserFacingError("This vendor could not be found.");
     await note(db, `Vendor “${name}” was changed.`, "project_settings", "vendors");

@@ -13,11 +13,13 @@ import { jobCardDept } from "@/db/lab-jobcard-writer";
 import {
   askReportEdit,
   cancelReport,
+  chooseReportLayout,
   createReport,
   issueReport,
   queueReportEmail,
   recordCalibrationReason,
   recordDisposal,
+  readReportSheet,
   reportDept,
   saveAmendment,
   saveReport,
@@ -39,6 +41,19 @@ export async function createReportAction(cardId: string, sheetId?: string | null
   );
 }
 
+/** The figures of one data sheet of the job, for a test box of the report: read, not saved (the person saves the report). */
+export async function readReportSheetAction(reportId: string, sheetId: string) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(reportId);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return readReportSheet(db, rid, uuid.parse(sheetId));
+    },
+    { module: "lab" },
+  );
+}
+
 export async function saveReportAction(id: string, content: unknown) {
   return runAction(
     "lab.prepare",
@@ -51,13 +66,26 @@ export async function saveReportAction(id: string, content: unknown) {
   );
 }
 
-export async function sendReportForReviewAction(id: string) {
+/** The layout one report prints in: "" follows its department. Saves the report with what is on the screen (a draft only). */
+export async function chooseReportLayoutAction(id: string, choice: string, content: unknown) {
   return runAction(
     "lab.prepare",
     async (me) => {
       const rid = uuid.parse(id);
       inDept(me, "lab.prepare", await reportDept(db, rid));
-      return sendReportForReview(db, rid, me.id);
+      return chooseReportLayout(db, rid, choice, content, me.id);
+    },
+    { module: "lab" },
+  );
+}
+
+export async function sendReportForReviewAction(id: string, reviewerUserId?: string | null) {
+  return runAction(
+    "lab.prepare",
+    async (me) => {
+      const rid = uuid.parse(id);
+      inDept(me, "lab.prepare", await reportDept(db, rid));
+      return sendReportForReview(db, rid, me.id, reviewerUserId ? uuid.parse(reviewerUserId) : null);
     },
     { module: "lab" },
   );

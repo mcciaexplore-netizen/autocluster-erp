@@ -6,6 +6,7 @@ import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Labelled, Panel } from "@/components/quotations/ui";
+import { ProjectInvoicingPanel } from "@/components/invoicing/project-panel";
 import { ProjectLabPanel } from "@/components/lab/project-lab-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ export function ProjectView({ data }: { data: ProjectPage }) {
       </div>
       <ProjectPlanPanel data={data} />
       {data.lab ? <ProjectLabPanel lab={data.lab} projectId={data.project.id} /> : null}
+      {data.invoicing ? <ProjectInvoicingPanel data={data.invoicing} projectId={data.project.id} /> : null}
       <ProjectMaterialPanel data={data} />
     </div>
   );
@@ -252,6 +254,8 @@ function Steps({ data }: { data: ProjectPage }) {
                   <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => back(s.stageId, s.name)}>
                     <RotateCcw className="size-4" aria-hidden /> Move back to here
                   </Button>
+                ) : s.byInvoicing ? (
+                  <p className="text-sm text-muted-foreground">Ticked from the Invoicing section below.</p>
                 ) : (
                   <Button
                     type="button"
@@ -270,7 +274,7 @@ function Steps({ data }: { data: ProjectPage }) {
           ))}
         </ol>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Steps that later modules fill in (job card, reports, invoices, vendor purchases) are marked done here by their owner for now.</p>
+      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Sales Order, Invoice and Payment Follow-up are ticked from the Invoicing section while Invoicing is switched on; the other steps that later modules fill in (job card, reports, vendor purchases) are marked done here by their owner for now.</p>
       <FormDialog
         open={!!doing}
         onOpenChange={(o) => !o && setDoing(null)}
@@ -294,7 +298,7 @@ function Timeline({ data }: { data: ProjectPage }) {
       {!data.timeline.length ? (
         <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
       ) : (
-        <ol className="flex max-h-[34rem] flex-col gap-3 overflow-y-auto pr-1">
+        <ol className="flex flex-col gap-3">
           {data.timeline.map((t, i) => (
             <li key={`${t.at}-${i}`} className={cn("rounded-xl border-l-4 bg-secondary/40 py-2 pr-3 pl-3", t.source === "CRM" ? "border-sky-400" : "border-primary", t.special && "border-red-500 bg-red-50")}>
               <p className="flex flex-wrap items-center gap-2 text-sm">

@@ -3,6 +3,7 @@
 /** Settings > Lab work: numbering, document-control details, lists, ULR prefixes, tests, data sheet templates and sign-off lines. */
 import { z } from "zod";
 import { db } from "@/db";
+import { saveDeptReport, saveReportLayout } from "@/db/lab-report-format";
 import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 
@@ -68,6 +69,41 @@ export async function saveTemplateAction(input: unknown) {
       .object({ id: uuid.optional(), name: z.string().max(80), deptCode: z.string().max(10).nullable(), isGeneral: z.boolean(), control, definition: z.unknown(), active: z.boolean() })
       .parse(input);
     await saveTemplate(db, v);
+    return {};
+  }, OPTS);
+}
+
+/** Settings > Lab work > Report layout: the header lines, texts, logo, seal and signature labels of the test report. */
+export async function saveReportLayoutAction(input: unknown) {
+  return runAction("lab.settings", async () => {
+    const v = z
+      .object({
+        orgName: z.string().max(400),
+        supportLine: z.string().max(600),
+        isoLine: z.string().max(400),
+        phone: z.string().max(1000),
+        disclaimer: z.string().max(8000),
+        keepingText: z.string().max(2000),
+        sampleCondition: z.string().max(400),
+        trfDateLabel: z.string().max(120),
+        logoFileId: uuid.nullable(),
+        sealFileId: uuid.nullable(),
+        signSampleLeft: z.string().max(120),
+        signSampleRight: z.string().max(120),
+        signConsLeft: z.string().max(120),
+        signConsRight: z.string().max(120),
+      })
+      .parse(input);
+    await saveReportLayout(db, v);
+    return {};
+  }, OPTS);
+}
+
+/** What one lab department chooses for its test report: its email, the layout and which cover fields it shows. */
+export async function saveDeptReportAction(deptCode: string, input: unknown) {
+  return runAction("lab.settings", async () => {
+    const v = z.object({ email: z.string().max(400), format: z.string().max(30), fields: z.record(z.string().max(40), z.boolean()) }).parse(input);
+    await saveDeptReport(db, z.string().min(1).max(10).parse(deptCode), v);
     return {};
   }, OPTS);
 }

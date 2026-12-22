@@ -4,8 +4,8 @@
  * waits for the head of the department to ask for approval), a Test Request Form with its outbox email, a past issue and a red flag. Every company and person here is made up.
  * Run from loadModuleDemos (scripts/demo-modules.ts), after the CRM demo.
  *
- * Safe to run again (see scripts/demo-kit.ts). The demo companies and the two enquiries are found by NAME (a company under its demo name or
- * the name an earlier demo used; an enquiry by its title), never by an enquiry number: a database loaded earlier numbers its enquiries
+ * Safe to run again (see scripts/demo-kit.ts). The demo companies and the two enquiries are found by NAME (a company by its demo name,
+ * an enquiry by its title), never by an enquiry number: a database loaded earlier numbers its enquiries
  * differently (ACDRI/EN/... instead of DMC/EN/...), which is why the old lookup found nothing there and skipped. Each quotation, rate and
  * note is added only when it is missing; settings are filled only while empty; nothing it did not make is changed.
  */
@@ -18,7 +18,7 @@ import { addCompanyIssue, addNegotiation, createAcdriQuotation, ensureQuoteDefau
 import { buildTrf, markTrf } from "../db/trf-writer";
 import * as s from "../db/schema";
 import { addDays, todayInIndia } from "../lib/tickets";
-import { DEMO_COMPANY_ALIASES, DemoRun, runFor } from "./demo-kit";
+import { DemoRun, runFor } from "./demo-kit";
 import { DEMO_LEAD_LIGHTS } from "./demo-crm3";
 
 /** The enquiry of Western Drive that the CRM demo makes (scripts/demo-crm.ts). */
@@ -44,13 +44,10 @@ async function userId(db: DB, name: string): Promise<string | null> {
   const [u] = await db.select({ id: s.appUsers.id }).from(s.appUsers).where(eq(s.appUsers.fullName, name));
   return u?.id ?? null;
 }
-/** A company by its demo name, or the name an earlier demo gave it. */
+/** A company by its demo name. */
 async function companyId(db: DB, name: string) {
-  for (const n of [name, ...(DEMO_COMPANY_ALIASES[name] ?? [])]) {
-    const [c] = await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(and(eq(s.crmCompanies.name, n), isNull(s.crmCompanies.deletedAt)));
-    if (c) return c.id;
-  }
-  return null;
+  const [c] = await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(and(eq(s.crmCompanies.name, name), isNull(s.crmCompanies.deletedAt)));
+  return c?.id ?? null;
 }
 /** An enquiry by its title (and company, when given); the newest when the title is used twice. */
 async function leadByTitle(db: DB, title: string, company: string | null = null) {

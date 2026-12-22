@@ -18,7 +18,7 @@ import type { DeptChoice } from "@/lib/planning/dept-scope";
 import { dayPlus, formatHours, hhmm } from "@/lib/planning/hours";
 import { BookTimeDialog, type BookJob } from "./book-time";
 import { DeptChips } from "./dept-chips";
-import { LiveStatusChip, pctText } from "./machine-bits";
+import { CalibrationChip, LiveStatusChip, pctText } from "./machine-bits";
 import { WeekGrid } from "./week-grid";
 
 type Machine = DepartmentBoardData["machines"][number];
@@ -135,6 +135,7 @@ function CardHeader({ m, week }: { m: Machine; week: string }) {
       </span>
       <span className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
         <LiveStatusChip live={m.live} />
+        <CalibrationChip c={m.calibration} />
         <span className="text-muted-foreground">This week: {pctText(m.usePct)}</span>
       </span>
     </Link>

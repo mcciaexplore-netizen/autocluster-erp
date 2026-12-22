@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
-import { APPROVAL_RULES, HR_ADMIN_HEAD_ROWS } from "./approval-table";
+import { APPROVAL_RULES, HR_ADMIN_HEAD_ROWS, REQUESTER_ROWS } from "./approval-table";
 import { ACDRI_DEPARTMENTS } from "./departments";
 
 const sql = readFileSync("db/manual/2026-12-foundation.sql", "utf8");
@@ -58,6 +58,41 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "lab.authorise", file: "2026-12-lab-permissions.sql", levels: [4], statement: /'lab\.authorise' FROM "roles" r WHERE .*authority_level = 4/ },
     { permission: "lab.send", file: "2026-12-lab-permissions.sql", levels: [1, 4], statement: /'lab\.send' FROM "roles" r WHERE .*authority_level IN \(1, 4\)/ },
     { permission: "lab.settings", file: "2026-12-lab-permissions.sql", levels: [], statement: /'lab\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
+    // Module 7, Invoicing
+    { permission: "invoicing.view", file: "2026-12-invoicing-permissions.sql", levels: [3, 4, 11, 12, 13], statement: /'invoicing\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(3, 4, 11, 12, 13\)/ },
+    { permission: "invoicing.so", file: "2026-12-invoicing-permissions.sql", levels: [3], statement: /'invoicing\.so' FROM "roles" r WHERE .*authority_level = 3/ },
+    { permission: "invoicing.raise", file: "2026-12-invoicing-permissions.sql", levels: [3, 11], statement: /'invoicing\.raise' FROM "roles" r WHERE .*authority_level IN \(3, 11\)/ },
+    { permission: "invoicing.notes", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.notes' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.einvoice", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.einvoice' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.payments", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.payments' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.cancel", file: "2026-12-invoicing-permissions.sql", levels: [3, 4, 11], statement: /'invoicing\.cancel' FROM "roles" r WHERE .*authority_level IN \(3, 4, 11\)/ },
+    { permission: "invoicing.settings", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.settings' FROM "roles" r WHERE .*authority_level = 11/ },
+    { permission: "invoicing.override", file: "2026-12-invoicing-permissions.sql", levels: [11], statement: /'invoicing\.override' FROM "roles" r WHERE .*authority_level = 11/ },
+    // Pratik's answers for Module 7: Customer Support and the Assistant Manager see invoices; Customer Support sends them.
+    { permission: "invoicing.view", file: "2026-12-invoicing-answers.sql", levels: [1, 5], statement: /'invoicing\.view' FROM "roles" r WHERE r\.authority_level IN \(1, 5\)/ },
+    { permission: "invoicing.send", file: "2026-12-invoicing-answers.sql", levels: [1], statement: /'invoicing\.send' FROM "roles" r WHERE .*authority_level = 1/ },
+    { permission: "purchase.view", file: "2026-12-purchase-permissions.sql", levels: [4, 5, 7, 8, 9, 10, 11, 12, 13], statement: /'purchase\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(4, 5, 7, 8, 9, 10, 11, 12, 13\)/ },
+    { permission: "purchase.request", file: "2026-12-purchase-permissions.sql", levels: [4, 10], statement: /'purchase\.request' FROM "roles" r WHERE .*authority_level IN \(4, 10\)/ },
+    { permission: "purchase.vendors", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.vendors' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.quotes", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.quotes' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.po", file: "2026-12-purchase-permissions.sql", levels: [9], statement: /'purchase\.po' FROM "roles" r WHERE .*authority_level = 9/ },
+    { permission: "purchase.grn", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.grn' FROM "roles" r WHERE .*authority_level = 8/ },
+    { permission: "purchase.emergency", file: "2026-12-purchase-permissions.sql", levels: [8, 9], statement: /'purchase\.emergency' FROM "roles" r WHERE .*authority_level IN \(8, 9\)/ },
+    { permission: "purchase.import", file: "2026-12-purchase-permissions.sql", levels: [8], statement: /'purchase\.import' FROM "roles" r WHERE .*authority_level = 8/ },
+    // Module 11, the Management dashboard
+    { permission: "dashboard.view", file: "2026-12-dashboard-permissions.sql", levels: [4, 5, 11, 12, 13], statement: /'dashboard\.view' FROM "roles" r WHERE .*authority_level IN \(4, 5, 11, 12, 13\)/ },
+    { permission: "dashboard.targets", file: "2026-12-dashboard-permissions.sql", levels: [11], statement: /'dashboard\.targets' FROM "roles" r WHERE .*authority_level IN \(11\)/ },
+    { permission: "dashboard.view_spend", file: "2026-12-dashboard-spend-permission.sql", levels: [11, 12, 13], statement: /'dashboard\.view_spend' FROM "roles" r WHERE .*authority_level IN \(11, 12, 13\)/ },
+    // Module 9, Maintenance and calibration
+    { permission: "maintenance.view", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 6, 7, 8, 9, 10, 12, 13], statement: /'maintenance\.view' FROM "roles" r\s+WHERE[\s\S]*?authority_level IN \(4, 5, 6, 7, 8, 9, 10, 12, 13\)/ },
+    { permission: "maintenance.equipment", file: "2026-12-maintenance-permissions.sql", levels: [4, 9, 10], statement: /'maintenance\.equipment' FROM "roles" r WHERE .*authority_level IN \(4, 9, 10\)/ },
+    // Pratik's answers for Module 9: the Assistant Manager can add machines for their own department too.
+    { permission: "maintenance.equipment", file: "2026-12-maintenance-answers.sql", levels: [5], statement: /'maintenance\.equipment' FROM "roles" r WHERE r\.authority_level = 5/ },
+    { permission: "maintenance.calibration", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 9, 10], statement: /'maintenance\.calibration' FROM "roles" r WHERE .*authority_level IN \(4, 5, 9, 10\)/ },
+    { permission: "maintenance.request", file: "2026-12-maintenance-permissions.sql", levels: [4, 5, 10], statement: /'maintenance\.request' FROM "roles" r WHERE .*authority_level IN \(4, 5, 10\)/ },
+    { permission: "maintenance.manage", file: "2026-12-maintenance-permissions.sql", levels: [8, 9, 10], statement: /'maintenance\.manage' FROM "roles" r WHERE .*authority_level IN \(8, 9, 10\)/ },
+    { permission: "maintenance.amc", file: "2026-12-maintenance-permissions.sql", levels: [9, 10], statement: /'maintenance\.amc' FROM "roles" r WHERE .*authority_level IN \(9, 10\)/ },
+    { permission: "maintenance.settings", file: "2026-12-maintenance-permissions.sql", levels: [], statement: /'maintenance\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
   ];
   const givenLater = (permission: string, level: number) => LATER.some((l) => l.permission === permission && (l.levels === "all" || l.levels.includes(level)));
 
@@ -83,7 +118,8 @@ describe("db/manual/2026-12-foundation.sql", () => {
       expect(readFileSync(`db/manual/${l.file}`, "utf8").replace(/\r/g, ""), `${l.file}: ${l.permission}`).toMatch(l.statement);
       // The app really gives it to those levels, and to no level that neither this table nor this file lists.
       for (const r of levels) {
-        const listed = l.levels === "all" || l.levels.includes(r.authorityLevel!);
+        // A permission that a later file gave to more levels (two files for one permission) is listed by any of them.
+        const listed = LATER.filter((x) => x.permission === l.permission).some((x) => x.levels === "all" || x.levels.includes(r.authorityLevel!));
         const inFoundation = sql.includes(`(${q(r.name)}, ${q(l.permission)})`);
         expect(r.permissions.includes(l.permission as never), `${r.name}: ${l.permission}`).toBe(listed || inFoundation);
       }
@@ -104,9 +140,11 @@ describe("db/manual/2026-12-foundation.sql", () => {
     // This file was applied before Issue #31, so it still says "dept_head" where the app now says "hr_admin_head" (rows 18, 20, 21);
     // db/manual/2026-12-org-hr-admin-head.sql moves those three cells.
     const asApplied = (key: string, step: "first" | "final", a: string[]) => (HR_ADMIN_HEAD_ROWS.some((h) => h.key === key && h.step === step) ? a.map((t) => (t === "hr_admin_head" ? "dept_head" : t)) : a);
+    // Row 5's "asked by" cell was widened later too (Levels 3 and 11): db/manual/2026-12-invoicing-answers.sql moves it.
+    const askedAsApplied = (key: string, a: string[]) => REQUESTER_ROWS.find((x) => x.key === key)?.applied ?? a;
     for (const r of APPROVAL_RULES) {
       const arr = (a: string[]) => `ARRAY[${a.map(q).join(", ")}]::text[]`;
-      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(r.requestedBy)}, ${arr(asApplied(r.key, "first", r.first))}, ${arr(asApplied(r.key, "final", r.final))}, ${q(r.note)})`);
+      expect(sql, r.key).toContain(`(${q(r.key)}, ${r.no}, ${q(r.action)}, ${arr(askedAsApplied(r.key, r.requestedBy))}, ${arr(asApplied(r.key, "first", r.first))}, ${arr(asApplied(r.key, "final", r.final))}, ${q(r.note)})`);
     }
     expect(sql).toContain(`SELECT r.id, 'org.setup' FROM "roles" r WHERE r.name = 'Admin'`);
   });

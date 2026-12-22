@@ -49,42 +49,49 @@ const AUDIO: Permission = "audio.use";
 const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use", "org.requests"];
 // What all 13 authority levels have on top of their own work: the doors, the Payment Desk door, Audio Translation, and seeing prices and costs.
 const EVERY_LEVEL: Permission[] = ["money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS];
-const LEVEL_SEES_ALL: Permission[] = ["projects.view", "lab.view", "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all"];
+const LEVEL_SEES_ALL: Permission[] = ["projects.view", "lab.view", "invoicing.view", "maintenance.view", "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all", "purchase.view"];
 // Lab work (Module 6): lab.view opens the lab screens; the rest are the work (feasibility, prepare, check, authorise, send). lab.settings is Admin only.
 const LAB_FULL: Permission[] = ["lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send"];
+// Invoicing (Module 7): Level 3 makes sales orders and raises invoices, Finance (Level 11) does the other money-in work, the HOD and Levels 3 and 11 may ask to cancel; invoicing.settings is Admin, Accounts and Level 11.
+const INV_FULL: Permission[] = ["invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.send", "invoicing.cancel", "invoicing.settings"];
+const INV_NO_SETTINGS: Permission[] = INV_FULL.filter((p) => p !== "invoicing.settings");
+// Maintenance and calibration (Module 9): maintenance.view opens the screens; equipment = machines, calibration = calibrations, request = raising requests
+// (own departments for the HOD and Assistant Manager), manage = working requests, amc = AMC contracts. maintenance.settings is Admin only.
+const MNT_HOD: Permission[] = ["maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request"];
+const MNT_MANAGER: Permission[] = ["maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "maintenance.manage", "maintenance.amc"];
 const ROLE_TABLE: Record<string, Permission[]> = {
   // Section 3.1 plus the approval / payment split: Accounts records venue payments, Admin doesn't.
   Admin: ALL_PERMISSIONS.filter((p) => p !== "inventory.use_own_jobs" && p !== "venues.payments.record"),
-  Manager: ["projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run", "projects.material", ...LAB_FULL, "actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
-  Sales: ["projects.view", "lab.view", "projects.edit", "projects.steps", "crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS],
-  Accounts: ["projects.view", "lab.view", "projects.steps", "crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance"],
-  Planner: ["projects.view", "lab.view", "customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
+  Manager: ["projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run", "projects.material", ...LAB_FULL, ...MNT_MANAGER, "actions.on_behalf", "crm.view", "crm.edit", "crm.stages", "crm.import", "crm.routing.view", "crm.routing.edit", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", ...ORDERS_FULL, ...PLANNING_FULL, ...INVENTORY_FULL, "ratecard.view", "ratecard.rates", "ratecard.time_materials", "venues.view", "venues.availability", "venues.settings", "venues.bookings", "venues.bookings.approve", "openings.manage", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit", ...INV_NO_SETTINGS, "purchase.view", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.po", "purchase.grn", "purchase.emergency", "purchase.import", "dashboard.view"],
+  Sales: ["projects.view", "lab.view", "projects.edit", "projects.steps", "crm.view", "crm.edit", "crm.import", "customers.view", "customers.edit", "quotes.view", "quotes.edit", "quotes.status", "quotes.trf", "orders.view", "planning.view", "venues.view", "ratecard.view", "insights.crm", "money.sale_prices", ...PAYDESK, AUDIO, ...DOORS, "invoicing.view"],
+  Accounts: ["projects.view", "lab.view", "projects.steps", "crm.view", "customers.view", "quotes.view", ...ORDERS_FULL, "planning.view", "inventory.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "payadv.finance", ...INV_FULL, "purchase.view", "dashboard.view", "dashboard.view_spend", "dashboard.targets"],
+  Planner: ["projects.view", "lab.view", "maintenance.view", "customers.view", "quotes.view", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "ratecard.time_materials", "insights.planning", ...PAYDESK, AUDIO, ...DOORS],
   Operator: ["planning.view", "planning.operate", "inventory.use_own_jobs", ...PAYDESK, AUDIO, ...DOORS],
-  Store: ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS],
-  Viewer: ["projects.view", "lab.view", ...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "approvals.view_all"],
+  Store: ["projects.view", "lab.view", "maintenance.view", "maintenance.manage", "projects.steps", "projects.material", "orders.view", "planning.view", ...INVENTORY_FULL, "ratecard.view", "insights.inventory", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import"],
+  Viewer: ["projects.view", "lab.view", "maintenance.view", ...VIEW_ALL, "crm.routing.view", "venues.view", ...INSIGHTS, "money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS, "approvals.view_all", "invoicing.view", "purchase.view"],
   // The website's roles (WEBSITE-BACKOFFICE-MAP.md section 5).
   Marketing: ["crm.view", "crm.edit", "crm.import", "crm.routing.view", "customers.view", "customers.edit", "quotes.view", "venues.view", "openings.manage", "insights.crm", ...PAYDESK, AUDIO, ...DOORS],
-  HOD: ["projects.view", "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS],
+  HOD: ["projects.view", "lab.view", ...MNT_HOD, "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "crm.view", "crm.edit", "customers.view", "quotes.view", ...PAYDESK, AUDIO, ...DOORS, "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "dashboard.view"],
   "Venue manager": ["crm.view", "crm.edit", "customers.view", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", ...PAYDESK, AUDIO, ...DOORS],
   "Training coordinator": ["crm.view", "crm.edit", "customers.view", ...PAYDESK, AUDIO, ...DOORS],
   // Job applications from the website (never the CRM) go to HR; HR also runs HR Studio and the job openings.
   HR: ["crm.view", "crm.edit", "customers.view", "openings.manage", "careers.applications", ...PAYDESK, AUDIO, ...DOORS, "hr.manage", "approvals.hr_approve", "attendance.admin"],
   // ACDRI's 13 authority levels (Foundation), written out from ACDRI's answers and not read from lib/org/authority-levels.ts.
   // Every level opens the module doors and sees sale prices and stock costs. Levels 4, 5 and 6 are limited to the person's own departments.
-  "Level 1: Customer Support": ["projects.view", "lab.view", "lab.send", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
+  "Level 1: Customer Support": ["projects.view", "lab.view", "lab.send", "invoicing.view", "invoicing.send", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", ...EVERY_LEVEL],
   "Level 2: Quotation": ["projects.view", "lab.view", "lab.feasibility", "projects.edit", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", ...EVERY_LEVEL],
-  "Level 3: ERP / Sales Order": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL],
-  "Level 4: HOD": ["projects.view", ...LAB_FULL, "projects.edit", "projects.steps", "projects.plan", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL],
-  "Level 5: Assistant Manager": ["projects.view", "lab.view", "lab.feasibility", "lab.review", "projects.edit", "projects.steps", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
-  "Level 6: Execution Team": ["projects.view", "lab.view", "lab.prepare", "projects.steps", "projects.run", "orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
-  "Level 7: Material Planning": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL],
-  "Level 8: Store": ["projects.view", "lab.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL],
-  "Level 9: Purchase": ["projects.view", "lab.view", "projects.steps", "orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL],
-  "Level 10: Admin": ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", ...EVERY_LEVEL],
-  "Level 11: Finance": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL],
+  "Level 3: ERP / Sales Order": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", ...EVERY_LEVEL, "invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.cancel"],
+  "Level 4: HOD": ["projects.view", ...LAB_FULL, ...MNT_HOD, "projects.edit", "projects.steps", "projects.plan", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", ...PLANNING_FULL, "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", ...EVERY_LEVEL, "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "dashboard.view"],
+  "Level 5: Assistant Manager": ["projects.view", "lab.view", "lab.feasibility", "lab.review", "invoicing.view", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "projects.edit", "projects.steps", "projects.run", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", ...EVERY_LEVEL, "purchase.view", "dashboard.view"],
+  "Level 6: Execution Team": ["projects.view", "lab.view", "lab.prepare", "maintenance.view", "projects.steps", "projects.run", "orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", ...EVERY_LEVEL],
+  "Level 7: Material Planning": ["projects.view", "lab.view", "maintenance.view", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", ...EVERY_LEVEL, "purchase.view"],
+  "Level 8: Store": ["projects.view", "lab.view", "maintenance.view", "maintenance.manage", "projects.steps", "projects.material", "orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", ...EVERY_LEVEL, "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import"],
+  "Level 9: Purchase": ["projects.view", "lab.view", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.manage", "maintenance.amc", "projects.steps", "orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", ...EVERY_LEVEL, "purchase.view", "purchase.vendors", "purchase.quotes", "purchase.po", "purchase.emergency"],
+  "Level 10: Admin": ["maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "maintenance.manage", "maintenance.amc", "venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", ...EVERY_LEVEL, "purchase.view", "purchase.request"],
+  "Level 11: Finance": ["projects.view", "lab.view", "projects.steps", "crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view", "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", ...EVERY_LEVEL, "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view", "dashboard.view", "dashboard.view_spend", "dashboard.targets"],
   // The AGM and MD see everything and change nothing.
-  "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
-  "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL],
+  "Level 12: AGM": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
+  "Level 13: MD": [...LEVEL_SEES_ALL, ...EVERY_LEVEL, "dashboard.view", "dashboard.view_spend"],
 };
 
 // ---- What each action and route needs ------------------------------------------------------------
@@ -134,6 +141,9 @@ const NEEDS: Record<string, Need[]> = {
     // Lab work: the four kinds of document
     { any: ["lab.view"], args: ["lab_feasibility", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_job_card", "00000000-0000-4000-8000-000000000000"] },
     { any: ["lab.view"], args: ["lab_sheet", "00000000-0000-4000-8000-000000000000"] }, { any: ["lab.view"], args: ["lab_report", "00000000-0000-4000-8000-000000000000"] },
+    // Purchase: a vendor's history
+    { any: ["purchase.view"], args: ["pur_vendor", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_request", "00000000-0000-4000-8000-000000000000"] },
+    { any: ["purchase.view"], args: ["pur_pcs", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_order", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.view"], args: ["pur_grn", "00000000-0000-4000-8000-000000000000"] }, { any: ["purchase.settings"], args: ["pur_setting", "limits"] },
   ],
   addVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"] }], setVenueHolidayKindAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999, "NATIONAL"] }],
   deleteVenueHolidayAction: [{ all: ["venues.availability", "planning.machines"], args: [999_999] }],
@@ -173,7 +183,7 @@ const NEEDS: Record<string, Need[]> = {
   openJobCardAction: p("lab.prepare"), saveJobCardAction: p("lab.prepare"), checkJobCardAction: p("lab.review"), approveJobCardAction: p("lab.authorise"),
   sendBackJobCardAction: p("lab.review", "lab.authorise"), reworkJobCardAction: p("lab.authorise"),
   createSheetAction: p("lab.prepare"), saveSheetAction: p("lab.prepare"), checkSheetAction: p("lab.review"), approveSheetAction: p("lab.authorise"), sendBackSheetAction: p("lab.review", "lab.authorise"),
-  createReportAction: p("lab.prepare"), saveReportAction: p("lab.prepare"), sendReportForReviewAction: p("lab.prepare"), withdrawReportRequestAction: p("lab.prepare"),
+  createReportAction: p("lab.prepare"), saveReportAction: p("lab.prepare"), sendReportForReviewAction: p("lab.prepare"), chooseReportLayoutAction: p("lab.prepare"), withdrawReportRequestAction: p("lab.prepare"),
   // Deciding a report's approval row and recording the calibration reason are open to anyone who sees Lab work: the approval flow itself decides who the approver is.
   decideReportAction: p("lab.view"), recordCalibrationReasonAction: p("lab.view"),
   issueReportAction: p("lab.send"), askReportEditAction: p("lab.prepare"), saveAmendmentAction: p("lab.prepare"), cancelReportAction: p("lab.prepare"),
@@ -181,6 +191,35 @@ const NEEDS: Record<string, Need[]> = {
   endTestAction: p("projects.run"),
   saveNumberingAction: p("lab.settings"), saveCalibrationRuleAction: p("lab.settings"), saveFormControlAction: p("lab.settings"), addListValueAction: p("lab.settings"), setListValueActiveAction: p("lab.settings"),
   saveUlrPrefixAction: p("lab.settings"), saveTestAction: p("lab.settings"), saveTemplateAction: p("lab.settings"), saveLabSignoffAction: p("lab.settings"),
+  saveReportLayoutAction: p("lab.settings"), saveDeptReportAction: p("lab.settings"), readReportSheetAction: p("lab.prepare"),
+  // Invoicing (Module 7): Settings > Invoicing
+  saveInvoiceSettingsAction: p("invoicing.settings"), saveNumberRuleAction: p("invoicing.settings"), saveTaxCodeAction: p("invoicing.settings"), setTaxCodeActiveAction: p("invoicing.settings"), saveFacilityCodeAction: p("invoicing.settings"),
+  searchTaxCodesAction: p("invoicing.settings"), previewTaxCodesAction: p("invoicing.settings"), importTaxCodesAction: p("invoicing.settings"),
+  // Invoicing (Module 7): sales orders, tax and proforma invoices. A right that is limited to a department (so, raise, cancel) is checked again on the record.
+  startSalesOrderAction: p("invoicing.so"), saveSalesOrderAction: p("invoicing.so"), confirmSalesOrderAction: p("invoicing.so"), discardSalesOrderAction: p("invoicing.so"), reviseSalesOrderPoAction: p("invoicing.so"),
+  askCancelSalesOrderAction: p("invoicing.cancel"), askCancelInvoiceAction: p("invoicing.cancel"), cancelProformaAction: p("invoicing.cancel"),
+  startInvoiceAction: p("invoicing.raise"), saveInvoiceAction: p("invoicing.raise"), raiseInvoiceAction: p("invoicing.raise"), discardInvoiceAction: p("invoicing.raise"), startReplacementAction: p("invoicing.raise"), startTaxFromProformaAction: p("invoicing.raise"), addOrderToInvoiceDraftAction: p("invoicing.raise"),
+  saveEinvoiceAction: p("invoicing.einvoice"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
+  // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
+  startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
+  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
+  queueInvoiceEmailAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }], markOutboxSentAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }], removeOutboxAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }],
+  markInvoicingStepAction: p("projects.steps"),
+  // Maintenance (Module 9): the equipment register
+  createEquipmentAction: p("maintenance.equipment"), updateEquipmentAction: p("maintenance.equipment"), retireEquipmentAction: p("maintenance.equipment"), reinstateEquipmentAction: p("maintenance.equipment"),
+  previewEquipmentImportAction: p("maintenance.equipment"), importEquipmentAction: p("maintenance.equipment"), equipmentProblemRowsAction: p("maintenance.equipment"),
+  // Calibration, and Settings > Maintenance
+  recordCalibrationAction: p("maintenance.calibration"), voidCalibrationAction: p("maintenance.calibration"), setManualDueAction: p("maintenance.calibration"),
+  saveMaintenanceSettingsAction: p("maintenance.settings"),
+  // Requests, downtime and preventive tasks: the HOD and Assistant Manager raise (own departments); Purchase / Store / Maintenance work them; the person who raised one may cancel it
+  raiseRequestAction: p("maintenance.request"), cancelRequestAction: p("maintenance.manage", "maintenance.request"),
+  assignRequestAction: p("maintenance.manage"), saveRequestActionAction: p("maintenance.manage"), completeRequestAction: p("maintenance.manage"),
+  startDowntimeAction: p("maintenance.manage"), endDowntimeAction: p("maintenance.manage"), savePmScheduleAction: p("maintenance.manage"),
+  // AMC contracts: the contract carries the amount, so every change is maintenance.amc
+  saveAmcAction: p("maintenance.amc"), cancelAmcAction: p("maintenance.amc"), addAmcVisitAction: p("maintenance.amc"),
+  // Management dashboard (Module 11): Settings > Dashboard
+  saveDashboardSettingsAction: p("dashboard.settings"),
+  saveFigureAction: p("dashboard.targets"), removeFigureAction: p("dashboard.targets"),
   // Orders & Billing
   loadTicketDetail: p("orders.view"), moveTicketBackAction: p("orders.cancel"), cancelTicketAction: p("orders.cancel"), checkPoNumber: p("orders.po"), addPoAction: p("orders.po"),
   checkInvoiceNumber: p("orders.billing"), addInvoiceAction: p("orders.billing"), recordPaymentAction: p("orders.payments"), addFollowUpAction: p("orders.payments"),
@@ -190,8 +229,9 @@ const NEEDS: Record<string, Need[]> = {
     { any: ["orders.billing"], args: [{ kind: "INVOICE" }] },
     { any: ["inventory.receive"], args: [{ kind: "BILL" }] },
     { any: ["planning.book", "planning.operate"], args: [{ kind: "JOB" }] },
-    // Enquiry files, and the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box.
-    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings"], args: [{ kind: "CRM" }] },
+    // Enquiry files, the drawings, job card files, report photos and signature pictures that Lab work keeps in the same box, and what Purchase keeps (a vendor agreement, request and quotation files, inspection reports).
+    { any: ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "purchase.emergency", "maintenance.equipment", "maintenance.calibration", "maintenance.amc"],
+args: [{ kind: "CRM" }] },
   ],
   // Planning
   saveJobDetailsAction: p("planning.book"), bulkJobsAction: p("planning.book"), bulkMarkDoneAction: p("planning.book"), bookTimeAction: p("planning.book"), bookSlotAction: p("planning.book"),
@@ -209,6 +249,20 @@ const NEEDS: Record<string, Need[]> = {
   receiveStockAction: p("inventory.receive"), issueStockAction: p("inventory.use", "inventory.use_own_jobs"), adjustStockAction: p("inventory.adjust"), reverseDocumentAction: p("inventory.adjust"),
   startCountAction: p("inventory.count"), saveCountLineAction: p("inventory.count"), completeCountAction: p("inventory.count"), discardCountAction: p("inventory.count"),
   markOrderedAction: p("inventory.reorder"), clearOrderedAction: p("inventory.reorder"),
+  // Purchase (Module 8): vendors
+  savePurchaseVendorAction: p("purchase.vendors"), askVendorApprovalAction: p("purchase.vendors"), askServicesChangeAction: p("purchase.vendors"), setVendorActiveAction: p("purchase.vendors"),
+  previewItemMasterAction: p("purchase.import"), importItemMasterAction: p("purchase.import"),
+  // Purchase (Module 8): requests (department-scoped inside) and Settings > Purchase
+  saveRequestAction: p("purchase.request"), askRequestAction: p("purchase.request"),
+  saveQuoteAction: p("purchase.quotes"), removeQuoteAction: p("purchase.quotes"), savePcsAction: p("purchase.quotes"), askPcsAction: p("purchase.quotes"),
+  createOrderAction: p("purchase.po"), saveOrderAction: p("purchase.po"), askOrderAction: p("purchase.po"), cancelOrderAction: p("purchase.po"), closeOrderAction: p("purchase.po"),
+  queueOrderEmailAction: p("purchase.po"), askAmendmentAction: p("purchase.request"),
+  createGrnAction: p("purchase.grn", "purchase.emergency"), saveGrnAction: p("purchase.grn", "purchase.emergency"), cancelGrnAction: p("purchase.grn", "purchase.emergency"),
+  acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),
+  // Purchase: Pratik's answers (negotiation rounds, fixed-rate contracts and margins, Payment Desk links)
+  addPurchaseNegotiationAction: p("purchase.quotes"), addPurchaseContractAction: p("purchase.vendors"), endPurchaseContractAction: p("purchase.vendors"), saveMarginsAction: p("purchase.settings"),
+  linkPaymentToOrderAction: p("purchase.po"), linkPaymentToGrnAction: p("purchase.grn"), unlinkPaymentAction: p("purchase.po", "purchase.grn"),
+  savePurchaseNumberAction: p("purchase.settings"), savePurchaseLimitsAction: p("purchase.settings"), savePurchaseEmergencyLimitAction: p("purchase.settings"), savePurchaseBandsAction: p("purchase.settings"),
   // Auto-refresh
   changedSinceAction: [{ any: ["crm.view"], args: ["crm", null] }, { any: ["orders.view"], args: ["orders", null] }, { any: ["inventory.view"], args: ["inventory", null] }],
   // Users, roles, shared devices, PINs
@@ -225,6 +279,7 @@ const EXEMPT: Record<string, string> = {
   tryAsAction: "demo sign-in (demo site only, tested in demo-mode.db.test.ts)",
   runAction: "a helper that the actions call (lib/actions/run-action.ts), not an action itself: it runs the permission check each action hands it (issue #37)",
   pinSignInAction: "PIN sign-in on a shared device (tested in floor.db.test.ts)", floorSignOutAction: "ending a PIN session",
+  inDept: "a helper the Lab work actions call (lib/actions/lab-common.ts), not an action: it refuses a scoped permission outside the person's departments",
 };
 
 const ROUTE_NEEDS: Record<string, Need[]> = {
@@ -242,6 +297,7 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "planning/jobs/export:GET": p("planning.view"),
   "inventory/insights:GET": p("insights.inventory"),
   "inventory/import-template:GET": p("inventory.items"),
+  "maintenance/import-template:GET": p("maintenance.equipment"),
   "inventory/reorder/excel:GET": p("inventory.view"),
   "inventory/movements/export:GET": p("inventory.view"),
   "inventory/items/[id]/history:GET": p("inventory.view"),

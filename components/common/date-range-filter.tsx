@@ -15,14 +15,14 @@ const ALL = "all";
  * Pick the dates to look at: a day, week, month, quarter, half-year or financial year (with arrows to the one before and after),
  * or any two dates. Shared by every list that filters by date. `value` null means all dates.
  */
-export function DateRangeFilter({ value, onChange, label = "Dates", className, quickDays }: { value: DateRange | null; onChange: (r: DateRange | null) => void; label?: string; className?: string; /** Also show Yesterday, Today and Tomorrow buttons (a day view, like Planning). */ quickDays?: boolean }) {
+export function DateRangeFilter({ value, onChange, label = "Dates", className, quickDays, fyStartMonth = 4, noAll }: { /** No "All dates" choice and no Clear button: a page that always needs a range (the dashboard). */ noAll?: boolean; value: DateRange | null; /** The month the financial year starts (Settings); April when not given. */ fyStartMonth?: number; onChange: (r: DateRange | null) => void; label?: string; className?: string; /** Also show Yesterday, Today and Tomorrow buttons (a day view, like Planning). */ quickDays?: boolean }) {
   const id = useId();
   const today = todayInIndia();
   const kind = value?.kind ?? ALL;
   const choose = (v: string) => {
     if (v === ALL) return onChange(null);
     if (v === "custom") return onChange(customRange(value?.from ?? today, value?.to ?? today));
-    onChange(rangeFor(v as PeriodKind, value?.from ?? today));
+    onChange(rangeFor(v as PeriodKind, value?.from ?? today, fyStartMonth));
   };
   return (
     <div className={className} role="group" aria-label={label}>
@@ -35,7 +35,7 @@ export function DateRangeFilter({ value, onChange, label = "Dates", className, q
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All dates</SelectItem>
+            {noAll ? null : <SelectItem value={ALL}>All dates</SelectItem>}
             {PERIOD_KINDS.map((k) => (
               <SelectItem key={k} value={k}>
                 {RANGE_LABELS[k]}
@@ -58,16 +58,16 @@ export function DateRangeFilter({ value, onChange, label = "Dates", className, q
         ) : null}
         {value && value.kind !== "custom" ? (
           <div className="inline-flex flex-wrap items-center gap-1">
-            <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Previous ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, -1))}>
+            <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Previous ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, -1, fyStartMonth))}>
               <ChevronLeft aria-hidden />
             </Button>
             <span className="min-w-32 px-1 text-center text-sm font-medium sm:min-w-40" aria-live="polite">
               {value.label}
             </span>
-            <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Next ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, 1))}>
+            <Button type="button" variant="outline" size="icon" className="size-11" aria-label={`Next ${RANGE_LABELS[value.kind].toLowerCase()}`} onClick={() => onChange(shiftRange(value, 1, fyStartMonth))}>
               <ChevronRight aria-hidden />
             </Button>
-            <Button type="button" variant="ghost" className="h-11" onClick={() => onChange(rangeFor(value.kind as PeriodKind, today))}>
+            <Button type="button" variant="ghost" className="h-11" onClick={() => onChange(rangeFor(value.kind as PeriodKind, today, fyStartMonth))}>
               This {RANGE_LABELS[value.kind].toLowerCase()}
             </Button>
           </div>
@@ -79,7 +79,7 @@ export function DateRangeFilter({ value, onChange, label = "Dates", className, q
             <Input type="date" aria-label="To date" className="h-11 w-40" value={value.to} min={value.from} onChange={(e) => onChange(customRange(value.from, e.target.value))} />
           </div>
         ) : null}
-        {value ? (
+        {value && !noAll ? (
           <Button type="button" variant="ghost" className="h-11" onClick={() => onChange(null)}>
             <X aria-hidden /> Clear
           </Button>

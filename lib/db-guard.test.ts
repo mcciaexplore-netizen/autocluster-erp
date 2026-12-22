@@ -39,7 +39,11 @@ describe("drizzle-kit guard", () => {
     const root = path.resolve(__dirname, "..");
     const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL_UNPOOLED: REMOTE, DATABASE_URL: REMOTE };
     delete env.ALLOW_REMOTE_DB_CHANGES;
-    const run = spawnSync("npx", ["drizzle-kit", "push", "--strict"], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
+    // Start drizzle-kit with the node that runs this test, on its own entry file: the same program "npx drizzle-kit" starts, but
+    // it doesn't depend on npx, which is "npx.cmd" on Windows and can't be started without a shell there.
+    const entry = path.join(root, "node_modules", "drizzle-kit", "bin.cjs");
+    const run = spawnSync(process.execPath, [entry, "push", "--strict"], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
+    expect(run.error).toBeUndefined();
     expect(run.status).toBe(1);
     expect(run.stderr + run.stdout).toMatch(/Refused: "drizzle-kit push" would change the database at ep-example-123/);
   }, 60_000);

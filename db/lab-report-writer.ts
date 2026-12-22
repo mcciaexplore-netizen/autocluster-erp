@@ -14,10 +14,13 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { cleanReportContent, ContentError, missingForReview, photoIdsOf } from "@/lib/lab/content";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { reportNumber } from "@/lib/lab/numbers";
-import { retentionDueOn } from "@/lib/lab/report";
+import { checklistAnnexures, retentionDueOn, withLayoutParts } from "@/lib/lab/report";
+import { asLayoutChoice, FORMAT_SHORT, reportFormatFor } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
 import { equipmentIds } from "@/lib/lab/sheet";
-import { emptyReportContent, type ReportContent, type ReportEquipment } from "@/lib/lab/types";
+import { deptReportSettings } from "./lab-report-format";
+import { methodOf, readSheet, testFromReading, trfFactsOf } from "./lab-report-sheet";
+import { emptyObsTable, emptyReportContent, normaliseReportContent, type ReportContent, type ReportEquipment, type ReportTest } from "@/lib/lab/types";
 import { formatDate } from "@/lib/format";
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { todayInIndia } from "@/lib/tickets";
@@ -26,10 +29,13 @@ import { raiseFlow } from "./flow-writer";
 import { checkLabFiles, getLabSettings, labLog, nameOf, needReason, REPORT_ENTITY, timeline } from "./lab-common";
 import { inwardOf, leadParty, linkedDatesOf } from "./lab-links";
 import { reportNumberNotice, takeReportBase } from "./lab-numbers";
+import { blockedMessage } from "@/lib/maintenance/policy";
+import { BLOCK_NO_REASON, labCalibrationRule, overlayFromRegister, refuseBlockedPicks } from "./maintenance-lab-link";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import {
+  appUsers,
   flowRequests,
   flowSteps,
   labJobCards,
@@ -58,24 +64,55 @@ const asContentError = (e: unknown): never => {
 
 // ---- Equipment and calibration ----------------------------------------------------------------------------------------------------------
 
-/** Takes each machine's name, machine ID and calibration due date from the facility list again (a typed machine is left as it is). */
-export async function refreshEquipment(tx: DB | Tx, list: ReportEquipment[]): Promise<ReportEquipment[]> {
+/**
+ * Takes each machine's name, machine ID and calibration due date from the facility list again (a typed machine is left as it is).
+ * While Maintenance (Module 9) is on and a test date is given, a machine that the register knows gets its machine ID and the due date in
+ * force on the test date from the register instead (maintenance-lab-link.ts); with Maintenance off nothing of that happens.
+ */
+export async function refreshEquipment(tx: DB | Tx, list: ReportEquipment[], testDate?: string): Promise<ReportEquipment[]> {
   const ids = list.map((e) => e.facilityId).filter((x): x is string => !!x);
   if (!ids.length) return list;
   const rows = await tx.select().from(quoteFacilities).where(inArray(quoteFacilities.id, ids));
   const by = new Map(rows.map((r) => [r.id, r]));
-  return list.map((e) => {
+  const fromFacilities = list.map((e) => {
     const f = e.facilityId ? by.get(e.facilityId) : null;
     return f ? { ...e, name: f.name, machineCode: f.machineCode ?? "", calibrationDueOn: f.calibrationDueOn } : e;
   });
+  return testDate ? overlayFromRegister(tx, fromFacilities, testDate) : fromFacilities;
 }
 
 /** The day the test was done: Annexure 1's date, else the report date, else today. */
 export const testDateOf = (c: ReportContent, today: string = todayInIndia()): string => c.annex1.date ?? c.reportDate ?? today;
 
 export async function calibrationProblemsOf(tx: DB | Tx, c: ReportContent): Promise<string[]> {
-  const live = await refreshEquipment(tx, c.annex1.equipment);
-  return calibrationWarnings(live, testDateOf(c), formatDate);
+  const live = await refreshEquipment(tx, c.annex1.equipment, testDateOf(c));
+  const out = calibrationWarnings(live, testDateOf(c), formatDate);
+  // The machines of each test of a sample-wise report are checked against the day that test was done.
+  for (const t of c.tests ?? []) {
+    const day = t.date ?? testDateOf(c);
+    out.push(...calibrationWarnings(await refreshEquipment(tx, t.equipment, day), day, formatDate));
+  }
+  return [...new Set(out)];
+}
+
+/** The report with every machine (Annexure 1 and each test) read from the facility list again, each as of the day its test was done. */
+export async function refreshContentEquipment(tx: DB | Tx, c: ReportContent): Promise<ReportContent> {
+  const tests: ReportTest[] = [];
+  for (const t of c.tests ?? []) tests.push({ ...t, equipment: await refreshEquipment(tx, t.equipment, t.date ?? testDateOf(c)) });
+  return { ...c, annex1: { ...c.annex1, equipment: await refreshEquipment(tx, c.annex1.equipment, testDateOf(c)) }, ...(c.tests ? { tests } : {}) };
+}
+
+/**
+ * Refuses when a report may not go ahead with a machine that has no valid calibration: Maintenance's policy decides while Maintenance is on
+ * and the policy is Warn (a reason is recorded first) or Block (refused); otherwise Settings > Lab work decides, exactly as before.
+ * `problems` empty: the reason box is being used before any problem has been worked out.
+ */
+async function refuseIfNotAllowed(tx: DB | Tx, problems: string[], prefix: string) {
+  const rule = await labCalibrationRule(tx);
+  if (rule.block) throw new UserFacingError(problems.length ? blockedMessage(problems) : BLOCK_NO_REASON);
+  if (rule.labRulesOnly && !(await getLabSettings(tx)).allowExpiredCalibration) {
+    throw new UserFacingError(problems.length ? `${prefix}: ${problems.join(" ")} ${CALIBRATION_NOT_ALLOWED}` : CALIBRATION_NOT_ALLOWED);
+  }
 }
 
 /** Said when Settings > Lab work does not allow authorising with an expired calibration (the switch is off). */
@@ -83,7 +120,7 @@ export const CALIBRATION_NOT_ALLOWED = "Authorising with an expired calibration 
 
 // ---- Making a report ----------------------------------------------------------------------------------------------------------------------
 
-async function seedContent(tx: Tx, cardId: string, sheetId: string | null): Promise<ReportContent> {
+async function seedContent(tx: Tx, cardId: string, sheetId: string | null, sampleNo: number): Promise<ReportContent> {
   const [card] = await tx.select().from(labJobCards).where(eq(labJobCards.id, cardId));
   const [p] = await tx.select().from(projects).where(eq(projects.id, card.projectId));
   const party = await leadParty(tx, p.leadId);
@@ -99,22 +136,49 @@ async function seedContent(tx: Tx, cardId: string, sheetId: string | null): Prom
     const [tpl] = await tx.select().from(labTemplates).where(eq(labTemplates.id, sheet.templateId));
     const field = tpl?.definition.headerFields.find((f) => f.type === "equipment");
     const ids = field ? equipmentIds(sheet.headerValues[field.key]) : [];
-    equipment = await refreshEquipment(tx, ids.map((facilityId) => ({ facilityId, name: "", machineCode: "", calibrationDueOn: null, details: "" })));
+    equipment = await refreshEquipment(tx, ids.map((facilityId) => ({ facilityId, name: "", machineCode: "", calibrationDueOn: null, details: "" })), links.testStart ?? todayInIndia());
   }
+  const dept = await deptReportSettings(tx, p.deptCode);
+  const trf = await trfFactsOf(tx, p.leadId);
+  const reading = sheetId ? await readSheet(tx, sheetId) : null;
+  const method = test?.standard ?? "";
+  const sample = reading?.sampleDescription || trf.descriptions[sampleNo - 1] || trf.descriptions[0] || "";
+  const sampleLayout = dept.format === "SAMPLE_WISE";
   return {
     ...emptyReportContent(),
+    sampleDescription: sample,
+    testRequested: trf.tests.join(", ") || testName,
+    preConditioning: trf.preConditioning,
+    sampleCondition: settings.reportSampleCondition ?? "",
+    tests: sampleLayout && testName ? [reading ? testFromReading(reading, method, equipment) : { ...emptyReportTestFor(testName, method, links.testStart), equipment }] : [],
     ulrNo: ulr?.prefix ?? "",
     customerName: party?.customerName ?? "",
     customerAddress: party?.address ?? "",
     kindAttention: q?.kindAttention ?? party?.contactPerson ?? "",
-    requestRef: q?.refEmailSubject ?? "",
-    requestDate: q?.refEmailDate ?? null,
+    // The sample-wise form shows the request form's date; the consolidated form shows the customer's own reference (the quotation's email).
+    requestRef: sampleLayout ? "" : (q?.refEmailSubject ?? ""),
+    requestDate: sampleLayout ? trf.date : (q?.refEmailDate ?? null),
     testName,
     testStandard: test?.standard ?? "",
     sampleCount: "1",
     placeOfIssue: settings.placeOfIssue ?? "",
-    annex1: { date: links.testStart, testName, equipment, spec: [], setupPhotos: [], observation: "" },
+    annex1: { date: links.testStart, testName, equipment, spec: [], setupPhotos: [], observation: "", table: !sampleLayout && reading ? reading.table : emptyObsTable() },
+    annexures: sampleLayout ? [] : checklistAnnexures(),
   };
+}
+
+const emptyReportTestFor = (name: string, method: string, date: string | null): ReportTest => ({ name, method, date, equipment: [], settings: [], table: { columns: [], rows: [] }, sheetId: null });
+
+/** The figures of one data sheet of the job, for a test box of the report (the person chooses the sheet on the report). */
+export async function readReportSheet(db: DB, reportId: string, sheetId: string): Promise<ReportTest> {
+  const [r] = await db.select().from(labReports).where(eq(labReports.id, reportId));
+  if (!r) throw new UserFacingError("This test report could not be found.");
+  const [s] = await db.select({ id: labSheets.id }).from(labSheets).where(and(eq(labSheets.id, sheetId), eq(labSheets.cardId, r.cardId)));
+  if (!s) throw new UserFacingError("This data sheet does not belong to this job.");
+  const reading = await readSheet(db, sheetId);
+  if (!reading) throw new UserFacingError("This data sheet could not be found.");
+  const equipment = await refreshEquipment(db, reading.equipmentIds.map((facilityId) => ({ facilityId, name: "", machineCode: "", calibrationDueOn: null, details: "" })));
+  return testFromReading(reading, await methodOf(db, r.deptCode, reading.name), equipment);
 }
 
 /** Makes the next sample's report of a job card: its number is the card's base number and the next letter. Refuses until numbering is set up. */
@@ -137,7 +201,7 @@ export async function createReport(db: DB, cardId: string, userId: string, sheet
     if (sampleNo > LIMIT.samples) throw new UserFacingError(`A job can have up to ${LIMIT.samples} samples with a letter each.`);
     const number = reportNumber(base, sampleNo);
     const by = await nameOf(tx, userId);
-    const content = await seedContent(tx, cardId, sheetId ?? null);
+    const content = await seedContent(tx, cardId, sheetId ?? null, sampleNo);
     const inward = await inwardOf(tx, p.id);
     const [r] = await tx
       .insert(labReports)
@@ -178,22 +242,60 @@ export async function saveReport(db: DB, id: string, raw: unknown, userId: strin
       throw new UserFacingError(r.status === "AMENDING" ? "Use \"Save the amendment\" for this report." : "This report is not a draft any more. After it is authorised, it can only be changed by asking for an amendment (the approval table, Test report edit).");
     }
     await checkPhotos(tx, content);
+    // Under Maintenance's Block policy a machine added now must be in calibration on the test date (nothing is checked while Maintenance is off).
+    const before = new Set(r.content.annex1.equipment.map((e) => e.facilityId));
+    await refuseBlockedPicks(tx, content.annex1.equipment.map((e) => e.facilityId).filter((x): x is string => !!x && !before.has(x)), testDateOf(content));
     await tx.update(labReports).set({ content, updatedAt: new Date() }).where(eq(labReports.id, id));
     await labLog(tx, { type: REPORT_ENTITY, id }, "saved", `${await nameOf(tx, userId)} saved test report ${r.number}.`);
     return { id };
   });
 }
 
+/**
+ * Chooses the layout one report prints in (empty: its department's layout). Only a draft: after it goes for review the layout stays as it is.
+ * The report is saved with what is on the screen, and the parts the other layout needs are made from what it holds (see withLayoutParts).
+ */
+export async function chooseReportLayout(db: DB, id: string, choice: unknown, raw: unknown, userId: string) {
+  const picked = asLayoutChoice(choice);
+  let content: ReportContent;
+  try {
+    content = cleanReportContent(raw);
+  } catch (e) {
+    return asContentError(e);
+  }
+  return db.transaction(async (tx) => {
+    const r = await lockReport(tx, id);
+    if (r.status !== "DRAFT") throw new UserFacingError("The layout can be chosen while the report is a draft. After it goes for review it stays as it is.");
+    const dept = await deptReportSettings(tx, r.deptCode);
+    const next = reportFormatFor(dept, picked).format;
+    const saved = withLayoutParts({ ...content, layout: picked }, next);
+    await checkPhotos(tx, saved);
+    await tx.update(labReports).set({ content: saved, updatedAt: new Date() }).where(eq(labReports.id, id));
+    await labLog(tx, { type: REPORT_ENTITY, id }, "layout", `${await nameOf(tx, userId)} chose the ${picked ? FORMAT_SHORT[picked] : `department's (${FORMAT_SHORT[dept.format]})`} layout for test report ${r.number}.`);
+    return { id, content: saved };
+  });
+}
+
 // ---- Review and authorisation (approval row 9) -----------------------------------------------------------------------------------------
 
-/** The Execution team sends a draft for review. The Assistant Manager reviews, then the HOD authorises (the approval table says who). */
-export async function sendReportForReview(db: DB, id: string, userId: string) {
+/**
+ * The Execution team sends a draft for review. The Assistant Manager reviews, then the HOD authorises (the approval table says who).
+ * The person printed as "Reviewed By" is picked here (MOM, Issue #52); left empty, it is whoever entered the results (the person who made the
+ * report). The person who gives the review approval in the approval flow is unchanged and is not the same thing.
+ */
+export async function sendReportForReview(db: DB, id: string, userId: string, reviewerUserId?: string | null) {
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
     if (r.status !== "DRAFT") throw new UserFacingError("Only a draft goes for review.");
-    const missing = missingForReview(r.content);
+    const reviewerId = reviewerUserId || r.testedBy || userId;
+    const [reviewer] = await tx.select({ id: appUsers.id, name: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).where(eq(appUsers.id, reviewerId));
+    if (!reviewer || (reviewer.off && reviewerId !== r.testedBy)) throw new UserFacingError("Please choose who reviewed the report.");
+    const dept = await deptReportSettings(tx, r.deptCode);
+    const own = normaliseReportContent(r.content);
+    const shape = reportFormatFor(dept, asLayoutChoice(own.layout)); // the layout this report prints in, not only its department's
+    const missing = missingForReview(own, shape.format, shape.choices);
     if (missing.length) throw new UserFacingError(`Please fill in ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]} before sending the report for review.`);
-    const content: ReportContent = { ...r.content, annex1: { ...r.content.annex1, equipment: await refreshEquipment(tx, r.content.annex1.equipment) } };
+    const content: ReportContent = await refreshContentEquipment(tx, r.content);
     const by = await nameOf(tx, userId);
     const req = await raiseFlow(tx, {
       ruleKey: "final_report_review",
@@ -207,7 +309,7 @@ export async function sendReportForReview(db: DB, id: string, userId: string) {
       payload: { kind: "REVIEW" },
       requestedBy: userId,
     });
-    await tx.update(labReports).set({ status: "IN_REVIEW", content, reviewRequestId: req.id, testedBy: userId, testedByName: by, updatedAt: new Date() }).where(eq(labReports.id, id));
+    await tx.update(labReports).set({ status: "IN_REVIEW", content, reviewRequestId: req.id, testedBy: userId, testedByName: by, reviewedBy: reviewer.id, reviewedByName: reviewer.name, reviewedAt: null, updatedAt: new Date() }).where(eq(labReports.id, id));
     await labLog(tx, { type: REPORT_ENTITY, id }, "sent for review", `${by} sent test report ${r.number} for review.`);
     return { requestId: req.id };
   });
@@ -223,7 +325,7 @@ export async function reportBeforeFinal(tx: Tx, req: FlowRequest) {
   if (!r) return;
   const problems = await calibrationProblemsOf(tx, r.content);
   if (!problems.length) return;
-  if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(`Not authorised: ${problems.join(" ")} ${CALIBRATION_NOT_ALLOWED}`);
+  await refuseIfNotAllowed(tx, problems, "Not authorised");
   if (!r.calibrationNote?.trim()) {
     throw new UserFacingError(`Not authorised yet: ${problems.join(" ")} Record why the report may go ahead first (the box on the report page), then authorise.`);
   }
@@ -241,7 +343,7 @@ export async function recordCalibrationReason(db: DB, id: string, userId: string
     const amending = r.status === "AMENDING";
     const requestId = amending ? r.editRequestId : r.status === "IN_REVIEW" ? r.reviewRequestId : null;
     if (!requestId) throw new UserFacingError("This report is not waiting for authorisation or open for an amendment.");
-    if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(CALIBRATION_NOT_ALLOWED);
+    await refuseIfNotAllowed(tx, [], "");
     const [req] = await tx.select().from(flowRequests).where(eq(flowRequests.id, requestId));
     const dir = await loadDirectory(tx);
     const mayDecide = req ? resolveApprovers(req.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(userId) : false;
@@ -279,15 +381,16 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
   }
   const a = await approvers(tx, req.id);
   const reviewer = a.first ?? a.last;
-  const content: ReportContent = { ...r.content, annex1: { ...r.content.annex1, equipment: await refreshEquipment(tx, r.content.annex1.equipment) } };
+  const content: ReportContent = await refreshContentEquipment(tx, r.content);
   const now = new Date();
   await tx
     .update(labReports)
     .set({
       status: "AUTHORISED",
       content,
-      reviewedBy: reviewer?.userId ?? null,
-      reviewedByName: reviewer ? await nameOf(tx, reviewer.userId) : null,
+      // The person picked when the report was sent for review stays "Reviewed By"; a report sent before that choice existed falls back to the first reviewer.
+      reviewedBy: r.reviewedBy ?? reviewer?.userId ?? null,
+      reviewedByName: r.reviewedBy ? r.reviewedByName : reviewer ? await nameOf(tx, reviewer.userId) : null,
       reviewedAt: reviewer?.at ?? now,
       authorisedBy: a.last?.userId ?? null,
       authorisedByName: a.last ? await nameOf(tx, a.last.userId) : null,
@@ -376,11 +479,11 @@ export async function saveAmendment(db: DB, id: string, raw: unknown, userId: st
     const r = await lockReport(tx, id);
     if (r.status !== "AMENDING") throw new UserFacingError("This report is not open for an amendment. Ask for one first (Test report edit).");
     await checkPhotos(tx, typed);
-    const content: ReportContent = { ...typed, annex1: { ...typed.annex1, equipment: await refreshEquipment(tx, typed.annex1.equipment) } };
+    const content: ReportContent = await refreshContentEquipment(tx, typed);
     const no = r.amendNo + 1;
     const problems = await calibrationProblemsOf(tx, content);
     if (problems.length) {
-      if (!(await getLabSettings(tx)).allowExpiredCalibration) throw new UserFacingError(`Not saved: ${problems.join(" ")} ${CALIBRATION_NOT_ALLOWED}`);
+      await refuseIfNotAllowed(tx, problems, "Not saved");
       if (!r.calibrationNote?.trim() || r.calibrationNoteFor !== no) {
         throw new UserFacingError(`Not saved yet: ${problems.join(" ")} The person who approved the change records why the amendment may go ahead first (the box on the report page), then save the amendment again.`);
       }

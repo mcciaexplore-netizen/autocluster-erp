@@ -19,16 +19,18 @@ import {
   setListValueActiveAction,
 } from "@/lib/actions/lab-settings";
 import type { BlobEnv } from "@/lib/files";
-import { SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/forms";
+import { formSettingsLabel, SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/forms";
 import { FIELD_TYPES, HEADER_SOURCES, HEADER_SOURCE_LABEL, type TemplateColumn, type TemplateDefinition, type TemplateField, type TemplateTable } from "@/lib/lab/types";
 import type { LabSettingsData } from "@/lib/lab-report-data";
 import { tokenLabel } from "@/lib/org/approval-table";
+import { ReportLayoutSettings } from "./settings-report";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
 
 const ROLE_TOKENS = ["level:11", "agm", "md", "level:10", "level:4", "level:2", "level:5", "level:3", "level:6", "dept_head", "dept_assistant"];
 const TABS = [
   ["numbers", "Report numbers"],
+  ["layout", "Report layout"],
   ["control", "Document control"],
   ["lists", "Dropdown lists"],
   ["signs", "Sign-off lines"],
@@ -51,6 +53,7 @@ export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; up
         ))}
       </div>
       {tab === "numbers" ? <Numbers data={data} /> : null}
+      {tab === "layout" ? <ReportLayoutSettings data={data} uploadEnv={uploadEnv} /> : null}
       {tab === "control" ? <Control data={data} /> : null}
       {tab === "lists" ? <Lists data={data} /> : null}
       {tab === "signs" ? <Signs data={data} uploadEnv={uploadEnv} /> : null}
@@ -202,7 +205,7 @@ function Control({ data }: { data: LabSettingsData }) {
       <p className="mb-3 text-sm text-muted-foreground">Printed in the footer of the form and its PDF. Write them as your quality manual gives them (nothing is filled in for you). The data sheet templates carry their own, in the Data sheet templates tab.</p>
       <div className="flex flex-col gap-3">
         {data.forms.map((f) => (
-          <ControlRow key={f.formKey} title={f.title} initial={f} />
+          <ControlRow key={f.formKey} title={formSettingsLabel(f.formKey, f.title)} initial={f} />
         ))}
       </div>
     </Panel>

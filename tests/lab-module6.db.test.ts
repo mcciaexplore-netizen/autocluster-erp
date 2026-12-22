@@ -14,7 +14,7 @@
  */
 import { readFileSync } from "node:fs";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
@@ -36,6 +36,8 @@ import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
+import "@/lib/activity"; // makes the record histories also go to the Activity log (for a signed-in person)
+import { setActorResolver } from "@/lib/auth/actor";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
@@ -43,7 +45,7 @@ import { mayOpenFile } from "@/lib/file-access";
 import { DEFAULT_TEMPLATES } from "@/lib/lab/templates";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { testDb } from "./helpers";
+import { clearWipeLeftovers, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -99,6 +101,18 @@ const NUMBERING = { reportPrefix: "", reportPattern: "{prefix}/{dept}/{mm}{yy}/{
 const history = async (type: string, id: string) => db.select().from(s.activityLog).where(and(eq(s.activityLog.entityType, type), eq(s.activityLog.entityId, id))).orderBy(s.activityLog.id);
 const reportRow = async (id: string) => (await db.select().from(s.labReports).where(eq(s.labReports.id, id)))[0];
 
+/** What the app says when a reason is missing or too short (lib/reason.ts). */
+const NEEDS_REASON = /write why, in at least 5 letters/i;
+/**
+ * A record's history is copied to the Activity log only for a signed-in person (lib/activity.ts), and tests are nobody by default, so the
+ * tests that read History need someone signed in, as tests/crm-module3.db.test.ts does. The steps of one record are made in different tests
+ * (a form is created in one, checked and approved in the next, amended in a third), so every test starts with this person signed in and
+ * ends with them signed out.
+ */
+let logReader: { userId: string; name: string; teamMemberId: string };
+beforeEach(() => setActorResolver(async () => logReader));
+afterEach(() => setActorResolver(async () => null));
+
 const FEAS: FeasibilityInput = {
   formDate: today,
   deptCode: "ENV",
@@ -143,6 +157,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   beforeAll(async () => {
     await db.transaction(async (tx) => {
       await wipe(tx);
+      await clearWipeLeftovers(tx); // document numbers an earlier test file or the Lab demo left in lab_forms
       await loadDemoData(tx, { quiet: true, crm: true });
     });
     await ensureDefaultRoles(db);
@@ -153,6 +168,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     await ensureQuoteDefaults(db);
     await db.update(s.settings).set({ quoteNumberPrefix: "TST" }).where(eq(s.settings.id, 1));
 
+    const [lm] = await db.insert(s.teamMembers).values({ name: "Lena Log-Reader" }).returning({ id: s.teamMembers.id });
+    const [lu] = await db.insert(s.appUsers).values({ teamMemberId: lm.id, fullName: "Lena Log-Reader", email: "lena.log-reader@example.test", canSignIn: true }).returning({ id: s.appUsers.id });
+    logReader = { userId: lu.id, name: "Lena Log-Reader", teamMemberId: lm.id };
     hod = await person("Hari HOD-Lab");
     asst = await person("Anita Asst-Lab");
     exec = await person("Esha Exec-Lab");
@@ -188,7 +206,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     it("the three forms, the four dropdown values, the ten sign-off lines and the two templates are there once, even if the set-up runs twice", async () => {
       await ensureLabDefaults(db);
       await ensureLabDefaults(db);
-      expect((await db.select().from(s.labForms)).map((f) => f.formKey).sort()).toEqual(["feasibility", "job_card", "report"]);
+      expect((await db.select().from(s.labForms)).map((f) => f.formKey).sort()).toEqual(["feasibility", "job_card", "report", "report_consolidated"]);
       const lists = (await db.select().from(s.labLists)).map((l) => `${l.listKey}:${l.value}`).sort();
       expect(lists).toEqual(["capability_available:No", "capability_available:Yes", "feasibility_decision:Feasible", "feasibility_decision:Not feasible"]);
       expect(await db.select().from(s.labSignoffs)).toHaveLength(10);
@@ -201,8 +219,8 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true); // "Allow authorising with expired calibration, with a reason": on until an Admin switches it off
     });
 
-    it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code", async () => {
-      for (const f of await db.select().from(s.labForms)) expect([f.formNo, f.issueNo, f.issueDate, f.amendNo, f.amendDate], f.formKey).toEqual([null, null, null, null, null]);
+    it("document-control details, the report number choices, the prefix and the place of issue start empty: nothing is typed for ACDRI in the code (the one exception: the test report's document number, Issue #52)", async () => {
+      for (const f of await db.select().from(s.labForms)) expect([f.formNo, f.issueNo, f.issueDate, f.amendNo, f.amendDate], f.formKey).toEqual([f.formKey === "report" ? "ACDRI/LAB/F-11" : null, null, null, null, null]);
       for (const t of await db.select().from(s.labTemplates)) expect([t.formNo, t.issueNo, t.issueDate], String(t.code)).toEqual([null, null, null]);
       const [set] = await db.select().from(s.labSettings);
       expect([set.reportScope, set.reportReset, set.reportPrefix, set.placeOfIssue]).toEqual([null, null, null, null]);
@@ -314,7 +332,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     });
 
     it("an approved form can only be changed with a reason, and then it is Amendment A1 and has to be checked again", async () => {
-      await expect(saveFeasibility(db, formId, { ...FEAS, technicalRequirement: "Salt spray, 120 hours" }, exec)).rejects.toThrow(/reason/i);
+      await expect(saveFeasibility(db, formId, { ...FEAS, technicalRequirement: "Salt spray, 120 hours" }, exec)).rejects.toThrow(NEEDS_REASON);
       const r = await saveFeasibility(db, formId, { ...FEAS, technicalRequirement: "Salt spray, 120 hours" }, exec, "The customer asked for 120 hours.");
       expect(r.amendment).toBe(1);
       const [f] = await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.id, formId));
@@ -331,12 +349,12 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     it("a checked form changed with a reason goes back to a draft (no amendment), and the checker can send a form back with a reason", async () => {
       await saveFeasibility(db, formId, FEAS, exec);
       await checkFeasibility(db, formId, asst);
-      await expect(saveFeasibility(db, formId, { ...FEAS, contactPerson: "Asha D." }, exec)).rejects.toThrow(/reason/i);
+      await expect(saveFeasibility(db, formId, { ...FEAS, contactPerson: "Asha D." }, exec)).rejects.toThrow(NEEDS_REASON);
       const r = await saveFeasibility(db, formId, { ...FEAS, contactPerson: "Asha D." }, exec, "Corrected the contact's name.");
       expect(r.amendment).toBeNull();
       expect((await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.id, formId)))[0]).toMatchObject({ status: "DRAFT", amendNo: 1 });
       await checkFeasibility(db, formId, asst);
-      await expect(sendBackFeasibility(db, formId, asst, "")).rejects.toThrow(/reason/i);
+      await expect(sendBackFeasibility(db, formId, asst, "")).rejects.toThrow(NEEDS_REASON);
       await sendBackFeasibility(db, formId, asst, "The scope is not clear.");
       expect((await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.id, formId)))[0].status).toBe("DRAFT");
     });
@@ -413,7 +431,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.labJobCards).where(eq(s.labJobCards.id, cardId)))[0].status).toBe("APPROVED");
       await expect(reworkJobCard(db, cardId, asst, "The sample failed", "Inspection failed")).rejects.toThrow(/Only the head of the department/);
       await expect(reworkJobCard(db, cardId, hod, "", "Inspection failed")).rejects.toThrow(/remarks/);
-      await expect(reworkJobCard(db, cardId, hod, "The sample failed", "")).rejects.toThrow(/reason/i);
+      await expect(reworkJobCard(db, cardId, hod, "The sample failed", "")).rejects.toThrow(NEEDS_REASON);
       const r = await reworkJobCard(db, cardId, hod, "Coating peeled after 24 hours.", "Failed the inspection.");
       expect(r.reworkNo).toBe(1);
       const [c] = await db.select().from(s.labJobCards).where(eq(s.labJobCards.id, cardId));
@@ -426,11 +444,11 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await saveJobCard(db, cardId, cardInput("Salt spray"), exec);
       await checkJobCard(db, cardId, asst);
       await approveJobCard(db, cardId, hod);
-      await expect(saveJobCard(db, cardId, cardInput("Salt spray, 120 h"), exec)).rejects.toThrow(/reason/i);
+      await expect(saveJobCard(db, cardId, cardInput("Salt spray, 120 h"), exec)).rejects.toThrow(NEEDS_REASON);
       const r = await saveJobCard(db, cardId, cardInput("Salt spray, 120 h"), exec, "The customer extended the test.");
       expect(r.amendment).toBe(1);
       await checkJobCard(db, cardId, asst);
-      await expect(sendBackJobCard(db, cardId, asst, "  ")).rejects.toThrow(/reason/i);
+      await expect(sendBackJobCard(db, cardId, asst, "  ")).rejects.toThrow(NEEDS_REASON);
     });
 
     it("a data sheet starts from its template and the job's details; a reading outside its range is saved (marked on the screen, never blocked)", async () => {
@@ -467,7 +485,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(checkSheet(db, sheetId, exec)).rejects.toThrow(/someone else checks/);
       await checkSheet(db, sheetId, asst);
       await approveSheet(db, sheetId, hod);
-      await expect(saveSheet(db, sheetId, { headerValues: {}, testValues: {}, rows: {} }, exec)).rejects.toThrow(/reason/i);
+      await expect(saveSheet(db, sheetId, { headerValues: {}, testValues: {}, rows: {} }, exec)).rejects.toThrow(NEEDS_REASON);
       const r = await saveSheet(db, sheetId, { headerValues: {}, testValues: {}, rows: {} }, exec, "A reading was typed wrongly.");
       expect(r.amendment).toBe(1);
       expect((await history("lab_sheet", sheetId)).map((x) => x.action)).toEqual(expect.arrayContaining(["created", "checked", "approved", "amended"]));
@@ -539,6 +557,19 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: "00000000-0000-4000-8000-0000000000aa", caption: "" }] } }), exec)).rejects.toThrow(/photo could not be found/);
     });
 
+    it("Reviewed By is the person picked when the report is sent for review (default: whoever entered the results), and the approvers do not change it", async () => {
+      const j = await jobWithReport("Reviewer pick");
+      await saveReport(db, j.reportId, contentOf(), exec);
+      await expect(sendReportForReview(db, j.reportId, exec, "00000000-0000-4000-8000-0000000000ee")).rejects.toThrow(/choose who reviewed the report/);
+      expect((await reportRow(j.reportId)).status).toBe("DRAFT");
+      const { requestId } = await sendReportForReview(db, j.reportId, exec, exec2);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "IN_REVIEW", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", reviewedAt: null, testedBy: exec });
+      await decideFlow(db, requestId, asst, "APPROVE", "Readings match the sheet.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", authorisedByName: "Hari HOD-Lab" });
+      expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();
+    });
+
     it("runs through the Assistant Manager and the HOD, is Authorised, then Issued only by choice, with every step in History", async () => {
       const j = await jobWithReport("Full run");
       await saveReport(db, j.reportId, contentOf(), exec);
@@ -550,8 +581,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId)))[0]).toMatchObject({ status: "WAITING", stage: "FINAL" });
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
       const r = await reportRow(j.reportId);
-      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Anita Asst-Lab" });
-      // "Reviewed at" is when the Assistant Manager approved, not the time the HOD authorised it.
+      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Esha Exec-Lab" });
+      // "Reviewed By" is whoever entered the results unless another person was picked when the report was sent; "Reviewed at" is when the
+      // Assistant Manager approved, not the time the HOD authorised it.
       const [firstStep] = await db.select().from(s.flowSteps).where(and(eq(s.flowSteps.requestId, requestId), eq(s.flowSteps.stage, "FIRST"), eq(s.flowSteps.action, "APPROVE")));
       expect(r.reviewedAt?.getTime()).toBe(firstStep.at.getTime());
       await expect(issueReport(db, j.reportId, support)).resolves.toMatchObject({ number: j.number });
@@ -608,7 +640,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await reportRow(j.reportId)).status).toBe("IN_REVIEW");
       // Only the person who authorises records it, and it needs a real reason.
       await expect(recordCalibrationReason(db, j.reportId, asst, "I think it is fine.")).rejects.toThrow(/Only the person who authorises/);
-      await expect(recordCalibrationReason(db, j.reportId, hod, " ")).rejects.toThrow(/reason/i);
+      await expect(recordCalibrationReason(db, j.reportId, hod, " ")).rejects.toThrow(NEEDS_REASON);
       await recordCalibrationReason(db, j.reportId, hod, "Both chambers were verified by the lab manager on the test date.");
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised with the recorded reason.");
       const r = await reportRow(j.reportId);
@@ -622,7 +654,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await saveReport(db, j.reportId, first, exec);
       await authorise(j.reportId);
       const { requestId } = await askReportEdit(db, j.reportId, exec, "A machine on the set-up changed.");
-      await decideFlow(db, requestId, hod, "APPROVE", "Yes.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Approved by the HOD.");
       await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
       expect((await reportRow(j.reportId)).status).toBe("AMENDING");
       return j;
@@ -636,14 +668,14 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       // The Execution team and the first approver (the HOD) do not record it; the final approver of the change does.
       await expect(recordCalibrationReason(db, j.reportId, exec, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
       await expect(recordCalibrationReason(db, j.reportId, hod, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
-      await expect(recordCalibrationReason(db, j.reportId, agm, " ")).rejects.toThrow(/reason/i);
+      await expect(recordCalibrationReason(db, j.reportId, agm, " ")).rejects.toThrow(NEEDS_REASON);
       await recordCalibrationReason(db, j.reportId, agm, "The chamber's own recorder was verified against a reference on the test day.");
       expect((await saveAmendment(db, j.reportId, worse, exec)).amendNo).toBe(1);
       expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 1, calibrationNoteBy: "Asha AGM-Lab", calibrationNoteFor: 1 });
       expect((await history("lab_report", j.reportId)).some((x) => x.action === "calibration reason" && /amendment 1/.test(x.summary))).toBe(true);
       // The next amendment needs a reason of its own; the first one's does not count. With every machine in date, none is needed and the printed note goes.
       const { requestId } = await askReportEdit(db, j.reportId, exec, "Another change.");
-      await decideFlow(db, requestId, hod, "APPROVE", "Yes.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Approved by the HOD.");
       await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
       await expect(saveAmendment(db, j.reportId, worse, exec)).rejects.toThrow(/Not saved yet/);
       await saveAmendment(db, j.reportId, withMachines(okMachine), exec);
@@ -651,6 +683,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     });
 
     it("with the Settings switch off, a report with a machine out of date cannot be authorised or amended at all, and no reason is taken", async () => {
+      // Lab work's own switch rules only while Maintenance (Module 9) is off; with it on, Maintenance's policy decides instead
+      // (tests/maintenance-lab.db.test.ts), so this test switches Maintenance off for its duration.
+      await db.update(s.settings).set({ disabledModules: ["maintenance"] }).where(eq(s.settings.id, 1));
       await saveCalibrationRule(db, false);
       try {
         const j = await jobWithReport("Calibration switch off");
@@ -667,6 +702,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
         expect((await saveAmendment(db, k.reportId, withMachines(okMachine), exec)).amendNo).toBe(1);
       } finally {
         await saveCalibrationRule(db, true);
+        await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
       }
       expect((await db.select().from(s.labSettings))[0].allowExpiredCalibration).toBe(true);
     });
@@ -687,7 +723,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
       await issueReport(db, j.reportId, support);
-      await expect(askReportEdit(db, j.reportId, exec, "")).rejects.toThrow(/reason/i);
+      await expect(askReportEdit(db, j.reportId, exec, "")).rejects.toThrow(NEEDS_REASON);
       const { requestId } = await askReportEdit(db, j.reportId, exec, "The customer's address was written wrongly.");
       await expect(saveAmendment(db, j.reportId, contentOf({ customerAddress: "Plot 10" }), exec)).rejects.toThrow(/not open for an amendment/);
       await decideFlow(db, requestId, hod, "APPROVE", "Yes, the address is wrong.");

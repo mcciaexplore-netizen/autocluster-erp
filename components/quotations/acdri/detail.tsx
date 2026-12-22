@@ -1,6 +1,8 @@
 import { ArrowRight, Flag } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { HistoryButton } from "@/components/common/history-button";
+import { OrderEntry } from "@/components/invoicing/order-entry";
 import { AcdriActions } from "@/components/quotations/acdri/actions";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
 import { ApprovalPanel, NegotiationPanel, RevisionList } from "@/components/quotations/acdri/panels";
@@ -62,6 +64,11 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
         <div role="status" className="mb-4 rounded-xl border bg-muted p-4 print:hidden">
           <strong>Cancelled.</strong> {q.cancelReason} The number {q.quoteNo} is kept and will not be used again.
         </div>
+      ) : null}
+      {q.status === "ACCEPTED" && !q.cancelledAt ? (
+        <Suspense fallback={null}>
+          <OrderEntry quotationId={q.id} />
+        </Suspense>
       ) : null}
       {q.approvalState === "WAITING" ? (
         <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 print:hidden">

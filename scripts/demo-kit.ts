@@ -97,16 +97,6 @@ export class DemoRun {
   }
 }
 
-/**
- * Demo companies by the name the loaders use now, with the names an earlier version of the demo used (renamed in issue #33 because they
- * sounded real). A database loaded back then still has the old names; the loaders treat them as the same company instead of adding a second one.
- */
-export const DEMO_COMPANY_ALIASES: Record<string, string[]> = {
-  "Demo Auto Lights Pvt Ltd": ["Lumen Auto Lights Pvt Ltd"],
-  "Demo Precision Moulds Pvt Ltd": ["Pune Precision Moulds Pvt Ltd"],
-  "Demo Auto Components Pvt Ltd": ["Sahyadri Auto Components Pvt Ltd"],
-};
-
 /** A loader called the old way, as (db, log), makes its own run: it adds what is missing and touches nothing else. */
 export function runFor(db: DB, log: (m: string) => void, run?: DemoRun): DemoRun {
   return run ?? new DemoRun(db, log);

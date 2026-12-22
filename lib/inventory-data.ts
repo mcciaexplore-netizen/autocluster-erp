@@ -323,6 +323,7 @@ export async function getStockFormData() {
     team: lists.team.filter((t) => t.isActive),
     purposes: lists.purposes.filter((p) => p.isActive),
     reasons: lists.reasons.filter((r) => r.isActive),
+    departments: lists.departments,
   });
 }
 export type StockFormData = Awaited<ReturnType<typeof getStockFormData>>;
@@ -356,11 +357,14 @@ export interface DocFilters {
   supplier?: string;
   ticket?: string;
   doneBy?: string;
+  /** A department code: the records that include an item kept for that department. */
+  dept?: string;
   from?: string;
   to?: string;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DEPT_CODE = /^[A-Za-z0-9_-]{1,20}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function docFiltersFromParams(p: Record<string, string | string[] | undefined>): DocFilters {
@@ -371,12 +375,14 @@ export function docFiltersFromParams(p: Record<string, string | string[] | undef
   const type = one("type");
   const id = (k: string) => (UUID.test(one(k) ?? "") ? one(k) : undefined);
   const date = (k: string) => (DATE_RE.test(one(k) ?? "") ? one(k) : undefined);
+  const dept = one("dept");
   return {
     type: type === "IN" || type === "OUT" || type === "ADJ" ? type : undefined,
     item: id("item"),
     supplier: id("supplier"),
     ticket: id("ticket"),
     doneBy: id("doneBy"),
+    dept: dept && DEPT_CODE.test(dept) ? dept : undefined,
     from: date("from"),
     to: date("to"),
   };
@@ -395,6 +401,8 @@ export async function listInvDocuments(f: DocFilters & { id?: string } = {}, lim
   if (f.from) where.push(sql`d.doc_date >= ${f.from}`);
   if (f.to) where.push(sql`d.doc_date <= ${f.to}`);
   if (f.item) where.push(sql`exists (select 1 from inv_movements x where x.document_id = d.id and x.item_id = ${f.item})`);
+  // A record belongs to a department when one of its items is kept for it (Items > Department(s)).
+  if (f.dept) where.push(sql`exists (select 1 from inv_movements x join inv_item_departments idp on idp.item_id = x.item_id where x.document_id = d.id and idp.dept_code = ${f.dept})`);
   const rows = await db.execute<{
     id: string; doc_no: string; type: "IN" | "OUT" | "ADJ"; doc_date: string; created_at: string; supplier: string | null; bill_no: string | null; file_id: string | null;
     ticket_id: string | null; ticket_no: string | null; ticket_company: string | null; purpose: string | null; done_by: string | null; note: string | null;

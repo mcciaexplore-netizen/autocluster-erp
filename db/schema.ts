@@ -939,9 +939,11 @@ export const invSuppliers = pgTable(
     address: text("address"),
     notes: text("notes"),
     isActive: boolean("is_active").notNull().default(true),
+    /** Purchase (Module 8): the vendor this supplier is the same company as, filled by matching names. Empty for a supplier with no vendor. */
+    vendorId: uuid("vendor_id").references((): AnyPgColumn => vendors.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index("inv_suppliers_name_idx").on(t.name)],
+  (t) => [index("inv_suppliers_name_idx").on(t.name), index("inv_suppliers_vendor_idx").on(t.vendorId)],
 );
 
 export const invItems = pgTable(
@@ -3034,6 +3036,40 @@ export const labSettings = pgTable("lab_settings", {
   placeOfIssue: text("place_of_issue"),
   /** May a report (or an amendment) be authorised although a machine has no valid calibration date, when the authoriser records why? On unless switched off. */
   allowExpiredCalibration: boolean("allow_expired_calibration").notNull().default(true),
+  // ---- Test report layout (Issue #52, Settings > Lab work > Report layout). Only the two fixed header lines start filled in (ACDRI's own wording, changeable); the rest is empty until typed, and an empty ISO line falls back to the Quotations one. ----
+  /** The institute name as the report prints it (a line break gives the two lines); empty: the organisation's name. */
+  reportOrgName: text("report_org_name"),
+  reportSupportLine: text("report_support_line").default("Supported by Govt. of India, Ministry of Commerce & Industry New Delhi, PCMC & MCCIA"),
+  reportIsoLine: text("report_iso_line").default("ISO 9001:2015 CERTIFIED"),
+  /** The phone and fax lines of the footer, one per line. */
+  reportPhone: text("report_phone"),
+  /** The disclaimer paragraph and the sample-keeping paragraph ({months} is the retention period above). */
+  reportDisclaimer: text("report_disclaimer"),
+  reportKeepingText: text("report_keeping_text"),
+  /** The "Sample Condition" line a new sample-wise report starts with. */
+  reportSampleCondition: text("report_sample_condition"),
+  /** The label printed before the date on the request row of the sample-wise report. */
+  reportTrfDateLabel: text("report_trf_date_label"),
+  reportLogoFileId: uuid("report_logo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  reportSealFileId: uuid("report_seal_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+  /** The labels over the two signature blocks of each layout; empty: the form's own wording. */
+  reportSignSampleLeft: text("report_sign_sample_left"),
+  reportSignSampleRight: text("report_sign_sample_right"),
+  reportSignConsLeft: text("report_sign_cons_left"),
+  reportSignConsRight: text("report_sign_cons_right"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * What each lab department chooses for its test reports (Settings > Lab work > Report layout): its email (printed in the header), which
+ * layout it uses (SAMPLE_WISE or CONSOLIDATED; a department with no row prints CONSOLIDATED) and which cover fields it switches on or off
+ * (only the choices that differ from the layout's own are kept). Made by the app when an admin saves; nothing is put here for ACDRI.
+ */
+export const labDeptReportSettings = pgTable("lab_dept_report_settings", {
+  deptCode: text("dept_code").primaryKey().references(() => departments.code),
+  email: text("email"),
+  reportFormat: text("report_format").notNull().default("CONSOLIDATED"),
+  fieldChoices: jsonb("field_choices").$type<Record<string, boolean>>().notNull().default({}),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -3351,7 +3387,7 @@ export const labReports = pgTable(
     createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status)],
+  (t) => [uniqueIndex("lab_reports_number_uq").on(t.number), uniqueIndex("lab_reports_card_sample_uq").on(t.cardId, t.sampleNo), index("lab_reports_status_idx").on(t.status), index("lab_reports_issued_at_idx").on(t.issuedAt)],
 );
 
 /** Every version of a report that was authorised, kept for good: "Amendment 1, 2..." shows on the report. */
@@ -3390,6 +3426,7 @@ export const labOutbox = pgTable(
 );
 
 export type LabSettings = typeof labSettings.$inferSelect;
+export type LabDeptReportSettings = typeof labDeptReportSettings.$inferSelect;
 export type LabForm = typeof labForms.$inferSelect;
 export type LabTemplate = typeof labTemplates.$inferSelect;
 export type LabTest = typeof labTests.$inferSelect;
@@ -3398,3 +3435,665 @@ export type LabFeasibilityRow = typeof labFeasibilityRows.$inferSelect;
 export type LabJobCard = typeof labJobCards.$inferSelect;
 export type LabSheet = typeof labSheets.$inferSelect;
 export type LabReport = typeof labReports.$inferSelect;
+
+// ---- Invoicing (Module 7): sales orders, tax invoices, credit and debit notes, payments received ---------------------------------------------
+// Money in (Payment Desk is money out). A raised tax invoice also gets its row in the older `invoices` table, in one step, so payments,
+// follow-ups and the old ageing keep working on the same table; nothing in the older tables is changed.
+type InvoicePartyJson = import("../lib/invoicing/types").InvoiceParty;
+type PoHistoryJson = import("../lib/invoicing/types").PoHistoryEntry;
+type OutboxAttachmentJson = import("../lib/invoicing/types").OutboxAttachment;
+
+/**
+ * Settings > Invoicing: the institute's details that are not already in Settings (PAN, bank, seal and signature pictures), what prints
+ * on the documents, GST choices, rounding, copies, and reminders. One row. Every text starts EMPTY: Accounts types the real values.
+ */
+export const invoiceSettings = pgTable(
+  "invoice_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    pan: text("pan").notNull().default(""),
+    bankAccountName: text("bank_account_name").notNull().default(""),
+    bankName: text("bank_name").notNull().default(""),
+    bankBranch: text("bank_branch").notNull().default(""),
+    bankAccountNo: text("bank_account_no").notNull().default(""),
+    bankIfsc: text("bank_ifsc").notNull().default(""),
+    logoFileId: uuid("logo_file_id").references(() => files.id, { onDelete: "set null" }),
+    sealFileId: uuid("seal_file_id").references(() => files.id, { onDelete: "set null" }),
+    signatureFileId: uuid("signature_file_id").references(() => files.id, { onDelete: "set null" }),
+    signatoryLabel: text("signatory_label").notNull().default("Authorised Signatory"),
+    footerLine: text("footer_line").notNull().default(""),
+    /** NONE, NEAREST (to the rupee), UP or DOWN: what is done to the grand total. */
+    rounding: text("rounding").notNull().default("NONE"),
+    /** Print "Only" after the amount in words. */
+    wordsOnly: boolean("words_only").notNull().default(true),
+    showPlaceOfSupply: boolean("show_place_of_supply").notNull().default(true),
+    showEway: boolean("show_eway").notNull().default(false),
+    showTransport: boolean("show_transport").notNull().default(false),
+    /** A printable receipt for each payment received (Pratik's answer 6): on unless Accounts switch it off. */
+    paymentReceipts: boolean("payment_receipts").notNull().default(true),
+    /** The GST tax summary table under the invoice lines (by rate and HSN/SAC): off, because ACDRI's own invoice does not print it. */
+    showTaxSummary: boolean("show_tax_summary").notNull().default(false),
+    /** The GST rates offered on a line (the default rate is the one in Settings > Quotations). */
+    gstRates: jsonb("gst_rates").$type<number[]>().notNull().default(sql`'[0,5,12,18,28]'::jsonb`),
+    /** The copies printed, in order: each is one page set labelled at the top right. */
+    copies: jsonb("copies").$type<string[]>().notNull().default(sql`'["Original for Recipient","Duplicate for Transporter","Triplicate for Supplier"]'::jsonb`),
+    defaultPaymentTerms: text("default_payment_terms").notNull().default(""),
+    defaultDeliveryTerms: text("default_delivery_terms").notNull().default(""),
+    defaultNotes: text("default_notes").notNull().default(""),
+    /** The line about taxes under the totals (quoted rates are without tax; tax is added on top). */
+    taxNote: text("tax_note").notNull().default(""),
+    declarationText: text("declaration_text").notNull().default(""),
+    certificateText: text("certificate_text").notNull().default(""),
+    computerGeneratedText: text("computer_generated_text").notNull().default(""),
+    remindersOn: boolean("reminders_on").notNull().default(true),
+    remindDaysBefore: integer("remind_days_before").notNull().default(3),
+    remindEveryDays: integer("remind_every_days").notNull().default(7),
+    /** The month (1 to 12) the financial year starts in: 4 = April. Document numbers that start again every financial year restart on its 1st. */
+    fyStartMonth: integer("fy_start_month").notNull().default(4),
+    /** How the e-invoice details get into an invoice: "manual" (Accounts types them in) until a provider is connected. */
+    einvoiceMode: text("einvoice_mode").notNull().default("manual"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("invoice_settings_one_row", sql`${t.id} = 1`),
+    check("invoice_settings_rounding_ck", sql`${t.rounding} IN ('NONE', 'NEAREST', 'UP', 'DOWN')`),
+    check("invoice_settings_fy_start_month_ck", sql`${t.fyStartMonth} BETWEEN 1 AND 12`),
+    check("invoice_settings_einvoice_mode_ck", sql`${t.einvoiceMode} IN ('manual')`),
+  ],
+);
+
+/** The SAC code of each facility on the rate card (Settings > Quotations facilities), set by Accounts in Settings > Invoicing. */
+export const invoiceFacilityCodes = pgTable("invoice_facility_codes", {
+  facilityId: uuid("facility_id").primaryKey().references(() => quoteFacilities.id, { onDelete: "cascade" }),
+  code: text("code").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * How each kind of document is numbered: a pattern, a prefix, how the running number counts (institute-wide or each department), when it
+ * starts again, and the first number. Pattern, scope and restart are EMPTY until Accounts chooses: nothing is numbered until then.
+ * kind: SALES_ORDER, TAX_INVOICE, PROFORMA, CREDIT_NOTE, DEBIT_NOTE.
+ */
+export const invoiceNumberRules = pgTable(
+  "invoice_number_rules",
+  {
+    kind: text("kind").primaryKey(),
+    prefix: text("prefix").notNull().default(""),
+    pattern: text("pattern").notNull().default(""),
+    scope: text("scope"),
+    reset: text("reset"),
+    startNo: integer("start_no").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("invoice_number_rules_kind_ck", sql`${t.kind} IN ('SALES_ORDER', 'TAX_INVOICE', 'PROFORMA', 'CREDIT_NOTE', 'DEBIT_NOTE')`), check("invoice_number_rules_start_ck", sql`${t.startNo} >= 1`)],
+);
+
+/** The running numbers: one per kind, restart period and department (as the rule chooses). A number is never given twice. */
+export const invoiceCounters = pgTable("invoice_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** The HSN / SAC list (imported from a sheet or typed): the code, its unit and GST rate, per department. */
+export const invoiceTaxCodes = pgTable(
+  "invoice_tax_codes",
+  {
+    id: serial("id").primaryKey(),
+    /** The department this item belongs to; empty = any department. */
+    deptCode: text("dept_code").notNull().default(""),
+    name: text("name").notNull(),
+    code: text("code").notNull().default(""),
+    uom: text("uom").notNull().default(""),
+    /** GST percent; empty until Accounts sets it (the sheet has no rate). */
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }),
+    /** The item number in the sheet it came from, so importing the same sheet again updates instead of doubling. */
+    itemNo: text("item_no").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    /** MANUAL or IMPORT. */
+    source: text("source").notNull().default("MANUAL"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("invoice_tax_codes_dept_name_uq").on(t.deptCode, t.name), index("invoice_tax_codes_code_idx").on(t.code)],
+);
+
+/** A sales order: the customer's order for what a quotation offered, with the PO it came on. Only made from an accepted quotation. */
+export const salesOrders = pgTable(
+  "sales_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Empty while a draft; given when the order is confirmed. */
+    number: text("number"),
+    /** DRAFT, CONFIRMED or CANCELLED. A confirmed order is locked; a change is a cancel and a new order. */
+    status: text("status").notNull().default("DRAFT"),
+    soDate: date("so_date").notNull(),
+    quotationId: uuid("quotation_id").notNull().references(() => quotations.id),
+    revisionId: uuid("revision_id").references(() => quoteRevisions.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    billTo: jsonb("bill_to").$type<InvoicePartyJson>().notNull(),
+    shipTo: jsonb("ship_to").$type<InvoicePartyJson>().notNull(),
+    placeOfSupplyCode: text("place_of_supply_code").notNull().default(""),
+    /** CGST_SGST (same state) or IGST (another state). */
+    taxMode: text("tax_mode").notNull().default("CGST_SGST"),
+    kindAttention: text("kind_attention").notNull().default(""),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deliveryTerms: text("delivery_terms").notNull().default(""),
+    otherReference: text("other_reference").notNull().default(""),
+    dispatchThrough: text("dispatch_through").notNull().default(""),
+    destination: text("destination").notNull().default(""),
+    /** The institute's own reference (the quotation number), printed as the narration. */
+    narration: text("narration").notNull().default(""),
+    /** The customer's purchase order. A row in purchase_orders is made only when number, date and amount are all given. */
+    poNumber: text("po_number").notNull().default(""),
+    poDate: date("po_date"),
+    poAmount: money("po_amount"),
+    poFileId: uuid("po_file_id").references(() => files.id, { onDelete: "set null" }),
+    purchaseOrderId: uuid("purchase_order_id").references(() => purchaseOrders.id, { onDelete: "set null" }),
+    poHistory: jsonb("po_history").$type<PoHistoryJson[]>().notNull().default(sql`'[]'::jsonb`),
+    subtotal: money("subtotal").notNull().default("0"),
+    discountTotal: money("discount_total").notNull().default("0"),
+    taxableTotal: money("taxable_total").notNull().default("0"),
+    cgst: money("cgst").notNull().default("0"),
+    sgst: money("sgst").notNull().default("0"),
+    igst: money("igst").notNull().default("0"),
+    roundOff: money("round_off").notNull().default("0"),
+    grandTotal: money("grand_total").notNull().default("0"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    confirmedBy: uuid("confirmed_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    /** Confirmed past the PO amount by someone with invoicing.override: why, who and when. */
+    overrideReason: text("override_reason"),
+    overrideBy: uuid("override_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    overrideAt: timestamp("override_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("sales_orders_number_uq").on(t.number),
+    index("sales_orders_quotation_idx").on(t.quotationId),
+    index("sales_orders_company_idx").on(t.companyId),
+    check("sales_orders_status_ck", sql`${t.status} IN ('DRAFT', 'CONFIRMED', 'CANCELLED')`),
+    check("sales_orders_tax_mode_ck", sql`${t.taxMode} IN ('CGST_SGST', 'IGST')`),
+  ],
+);
+
+export const salesOrderLines = pgTable(
+  "sales_order_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    salesOrderId: uuid("sales_order_id").notNull().references(() => salesOrders.id, { onDelete: "cascade" }),
+    lineNo: integer("line_no").notNull(),
+    description: text("description").notNull(),
+    hsnSac: text("hsn_sac").notNull().default(""),
+    /** The date the work is due; starts as the sales order date and can be changed per line. */
+    dueOn: date("due_on").notNull(),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    uom: text("uom").notNull().default(""),
+    unitPrice: money("unit_price").notNull(),
+    discountPct: numeric("discount_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    taxable: money("taxable").notNull(),
+    tax: money("tax").notNull(),
+    total: money("total").notNull(),
+  },
+  (t) => [uniqueIndex("sales_order_lines_order_line_uq").on(t.salesOrderId, t.lineNo)],
+);
+
+/**
+ * Proforma invoices, tax invoices, credit notes and debit notes: one table, told apart by `kind`. A tax invoice is raised (numbered and
+ * locked) in the same step that makes its row in `invoices` (invoice_id). A raised document is never changed or deleted: a change is a
+ * cancel with a reason and a new document (replaces_id), and the old number stays.
+ */
+export const invoiceDocs = pgTable(
+  "invoice_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** TAX, PROFORMA, CREDIT or DEBIT. */
+    kind: text("kind").notNull(),
+    /** Empty while a draft; given when raised. */
+    number: text("number"),
+    /** DRAFT, RAISED or CANCELLED. */
+    status: text("status").notNull().default("DRAFT"),
+    docDate: date("doc_date").notNull(),
+    salesOrderId: uuid("sales_order_id").references(() => salesOrders.id, { onDelete: "set null" }),
+    quotationId: uuid("quotation_id").references(() => quotations.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    companyId: uuid("company_id").notNull().references(() => crmCompanies.id),
+    customerId: uuid("customer_id").references(() => customers.id),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    billTo: jsonb("bill_to").$type<InvoicePartyJson>().notNull(),
+    shipTo: jsonb("ship_to").$type<InvoicePartyJson>().notNull(),
+    placeOfSupplyCode: text("place_of_supply_code").notNull().default(""),
+    taxMode: text("tax_mode").notNull().default("CGST_SGST"),
+    /** The buyer has no GST registration: printed as "Unregistered buyer", no IRN. */
+    unregisteredBuyer: boolean("unregistered_buyer").notNull().default(false),
+    kindAttention: text("kind_attention").notNull().default(""),
+    buyerRef: text("buyer_ref").notNull().default(""),
+    buyerRefDate: date("buyer_ref_date"),
+    internalRef: text("internal_ref").notNull().default(""),
+    internalRefDate: date("internal_ref_date"),
+    paymentTerms: text("payment_terms").notNull().default(""),
+    deliveryTerms: text("delivery_terms").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    creditDays: integer("credit_days").notNull().default(0),
+    dueDate: date("due_date"),
+    subtotal: money("subtotal").notNull().default("0"),
+    discountTotal: money("discount_total").notNull().default("0"),
+    taxableTotal: money("taxable_total").notNull().default("0"),
+    cgst: money("cgst").notNull().default("0"),
+    sgst: money("sgst").notNull().default("0"),
+    igst: money("igst").notNull().default("0"),
+    roundOff: money("round_off").notNull().default("0"),
+    grandTotal: money("grand_total").notNull().default("0"),
+    /** The older invoices row of a raised tax invoice (payments and follow-ups attach to it). */
+    invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    /** A credit or debit note points at the tax invoice it changes. */
+    refDocId: uuid("ref_doc_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    /** The cancelled document this one replaces. */
+    replacesId: uuid("replaces_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    /** A tax invoice made from a proforma invoice points back at it. */
+    proformaId: uuid("proforma_id").references((): AnyPgColumn => invoiceDocs.id, { onDelete: "set null" }),
+    // E-invoice details, typed in by Accounts after raising (no outside connection yet).
+    irn: text("irn"),
+    ackNo: text("ack_no"),
+    ackAt: timestamp("ack_at", { withTimezone: true }),
+    signedQr: text("signed_qr"),
+    ewayNo: text("eway_no"),
+    ewayAt: timestamp("eway_at", { withTimezone: true }),
+    transportMode: text("transport_mode"),
+    einvoiceBy: uuid("einvoice_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    einvoiceAt: timestamp("einvoice_at", { withTimezone: true }),
+    raisedAt: timestamp("raised_at", { withTimezone: true }),
+    raisedBy: uuid("raised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    cancelReason: text("cancel_reason"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelRequestId: uuid("cancel_request_id"),
+    /** Raised past the PO balance (an invoice) or past the invoice (a credit note) by someone with invoicing.override: why, who and when. */
+    overrideReason: text("override_reason"),
+    overrideBy: uuid("override_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    overrideAt: timestamp("override_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("invoice_docs_kind_number_uq").on(t.kind, t.number),
+    index("invoice_docs_company_idx").on(t.companyId),
+    index("invoice_docs_sales_order_idx").on(t.salesOrderId),
+    index("invoice_docs_status_idx").on(t.status),
+    index("invoice_docs_ref_idx").on(t.refDocId),
+    check("invoice_docs_kind_ck", sql`${t.kind} IN ('TAX', 'PROFORMA', 'CREDIT', 'DEBIT')`),
+    check("invoice_docs_status_ck", sql`${t.status} IN ('DRAFT', 'RAISED', 'CANCELLED')`),
+    check("invoice_docs_tax_mode_ck", sql`${t.taxMode} IN ('CGST_SGST', 'IGST')`),
+  ],
+);
+
+export const invoiceDocLines = pgTable(
+  "invoice_doc_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    lineNo: integer("line_no").notNull(),
+    /** The sales order line this bills (partial invoices add up against it). */
+    salesOrderLineId: uuid("sales_order_line_id").references(() => salesOrderLines.id, { onDelete: "set null" }),
+    description: text("description").notNull(),
+    hsnSac: text("hsn_sac").notNull().default(""),
+    uom: text("uom").notNull().default(""),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    unitPrice: money("unit_price").notNull(),
+    discountPct: numeric("discount_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+    taxable: money("taxable").notNull(),
+    tax: money("tax").notNull(),
+    total: money("total").notNull(),
+  },
+  (t) => [uniqueIndex("invoice_doc_lines_doc_line_uq").on(t.docId, t.lineNo), index("invoice_doc_lines_so_line_idx").on(t.salesOrderLineId)],
+);
+
+/** The emails waiting to go out with an invoice and its test reports. Email is not connected yet: they wait here with a preview and the PDFs to download. */
+export const invoiceOutbox = pgTable(
+  "invoice_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    attachments: jsonb("attachments").$type<OutboxAttachmentJson[]>().notNull().default(sql`'[]'::jsonb`),
+    /** WAITING, SENT or FAILED. */
+    status: text("status").notNull().default("WAITING"),
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("invoice_outbox_status_idx").on(t.status)],
+);
+
+/**
+ * A payment received that was taken out because it was entered wrongly: a full copy of the row as it was, with why, who and when. The row
+ * itself is deleted from payments, so balances, ageing and TDS never count it; this keeps the record (it is never changed or deleted).
+ */
+export const invoicePaymentVoids = pgTable(
+  "invoice_payment_voids",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The id the payments row had. */
+    paymentId: uuid("payment_id").notNull(),
+    docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    amount: money("amount").notNull(),
+    tdsAmount: money("tds_amount").notNull().default("0"),
+    paidOn: date("paid_on").notNull(),
+    mode: text("mode").notNull(),
+    reference: text("reference"),
+    notes: text("notes"),
+    /** When the payment was first entered. */
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    reason: text("reason").notNull(),
+    voidedBy: uuid("voided_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    voidedAt: timestamp("voided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invoice_payment_voids_doc_idx").on(t.docId)],
+);
+
+/** Which due-date reminders went out for which invoice and day, so one is never sent twice. kind: BEFORE_DUE or OVERDUE. */
+export const invoiceReminders = pgTable(
+  "invoice_reminders",
+  {
+    id: serial("id").primaryKey(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    sentOn: date("sent_on").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("invoice_reminders_once_uq").on(t.invoiceId, t.kind, t.sentOn), check("invoice_reminders_kind_ck", sql`${t.kind} IN ('BEFORE_DUE', 'OVERDUE')`)],
+);
+
+export type InvoiceSettings = typeof invoiceSettings.$inferSelect;
+export type InvoiceNumberRule = typeof invoiceNumberRules.$inferSelect;
+export type InvoiceTaxCode = typeof invoiceTaxCodes.$inferSelect;
+export type SalesOrder = typeof salesOrders.$inferSelect;
+export type SalesOrderLine = typeof salesOrderLines.$inferSelect;
+export type InvoiceDoc = typeof invoiceDocs.$inferSelect;
+export type InvoiceDocLine = typeof invoiceDocLines.$inferSelect;
+export type InvoiceOutboxRow = typeof invoiceOutbox.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Module 9: Maintenance and calibration (equipment register, calibration, requests, downtime, preventive schedules, AMCs)
+// ---------------------------------------------------------------------------
+
+/** Settings > Maintenance: one row. Everything ACDRI has not decided is empty, or a plain starting value Settings shows and changes. */
+export const mntSettings = pgTable(
+  "mnt_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    /** How an equipment ID is written, e.g. "XX/MC/{seq2}" ({seq2} to {seq4}: the next number). Empty: an ID is typed as it is. */
+    equipmentIdPattern: text("equipment_id_pattern").notNull().default(""),
+    /** The start of a request number, e.g. MR gives MR-0001. */
+    requestPrefix: text("request_prefix").notNull().default("MR"),
+    /** Months between calibrations when a machine has no interval of its own. */
+    defaultIntervalMonths: integer("default_interval_months").notNull().default(12),
+    /** "Due soon" starts this many days before the calibration due date. */
+    calibrationLeadDays: integer("calibration_lead_days").notNull().default(30),
+    /** An AMC is "ending soon" this many days before its end date. */
+    amcLeadDays: integer("amc_lead_days").notNull().default(30),
+    /** A preventive maintenance task is reminded this many days before it is due. */
+    pmLeadDays: integer("pm_lead_days").notNull().default(7),
+    /** OFF (Lab work only shows its own warning), WARN (a warning and a reason) or BLOCK (refuse an out-of-calibration machine). Read by Lab work only while Maintenance is on. */
+    hardBlockPolicy: text("hard_block_policy").notNull().default("OFF"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("mnt_settings_one_row", sql`${t.id} = 1`), check("mnt_settings_policy_check", sql`${t.hardBlockPolicy} in ('OFF', 'WARN', 'BLOCK')`)],
+);
+
+/** Running numbers (request numbers, the next equipment ID): never go backwards. */
+export const mntCounters = pgTable("mnt_counters", {
+  key: text("key").primaryKey(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+/** The equipment register: one row per machine. Retired machines stay (their history and certificates are kept). */
+export const mntEquipment = pgTable(
+  "mnt_equipment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The machine's own ID as printed on reports (unique, ignoring capital letters). */
+    equipmentId: text("equipment_id").notNull(),
+    name: text("name").notNull(),
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    makeModel: text("make_model").notNull().default(""),
+    serialNo: text("serial_no").notNull().default(""),
+    location: text("location").notNull().default(""),
+    /** IN_SERVICE, UNDER_MAINTENANCE, OUT_OF_CALIBRATION or RETIRED. */
+    status: text("status").notNull().default("IN_SERVICE"),
+    purchaseDate: date("purchase_date"),
+    /** The rate-card facility this machine provides (Settings > Quotations). The hourly rate is never copied: it stays there. */
+    facilityId: uuid("facility_id").references(() => quoteFacilities.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    photoFileId: uuid("photo_file_id").references(() => files.id, { onDelete: "set null" }),
+    /** A machine that is never calibrated is not shown as due or overdue. */
+    needsCalibration: boolean("needs_calibration").notNull().default(true),
+    /** Months between calibrations; empty: the Settings default. */
+    intervalMonths: integer("interval_months"),
+    /** Kept in step with the calibration history: the latest calibration that has not been voided. */
+    lastCalibratedOn: date("last_calibrated_on"),
+    /** The date the calibration is due: the latest calibration's, or one typed by hand (due_manual, with its reason). */
+    nextDueOn: date("next_due_on"),
+    dueManual: boolean("due_manual").notNull().default(false),
+    dueReason: text("due_reason"),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retiredReason: text("retired_reason"),
+    retiredByName: text("retired_by_name"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("mnt_equipment_id_uq").on(sql`lower(${t.equipmentId})`),
+    uniqueIndex("mnt_equipment_facility_uq").on(t.facilityId).where(sql`${t.facilityId} is not null and ${t.status} <> 'RETIRED'`),
+    index("mnt_equipment_dept_idx").on(t.deptCode),
+    index("mnt_equipment_due_idx").on(t.nextDueOn),
+    check("mnt_equipment_status_check", sql`${t.status} in ('IN_SERVICE', 'UNDER_MAINTENANCE', 'OUT_OF_CALIBRATION', 'RETIRED')`),
+    check("mnt_equipment_interval_check", sql`${t.intervalMonths} is null or (${t.intervalMonths} >= 1 and ${t.intervalMonths} <= 120)`),
+  ],
+);
+
+/** One calibration of a machine. Never changed or deleted: a wrong entry is voided with a reason. */
+export const mntCalibrations = pgTable(
+  "mnt_calibrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    calibratedOn: date("calibrated_on").notNull(),
+    /** What this calibration made due: calibrated_on plus the interval, or a date typed from the certificate (due_manual, with due_reason). */
+    nextDueOn: date("next_due_on").notNull(),
+    intervalMonths: integer("interval_months").notNull(),
+    dueManual: boolean("due_manual").notNull().default(false),
+    dueReason: text("due_reason"),
+    agencyVendorId: uuid("agency_vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    /** The agency's name as typed or as it was when picked from the vendor list. */
+    agencyName: text("agency_name").notNull().default(""),
+    certificateNo: text("certificate_no").notNull().default(""),
+    nablRef: text("nabl_ref").notNull().default(""),
+    certificateFileId: uuid("certificate_file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidReason: text("void_reason"),
+    voidedByName: text("voided_by_name"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("mnt_calibrations_equipment_idx").on(t.equipmentId, t.calibratedOn),
+    check("mnt_calibrations_due_check", sql`${t.nextDueOn} >= ${t.calibratedOn}`),
+    check("mnt_calibrations_void_check", sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+  ],
+);
+
+/** A repeating preventive task of a machine ("every 3 months"). When it falls due a request is made for it. */
+export const mntPmSchedules = pgTable(
+  "mnt_pm_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    everyN: integer("every_n").notNull(),
+    /** DAYS or MONTHS. */
+    unit: text("unit").notNull().default("MONTHS"),
+    nextDueOn: date("next_due_on").notNull(),
+    lastDoneOn: date("last_done_on"),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    index("mnt_pm_schedules_equipment_idx").on(t.equipmentId),
+    check("mnt_pm_schedules_every_check", sql`${t.everyN} >= 1 and ${t.everyN} <= 999`),
+    check("mnt_pm_schedules_unit_check", sql`${t.unit} in ('DAYS', 'MONTHS')`),
+  ],
+);
+
+/** A maintenance, breakdown or preventive request for a machine, with the action taken. */
+export const mntRequests = pgTable(
+  "mnt_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestNo: text("request_no").notNull(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    /** The machine's department when the request was raised. */
+    deptCode: text("dept_code").notNull().references(() => departments.code),
+    /** BREAKDOWN, MAINTENANCE or PREVENTIVE. */
+    kind: text("kind").notNull().default("BREAKDOWN"),
+    problem: text("problem").notNull(),
+    /** LOW, NORMAL or URGENT. */
+    urgency: text("urgency").notNull().default("NORMAL"),
+    noticedAt: timestamp("noticed_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The machine cannot be used until it is fixed: a downtime period opens with the request. */
+    machineDown: boolean("machine_down").notNull().default(false),
+    /** OPEN, IN_PROGRESS, DONE or CANCELLED. */
+    status: text("status").notNull().default("OPEN"),
+    raisedBy: uuid("raised_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    raisedByName: text("raised_by_name").notNull().default(""),
+    assignedTo: uuid("assigned_to").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    assignedToName: text("assigned_to_name"),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }),
+    actionTaken: text("action_taken").notNull().default(""),
+    partsUsed: text("parts_used").notNull().default(""),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    vendorName: text("vendor_name").notNull().default(""),
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    closedByName: text("closed_by_name"),
+    cancelReason: text("cancel_reason"),
+    pmScheduleId: uuid("pm_schedule_id").references(() => mntPmSchedules.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("mnt_requests_no_uq").on(t.requestNo),
+    index("mnt_requests_status_idx").on(t.status),
+    index("mnt_requests_equipment_idx").on(t.equipmentId),
+    check("mnt_requests_kind_check", sql`${t.kind} in ('BREAKDOWN', 'MAINTENANCE', 'PREVENTIVE')`),
+    check("mnt_requests_urgency_check", sql`${t.urgency} in ('LOW', 'NORMAL', 'URGENT')`),
+    check("mnt_requests_status_check", sql`${t.status} in ('OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED')`),
+  ],
+);
+
+/** Out-of-service time of a machine: a planned maintenance range, or a breakdown (ends_at empty until it is back). */
+export const mntDowntime = pgTable(
+  "mnt_downtime",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    reason: text("reason").notNull(),
+    requestId: uuid("request_id").references(() => mntRequests.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    endedByName: text("ended_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_downtime_equipment_idx").on(t.equipmentId, t.startsAt), check("mnt_downtime_range_check", sql`${t.endsAt} is null or ${t.endsAt} >= ${t.startsAt}`)],
+);
+
+/** An annual maintenance contract with a vendor, for one or more machines. */
+export const mntAmcs = pgTable(
+  "mnt_amcs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    contractNo: text("contract_no").notNull().default(""),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    /** MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY or ON_CALL. */
+    frequency: text("frequency").notNull().default("QUARTERLY"),
+    location: text("location").notNull().default(""),
+    amount: money("amount"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    /** ACTIVE or CANCELLED. */
+    status: text("status").notNull().default("ACTIVE"),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("mnt_amcs_ends_idx").on(t.endsOn),
+    check("mnt_amcs_range_check", sql`${t.endsOn} >= ${t.startsOn}`),
+    check("mnt_amcs_frequency_check", sql`${t.frequency} in ('MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'ON_CALL')`),
+    check("mnt_amcs_status_check", sql`${t.status} in ('ACTIVE', 'CANCELLED')`),
+  ],
+);
+
+/** The machines an AMC covers (its departments follow from them). */
+export const mntAmcMachines = pgTable(
+  "mnt_amc_machines",
+  {
+    amcId: uuid("amc_id").notNull().references(() => mntAmcs.id, { onDelete: "cascade" }),
+    equipmentId: uuid("equipment_id").notNull().references(() => mntEquipment.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.amcId, t.equipmentId] }), index("mnt_amc_machines_equipment_idx").on(t.equipmentId)],
+);
+
+/** A visit the AMC vendor made, with what was done and the visit report. */
+export const mntAmcVisits = pgTable(
+  "mnt_amc_visits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    amcId: uuid("amc_id").notNull().references(() => mntAmcs.id, { onDelete: "restrict" }),
+    visitedOn: date("visited_on").notNull(),
+    done: text("done").notNull(),
+    reportFileId: uuid("report_file_id").references(() => files.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_amc_visits_amc_idx").on(t.amcId, t.visitedOn)],
+);
+
+/** History of machines, calibrations, requests and AMCs: who did what and when, with the reason where one was asked for. */
+export const mntHistory = pgTable(
+  "mnt_history",
+  {
+    id: serial("id").primaryKey(),
+    /** equipment, calibration, request, amc or settings. */
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    action: text("action").notNull(),
+    detail: text("detail").notNull().default(""),
+    reason: text("reason"),
+    byUserId: uuid("by_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mnt_history_entity_idx").on(t.entityKind, t.entityId)],
+);
+
+export type MntSettings = typeof mntSettings.$inferSelect;
+export type MntEquipment = typeof mntEquipment.$inferSelect;
+export type MntCalibration = typeof mntCalibrations.$inferSelect;
+export type MntRequest = typeof mntRequests.$inferSelect;
+export type MntDowntime = typeof mntDowntime.$inferSelect;
+export type MntPmSchedule = typeof mntPmSchedules.$inferSelect;
+export type MntAmc = typeof mntAmcs.$inferSelect;
+export type MntAmcVisit = typeof mntAmcVisits.$inferSelect;

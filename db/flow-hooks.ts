@@ -10,6 +10,13 @@
  *   project_cancel  cancelling a project (row 4): approved = the project is cancelled
  *   plan_change     a change to a department's plan (rows 6 and 7): approved = the change is made
  *   lab_report      a test report: row 9 (final review) authorises it, row 8 (edit after authorisation) opens it for one amendment
+ *   sales_order_cancel / invoice_doc_cancel   cancelling a confirmed sales order or a raised tax invoice (row 5): approved = it is cancelled
+ *   purchase_vendor a vendor's registration or a change of its services (row 16): approved = the vendor may be sent orders
+ *   purchase_request a purchase request (row 12): approved = Purchase may ask vendors for quotations
+ *   purchase_pcs     a price comparison statement (row 13): approved = an order may be made to the chosen supplier
+ *   purchase_order   a purchase order (row 14): approved = the order may be sent to the vendor; its request is then Converted
+ *   purchase_order_amendment  a change to an approved order (row 15): approved = the change is applied and the old version kept
+ *   purchase_vendor_contract  a fixed-rate contract with a vendor (row 17): approved = orders to that vendor need no new quotation or PCS
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -18,7 +25,16 @@ import { applyRevision } from "./quote-acdri-writer";
 import { applyProjectCancel, cancelRefused } from "./project-writer";
 import { applyApprovedPlanChange, planRequestEnded } from "./project-plan-writer";
 import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEnded } from "./lab-report-writer";
+import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
+import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
 import { registerFlowHook } from "./flow-writer";
+import { CONTRACT_SUBJECT, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, ORDER_SUBJECT, PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
+import { applyContractApproved, contractEnded } from "./purchase-contract-writer";
+import { applyGrnApproved, applyReversalApproved, beforeGrnApproved, grnEnded, reversalEnded } from "./purchase-grn-writer";
+import { AMENDMENT_SUBJECT, amendmentEnded, applyAmendmentApproved, applyOrderApproved, beforeOrderApproved, orderEnded } from "./purchase-order-writer";
+import { applyPcsApproved, pcsEnded } from "./purchase-pcs-writer";
+import { applyRequestApproved, requestEnded } from "./purchase-request-writer";
+import { applyVendorApproved, vendorRequestEnded } from "./purchase-vendor-writer";
 import { crmCompanies, quoteRateContracts, quoteRates, quoteRevisions, quotations } from "./schema";
 
 registerFlowHook("quote_rate", {
@@ -73,9 +89,86 @@ registerFlowHook("plan_change", {
   onCancelled: async (tx, r) => planRequestEnded(tx, r, "withdrawn"),
 });
 
+registerFlowHook(SO_CANCEL_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => soCancelBeforeFinal(tx, r.subjectId),
+  onApproved: async (tx, r) => {
+    if (r.subjectId) await applySalesOrderCancel(tx, r.subjectId, r.reason, r.requestedBy);
+  },
+  onRejected: async (tx, r) => {
+    if (r.subjectId) await salesOrderCancelRefused(tx, r.subjectId, "rejected");
+  },
+  onCancelled: async (tx, r) => {
+    if (r.subjectId) await salesOrderCancelRefused(tx, r.subjectId, "withdrawn");
+  },
+});
+
+registerFlowHook(DOC_CANCEL_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => invoiceCancelBeforeFinal(tx, r.subjectId),
+  onApproved: async (tx, r) => {
+    if (r.subjectId) await applyInvoiceCancel(tx, r.subjectId, r.reason, r.requestedBy);
+  },
+  onRejected: async (tx, r) => {
+    if (r.subjectId) await invoiceCancelRefused(tx, r.subjectId, "rejected");
+  },
+  onCancelled: async (tx, r) => {
+    if (r.subjectId) await invoiceCancelRefused(tx, r.subjectId, "withdrawn");
+  },
+});
+
 registerFlowHook(REPORT_SUBJECT, {
   beforeFinalApproval: async (tx, r) => reportBeforeFinal(tx, r),
   onApproved: async (tx, r) => applyReportApproved(tx, r),
   onRejected: async (tx, r) => reportRequestEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => reportRequestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(VENDOR_SUBJECT, {
+  onApproved: async (tx, r) => applyVendorApproved(tx, r),
+  onRejected: async (tx, r) => vendorRequestEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => vendorRequestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(CONTRACT_SUBJECT, {
+  onApproved: async (tx, r) => applyContractApproved(tx, r),
+  onRejected: async (tx, r) => contractEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => contractEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(REQUEST_SUBJECT, {
+  onApproved: async (tx, r) => applyRequestApproved(tx, r),
+  onRejected: async (tx, r) => requestEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => requestEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(PCS_SUBJECT, {
+  onApproved: async (tx, r) => applyPcsApproved(tx, r),
+  onRejected: async (tx, r) => pcsEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => pcsEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(ORDER_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => beforeOrderApproved(tx, r),
+  onApproved: async (tx, r) => applyOrderApproved(tx, r),
+  onRejected: async (tx, r) => orderEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => orderEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(AMENDMENT_SUBJECT, {
+  onApproved: async (tx, r) => applyAmendmentApproved(tx, r),
+  onRejected: async (tx, r) => amendmentEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => amendmentEnded(tx, r, "withdrawn"),
+});
+
+// An emergency goods receipt (row 11) goes into stock when it is approved; reversing an accepted receipt (row 10) takes the goods out again.
+registerFlowHook(GRN_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => beforeGrnApproved(tx, r),
+  onApproved: async (tx, r) => applyGrnApproved(tx, r),
+  onRejected: async (tx, r) => grnEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => grnEnded(tx, r, "withdrawn"),
+});
+
+registerFlowHook(GRN_REVERSAL_SUBJECT, {
+  onApproved: async (tx, r) => applyReversalApproved(tx, r),
+  onRejected: async (tx, r) => reversalEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => reversalEnded(tx, r, "withdrawn"),
 });

@@ -36,8 +36,12 @@ import {
   vendors,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
+import { requestScopeOf } from "@/lib/purchase/access";
 import { need } from "@/lib/auth/guard";
+import { getProjectInvoicingPanel, type ProjectInvoicingPanel } from "@/lib/invoicing-project-data";
 import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
+import { isInvoicingStepKey } from "@/lib/invoicing/steps";
+import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, peopleOfStep, stepsFor, type StageLike } from "@/lib/projects/board";
@@ -190,6 +194,8 @@ export interface StepRow {
   doneAt: string | null;
   note: string | null;
   mayAct: boolean;
+  /** Sales Order, Invoice and Payment Follow-up are ticked from the Invoicing panel while Invoicing is on, not from the board. */
+  byInvoicing: boolean;
   isCurrent: boolean;
   outsourcedOnly: boolean;
 }
@@ -285,6 +291,8 @@ export interface ProjectPage {
   shared: { report: boolean | null; invoice: boolean | null };
   /** Lab work (Module 6): the job card, data sheets and reports of this project; null when the module is off or the person may not see it. */
   lab: LabPanel | null;
+  /** Invoicing (Module 7): the sales orders and invoices of this project and the steps it can help to tick; null when the module is off or the person may not see it. */
+  invoicing: ProjectInvoicingPanel | null;
   today: string;
   can: { edit: boolean; steps: boolean; askCancel: boolean; material: boolean };
 }
@@ -326,6 +334,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
   const cur = currentStepOf(steps);
   const colName = new Map(cols.map((c) => [c.key, c.name]));
   const mayStep = can(me, "projects.steps");
+  const invoicingOn = await moduleOn("invoicing");
   const stepRows: StepRow[] = steps.map((s) => ({
     stageId: s.stageId,
     name: s.name,
@@ -336,9 +345,12 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     doneAt: iso(s.step?.doneAt),
     note: s.step?.note ?? null,
     mayAct: mayStep && p.status !== "CANCELLED" && p.status !== "ON_HOLD" && mayActOnStep(s, actor, depts),
+    byInvoicing: invoicingOn && s.status !== "DONE" && !!s.key && isInvoicingStepKey(s.key),
     isCurrent: cur?.stageId === s.stageId,
     outsourcedOnly: s.path === "OUTSOURCED",
   }));
+  const viewable = viewDepts(me);
+  const seesInvoicing = invoicingOn && can(me, "invoicing.view") && (viewable === null || depts.some((d) => seesDept(viewable, d)));
   // The timeline: what happened on the enquiry (stage moves, confirmation, quotations) and on the project, in the order it happened.
   const crmItems: TimelineItem[] = crmEvents.map((e) => ({ source: "CRM", kind: e.type, at: e.createdAt.toISOString(), who: e.createdBy, summary: e.message, reason: null, promiseDate: null, special: false, skippedAhead: [] }));
   const projItems: TimelineItem[] = events.map((e) => ({ source: "PROJECT", kind: e.kind, at: e.at.toISOString(), who: e.byName, summary: e.summary, reason: e.reason, promiseDate: e.promiseDate, special: /special issue/i.test(e.summary), skippedAhead: e.kind === "STEP_DONE" ? skippedAheadFrom(e.data) : [] }));
@@ -456,6 +468,9 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     feedbackLink: pset.feedbackLink,
     shared: { report: flag("report_to_customer"), invoice: flag("invoice") },
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
+    // The panel is for a person who may open Invoicing for this project's departments (a head of department: their own), and for the owner of
+    // a step that is ticked from here (without the orders, invoices and amounts when they may not open Invoicing).
+    invoicing: invoicingOn && (seesInvoicing || stepRows.some((r) => r.byInvoicing && r.mayAct)) ? await getProjectInvoicingPanel({ id: p.id, quotationId: p.quotationId }, steps.map((s, i) => ({ key: s.key, stageId: s.stageId, name: s.name, status: s.status, mayAct: stepRows[i].mayAct })), { limited: !seesInvoicing, outsourced: (await moduleOn("purchase")) ? { leadId: p.leadId, scope: requestScopeOf(me) } : undefined }) : null,
     today,
     can: { edit: can(me, "projects.edit"), steps: mayStep, askCancel, material: can(me, "projects.material") },
   };

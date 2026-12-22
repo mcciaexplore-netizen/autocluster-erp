@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { useAskReason } from "@/components/common/reason-dialog";
-import { FormDialog, Tag, useAct } from "@/components/projects/ui";
+import { FormDialog, Tag, fieldCls, useAct } from "@/components/projects/ui";
 import { textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   askReportEditAction,
   cancelReportAction,
+  chooseReportLayoutAction,
   decideReportAction,
   issueReportAction,
   queueReportEmailAction,
@@ -24,13 +25,15 @@ import {
 } from "@/lib/actions/lab-report";
 import type { ActionResult } from "@/lib/actions/run-action";
 import { calibrationWarnings } from "@/lib/lab/calibration";
+import { FORMAT_SHORT, REPORT_FORMATS } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
-import { REPORT_STATUS_LABEL, type ReportStatus } from "@/lib/lab/report";
+import { REPORT_STATUS_LABEL, reportPdfHref, type ReportStatus } from "@/lib/lab/report";
 import type { ReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { Notice } from "./chrome";
+import { PrintPdfButton } from "./print-pdf-button";
 import { ReportSheet } from "./report-sheet";
 
 const TONE: Record<string, "plain" | "info" | "ok" | "soon" | "cancelled"> = { DRAFT: "plain", IN_REVIEW: "soon", REVIEWED: "info", AUTHORISED: "info", ISSUED: "ok", AMENDING: "soon", CANCELLED: "cancelled" };
@@ -41,10 +44,13 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const [reasonDialog, askReason] = useAskReason();
   const [c, setC] = useState<ReportContent>(data.content);
   const [mailOpen, setMailOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewer, setReviewer] = useState(data.reviewerDefault ?? "");
   const [mail, setMail] = useState({ toEmail: data.customerEmail, subject: `Test report ${data.number}`, body: `Dear ${data.content.kindAttention || "Sir/Madam"},\n\nPlease find the test report ${data.number} attached.\n\nRegards` });
   const readOnly = data.viewingVersion !== null || !(data.can.edit || data.can.amend);
   const testDate = c.annex1.date ?? c.reportDate ?? indiaToday();
-  const warnings = calibrationWarnings(c.annex1.equipment, testDate, formatDate);
+  // The machines of Annexure 1 and of each test of a sample-wise report (each against the day of its own test).
+  const warnings = [...new Set([...calibrationWarnings(c.annex1.equipment, testDate, formatDate), ...c.tests.flatMap((t) => calibrationWarnings(t.equipment, t.date ?? testDate, formatDate))])];
   const status = data.shownStatus as ReportStatus;
   const flow = data.flow;
   // An amendment needs a calibration reason of its own: the one recorded for the first authorisation does not count for it.
@@ -57,8 +63,18 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
     run(async () => {
       const saved = await saveReportAction(data.id, c);
       if (!saved.ok) return saved;
-      return sendReportForReviewAction(data.id);
+      const sent = await sendReportForReviewAction(data.id, reviewer || null);
+      if (sent.ok) setReviewOpen(false);
+      return sent;
     }, "Sent for review.");
+
+  /** The layout of this one report. It saves the report with what is on the screen and makes the parts the other layout needs. */
+  const chooseLayout = (choice: string) =>
+    run(
+      () => chooseReportLayoutAction(data.id, choice, c),
+      "The layout is changed and the report is saved.",
+      (r) => setC(r.content as ReportContent),
+    );
 
   async function ask(title: string, description: string, confirmLabel: string, fn: (reason: string) => Promise<ActionResult<unknown>>, ok: string) {
     const reason = await askReason({ title, description, confirmLabel });
@@ -116,7 +132,11 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
               <li key={w}>{w}</li>
             ))}
           </ul>
-          {!data.allowExpiredCalibration ? (
+          {data.maintenanceBlock ? (
+            <p className="mt-1">
+              Maintenance&apos;s policy (Settings &gt; Maintenance) does not allow a machine without a valid calibration to be used. {status === "AMENDING" ? "The amendment cannot be saved" : "The report cannot be authorised"} until the machine&apos;s calibration is recorded (Maintenance &gt; Machines).
+            </p>
+          ) : !data.allowExpiredCalibration ? (
             <p className="mt-1">
               Authorising with an expired calibration is switched off (Settings &gt; Lab work). {status === "AMENDING" ? "The amendment cannot be saved" : "The report cannot be authorised"} until the machine&apos;s calibration date is put right (Settings &gt; Projects, machine list).
             </p>
@@ -156,6 +176,23 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
       ) : null}
       {status === "AMENDING" && data.can.amend ? <Notice>The change was approved. Make the change, then press &quot;Save the amendment&quot;: a new version is kept and the earlier one stays.</Notice> : null}
 
+      {data.can.chooseLayout ? (
+        <label className="flex flex-wrap items-center gap-2 text-sm print:hidden">
+          <span className="font-medium">Layout of this report</span>
+          <select className="h-10 rounded-xl border border-input bg-card px-3 text-sm" value={data.layoutChoice} disabled={pending} onChange={(e) => chooseLayout(e.target.value)}>
+            <option value="">{`Follow the department (${FORMAT_SHORT[data.deptFormat]})`}</option>
+            {REPORT_FORMATS.map((f) => (
+              <option key={f} value={f}>
+                {FORMAT_SHORT[f]}
+              </option>
+            ))}
+          </select>
+          <span className="text-muted-foreground">Changing it saves the report. It prints in this layout.</span>
+        </label>
+      ) : data.layoutChoice ? (
+        <p className="text-sm text-muted-foreground print:hidden">This report prints in the {FORMAT_SHORT[data.layoutChoice]} layout (chosen for this report; its department&apos;s is {FORMAT_SHORT[data.deptFormat]}).</p>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         {data.can.edit || data.can.amend ? (
           <Button type="button" disabled={pending} onClick={save}>
@@ -163,7 +200,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           </Button>
         ) : null}
         {data.can.send ? (
-          <Button type="button" variant="secondary" disabled={pending} onClick={sendForReview}>
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => setReviewOpen(true)}>
             Send for review
           </Button>
         ) : null}
@@ -204,17 +241,18 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         ) : null}
         <span className="ml-auto flex flex-wrap items-center gap-1">
           <HistoryButton kind="lab_report" id={data.id} name={data.number} />
-          <Button type="button" variant="ghost" size="sm" onClick={() => window.print()}>
-            Print
-          </Button>
           {data.can.pdf ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`/lab/reports/${data.id}/pdf`} prefetch={false}>
-                <Download className="size-4" aria-hidden /> PDF
-              </Link>
-            </Button>
+            <>
+              {/* Print and PDF are the same file, the ACDRI layout: the screen is never what is printed. */}
+              <PrintPdfButton href={reportPdfHref(data.id, data.viewingVersion)} />
+              <Button asChild variant="ghost" size="sm">
+                <Link href={reportPdfHref(data.id, data.viewingVersion)} prefetch={false}>
+                  <Download className="size-4" aria-hidden /> PDF
+                </Link>
+              </Button>
+            </>
           ) : (
-            <span className="px-2 text-xs text-muted-foreground">The PDF can be downloaded after the report is issued.</span>
+            <span className="px-2 text-xs text-muted-foreground">The report can be printed, and the PDF downloaded, after it is issued.</span>
           )}
         </span>
       </div>
@@ -297,6 +335,26 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         <label className="flex flex-col gap-1.5 text-base font-medium">
           Message
           <textarea className={textareaCls} rows={6} maxLength={LIMIT.text} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} />
+        </label>
+      </FormDialog>
+      <FormDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        title="Send the report for review"
+        description="Choose who is printed as Reviewed By on the report. It starts as the person who entered the results."
+        pending={pending}
+        submitLabel="Send for review"
+        onSubmit={sendForReview}
+      >
+        <label className="flex flex-col gap-1.5 text-base font-medium">
+          Reviewed by
+          <select className={fieldCls} value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+            {data.reviewerChoices.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
         </label>
       </FormDialog>
       {reasonDialog}

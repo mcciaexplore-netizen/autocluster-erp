@@ -4,6 +4,7 @@
  */
 import type { ControlDetails } from "./forms";
 import type { RowView } from "./jobcard";
+import type { CoverKey, ReportFormat } from "./report-format";
 import type { ReportContent, TemplateDefinition, MaterialSpecField, FieldValues, SheetRowValues } from "./types";
 
 export interface OrgHeader {
@@ -21,6 +22,35 @@ export interface SignView {
   name: string;
   signature: string | null;
   at: string | null;
+  /** The person's designation (Settings > Lists), printed under the name on a test report. */
+  designation?: string;
+}
+
+/**
+ * How a department's test report is laid out and what it says, all from Settings > Lab work (a Lab setting that is empty falls back to the
+ * Quotations header settings where there is one). The pictures are only ids here: the PDF route reads the files after checking permission.
+ */
+export interface ReportLayout {
+  format: ReportFormat;
+  /** The rows of the cover page, in order. */
+  fields: CoverKey[];
+  orgName: string;
+  isoLine: string;
+  supportLine: string;
+  website: string;
+  email: string;
+  /** The phone and fax lines of the footer, one per line. */
+  phoneLines: string;
+  cin: string;
+  registeredOffice: string;
+  disclaimer: string;
+  /** The sample-keeping paragraph, with the retention months already put in. */
+  keepingText: string;
+  sampleConditionDefault: string;
+  trfDateLabel: string;
+  signLabels: { left: string; right: string };
+  logoFileId: string | null;
+  sealFileId: string | null;
 }
 
 export interface ChangeView {
@@ -200,11 +230,15 @@ export interface ReportView {
   amendNo: number;
   content: ReportContent;
   inwardNo: string;
-  invoiceNote: string;
+  /** The tax invoices raised for the job (Invoicing), comma-separated; empty until one exists. Looked up each time, never stored on the report. */
+  invoiceNos: string;
   materialIn: string | null;
   materialOut: string | null;
   pages: number;
   testedByName: string;
+  /** Who may be printed as "Reviewed By" (the dialog when the report is sent for review) and who is chosen to begin with. */
+  reviewerChoices: { id: string; name: string }[];
+  reviewerDefault: string | null;
   signs: SignView[];
   calibrationProblems: string[];
   calibrationNote: string | null;
@@ -213,6 +247,8 @@ export interface ReportView {
   calibrationNoteFor: number | null;
   /** Settings > Lab work: may a report go ahead with an expired calibration when the authoriser records why? */
   allowExpiredCalibration: boolean;
+  /** Maintenance is on and its policy is Block: a machine without a valid calibration cannot be used, whatever Settings > Lab work says. */
+  maintenanceBlock: boolean;
   org: OrgHeader;
   control: ControlDetails;
   versions: VersionView[];
@@ -226,7 +262,16 @@ export interface ReportView {
   facilities: EquipmentOption[];
   ulrPrefix: string;
   siblings: { id: string; number: string; status: string }[];
+  /** How this department's report is laid out and what it says. */
+  layout: ReportLayout;
+  /** The layout of the report's department (Settings > Lab work) and this report's own choice ("" follows the department). */
+  deptFormat: ReportFormat;
+  layoutChoice: "" | ReportFormat;
+  /** The data sheets of the job, for "read the figures from a data sheet". */
+  sheets: { id: string; testName: string; template: string; status: string }[];
+  /** The day the report was issued (India's day), for "Date of Issue". */
+  issuedOn: string | null;
   customerEmail: string;
   numberNotice: string | null;
-  can: { edit: boolean; send: boolean; amend: boolean; askEdit: boolean; issue: boolean; mail: boolean; cancel: boolean; dispose: boolean; pdf: boolean; calibrationReason: boolean; withdraw: boolean };
+  can: { chooseLayout: boolean; edit: boolean; send: boolean; amend: boolean; askEdit: boolean; issue: boolean; mail: boolean; cancel: boolean; dispose: boolean; pdf: boolean; calibrationReason: boolean; withdraw: boolean };
 }

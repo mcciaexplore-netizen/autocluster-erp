@@ -43,37 +43,41 @@ const level = (no: number, name: string, works: string, summary: string, scopeOw
 /** Level 12 (AGM) and 13 (MD) see everything and change nothing; what they approve is set by the approval table. */
 const SEE_EVERYTHING: Permission[] = [
   "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view",
-  "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view",
+  "insights.crm", "insights.orders", "insights.planning", "insights.inventory", "approvals.view_all", "projects.view", "lab.view", "invoicing.view", "purchase.view", "maintenance.view",
 ];
+
+/** The AGM and MD open the Management dashboard (Module 11). They see and change nothing else here (not even the spend they may see is theirs to set): the targets and budgets are set by Finance and the Admin role. */
+const DASHBOARD_MANAGEMENT: Permission[] = ["dashboard.view", "dashboard.view_spend"];
 
 export const AUTHORITY_LEVELS: AuthorityLevel[] = [
   level(1, "Customer Support", "BDCO", "New enquiries, contacting customers and customer communication.", false,
-    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.send"]),
+    ["crm.view", "crm.edit", "customers.view", "customers.edit", "quotes.view", "quotes.trf", "ratecard.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.send", "invoicing.view", "invoicing.send"]),
   level(2, "Quotation", "BDCO", "Prepares and shares quotations, negotiates them and checks feasibility, in-house or outsourced.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.edit", "quotes.status", "quotes.rates", "quotes.trf", "ratecard.view", "planning.view", "projects.view", "projects.edit", "projects.steps", "lab.view", "lab.feasibility"]),
   level(3, "ERP / Sales Order", "BDCO", "Checks the customer's PO against the quotation amount and makes the sales order.", false,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", "projects.view", "projects.steps", "lab.view"]),
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.po", "planning.view", "projects.view", "projects.steps", "lab.view", "invoicing.view", "invoicing.so", "invoicing.raise", "invoicing.cancel"]),
   level(4, "HOD", "Own department", "Head of department: feasibility, follows won enquiries, deadlines, purchase and stock requests, planning, machine schedule, utilisation and report approval.", true,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "quotes.rates", "orders.view", "planning.view", "planning.book", "planning.blocks", "planning.operate", "planning.machines",
       "inventory.view", "inventory.use", "ratecard.view", "insights.crm", "insights.planning", "insights.inventory", "projects.view", "projects.edit", "projects.steps", "projects.plan", "projects.run",
-      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send"]),
+      "lab.view", "lab.feasibility", "lab.prepare", "lab.review", "lab.authorise", "lab.send", "invoicing.view", "invoicing.cancel", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "dashboard.view"]),
   level(5, "Assistant Manager", "Own department", "Responsibility after the HOD: feasibility, follows won enquiries, deadlines, utilisation, machine schedule and report approval.", true,
-    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review"]),
+    ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "planning.view", "planning.book", "planning.blocks", "inventory.view", "ratecard.view", "insights.planning", "projects.view", "projects.edit", "projects.steps", "projects.run", "lab.view", "lab.feasibility", "lab.review", "invoicing.view", "purchase.view", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "dashboard.view"]),
   level(6, "Execution Team", "Own department", "Sees the plan and schedule, runs the project, records output, quality checks and utilisation, and the cost of materials used.", true,
-    ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare"]),
+    ["orders.view", "planning.view", "planning.operate", "inventory.view", "inventory.use_own_jobs", "ratecard.view", "insights.planning", "projects.view", "projects.steps", "projects.run", "lab.view", "lab.prepare", "maintenance.view"]),
   level(7, "Material Planning", "Store", "Material planning and management: inward and outward dispatch.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "projects.view", "projects.steps", "projects.material", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "projects.view", "projects.steps", "projects.material", "lab.view", "purchase.view", "maintenance.view"]),
   level(8, "Store", "Store", "Goods received (GRN) and inventory management.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", "projects.view", "projects.steps", "projects.material", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.receive", "inventory.use", "inventory.adjust", "inventory.count", "inventory.items", "ratecard.view", "insights.inventory", "projects.view", "projects.steps", "projects.material", "lab.view", "purchase.view", "purchase.grn", "purchase.emergency", "purchase.import", "maintenance.view", "maintenance.manage"]),
   level(9, "Purchase", "Purchase", "All purchase management, outsourced work and its quality check, and vendor management.", false,
-    ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", "projects.view", "projects.steps", "lab.view"]),
+    ["orders.view", "planning.view", "inventory.view", "inventory.reorder", "inventory.suppliers", "ratecard.view", "projects.view", "projects.steps", "lab.view", "purchase.view", "purchase.vendors", "purchase.quotes", "purchase.po", "purchase.emergency", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.manage", "maintenance.amc"]),
   level(10, "Admin", "Admin", "Hall bookings, purchase and maintenance requests, AMCs, rate contracts and urgent buying or service requests.", false,
-    ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view"]),
+    ["venues.view", "venues.availability", "venues.bookings", "venues.bookings.approve", "inventory.view", "purchase.view", "purchase.request", "maintenance.view", "maintenance.equipment", "maintenance.calibration", "maintenance.request", "maintenance.manage", "maintenance.amc"]),
   level(11, "Finance", "Accounts", "Sees sales orders; all invoices, credit and debit notes, e-invoice, GST, vendor registration, vendor payments and payments received.", false,
     ["crm.view", "crm.edit", "customers.view", "quotes.view", "orders.view", "orders.billing", "orders.payments", "orders.cancel", "planning.view", "inventory.view", "venues.view",
-      "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view"]),
-  level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, SEE_EVERYTHING),
-  level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, SEE_EVERYTHING),
+      "venues.payments.record", "payadv.finance", "ratecard.view", "insights.orders", "projects.view", "projects.steps", "lab.view",
+      "invoicing.view", "invoicing.raise", "invoicing.notes", "invoicing.einvoice", "invoicing.payments", "invoicing.cancel", "invoicing.settings", "invoicing.override", "purchase.view", "dashboard.view", "dashboard.view_spend", "dashboard.targets"]),
+  level(12, "AGM", "All departments", "Sees everything; approves what the approval table gives to the AGM.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
+  level(13, "MD", "All departments", "Sees everything; approves what the approval table gives to the MD.", false, [...SEE_EVERYTHING, ...DASHBOARD_MANAGEMENT]),
 ];
 
 /** The level's number for a role name made from it ("Level 4: HOD" -> 4), or null. */

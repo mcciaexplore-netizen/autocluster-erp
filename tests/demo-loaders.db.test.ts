@@ -3,24 +3,30 @@
  *  - applied twice: the second run adds nothing and changes NOT ONE row of any table (a before/after fingerprint of every table);
  *  - a dry run writes nothing (it runs on a read-only session here) and says what it would add;
  *  - it never changes a row it did not make, never overwrites a setting that has a value, never lowers a running number;
- *  - the Quotations demo finds its companies and enquiries by NAME and title: a database loaded under the demo's former company names
- *    and a different enquiry-number prefix (what the shared Preview database has) gets its quotations instead of a "skipped".
+ *  - the Quotations demo finds its enquiries by TITLE, not by enquiry number: a database whose enquiries are numbered with another prefix
+ *    (what the shared Preview database has) gets its quotations instead of a "skipped".
  * Runs on the local test database only (tests/db-setup.ts); use your own TEST_DATABASE_URL name when other work shares acdri_test.
  */
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, createPool, type DB } from "@/db/client";
 import { setUpDemoUsers } from "@/db/demo-users";
+import { listDues } from "@/db/invoicing-pay-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import * as s from "@/db/schema";
 import * as apr from "@/db/schema-approvals";
+import { dashFigures } from "@/db/schema-dashboard";
+import * as pa from "@/db/schema-payadv";
+import { purPaymentLinks } from "@/db/schema-purchase";
 import { createAuth } from "@/lib/auth/better-auth";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { loadApprovalsLists } from "@/scripts/demo-approvals";
 import { DEMO_LEAD_LIGHTS, loadCrm3Demo } from "@/scripts/demo-crm3";
 import { DemoRun } from "@/scripts/demo-kit";
+import { ageing } from "@/lib/invoicing/dues";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
+import { addDays, todayInIndia } from "@/lib/tickets";
 import { TEST_DB_URL, testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -94,7 +100,52 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     expect(await count("lab_job_cards")).toBeGreaterThan(0);
     expect(await count("pa_requests")).toBe(6);
     expect(await count("apr_requests")).toBe(6);
+    // Purchase (Module 8): requests in every state, three quotations on one PCS, one order partly received, one emergency receipt.
+    expect(run.stateOf("purchase:all")).toBeUndefined(); // not skipped
+    expect(await count("pur_requests")).toBe(5);
+    expect(await count("pur_vendor_profiles")).toBe(7);
+    expect(await count("pur_quotes")).toBe(3);
+    expect(await count("pur_pcs")).toBe(1);
+    expect(await count("pur_orders")).toBe(1);
+    expect(await count("pur_grns")).toBe(2);
+    const states = (await db.execute<{ status: string }>(sql`select status from pur_requests order by status`)).rows.map((r) => r.status);
+    expect(states).toEqual(["APPROVED", "ASKED", "CONVERTED", "DRAFT", "REJECTED"]);
+    const [stock] = (await db.execute<{ q: string }>(sql`select qty_on_hand::text as q from inv_items where name = 'Demo Purchase Bolt M8'`)).rows;
+    expect(Number(stock.q)).toBe(60); // the receipt of 60 bolts went into Inventory
   }, 300_000);
+
+  it("the Dashboard demo made its six figures (every reason says they are made up) and linked one paid advice, so Purchase spend shows something", async () => {
+    const figs = await db.select().from(dashFigures);
+    expect(figs).toHaveLength(6);
+    expect(figs.every((f) => f.narration.startsWith("Demo figure"))).toBe(true);
+    expect(await count("dash_history")).toBe(6);
+    expect(await count("pur_payment_links")).toBe(1);
+    const [link] = await db.select().from(purPaymentLinks);
+    const [adv] = await db.select({ paid: pa.paRequests.paymentDoneAt }).from(pa.paRequests).where(sql`${pa.paRequests.id} = ${link.paymentRequestId}`);
+    expect(adv.paid).not.toBeNull();
+  }, 60_000);
+
+  it("the Invoicing demo made its orders, invoices, payments, a credit note and an email, and the dues are aged as planned", async () => {
+    expect(await count("sales_orders")).toBe(7);
+    expect(await count("invoice_docs")).toBe(8); // 5 tax invoices (one a draft), a proforma, a credit note, a debit note draft
+    expect((await db.select({ r: s.payments.reference }).from(s.payments)).filter((p) => /^DEMO-U(TR|PI)-/.test(p.r ?? "")).length).toBe(3); // the Orders demo has payments of its own
+    expect(await count("invoice_outbox")).toBe(1);
+    const dues = await listDues(db);
+    expect(dues.map((d) => d.number)).toHaveLength(3); // the paid one and the drafts are not owed
+    const a = ageing(dues, todayInIndia());
+    expect(a.totals.NOT_DUE).toBeGreaterThan(0); // the invoice dated 5 days ago
+    expect(a.totals.D0_30).toBeGreaterThan(0); // the one 15 days late
+    expect(a.totals.D61_90).toBeGreaterThan(0); // the one 70 days late
+    expect(a.totals.D31_60 + a.totals.OVER_90).toBe(0);
+    const [late] = dues.filter((d) => d.dueDate === addDays(todayInIndia(), -15));
+    expect(late.creditPaise).toBeGreaterThan(0);
+    expect(late.tdsPaise).toBe(50_000);
+    const rules = await db.select().from(s.invoiceNumberRules);
+    expect(rules.every((r) => !!r.pattern.trim())).toBe(true);
+    // Nothing real: every demo email ends in .example.
+    const mails = await db.select({ to: s.invoiceOutbox.toEmail }).from(s.invoiceOutbox);
+    expect(mails.every((m) => m.to.endsWith(".example"))).toBe(true);
+  }, 120_000);
 
   it("run again (top-up): nothing is added and not one row of any table changes, even beside rows that are not the demo's", async () => {
     // Things a real user made, which the loaders must leave exactly as they are.
@@ -140,21 +191,19 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
   }, 300_000);
 });
 
-describe.skipIf(skip)("the Quotations demo on a database loaded under the demo's former names (what the shared Preview database has)", () => {
+describe.skipIf(skip)("the Quotations demo on a database whose enquiries are numbered with another prefix (what the shared Preview database has)", () => {
   beforeAll(async () => {
     delete process.env.BLOB_READ_WRITE_TOKEN;
     await coreWithUsers();
   }, 300_000);
-  it("finds the companies by name or former name and the enquiries by title, and adds its quotations instead of skipping", async () => {
-    // The state the shared database is in: the CRM demo loaded earlier, under the former company names and a different enquiry-number prefix, and no
-    // quotations, projects or lab work yet. (Only the first loaders run here; the Quotations demo is what the second, top-up run adds.)
+  it("finds the enquiries by title, not by number, and adds its quotations instead of skipping", async () => {
+    // The state the shared database is in: the CRM demo loaded earlier, with a different enquiry-number prefix, and no quotations, projects or
+    // lab work yet. (Only the first loaders run here; the Quotations demo is what the second, top-up run adds.)
     const first = new DemoRun(db, quiet, { fresh: true });
     await ensureFoundation(db);
     await loadPaymentDeskDemo(db, quiet, first);
     await loadApprovalsLists(db, quiet, first);
     await loadCrm3Demo(db, quiet, first);
-    await db.update(s.crmCompanies).set({ name: "Lumen Auto Lights Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Auto Lights Pvt Ltd'`);
-    await db.update(s.crmCompanies).set({ name: "Pune Precision Moulds Pvt Ltd" }).where(sql`${s.crmCompanies.name} = 'Demo Precision Moulds Pvt Ltd'`);
     await db.execute(sql`update leads set lead_no = replace(lead_no, 'DMC/EN', 'ACDRI/EN')`);
     const quotesBefore = await count("quotations");
     const companiesBefore = await count("crm_companies");
@@ -165,8 +214,10 @@ describe.skipIf(skip)("the Quotations demo on a database loaded under the demo's
     expect(notHrSkips(lines)).toEqual([]);
     expect(run.stateOf("quotes:quotation:lights")).toBe("added");
     expect(run.stateOf("quotes:quotation:western")).toBe("added");
-    expect(await count("crm_companies")).toBe(companiesBefore); // no second "Demo Auto Lights" next to the former name
-    expect(await count("quotations")).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
+    const invoicingCompanies = (await db.select({ n: s.crmCompanies.name }).from(s.crmCompanies)).filter((c) => c.n === "Demo Invoicing Works Pvt Ltd" || c.n === "Demo Gujarat Fabricators Pvt Ltd").length; // the Invoicing demo's own two, added in the same run
+    expect((await count("crm_companies")) - invoicingCompanies).toBe(companiesBefore); // no second demo company
+    const invoicingQuotes = (await db.select({ no: s.quotations.quoteNo }).from(s.quotations)).filter((q) => q.no.startsWith("DEMO/INV/")).length; // the Invoicing demo's own, added in the same run
+    expect((await count("quotations")) - invoicingQuotes).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one
     expect((await db.select().from(s.quotations)).some((q) => q.leadId === lightsLead.id)).toBe(true); // on the enquiry found by its title
     expect(await count("quote_rates")).toBeGreaterThanOrEqual(3);
     // Applied twice: nothing more.

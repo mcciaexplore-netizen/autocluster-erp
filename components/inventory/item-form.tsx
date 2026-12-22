@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { Field, FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ export function ItemForm({ itemId, initial, options, currentQty = "0" }: { itemI
   const unitLocked = Number(currentQty) > 0;
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [reasonDialog, askReason] = useAskReason();
   const form = useForm<ItemFormValues>({ resolver: zodResolver(itemFormSchema), defaultValues: initial, mode: "onTouched" });
   const { register, control, handleSubmit, formState, setValue } = form;
   const e = formState.errors;
@@ -38,20 +40,27 @@ export function ItemForm({ itemId, initial, options, currentQty = "0" }: { itemI
 
   const onSubmit = (ev: React.FormEvent<HTMLFormElement>) =>
     handleSubmit(
-      (v) =>
+      async (v) => {
+        // Changing an item needs a reason (kept in History); adding one does not.
+        const reason = itemId ? await askReason({ title: "Save the changes to this item?", description: "Say why the item is being changed. It is kept in History.", confirmLabel: "Save changes" }) : undefined;
+        if (itemId && !reason) return;
         start(async () => {
-          const r = await saveItemAction(itemId, v, itemId ? undefined : options.nextCode);
+          const r = await saveItemAction(itemId, v, itemId ? undefined : options.nextCode, reason ?? undefined);
           if (!r.ok) return void toast.error(r.message);
           form.reset(v);
           toast.success(itemId ? "Item saved" : `Item ${r.data.code} added`);
           router.push(`/inventory/items/${r.data.id}`);
           router.refresh();
-        }),
+        });
+      },
       () => toast.error("Some details need a second look. Please check the fields marked in red."),
     )(ev);
 
   const pack = parseQty(w.packSize ?? "");
   return (
+    <>
+      {/* the reason box is outside the form: its own submit must not reach this form */}
+      {reasonDialog}
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
       <FormSection title="Item" icon={<Package className="size-5" />}>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -215,6 +224,7 @@ export function ItemForm({ itemId, initial, options, currentQty = "0" }: { itemI
         </div>
       </div>
     </form>
+    </>
   );
 }
 

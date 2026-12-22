@@ -1,15 +1,14 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { controlCells, type ControlDetails } from "@/lib/lab/forms";
 import { amendLabel, reworkLabel } from "@/lib/lab/jobcard";
-import { annexureList } from "@/lib/lab/report";
 import { calcValues, equipmentIds, rangeState, rangeText } from "@/lib/lab/sheet";
-import type { FeasibilityView, JobCardView, OrgHeader, ReportView, SheetView, SignView } from "@/lib/lab/views";
+import type { FeasibilityView, JobCardView, OrgHeader, SheetView, SignView } from "@/lib/lab/views";
 import { formatDate } from "@/lib/format";
 import { registerFonts } from "./quotation-pdf";
 
 /**
  * The Lab work forms as PDFs (A4, the letterhead lines from Settings, the document-control footer, page numbers added afterwards by the
- * route): the feasibility form, the job card, the raw data sheet and the test report. Every piece shown here is drawn from the same data the
+ * route): the feasibility form, the job card and the raw data sheet; the test report is drawn by lib/pdf/lab-report-pdf.tsx. Every piece shown here is drawn from the same data the
  * screens show; nothing about the institute is written in this file. Small helpers live OUTSIDE the document components (issue #36).
  */
 const LINE = "#404040";
@@ -261,127 +260,6 @@ export function SheetPdf({ d }: { d: SheetView }) {
         <Signs signs={d.signs} />
         <Foot control={d.control} org={d.org} office />
       </Page>
-    </Document>
-  );
-}
-
-// ---- Test report ------------------------------------------------------------------------------------------------------------------------------------
-
-/** A photo with its caption, drawn from a data address read on the server (the route fetches the file after checking the permission). */
-function Photo({ src, caption }: { src: string | undefined; caption: string }) {
-  return (
-    <View style={s.photo} wrap={false}>
-      {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
-      {src ? <Image src={src} style={{ width: 250, height: 170, objectFit: "contain" }} /> : <Text style={s.small}>(photo not available)</Text>}
-      {caption ? <Text style={[s.small, { textAlign: "left", marginTop: 2 }]}>{caption}</Text> : null}
-    </View>
-  );
-}
-
-/** Photos four to a page, as the page count on the report assumes. */
-const chunk = <T,>(a: T[], n: number): T[][] => (a.length ? Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n)) : [[]]);
-
-export function ReportPdf({ r, photos, pages }: { r: ReportView; photos: Record<string, string>; pages: number }) {
-  registerFonts();
-  const c = r.content;
-  const list = annexureList(c);
-  return (
-    <Document title={`Test report ${r.number}`}>
-      <Page size="A4" style={s.page}>
-        <Head org={r.org} title="Test Report" sub={r.amendNo > 0 ? `Amendment ${r.amendNo}` : undefined} />
-        <F n="1" l="Test report number" v={r.number} />
-        <F n="" l="Date" v={date(c.reportDate)} />
-        <F n="2" l="ULR number" v={c.ulrNo} />
-        <F n="3" l="Inward number" v={r.inwardNo} />
-        <F n="4" l="Invoice number" v={c.invoiceNo} />
-        <F n="5" l="Customer name" v={c.customerName} />
-        <F n="6" l="Customer address" v={c.customerAddress} />
-        <F n="7" l="Kind attention" v={c.kindAttention} />
-        <F n="8" l="Customer's request reference and date" v={[c.requestRef, date(c.requestDate)].filter(Boolean).join(", ")} />
-        <F n="9" l="Environmental condition" v={c.envCondition} />
-        <F n="10" l="Test name" v={c.testName} />
-        <F n="11" l="Test standard" v={c.testStandard} />
-        <F n="12" l="Number of test samples" v={c.sampleCount} />
-        <F n="13" l="Number of test report pages" v={String(pages)} />
-        <F n="14" l="Material inward and outward date" v={[date(r.materialIn), date(r.materialOut)].filter(Boolean).join(" and ")} />
-        <F n="15" l="Test conclusion" v={c.conclusion} />
-        <Text style={s.h}>Annexures</Text>
-        {list.map((a) => (
-          <Text key={a.no}>
-            [{a.included ? "x" : " "}] Annexure {a.no}: {a.title}
-          </Text>
-        ))}
-        <F n="" l="Place of issue" v={c.placeOfIssue} />
-        <Signs signs={r.signs} />
-        <Foot control={r.control} org={r.org} office />
-      </Page>
-
-      {c.annex1Included
-        ? chunk(c.annex1.setupPhotos, 4).map((group, gi) => (
-            <Page key={`a1-${gi}`} size="A4" style={s.page}>
-              <Head org={r.org} title={`Annexure 1${gi ? " (continued)" : ""}`} />
-              {gi === 0 ? (
-                <>
-                  <F l="Date" v={date(c.annex1.date)} />
-                  <F l="Test name" v={c.annex1.testName} />
-                  <Text style={s.h}>Equipment used</Text>
-                  <Table
-                    cols={[
-                      { h: "Equipment", w: "30%" },
-                      { h: "Machine ID", w: "16%" },
-                      { h: "Calibration due", w: "16%" },
-                      { h: "Details", w: "38%" },
-                    ]}
-                    rows={c.annex1.equipment.map((e) => [e.name, e.machineCode, date(e.calibrationDueOn) || "Not set", e.details])}
-                  />
-                  {r.calibrationNote ? <Text style={s.note}>Note: {r.calibrationNote}</Text> : null}
-                  <Text style={s.h}>Test specification</Text>
-                  {c.annex1.spec.map((p, i) => (
-                    <F key={i} n={`${i + 1}.`} l={p.parameter} v={p.value} />
-                  ))}
-                  <Text style={s.h}>Test set-up photo</Text>
-                </>
-              ) : null}
-              <View style={s.photoRow}>
-                {group.map((p) => (
-                  <Photo key={p.fileId} src={photos[p.fileId]} caption={p.caption} />
-                ))}
-              </View>
-              {gi === 0 && c.annex1.observation ? (
-                <>
-                  <Text style={s.h}>Test observation</Text>
-                  <Text>{c.annex1.observation}</Text>
-                </>
-              ) : null}
-              <Foot control={r.control} org={r.org} office />
-            </Page>
-          ))
-        : null}
-
-      {c.annexures
-        .map((a, i) => ({ a, no: i + 2 }))
-        .filter(({ a }) => a.included)
-        .flatMap(({ a, no }) =>
-          a.kind === "TEXT"
-            ? [
-                <Page key={`an-${no}`} size="A4" style={s.page}>
-                  <Head org={r.org} title={`Annexure ${no}: ${a.title}`} />
-                  <Text>{a.text}</Text>
-                  <Foot control={r.control} org={r.org} office />
-                </Page>,
-              ]
-            : chunk(a.photos, 4).map((group, gi) => (
-                <Page key={`an-${no}-${gi}`} size="A4" style={s.page}>
-                  <Head org={r.org} title={`Annexure ${no}: ${a.title}${gi ? " (continued)" : ""}`} />
-                  <View style={s.photoRow}>
-                    {group.map((p) => (
-                      <Photo key={p.fileId} src={photos[p.fileId]} caption={p.caption} />
-                    ))}
-                  </View>
-                  <Foot control={r.control} org={r.org} office />
-                </Page>
-              )),
-        )}
     </Document>
   );
 }

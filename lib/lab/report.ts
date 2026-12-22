@@ -1,7 +1,9 @@
 /**
  * Test reports: statuses, the number of pages, the annexure list, the sample retention date and the plain words around them.
  */
-import type { OtherAnnex, ReportContent } from "./types";
+import type { ReportFormat } from "./report-format";
+import { CHECKLIST_MIN } from "./report-format";
+import type { OtherAnnex, ReportContent, ReportTest } from "./types";
 
 export const REPORT_STATUSES = ["DRAFT", "IN_REVIEW", "REVIEWED", "AUTHORISED", "ISSUED", "AMENDING", "CANCELLED"] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
@@ -32,21 +34,70 @@ export const amendmentText = (n: number) => (n > 0 ? `Amendment ${n}` : "");
 
 export const PHOTOS_PER_PAGE = 4;
 
-/** The pages of a report: the first page, the first annexure, and each other annexure (photos four to a page, text on one page). */
-export function reportPageCount(c: ReportContent): number {
+/** Tests in a box each; two boxes fill one results page, so this many pages follow the cover of a sample-wise report. */
+export const TESTS_PER_PAGE = 2;
+
+/**
+ * Where the report's PDF is drawn. The Print button and the PDF button both use this one address, so they give the same pages: the ACDRI
+ * layout of the report's format, never the form on the screen. A report shown as an earlier amendment gives that amendment.
+ */
+export const reportPdfHref = (id: string, viewingVersion: number | null) => `/lab/reports/${id}/pdf${viewingVersion !== null ? `?version=${viewingVersion}` : ""}`;
+
+/** The consolidated form lists seven annexures: the sample photo comes ready, the rest are made when somebody ticks them. */
+export function checklistAnnexures(): OtherAnnex[] {
+  const one = (title: string, included: boolean): OtherAnnex => ({ title, kind: "BOTH", included, photos: [], text: "" });
+  return [{ ...one("Test sample photo", true), kind: "PHOTOS" }, ...Array.from({ length: 5 }, () => one("", false))];
+}
+
+/**
+ * What a report needs when it moves to the other layout: the parts that layout prints but the report never had are made from what it
+ * already holds (the consolidated layout's Annexure 1 from the first test box, the sample-wise layout's test box from Annexure 1), and the
+ * annexure checklist is added (`checklist`: false leaves the annexures alone, for a report only being shown). Nothing that was typed is removed
+ * or changed.
+ */
+export function withLayoutParts(c: ReportContent, to: ReportFormat, checklist = true): ReportContent {
+  if (to === "CONSOLIDATED") {
+    const first = c.tests[0];
+    const a = c.annex1;
+    const empty = !a.testName && !a.date && a.equipment.length === 0 && a.table.rows.length === 0 && a.table.columns.length === 0;
+    return {
+      ...c,
+      annexures: c.annexures.length || !checklist ? c.annexures : checklistAnnexures(),
+      annex1: first && empty ? { ...a, date: first.date, testName: first.name, equipment: first.equipment, table: first.table } : a,
+    };
+  }
+  if (c.tests.length) return c;
+  const a = c.annex1;
+  const name = a.testName || c.testName;
+  if (!name && !a.table.rows.length) return c;
+  const test: ReportTest = { name, method: c.testStandard, date: a.date, equipment: a.equipment, settings: a.spec, table: a.table, sheetId: null };
+  return { ...c, tests: [test] };
+}
+
+/**
+ * The pages of a report. Sample-wise: the cover and the results page(s). Consolidated: the first page, the first annexure, and each other
+ * annexure (photos four to a page, text on one page). The real count is read from the drawn PDF (the route draws again when this is off).
+ */
+export function reportPageCount(c: ReportContent, format: ReportFormat = "CONSOLIDATED"): number {
+  if (format === "SAMPLE_WISE") return 1 + Math.max(1, Math.ceil((c.tests?.length ?? 0) / TESTS_PER_PAGE));
   let pages = 1;
   if (c.annex1Included) pages += 1 + Math.max(0, Math.ceil(c.annex1.setupPhotos.length / PHOTOS_PER_PAGE) - 1);
   for (const a of c.annexures) if (a.included) pages += annexPages(a);
   return pages;
 }
-export const annexPages = (a: OtherAnnex) => (a.kind === "PHOTOS" ? Math.max(1, Math.ceil(a.photos.length / PHOTOS_PER_PAGE)) : 1);
+export const annexPages = (a: OtherAnnex) => (a.kind === "TEXT" ? 1 : Math.max(1, Math.ceil(a.photos.length / PHOTOS_PER_PAGE)));
 
 /** The list of annexures on the first page, each with its tick: "Annexure 1: equipment used, test specification, test photos". */
-export function annexureList(c: ReportContent): { no: number; title: string; included: boolean }[] {
+export function annexureList(c: ReportContent, atLeast = 0): { no: number; title: string; included: boolean }[] {
   const list: { no: number; title: string; included: boolean }[] = [{ no: 1, title: "Equipment used, test specification, test set-up photo and test observation", included: c.annex1Included }];
   c.annexures.forEach((a, i) => list.push({ no: i + 2, title: a.title || `Annexure ${i + 2}`, included: a.included }));
+  // The consolidated form lists a fixed number of annexures; the ones nobody made are listed without a tick.
+  for (let no = list.length + 1; no <= atLeast; no++) list.push({ no, title: `Annexure ${no}`, included: false });
   return list;
 }
+
+/** The checklist of the consolidated form (a fixed number of lines). */
+export const checklistOf = (c: ReportContent) => annexureList(c, CHECKLIST_MIN);
 
 // ---- Sample retention ------------------------------------------------------------------------------------------------------------------
 

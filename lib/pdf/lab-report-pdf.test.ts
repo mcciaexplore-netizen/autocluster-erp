@@ -1,0 +1,175 @@
+import { renderToBuffer } from "@react-pdf/renderer";
+import { describe, expect, it } from "vitest";
+import { coverFields, SIGN_LABEL_DEFAULTS, type ReportFormat } from "@/lib/lab/report-format";
+import { emptyAnnex1, emptyReportContent, type ObsTable, type ReportEquipment } from "@/lib/lab/types";
+import type { ReportView } from "@/lib/lab/views";
+import { ReportPdf } from "./lab-report-pdf";
+import { readPdf } from "./pdf-read";
+
+/**
+ * The test report PDF is drawn here without a database, from a report made up for the test (Issue #52). Only the parts of the view the PDF
+ * reads are filled in. The page count is read from the drawn file: a page of its own for "End of Report" is exactly what this guards against.
+ */
+const table = (rows: number): ObsTable => ({
+  columns: [
+    { key: "a", label: "Specimen", unit: "" },
+    { key: "b", label: "Thickness", unit: "mm" },
+    { key: "c", label: "Result", unit: "MPa" },
+  ],
+  rows: Array.from({ length: rows }, (_, i) => ({ a: `S${i + 1}`, b: "2.0", c: String(18 + i) })),
+});
+
+const machine: ReportEquipment = { facilityId: null, name: "Demo testing machine", machineCode: "DEMO/MC/01", calibrationDueOn: "2027-03-31", details: "50 kN" };
+
+function view(format: ReportFormat, over: { invoiceNos?: string; disclaimer?: string; keepingText?: string; tests?: number; settings?: number; machines?: ReportEquipment[]; sampleAnnexure?: boolean } = {}): ReportView {
+  const content = emptyReportContent();
+  content.reportDate = "2026-12-21";
+  content.customerName = "Demo Customer Pvt Ltd";
+  content.customerAddress = "1 Demo Road, Demo City";
+  content.sampleDescription = "Demo strip\n25 mm wide\n2 mm thick";
+  content.testRequested = "Tensile test, hardness test";
+  content.sampleCondition = "Properly packed";
+  content.sampleCount = "1 Nos";
+  content.tests = Array.from({ length: over.tests ?? 2 }, (_, i) => ({
+    name: `Demo test ${i + 1}`,
+    method: "DEMO 123:2020",
+    date: "2026-12-10",
+    equipment: [machine],
+    settings: Array.from({ length: over.settings ?? 1 }, (_, k) => ({ parameter: k ? `Setting ${k + 1}` : "Speed of testing", value: "50 mm/min" })),
+    table: table(i === 0 ? 6 : 3),
+    sheetId: null,
+  }));
+  if (format === "CONSOLIDATED") {
+    content.annex1Included = true;
+    content.annex1 = { ...emptyAnnex1(), testName: "Demo test", equipment: over.machines ?? [machine], spec: [{ parameter: "Duration", value: "96 h" }], table: table(3) };
+    if (over.sampleAnnexure) content.annexures = [{ kind: "PHOTOS", title: "Test sample photo", included: true, text: "", photos: [] }];
+  }
+  const layout = {
+    format,
+    fields: coverFields(format, {}),
+    orgName: "Demo Institute",
+    isoLine: "ISO DEMO CERTIFIED",
+    supportLine: "Supported by a demo body",
+    website: "www.demo.example",
+    email: "lab@demo.example",
+    phoneLines: "Tel: 90001 03333",
+    cin: "DEMO-CIN-0001",
+    registeredOffice: "1 Demo Road, Demo City",
+    disclaimer: over.disclaimer ?? "",
+    keepingText: over.keepingText ?? "",
+    sampleConditionDefault: "",
+    trfDateLabel: "Request dated",
+    signLabels: SIGN_LABEL_DEFAULTS[format],
+    logoFileId: null,
+    sealFileId: null,
+  };
+  return {
+    number: "DEMO/LAB/1226/0001",
+    inwardNo: "DEMO/IN/0001",
+    invoiceNos: over.invoiceNos ?? "",
+    materialIn: "2026-12-05",
+    issuedOn: "2026-12-21",
+    content,
+    layout,
+    control: { formNo: "DEMO/F-1", issueNo: null, issueDate: null, amendNo: null, amendDate: null },
+    signs: [
+      { label: "Tested by", name: "Demo Tester", signature: null, at: null, designation: "Technician" },
+      { label: "Checked by", name: "Demo Reviewer", signature: null, at: null, designation: "Sr Technician" },
+      { label: "Approved by", name: "Demo Manager", signature: null, at: null, designation: "Sr Manager" },
+    ],
+    calibrationNote: null,
+  } as unknown as ReportView;
+}
+
+const pagesOf = (pdf: Uint8Array) => (Buffer.from(pdf).toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+
+async function draw(r: ReportView, pages: number): Promise<Uint8Array> {
+  return new Uint8Array(await renderToBuffer(ReportPdf({ r, photos: {}, images: { logo: null, seal: null }, pages })));
+}
+
+// A paragraph as long as the real disclaimer (about 1,400 characters), made up for the test.
+const LONG_DISCLAIMER = Array.from({ length: 12 }, (_, i) => `This is demo sentence number ${i + 1} of a made-up disclaimer that only has to be as long as a real one.`).join(" ");
+
+describe("the test report PDF", () => {
+  it("a sample-wise report with two tests is two pages: the sign-off and End of Report stay together on the results page", async () => {
+    const pdf = await draw(view("SAMPLE_WISE"), 2);
+    expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+    expect(pagesOf(pdf)).toBe(2);
+  });
+
+  it("a full-length disclaimer and sample-keeping paragraph (with bold words) still fit on the cover page", async () => {
+    const r = view("SAMPLE_WISE", { disclaimer: LONG_DISCLAIMER, keepingText: "Samples are kept for **one month**. Papers are kept for **three years** after the report." });
+    expect(pagesOf(await draw(r, 2))).toBe(2);
+  });
+
+  it("three tests need a second results page, and the sign-off with End of Report moves there together (never End of Report alone)", async () => {
+    const pdf = await draw(view("SAMPLE_WISE", { tests: 3 }), 3);
+    expect(pagesOf(pdf)).toBe(3);
+  });
+
+  it("every page of both formats says Page x of N at the foot, with the real page count", async () => {
+    for (const [format, over] of [["SAMPLE_WISE", { tests: 3 }], ["CONSOLIDATED", { sampleAnnexure: true }]] as const) {
+      const pdf = await draw(view(format, over), 0);
+      const read = await readPdf(pdf);
+      expect(read.pages, format).toBeGreaterThanOrEqual(2);
+      for (let p = 1; p <= read.pages; p++) {
+        const foot = read.runs.filter((x) => x.page === p - 1 && /^Page \d+ of \d+$/.test(x.text.trim()));
+        expect(foot.map((x) => x.text.trim()), `${format} page ${p}`).toEqual([`Page ${p} of ${read.pages}`]);
+      }
+    }
+  }, 60_000);
+
+  it("the Invoice No. line prints the tax invoices raised for the job, comma-separated, and a dash until there is one (both formats)", async () => {
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const cover = async (invoiceNos: string) => (await readPdf(await draw(view(format, { invoiceNos }), 0))).runs.filter((x) => x.page === 0).map((x) => x.text.trim());
+      expect(await cover("DEMO/INV/0001, DEMO/INV/0002"), format).toContain("DEMO/INV/0001, DEMO/INV/0002");
+      const none = await cover("");
+      const at = none.findIndex((t) => /Invoice No\.?$/.test(t));
+      expect(at, `${format}: the label is there`).toBeGreaterThanOrEqual(0);
+      expect(none[at + 1], `${format}: the value`).toBe("-");
+    }
+  }, 60_000);
+
+  it("the logo is drawn at the top left of the first page of both formats when there is one, and nothing is drawn when there is none", async () => {
+    // A 1 x 1 picture made up for the test: no real image is kept in the repository.
+    const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const images = (n: string) => (Buffer.from(n).toString("latin1").match(/\/Subtype\s*\/Image/g) ?? []).length;
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const without = new Uint8Array(await renderToBuffer(ReportPdf({ r: view(format), photos: {}, images: { logo: null, seal: null }, pages: 2 })));
+      const withLogo = new Uint8Array(await renderToBuffer(ReportPdf({ r: view(format), photos: {}, images: { logo: dot, seal: null }, pages: 2 })));
+      expect(images(Buffer.from(without).toString("latin1")), `${format} without a logo`).toBe(0);
+      expect(images(Buffer.from(withLogo).toString("latin1")), `${format} with a logo`).toBeGreaterThan(0);
+    }
+  }, 60_000);
+
+  it("the Document No. line is printed only when the format's form number is set", async () => {
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const withNo = view(format);
+      const without = { ...view(format), control: { formNo: null, issueNo: null, issueDate: null, amendNo: null, amendDate: null } } as ReportView;
+      const docNo = async (r: ReportView) => (await readPdf(await draw(r, 0))).runs.filter((x) => x.text.includes("Document No."));
+      expect((await docNo(withNo)).length, `${format} with a number`).toBeGreaterThan(0);
+      expect(await docNo(without), `${format} without a number`).toEqual([]);
+    }
+  }, 60_000);
+
+  it("the consolidated report draws its first page and its annexure", async () => {
+    const pdf = await draw(view("CONSOLIDATED"), 2);
+    expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+    expect(pagesOf(pdf)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a test box with no setting, one setting or three settings (so a lone pair in the last grid row) still draws its two pages", async () => {
+    for (const settings of [0, 1, 3]) {
+      expect(pagesOf(await draw(view("SAMPLE_WISE", { settings }), 2))).toBe(2);
+    }
+  });
+
+  it("Annexure 1 draws with no machine, one machine and five machines in columns, and the sample photo annexure gets its own page", async () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...machine, name: `Demo machine ${i + 1}`, machineCode: `DEMO/MC/0${i + 1}` }));
+    for (const machines of [[], [machine], many]) {
+      const pdf = await draw(view("CONSOLIDATED", { machines, sampleAnnexure: true }), 3);
+      expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");
+      expect(pagesOf(pdf)).toBe(3);
+    }
+  });
+});

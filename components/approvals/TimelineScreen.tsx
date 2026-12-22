@@ -23,7 +23,7 @@ export async function TimelineScreen({
   return (
     <>
       <PageHeader title={title} intro={intro} />
-      <div className="grid gap-8 lg:grid-cols-[22rem_1fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[22rem_1fr]">
         <div>
           <form method="get" className="mb-3 flex gap-2">
             {id && <input type="hidden" name="id" value={id} />}

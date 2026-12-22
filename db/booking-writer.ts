@@ -17,6 +17,7 @@ import { daysBetween, todayInIndia } from "@/lib/tickets";
 import { BLOCK_TYPES } from "@/lib/validation/planning";
 import type { DB, Tx } from "./client";
 import { addJobEvent, refreshPlanStatus } from "./job-writer";
+import { refuseUncalibratedBooking } from "./maintenance-planning-link";
 import { UserFacingError } from "./quote-writer";
 import { holidays, jobBookings, jobs, machineBlocks, machines, settings, teamMembers, tickets, type Machine } from "./schema";
 
@@ -156,6 +157,8 @@ export async function bookTime(db: Conn, input: BookInput, opts: { now?: Date } 
     if (!input.exactStart && start.getTime() < now.getTime() - 60_000 && !input.allowPast) throw new PastBookingError();
     const end = addWorkingHours(start, hours, pattern, m.runsNonstop);
     await checkFree(tx, m, { start, end });
+    // Maintenance's policy: with Block, a machine out of calibration on that day is not booked (Warn only shows a warning on the board).
+    await refuseUncalibratedBooking(tx, m, start);
     let operatorId: string | null = input.operatorId ?? j.job.operatorId ?? null;
     if (operatorId) {
       const [op] = await tx.select({ id: teamMembers.id }).from(teamMembers).where(eq(teamMembers.id, operatorId));

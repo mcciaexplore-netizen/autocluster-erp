@@ -38,6 +38,18 @@ export const HISTORY_KINDS: Record<string, HistoryKind> = {
   lab_job_card: { perms: ["lab.view"], label: "Job card" },
   lab_sheet: { perms: ["lab.view"], label: "Data sheet" },
   lab_report: { perms: ["lab.view"], label: "Test report" },
+  // Invoicing (Module 7). A person limited to their own departments (a head of department) sees only those departments' sales orders and invoices: see lib/actions/history.ts.
+  invoice_setting: { perms: ["invoicing.settings"], label: "Invoicing setting" },
+  sales_order: { perms: ["invoicing.view"], label: "Sales order" },
+  invoice_doc: { perms: ["invoicing.view"], label: "Invoice" },
+  // Purchase (Module 8).
+  pur_vendor: { perms: ["purchase.view"], label: "Vendor" },
+  // A request's history is also limited to the requests the person may see: see lib/actions/history.ts.
+  pur_request: { perms: ["purchase.view"], label: "Purchase request" },
+  pur_pcs: { perms: ["purchase.view"], label: "PCS" },
+  pur_order: { perms: ["purchase.view"], label: "Purchase order" },
+  pur_grn: { perms: ["purchase.view"], label: "Goods receipt" },
+  pur_setting: { perms: ["purchase.settings"], label: "Purchase setting" },
 };
 
 export const isHistoryKind = (k: string): boolean => Object.prototype.hasOwnProperty.call(HISTORY_KINDS, k);

@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { activeLists } from "@/db/lab-feasibility-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { inwardOf, leadParty, linkedDatesOf, quotationNoOf } from "@/db/lab-links";
+import { overlayOptions } from "@/db/maintenance-lab-link";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { headerSourcesFor } from "@/db/lab-sheet-writer";
 import { loadDirectory } from "@/db/org-writer";
@@ -35,7 +36,7 @@ import {
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import type { CurrentUser } from "@/lib/auth/current-user";
-import { emptyControl, SIGNOFF_DEFAULTS, type ControlDetails, type SignForm } from "@/lib/lab/forms";
+import { emptyControl, SIGNOFF_DEFAULTS, type ControlDetails, type FormKey, type SignForm } from "@/lib/lab/forms";
 import { viewRows, type StoredRow } from "@/lib/lab/jobcard";
 import { equipmentIds } from "@/lib/lab/sheet";
 import { resolveApprovers } from "@/lib/org/approval-table";
@@ -54,7 +55,7 @@ export async function orgHeader(): Promise<OrgHeader> {
   return { isoLine: o.isoLine, orgName: o.orgName, letterhead: o.letterhead, website: o.website, registeredOffice: o.registeredOffice, cin: o.cin };
 }
 
-export async function controlOf(formKey: "feasibility" | "job_card" | "report"): Promise<ControlDetails> {
+export async function controlOf(formKey: FormKey): Promise<ControlDetails> {
   await ensureLabDefaults(db);
   const [f] = await db.select().from(labForms).where(eq(labForms.formKey, formKey));
   return f ? { formNo: f.formNo, issueNo: f.issueNo, issueDate: f.issueDate, amendNo: f.amendNo, amendDate: f.amendDate } : emptyControl();
@@ -106,9 +107,10 @@ async function fileRefs(ids: (string | null)[]): Promise<Map<string, { id: strin
   return new Map(rows.map((r) => [r.id, { id: r.id, name: r.n }]));
 }
 
-export async function equipmentOptions(): Promise<EquipmentOption[]> {
+/** The machines to pick from. While Maintenance is on, the machine ID and due date on the test date come from the machine register (maintenance-lab-link.ts). */
+export async function equipmentOptions(testDate: string = todayInIndia(), alreadyPicked: string[] = []): Promise<EquipmentOption[]> {
   const rows = await db.select().from(quoteFacilities).where(eq(quoteFacilities.isActive, true)).orderBy(asc(quoteFacilities.deptCode), asc(quoteFacilities.sortOrder), asc(quoteFacilities.name));
-  return rows.map((f) => ({ id: f.id, name: f.name, machineCode: f.machineCode ?? "", calibrationDueOn: f.calibrationDueOn, deptCode: f.deptCode }));
+  return overlayOptions(db, rows.map((f) => ({ id: f.id, name: f.name, machineCode: f.machineCode ?? "", calibrationDueOn: f.calibrationDueOn, deptCode: f.deptCode })), testDate, alreadyPicked);
 }
 
 const statusOf = (s: string) => (s === "APPROVED" ? "APPROVED" : s === "CHECKED" ? "CHECKED" : "DRAFT") as "DRAFT" | "CHECKED" | "APPROVED";
@@ -255,20 +257,20 @@ export async function getSheetPage(id: string): Promise<SheetView | null> {
   const [tpl] = await db.select().from(labTemplates).where(eq(labTemplates.id, s.templateId));
   const [card] = await db.select().from(labJobCards).where(eq(labJobCards.id, s.cardId));
   const [p] = await db.select().from(projects).where(eq(projects.id, card.projectId));
+  const links = await linkedDatesOf(db, p);
+  const testDate = s.headerValues[tpl.definition.headerFields.find((f) => f.key === "start_date")?.key ?? "start_date"] ?? links.testStart ?? todayInIndia();
+  const eqField = tpl.definition.headerFields.find((f) => f.type === "equipment");
+  const picked = eqField ? equipmentIds(s.headerValues[eqField.key]) : [];
   const [rows, all, org, changes] = await Promise.all([
     db.select().from(labSheetRows).where(eq(labSheetRows.sheetId, id)).orderBy(asc(labSheetRows.tableKey), asc(labSheetRows.sortOrder)),
-    equipmentOptions(),
+    equipmentOptions(testDate, picked),
     orgHeader(),
     changesFor("lab_sheet", id),
   ]);
   const byTable: Record<string, Record<string, string>[]> = {};
   for (const t of tpl.definition.tables) byTable[t.key] = [];
   for (const r of rows) (byTable[r.tableKey] ??= []).push(r.values);
-  const eqField = tpl.definition.headerFields.find((f) => f.type === "equipment");
-  const picked = eqField ? equipmentIds(s.headerValues[eqField.key]) : [];
   const equipment = picked.map((i) => all.find((a) => a.id === i)).filter((x): x is EquipmentOption => !!x);
-  const links = await linkedDatesOf(db, p);
-  const testDate = s.headerValues[tpl.definition.headerFields.find((f) => f.key === "start_date")?.key ?? "start_date"] ?? links.testStart ?? todayInIndia();
   const signs = await signLines(
     "sheet",
     [s.testedBy ? { userId: s.testedBy, name: s.testedByName, at: null } : null, s.checkedBy ? { userId: s.checkedBy, name: s.checkedByName, at: s.checkedAt } : null, s.approvedBy ? { userId: s.approvedBy, name: s.approvedByName, at: s.approvedAt } : null],

@@ -8,6 +8,8 @@
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
+import { stepTickedFromInvoicing } from "@/db/invoicing-step-writer";
+import { UserFacingError } from "@/db/quote-writer";
 import { askProjectCancel, holdProject, markStepDone, moveStepBack, openProject, resumeProject, setProjectOutsourced, setPromiseDate } from "@/db/project-writer";
 import { can } from "@/lib/auth/can";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
@@ -24,7 +26,11 @@ export async function openProjectAction(leadId: string) {
 
 export async function markStepDoneAction(projectId: string, stageId: string, note: string) {
   return runAction("projects.steps", async (me) => {
-    await markStepDone(db, uuid.parse(projectId), uuid.parse(stageId), me.id, z.string().max(300).parse(note ?? ""));
+    const project = uuid.parse(projectId);
+    const stage = uuid.parse(stageId);
+    const owned = await stepTickedFromInvoicing(db, project, stage);
+    if (owned) throw new UserFacingError(`"${owned}" is ticked from the Invoicing section on this project, once the work behind it is done. It cannot be marked done from the steps list while Invoicing is switched on.`);
+    await markStepDone(db, project, stage, me.id, z.string().max(300).parse(note ?? ""));
     return {};
   });
 }

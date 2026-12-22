@@ -86,7 +86,8 @@ describe("db/manual/2026-12-lab-module.sql (the structure)", () => {
 
   it("the settings row, the three forms and the sign-off lines are what the app gives, and the dropdown lists are seeded with only Yes/No and Feasible/Not feasible", () => {
     expect(code).toContain('INSERT INTO "lab_settings" ("id") VALUES (1)');
-    for (const k of FORM_KEYS) expect(code, k).toContain(`('${k}', '${FORM_TITLE[k]}')`);
+    // The consolidated format's row came later, in 2026-12-lab-report-form-numbers.sql (lab-report-form-numbers-sql.test.ts).
+    for (const k of FORM_KEYS.filter((x) => x !== "report_consolidated")) expect(code, k).toContain(`('${k}', '${FORM_TITLE[k]}')`);
     for (const f of SIGN_FORMS) for (const l of SIGNOFF_DEFAULTS[f]) expect(code, `${f} ${l.position}`).toContain(`('${f}', ${l.position}, '${l.label}', '${l.token}')`);
     const lists = (code.match(/INSERT INTO "lab_lists"[\s\S]*?ON CONFLICT/)?.[0].match(/\('[a-z_]+', '[^']+', \d+\)/g) ?? []).map((x) => x.replace(/, \d+\)$/, ")"));
     expect(lists).toEqual(["('capability_available', 'Yes')", "('capability_available', 'No')", "('feasibility_decision', 'Feasible')", "('feasibility_decision', 'Not feasible')"]);

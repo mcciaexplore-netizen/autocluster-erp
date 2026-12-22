@@ -246,16 +246,17 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
                   key={s.id}
                   role="tab"
                   type="button"
+                  title={s.name}
                   aria-selected={tab === s.id}
                   onClick={() => setTab(s.id)}
                   className={cn(
-                    "flex min-h-14 min-w-0 flex-col items-center justify-center rounded-lg px-1 text-xs font-medium leading-tight",
+                    "flex min-h-16 min-w-0 flex-col items-center justify-center rounded-lg px-1 py-1 text-xs font-medium leading-tight",
                     tab === s.id ? "bg-card text-primary shadow-sm" : "text-muted-foreground",
                   )}
                 >
-                  <span className="flex max-w-full items-center gap-1">
-                    <span className={cn("size-2 rounded-full", stageColor(s.color).dot)} aria-hidden />
-                    <span className="truncate">{s.name}</span>
+                  <span className="flex max-w-full items-start gap-1">
+                    <span className={cn("mt-0.5 size-2 shrink-0 rounded-full", stageColor(s.color).dot)} aria-hidden />
+                    <span className="line-clamp-2 [overflow-wrap:anywhere]">{s.name}</span>
                   </span>
                   <span className="text-base font-semibold tabular-nums">{inStage(s.id).length}</span>
                 </button>
@@ -277,7 +278,12 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
 
           {/* Desktop: drag and drop board */}
           <DndContext id="crm-board" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-            <div className="hidden gap-3 overflow-x-auto pb-3 lg:flex" aria-busy={pending}>
+            {/*
+              Only this box scrolls sideways (Issue #51): the page header, the filters and the side menu stay where they are.
+              `relative` makes the box the parent of anything absolutely positioned inside it (the screen-reader-only text on a card, such as
+              "Details missing"). Without it that text is not clipped by the box, sits far to the right, and stretches the whole page sideways.
+            */}
+            <div data-board-scroll className="relative hidden w-full max-w-full min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3 lg:flex" aria-busy={pending}>
               {stages.map((s) =>
                 isFolded(s) ? (
                   <FoldedColumn key={s.id} stage={s} count={inStage(s.id).length} onUnfold={() => fold(s, false)} dragging={!!dragging} />
@@ -319,7 +325,7 @@ function ColumnHeader({ stage, count, onQuickAdd, menu }: { stage: BoardStage; c
     <header className="mb-3">
       <div className={cn("mb-2 h-1.5 rounded-full", stageColor(stage.color).bar)} aria-hidden />
       <div className="flex items-center justify-between gap-1">
-        <h2 className="min-w-0 truncate text-base font-semibold text-primary" title={stage.name}>
+        <h2 className="min-w-0 line-clamp-2 text-base leading-tight font-semibold text-primary [overflow-wrap:anywhere]" title={stage.name}>
           {stage.name} <span className="font-normal text-muted-foreground">({count})</span>
         </h2>
         <span className="flex shrink-0 items-center">
