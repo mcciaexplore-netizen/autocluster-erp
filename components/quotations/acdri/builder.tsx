@@ -549,8 +549,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           Cancel
         </Button>
         <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && ((!!lead && !lead.quotable) || !!data.numberingProblem))}>
-          {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          {mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : "Save revision"}
+          {/* Nothing is added to or taken out of the button when a save starts or ends: the spinner is always there (hidden when idle) and the
+              label has its own element. React puts a new node "before" a sibling it remembers; if the browser has replaced the label's text
+              node in the meantime (a translation or text-rewriting extension, Issue #95) that insert fails and the whole page is replaced. */}
+          <Loader2 className={pending ? "animate-spin" : "hidden"} aria-hidden />
+          <span>{mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : "Save revision"}</span>
         </Button>
       </div>
     </div>
