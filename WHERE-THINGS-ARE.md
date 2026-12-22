@@ -128,6 +128,36 @@ npx vitest run crm        # only the test files whose name has "crm" in it
 
 Use the word for the Issue's area instead of `crm`: `quote` (Quotations), `org` (Organisation, levels, approvals), `attendance`, `project` (Projects), `payadv` (Payment Desk), `hr` (HR). Several words work: `npx vitest run crm permission`. If the fix adds or changes a permission, add `permission`. If it adds a `db/manual` file, refresh the local database first (step 4's last two lines above). Then test by hand on the Preview link what the Issue describes, as the role it names. About 10 minutes in all.
 
+### Which "Try it as" person holds which authority level
+
+On the Preview link and the test ERP (checked in the shared test database on 22 Dec 2026, `24a1889`; the list is in `db/demo-users.ts`):
+
+| Level | "Try it as" button | Person | Also holds |
+|---|---|---|---|
+| 1 Customer Support | Marketing | Kavita Rao | Marketing |
+| 2 Quotation | Sales | Neha Kulkarni | Sales, Level 3 |
+| 3 ERP / Sales Order | Sales | Neha Kulkarni | Sales, Level 2 |
+| 4 HOD | **HOD** (RPL, ENV) or Planner (RPT, PPF, MET) | Suresh Nair, or Meera Iyer | Suresh: HOD. Meera: Planner and Store |
+| 5 Assistant Manager | Assistant Manager (ENV, RPL) | Priya Shah | Operator |
+| 6 Execution Team | Operator (RPT, ENV, RPL) | Rohan Deshpande | Operator |
+| 7 Material Planning | Store | Sanjay More | Store, Level 8 |
+| 8 Store | Store | Sanjay More | Store, Level 7 |
+| 9 Purchase | Training coordinator | Arjun Mehta | Training coordinator |
+| 10 Admin | Venue manager | Pooja Bhide | Venue manager |
+| 11 Accounts (called "Finance" in the app) | Accounts | Vikram Shah | Accounts |
+| 12 AGM | **Manager** | Sunita Joshi | Manager |
+| 13 MD | **Viewer** | Board Member | Viewer |
+| Admin (the ERP's Admin, not Level 10) | Admin | Demo Admin | — |
+| HR (no level) | HR | Anjali Pawar | — |
+| Venue manager | Venue manager | Pooja Bhide | Level 10 |
+
+Every level has someone. **Nobody holds a level on its own**: each person also has an older role (Manager, Sales, Planner, Operator, Store, Viewer, Marketing, Training coordinator, Venue manager), and that role adds its own permissions. So a "Try it as" check shows the level *plus* that role:
+- **AGM:** use **Manager** (Sunita Joshi). Her Manager role adds Maintenance buttons (give to someone, mark done, cancel) that Level 12 doesn't have. To see Level 12 alone, the test suite's "Asha Agm" is the only one.
+- **MD:** use **Viewer** (Board Member). Viewer is view-only too, so this is close to Level 13 alone.
+- **Levels 2 and 3**, and **7 and 8**, share one person, so one can't be checked without the other.
+
+Issue #81 asks for one demo person per level, named by level, so this table becomes one-to-one.
+
 ### How long the page check takes
 
 Since Modules 2 to 5 arrived, the page check opens 208 pages, once for each of **17 states**, and takes **about 8-9 minutes per state** on a Mac that isn't busy with anything else (20 Dec 2026, Pratik's Mac). Each state prints a line, e.g. `Sales (Neha Kulkarni): 208 pages opened`, when it's done.
