@@ -40,9 +40,11 @@ describe("Issue #79: the HR role has no CRM and no Customers", () => {
     expect(only.match(/'[^']*'/g)).toEqual(["'HR'", "'crm.view'", "'crm.edit'", "'customers.view'"]);
   });
 
-  it("is listed last in ORDER.txt, and the earlier file that gave the rights is not edited to hide it", () => {
-    const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-    expect(order[order.length - 1]).toBe(FILE);
+  it("is listed once in ORDER.txt, after the file that gave the rights (later files may follow it), and that earlier file is not edited to hide it", () => {
+    const order = readFileSync("db/manual/ORDER.txt", "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    expect(order.filter((f) => f === FILE)).toHaveLength(1);
+    expect(order.indexOf(FILE)).toBeGreaterThan(order.indexOf("2026-12-go-live-halls.sql"));
+    expect(order.indexOf("2026-12-go-live-halls.sql")).toBeGreaterThanOrEqual(0);
     expect(readFileSync("db/manual/2026-12-go-live-halls.sql", "utf8")).toMatch(/\('crm\.view'\), \('crm\.edit'\), \('customers\.view'\)/);
   });
 });
