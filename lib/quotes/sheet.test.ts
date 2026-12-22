@@ -73,6 +73,14 @@ describe("the quotation sheet model (what the screen, the print page and the PDF
     expect(s.totals.taxPaise).toBe(0);
   });
 
+  it("the tax rows follow how the tax was split when it was saved (Issue #100); an older quotation keeps its single row", () => {
+    const labels = (c: Partial<QuoteContent>) => buildSheet({ content: content(c), quoteNo: "X", revLabel: "", org, signs, discountLabels: {} }).taxLines.map((t) => `${t.label}: ${t.paise}`);
+    expect(labels({ taxMode: "CGST_SGST" })).toEqual(["CGST @ 9%: 349920", "SGST @ 9%: 349920"]);
+    expect(labels({ taxMode: "IGST" })).toEqual(["IGST @ 18%: 699840"]);
+    expect(labels({})).toEqual(["Tax at 18%: 699840"]);
+    expect(labels({ taxRate: null })).toEqual([]);
+  });
+
   it("the terms are one line each, with blank lines dropped", () => {
     expect(sheet.terms).toEqual(["1) Lead time: 12 days.", "2) Tax at 18% extra."]);
   });

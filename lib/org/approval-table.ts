@@ -57,6 +57,26 @@ export const REQUESTER_ROWS: { key: string; applied: Token[]; appliedFirst?: Tok
   { key: "invoice_or_order_cancel", applied: ["level:4"], appliedFirst: ["level:11"] },
 ];
 
+/**
+ * Final approvers a row can never lose (Issue #102): the MD always gives the final approval of a special discount. Settings > Organisation
+ * may add people to that cell, never take the MD out; the check is in `saveApprovalRule` and again when an approval is raised, so a row
+ * that was already saved without the MD still asks the MD.
+ */
+export const FIXED_FINAL_APPROVERS: Readonly<Record<string, { tokens: Token[]; message: string }>> = {
+  quote_special_rate: { tokens: ["md"], message: "The MD always approves a special discount. You can add people, but not remove the MD." },
+};
+
+export const fixedFinalTokens = (key: string): Token[] => FIXED_FINAL_APPROVERS[key]?.tokens ?? [];
+
+/** The plain sentence when a final-approval cell would lose a fixed approver; null when it is fine. */
+export function fixedFinalProblem(key: string, final: readonly Token[]): string | null {
+  const fixed = FIXED_FINAL_APPROVERS[key];
+  return fixed && !fixed.tokens.every((t) => final.includes(t)) ? fixed.message : null;
+}
+
+/** The final approvers with the fixed ones put back where they are missing. */
+export const withFixedFinal = (key: string, final: readonly Token[]): Token[] => [...final, ...fixedFinalTokens(key).filter((t) => !final.includes(t))];
+
 /** The 23 actions of ACDRI's approval table, as the starting rows. */
 export const APPROVAL_RULES: ApprovalRuleSeed[] = [
   r(1, "quote_special_rate", "Special rate or rate deviation in a quotation", ["level:4"], ["agm"], ["md"], "A special discount needs the MD's approval. Other discounts are tick boxes with no approval."),

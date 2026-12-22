@@ -75,7 +75,7 @@ export function useQuotationActions(id: string) {
   return { pending, duplicate, changeStatus, dialog };
 }
 
-export function QuotationRowActions({ id, quoteNo, status, ownSheet }: { id: string; quoteNo: string; status: QuoteStatus; /** ACDRI's own sheet (Module 4): changed on its page, not from this menu. */ ownSheet?: boolean }) {
+export function QuotationRowActions({ id, quoteNo, status, ownSheet, pdfBlock }: { id: string; quoteNo: string; status: QuoteStatus; /** ACDRI's own sheet (Module 4): changed on its page, not from this menu. */ ownSheet?: boolean; /** Why the PDF is not given yet (its rate or discount is not approved), or null (Issue #101). */ pdfBlock?: string | null }) {
   const can = useCan();
   const { pending, duplicate, changeStatus, dialog } = useQuotationActions(id);
   return (
@@ -86,7 +86,11 @@ export function QuotationRowActions({ id, quoteNo, status, ownSheet }: { id: str
           <Eye />
         </Link>
       </Button>
-      {ownSheet || can("money.sale_prices") ? (
+      {pdfBlock ? (
+        <Button variant="ghost" size="icon-sm" disabled title={pdfBlock} aria-label={`Download PDF of ${quoteNo}: ${pdfBlock}`}>
+          <Download />
+        </Button>
+      ) : ownSheet || can("money.sale_prices") ? (
         <Button asChild variant="ghost" size="icon-sm" aria-label={`Download PDF of ${quoteNo}`}>
           <a href={`/quotations/${id}/pdf?download=1`} download>
             <Download />

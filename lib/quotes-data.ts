@@ -44,6 +44,7 @@ import {
 } from "@/db/schema";
 import { need } from "@/lib/auth/guard";
 import { toPaise } from "@/lib/pricing";
+import { customerPlace, effectiveTaxRate } from "@/lib/quotes/tax";
 import { DISCOUNT_KINDS, type RateRow } from "@/lib/quotes/rates";
 import { buildSheet, type SheetModel, type SheetOrg, type SheetSign } from "@/lib/quotes/sheet";
 import { resolveApprovers } from "@/lib/org/approval-table";
@@ -70,6 +71,8 @@ export interface QuoteSettingsData {
   chequePayee: string;
   sacCode: string;
   taxRate: string;
+  /** The standard GST rate in Settings, used when "Tax rate" is left empty. */
+  standardGstPct: string;
   leadTimeDays: string;
   maxDiscountPct: string;
   defaultTerms: string;
@@ -110,6 +113,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
     chequePayee: row.quoteChequePayee,
     sacCode: row.quoteSacCode,
     taxRate: s(row.quoteTaxRate),
+    standardGstPct: String(Number(row.gstPct)),
     leadTimeDays: s(row.quoteLeadTimeDays),
     maxDiscountPct: s(row.quoteMaxDiscountPct),
     defaultTerms: row.quoteDefaultTerms,
@@ -175,6 +179,8 @@ export interface BuilderData {
   discountKinds: { key: string; label: string; pct: number | null; certificate: "MCCIA" | "MSME" | null }[];
   maxDiscountPct: number | null;
   paymentTerms: { id: string; name: string }[];
+  /** Where the tax is split by (Issue #100): the institute's home state (Settings) and the customer's state read from the company. */
+  tax: { homeStateCode: string; customerStateCode: string | null; outsideIndia: boolean };
   defaults: { sacCode: string; taxRate: string | null; leadTimeDays: number | null; validityDays: number; chequePayee: string; generalTerms: string; deptTerms: Record<string, string> };
   alertDays: number;
   /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
@@ -299,9 +305,13 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     }),
     maxDiscountPct: row.quoteMaxDiscountPct != null ? Number(row.quoteMaxDiscountPct) : null,
     paymentTerms: terms.map((t) => ({ id: t.id, name: t.name })),
+    tax: (() => {
+      const place = customerPlace({ stateCode: c.stateCode, gstin: c.gstin, country: c.country });
+      return { homeStateCode: row.homeStateCode, customerStateCode: place.stateCode, outsideIndia: place.outsideIndia };
+    })(),
     defaults: {
       sacCode: row.quoteSacCode,
-      taxRate: row.quoteTaxRate != null ? String(row.quoteTaxRate) : null,
+      taxRate: String(effectiveTaxRate(row.quoteTaxRate, row.gstPct)),
       leadTimeDays: row.quoteLeadTimeDays,
       validityDays: row.quoteValidityDays,
       chequePayee: row.quoteChequePayee,

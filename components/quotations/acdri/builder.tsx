@@ -2,7 +2,7 @@
 
 import { AlertTriangle, FileText, Flag, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { useAskReason } from "@/components/common/reason-dialog";
@@ -15,6 +15,7 @@ import { createQuotationAction, reviseQuotationAction, updateQuotationAction } f
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
+import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
 import { fillTerms, templateFor } from "@/lib/quotes/terms";
 import type { BuilderData } from "@/lib/quotes-data";
@@ -100,6 +101,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const specialPct = Number(special) > 0 ? Number(special) : null;
   const taxRate = data.defaults.taxRate != null ? Number(data.defaults.taxRate) : null;
   const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate);
+  // CGST + SGST or IGST by the customer's state (Issue #100). When the state is not known the quotation cannot be saved, and this says why.
+  const place = { stateCode: data.tax.customerStateCode, outsideIndia: data.tax.outsideIndia };
+  const taxRows = taxLines({ taxPaise: totals.taxPaise, taxRate, mode: quoteTaxMode(data.tax.homeStateCode, place) });
+  const taxProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: data.tax.homeStateCode, place });
 
   const paymentName = data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "";
   const generated = fillTerms(templateFor(data.defaults.deptTerms[deptCode], data.defaults.generalTerms), {
@@ -531,16 +536,21 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
               <dd className="text-right">- {formatINR(totals.discountPaise)}</dd>
             </>
           ) : null}
-          {taxRate ? (
-            <>
-              <dt>Tax at {taxRate}%</dt>
-              <dd className="text-right">{formatINR(totals.taxPaise)}</dd>
-            </>
-          ) : null}
+          {taxRows.map((t) => (
+            <Fragment key={t.label}>
+              <dt>{t.label}</dt>
+              <dd className="text-right">{formatINR(t.paise)}</dd>
+            </Fragment>
+          ))}
           <dt className="font-semibold">Total amount in Rs</dt>
           <dd className="text-right text-lg font-semibold">{formatINR(totals.totalPaise)}</dd>
         </dl>
-        {!taxRate ? <p className="mt-1 text-right text-sm text-muted-foreground">Tax as applicable (no tax rate set in Settings).</p> : null}
+        {!taxRate ? <p className="mt-1 text-right text-sm text-muted-foreground">No tax: the tax rate in Settings is 0.</p> : null}
+        {taxProblem ? (
+          <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            {taxProblem}
+          </p>
+        ) : null}
         {specialPct != null ? <p className="mt-1 text-right text-sm text-amber-800">A special discount needs approval before the quotation is sent: the head of the department asks for it, then the AGM and the MD answer.</p> : null}
       </Panel>
 

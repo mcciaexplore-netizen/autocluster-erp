@@ -16,6 +16,7 @@ import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
 import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, isCounterScope, revisionLabel } from "@/lib/quotes/number";
 import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
+import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProblem, type QuoteTaxMode, type TaxSplit } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
@@ -107,6 +108,8 @@ interface Built {
   /** Lines whose rate differs from the authorised one (row 1). */
   deviations: { facility: string; ratePaise: number; authorisedPaise: number }[];
   specialPct: number | null;
+  /** CGST + SGST or IGST (Issue #100), as saved with the content. */
+  tax: TaxSplit;
   company: typeof crmCompanies.$inferSelect;
   settings: Settings;
 }
@@ -158,8 +161,13 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
   const special = input.specialDiscountPct != null && input.specialDiscountPct > 0 ? input.specialDiscountPct : null;
   if (special != null && special > 100) throw new UserFacingError("A discount cannot be more than 100%.");
 
-  const taxRate = s.quoteTaxRate != null ? Number(s.quoteTaxRate) : null;
+  // The rate is Settings > Quotations "Tax rate", else the standard GST rate in Settings; the split follows the customer's state (Issue #100).
+  const taxRate = effectiveTaxRate(s.quoteTaxRate, s.gstPct);
   const totals = sheetTotals(lines, tickedPct, special, taxRate);
+  const place = customerPlace({ stateCode: company.stateCode, gstin: company.gstin, country: company.country });
+  const stateProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: s.homeStateCode, place });
+  if (stateProblem) throw new UserFacingError(stateProblem);
+  const taxMode: QuoteTaxMode | null = totals.taxPaise > 0 ? quoteTaxMode(s.homeStateCode, place) : null;
 
   let paymentTermsText = "";
   if (input.paymentTermId) {
@@ -182,7 +190,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
     validUntil: input.validUntil,
     sacCode: input.sacCode.trim(),
     leadTimeDays: input.leadTimeDays,
-    taxRate: taxRate != null ? String(taxRate) : null,
+    taxRate: String(taxRate),
+    taxMode,
     company: snapshot,
     contactId: input.contactId,
     kindAttention: input.kindAttention.trim(),
@@ -199,7 +208,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
     terms: input.terms.trim(),
     termsOverridden: input.termsOverridden,
   };
-  return { content, totals, deviations, specialPct: special, company, settings: s };
+  return { content, totals, deviations, specialPct: special, tax: splitTax(totals.taxPaise, taxMode), company, settings: s };
 }
 
 // ---- The draft customer a quotation hangs on --------------------------------------------------------------------------------------
@@ -261,9 +270,9 @@ function headerOf(b: Built, input: { leadId?: string | null }) {
     subtotal: money(b.totals.subtotalPaise),
     discountTotal: money(b.totals.discountPaise),
     taxableValue: money(b.totals.taxablePaise),
-    cgst: "0",
-    sgst: "0",
-    igst: "0",
+    cgst: money(b.tax.cgstPaise),
+    sgst: money(b.tax.sgstPaise),
+    igst: money(b.tax.igstPaise),
     roundOff: "0",
     taxTotal: money(b.totals.taxPaise),
     grandTotal: money(b.totals.totalPaise),
@@ -331,6 +340,8 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
     sacCode: q.sacCode ?? "",
     leadTimeDays: q.leadTimeDays,
     taxRate: q.taxRate,
+    // The split is read back from the three amounts saved on the quotation; an older quotation has none and keeps its single tax row.
+    taxMode: toPaise(q.igst) > 0 ? "IGST" : toPaise(q.cgst) > 0 ? "CGST_SGST" : undefined,
     company: q.companySnapshot,
     contactId: q.contactId,
     kindAttention: q.kindAttention ?? "",
@@ -679,9 +690,11 @@ export async function applyRevision(tx: Tx, revisionId: string) {
   if (!q) return;
   const c = rev.snapshot;
   const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null);
+  const split = splitTax(totals.taxPaise, c.taxMode);
   await tx
     .update(quotations)
     .set({
+      ...(c.taxMode !== undefined ? { cgst: money(split.cgstPaise), sgst: money(split.sgstPaise), igst: money(split.igstPaise) } : {}),
       subject: c.subject,
       quoteDate: c.quoteDate,
       validUntil: c.validUntil,
