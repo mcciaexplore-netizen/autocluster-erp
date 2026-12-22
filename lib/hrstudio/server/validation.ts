@@ -213,6 +213,9 @@ export async function validateRecord(
       }
       return {
         ...(await employeeExtras(store, actor, body, existing)),
+        // The link to the person's ERP user belongs to the server (the ERP directory sync sets it): an edit keeps the one the record already
+        // has and never takes it from the request (Issue #91). Without this, a save dropped the link until the next sync, and for a person with no email, for good.
+        ...(existing?.erpUserId ? { erpUserId: existing.erpUserId } : {}),
         onboarding,
         name: text(body.name, "Name"),
         email: optionalEmail(body.email),
