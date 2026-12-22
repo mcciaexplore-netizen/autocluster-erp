@@ -12,6 +12,7 @@ import { getLabSettings } from "@/db/lab-common";
 import { allDeptReportSettings, companyLogoFileId, deptReportSettings, designationsOf, getReportLayout } from "@/db/lab-report-format";
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
+import { mayIssueReport } from "@/db/lab-issuer";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
 import { labCalibrationRule } from "@/db/maintenance-lab-link";
 import { taxInvoiceNumbersOf } from "@/db/invoicing-read";
@@ -22,6 +23,7 @@ import {
   flowRequests,
   labFeasibility,
   labForms,
+  labDeptReportSettings,
   labJobCards,
   labLists,
   labOutbox,
@@ -125,9 +127,13 @@ export async function getReportPage(id: string, version?: string | null): Promis
   // While Maintenance is on and its policy is Warn or Block, that policy decides (Warn: a reason is recorded; Block: refused); otherwise Settings > Lab work does.
   const rule = await labCalibrationRule(db);
   const allowExpired = rule.labRulesOnly ? (await getLabSettings(db)).allowExpiredCalibration : rule.askReason;
-  // While the report is open for an amendment, the person who approved the change (row 8, final step) records the calibration reason, if the amendment needs one.
-  const [editReq] = r.status === "AMENDING" && r.editRequestId ? await db.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
-  const amendFinal = editReq ? resolveApprovers(editReq.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(me.id) : false;
+  // Issue #96: only the head of the report's department, or its alternate authorised signatory, issues.
+  const issuer = r.status === "AUTHORISED" && wanted === null ? await mayIssueReport(db, me.id, r.deptCode) : false;
+  // Issue #97: the version printed, the issued version it replaces, and whether it was itself replaced.
+  const printedNo = shown ? shown.amendNo : r.amendNo;
+  const before = versions.filter((v) => v.amendNo < printedNo && v.issuedAt).at(-1);
+  // While an amendment is being prepared, reviewed or waits to be issued, the PDF and the email are of the version the customer holds.
+  const pdfVersion = shown ? shown.amendNo : r.status !== "ISSUED" && r.issuedAmendNo !== null ? r.issuedAmendNo : null;
   return {
     id,
     cardId: r.cardId,
@@ -157,10 +163,14 @@ export async function getReportPage(id: string, version?: string | null): Promis
     maintenanceBlock: rule.block,
     org,
     control,
-    versions: versions.map((v) => ({ amendNo: v.amendNo, reason: v.reason, byName: v.byName, at: v.at.toISOString() })),
+    versions: versions.map((v) => ({ amendNo: v.amendNo, reason: v.reason, byName: v.byName, at: v.at.toISOString(), issuedAt: iso(v.issuedAt), supersededAt: iso(v.supersededAt) })),
     viewingVersion: shown ? shown.amendNo : null,
+    issuedAmendNo: r.issuedAmendNo,
+    pdfVersion,
+    replaces: printedNo > 0 && before ? { amendNo: before.amendNo, issuedOn: before.issuedAt ? todayInIndia(before.issuedAt) : null } : null,
+    supersededOn: shown?.supersededAt ? todayInIndia(shown.supersededAt) : null,
     flow,
-    outbox: outbox.map((o) => ({ id: o.id, toEmail: o.toEmail, subject: o.subject, body: o.body, status: o.status, createdAt: o.createdAt.toISOString() })),
+    outbox: outbox.map((o) => ({ id: o.id, toEmail: o.toEmail, subject: o.subject, body: o.body, status: o.status, createdAt: o.createdAt.toISOString(), amendNo: o.amendNo })),
     retentionOn: content.reportDate ? retentionDueOn(content.reportDate, (await getLabSettings(db)).sampleRetentionMonths) : null,
     disposedAt: iso(r.disposedAt),
     disposalNote: r.disposalNote,
@@ -178,16 +188,17 @@ export async function getReportPage(id: string, version?: string | null): Promis
     can: {
       chooseLayout: r.status === "DRAFT" && mayPrepare && wanted === null,
       edit: r.status === "DRAFT" && mayPrepare,
-      send: r.status === "DRAFT" && mayPrepare,
+      send: (r.status === "DRAFT" || r.status === "AMENDING") && mayPrepare && wanted === null,
       amend: r.status === "AMENDING" && mayPrepare,
       askEdit: (r.status === "AUTHORISED" || r.status === "ISSUED") && mayPrepare && !flow,
-      issue: r.status === "AUTHORISED" && can(me, "lab.send", { dept: r.deptCode }),
-      mail: r.status === "ISSUED" && can(me, "lab.send", { dept: r.deptCode }),
+      issue: issuer,
+      // The email always goes with the version the customer holds, also while an amendment is under way.
+      mail: r.issuedAmendNo !== null && wanted === null && can(me, "lab.send", { dept: r.deptCode }),
       cancel: r.status === "DRAFT" && mayPrepare,
-      dispose: can(me, "lab.authorise", { dept: r.deptCode }) && !r.disposedAt && (r.status === "AUTHORISED" || r.status === "ISSUED"),
-      pdf: r.status === "ISSUED",
-      // Row 9: the authoriser, when a machine has no valid date. Row 8: the person who approved the change finally, while the report is open for the amendment.
-      calibrationReason: allowExpired && ((r.status === "IN_REVIEW" && reqFinal && problems.length > 0) || (r.status === "AMENDING" && amendFinal)),
+      dispose: can(me, "lab.authorise", { dept: r.deptCode }) && !r.disposedAt && (r.status === "AUTHORISED" || r.status === "ISSUED" || r.issuedAmendNo !== null),
+      pdf: shown ? !!shown.issuedAt : r.issuedAmendNo !== null,
+      // Row 9: the authoriser, when a machine has no valid date (an amendment is authorised again, so the same goes for it).
+      calibrationReason: allowExpired && r.status === "IN_REVIEW" && reqFinal && problems.length > 0,
       withdraw: !!wait && wait.requestedBy === me.id,
     },
   };
@@ -224,7 +235,7 @@ export async function getLabHome(): Promise<LabHome> {
       .map((f) => [f.s ?? "", f.stage]),
   );
   const due = reports
-    .filter((r) => disposalDue(r.content.reportDate, s.sampleRetentionMonths, today, !!r.disposedAt) && (r.status === "AUTHORISED" || r.status === "ISSUED" || r.status === "AMENDING"))
+    .filter((r) => disposalDue(r.content.reportDate, s.sampleRetentionMonths, today, !!r.disposedAt) && (r.status === "AUTHORISED" || r.status === "ISSUED" || r.status === "AMENDING" || r.issuedAmendNo !== null))
     .map((r) => {
       const dueOn = retentionDueOn(r.content.reportDate!, s.sampleRetentionMonths);
       return { id: r.id, number: r.number, customer: r.content.customerName, deptCode: r.deptCode, reportDate: r.content.reportDate!, dueOn, overdueDays: Math.max(0, Math.round((Date.parse(today) - Date.parse(dueOn)) / 86_400_000)) };
@@ -265,7 +276,7 @@ export async function getLabPanel(projectId: string): Promise<LabPanel | null> {
     card: card ? { id: card.id, status: card.status, reworkNo: card.reworkNo, amendNo: card.amendNo } : null,
     sheets: sheets.map((s) => ({ id: s.id, testName: s.testName, status: s.status })),
     reports: reports.map((r) => ({ id: r.id, number: r.number, status: r.status, shown: shownStatus(r.status, null) })),
-    hints: { rawDataSheet: sheets.length > 0 && sheets.every((s) => s.status === "APPROVED"), reportToCustomer: reports.length > 0 && reports.every((r) => r.status === "ISSUED") },
+    hints: { rawDataSheet: sheets.length > 0 && sheets.every((s) => s.status === "APPROVED"), reportToCustomer: reports.length > 0 && reports.every((r) => r.status === "ISSUED" || r.issuedAmendNo !== null) },
     can: { open: can(me, "lab.prepare", { dept: p.deptCode }) },
     numberNotice: await reportNumberNotice(db),
   };
@@ -305,6 +316,10 @@ export interface LabSettingsData {
     fallbackLogo: boolean;
   };
   deptReport: { code: string; name: string; email: string; format: ReportFormat; choices: FieldChoices }[];
+  /** Issue #96: who issues each lab department's reports: its head(s), from Settings > Organisation, and the alternate signatory chosen here. */
+  issuers: { code: string; name: string; heads: string; alternateId: string | null }[];
+  /** Active people, for the alternate signatory list. */
+  people: { id: string; name: string }[];
 }
 
 export async function getLabSettingsPage(): Promise<LabSettingsData> {
@@ -324,7 +339,9 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
     allDeptReportSettings(db),
   ]);
   const dir = await loadDirectory(db);
-  const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
+  const users = await db.select({ id: appUsers.id, n: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).orderBy(asc(appUsers.fullName));
+  const names = new Map(users.map((u) => [u.id, u.n]));
+  const alternates = new Map((await db.select({ code: labDeptReportSettings.deptCode, id: labDeptReportSettings.alternateSignatoryId }).from(labDeptReportSettings)).map((x) => [x.code, x.id]));
   const d = (x: string | null) => x ?? "";
   return {
     allowExpiredCalibration: s.allowExpiredCalibration,
@@ -363,6 +380,8 @@ export async function getLabSettingsPage(): Promise<LabSettingsData> {
       fallbackIsoLine: q?.iso ?? "",
       fallbackLogo: !!(await companyLogoFileId(db)),
     },
+    issuers: depts.map((x) => ({ code: x.code, name: x.name, heads: (dir.heads.get(x.code) ?? []).map((id) => names.get(id) ?? "").filter(Boolean).join(", "), alternateId: alternates.get(x.code) ?? null })),
+    people: users.filter((u) => !u.off).map((u) => ({ id: u.id, name: u.n })),
     deptReport: depts.map((x) => ({ code: x.code, name: x.name, email: deptReports[x.code]?.email ?? "", format: deptReports[x.code]?.format ?? DEFAULT_FORMAT, choices: deptReports[x.code]?.choices ?? {} })),
     signoffs: SIGN_FORMS.flatMap((form) => {
       const rows = signs.filter((x) => x.formKey === form);

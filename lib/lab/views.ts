@@ -210,12 +210,17 @@ export interface ReportOutboxRow {
   body: string;
   status: string;
   createdAt: string;
+  /** The version of the report the email goes with. */
+  amendNo: number;
 }
 export interface VersionView {
   amendNo: number;
   reason: string;
   byName: string;
   at: string;
+  /** When it was issued, and when a later amendment was issued in its place (Issue #97). */
+  issuedAt: string | null;
+  supersededAt: string | null;
 }
 export interface ReportView {
   id: string;
@@ -253,6 +258,13 @@ export interface ReportView {
   control: ControlDetails;
   versions: VersionView[];
   viewingVersion: number | null;
+  /** The version the customer holds (null: not issued yet), and the version the PDF button gives (null: the report as it is now). */
+  issuedAmendNo: number | null;
+  pdfVersion: number | null;
+  /** On an amendment: the issued version it replaces ("This report replaces report no. ..."). */
+  replaces: { amendNo: number; issuedOn: string | null } | null;
+  /** The version shown was replaced by a later amendment that was issued: kept, but not sent any more. */
+  supersededOn: string | null;
   flow: FlowLine | null;
   outbox: ReportOutboxRow[];
   retentionOn: string | null;

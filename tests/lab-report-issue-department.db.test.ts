@@ -1,9 +1,13 @@
 /**
+ * Issue #96, part 2 (below): only the head of the report's own department, or the department's alternate authorised signatory
+ * (Settings > Lab work), issues a report. Level 1, Level 5, the AGM, the MD and an Admin do not; Level 1 only sends an issued report.
+ *
  * Issue #96, part 1: issuing a test report and putting its email in the outbox are checked against the REPORT's department, like every
  * other lab action. Before, "lab.send" was not a department right, so the head of one department could issue another department's report.
  * (Who may issue at all, for example Level 1, is a separate decision: see the proposal for a "lab.issue" right.)
  */
-import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -12,7 +16,7 @@ import "@/db/flow-hooks";
 import { decideFlow } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { openJobCard } from "@/db/lab-jobcard-writer";
-import { createReport, saveReport, sendReportForReview } from "@/db/lab-report-writer";
+import { createReport, issueReport, queueReportEmail, saveAmendment, saveReport, sendReportForReview } from "@/db/lab-report-writer";
 import { saveNumbering } from "@/db/lab-settings-writer";
 import { createSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -42,6 +46,11 @@ let hod = ""; // Level 4, head of ENV
 let asst = ""; // Level 5, ENV
 let exec = ""; // Level 6, ENV
 let otherHod = ""; // Level 4, head of another department (PPF)
+let support = ""; // Level 1, Customer Support
+let agm = ""; // Level 12
+let md = ""; // Level 13
+let admin = ""; // Admin
+let alternate = ""; // Level 5 of ENV, later named the alternate authorised signatory
 let company: { id: string; name: string };
 
 const person = async (name: string) => {
@@ -54,10 +63,10 @@ const giveLevel = async (userId: string, level: number) => {
   await db.insert(s.userRoles).values({ userId, roleId: r.id });
 };
 const inDepartment = (userId: string, deptCode: string) => db.insert(s.userDepartments).values({ userId, deptCode });
-const userAs = (role: string, scope: { allDepartments: boolean; departments: string[] }): CurrentUser => {
+const userAs = (role: string, scope: { allDepartments: boolean; departments: string[] }, id: string = hod): CurrentUser => {
   const r = DEFAULT_ROLES.find((x) => x.name === role)!;
   const grants = buildGrants([{ scopeOwnDepartments: r.scopeOwnDepartments, permissions: r.permissions as string[] }], scope);
-  return { id: hod, authUserId: "t", sessionId: "t", name: `Test ${role}`, email: "t@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000bb", mustChangePassword: false, isDemo: false, ...scope, roles: [{ id: 1, name: role }], grants } as CurrentUser;
+  return { id, authUserId: "t", sessionId: "t", name: `Test ${role}`, email: "t@example.com", mobile: null, teamMemberId: "00000000-0000-4000-8000-0000000000bb", mustChangePassword: false, isDemo: false, ...scope, roles: [{ id: 1, name: role }], grants } as CurrentUser;
 };
 const reportRow = async (id: string) => (await db.select().from(s.labReports).where(eq(s.labReports.id, id)))[0];
 const outboxOf = (id: string) => db.select().from(s.labOutbox).where(eq(s.labOutbox.reportId, id));
@@ -107,6 +116,16 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     await saveDeptPeople(db, "PPF", { head: otherHod, assistants: [] });
     for (const u of [hod, asst, exec]) await inDepartment(u, "ENV");
     await inDepartment(otherHod, "PPF");
+    support = await person("Sunita Support-Env");
+    agm = await person("Arun AGM-Env");
+    md = await person("Madhav MD-Env");
+    admin = await person("Aditi Admin-Env");
+    alternate = await person("Vikas Alt-Env");
+    await giveLevel(support, 1);
+    await giveLevel(agm, 12);
+    await giveLevel(md, 13);
+    await giveLevel(alternate, 5);
+    await inDepartment(alternate, "ENV");
     company = await createCompany(db, { name: "Demo Lab Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: false });
   }, 240_000);
   afterAll(() => pool.end());
@@ -114,10 +133,10 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
   it("the head of another department cannot issue the report, and nothing changes; the head of its own department can", async () => {
     const { issueReportAction } = await import("@/lib/actions/lab-report");
     const id = await authorisedReport("Issue by department");
-    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["PPF"] });
+    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["PPF"] }, otherHod);
     const refused = await issueReportAction(id);
     expect(refused).toMatchObject({ ok: false });
-    expect((refused as { message: string }).message).toMatch(/own departments/);
+    expect((refused as { message: string }).message).toMatch(/Only the head of this report's department/);
     expect(await reportRow(id)).toMatchObject({ status: "AUTHORISED", issuedAt: null });
     current = userAs("Level 4: HOD", { allDepartments: false, departments: ["ENV"] });
     expect(await issueReportAction(id)).toMatchObject({ ok: true });
@@ -131,7 +150,7 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     current = userAs("Level 4: HOD", { allDepartments: false, departments: ["ENV"] });
     expect(await issueReportAction(id)).toMatchObject({ ok: true });
     const mail = { toEmail: "asha@lab-test.example", subject: "Your test report", body: "Please find your test report attached." };
-    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["PPF"] });
+    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["PPF"] }, otherHod);
     const refused = await queueReportEmailAction(id, mail);
     expect(refused).toMatchObject({ ok: false });
     expect((refused as { message: string }).message).toMatch(/own departments/);
@@ -142,12 +161,122 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     current = null;
   });
 
-  it("a role that is not limited to its own departments (Admin) still issues and sends for every department", async () => {
+  it("Level 1, Level 5, the AGM, the MD and an Admin cannot issue; Level 1 sends the report once the HOD has issued it", async () => {
     const { issueReportAction, queueReportEmailAction } = await import("@/lib/actions/lab-report");
-    const id = await authorisedReport("Admin issues");
-    current = userAs("Admin", { allDepartments: true, departments: [] });
+    const id = await authorisedReport("Who issues");
+    const tries: [string, { allDepartments: boolean; departments: string[] }, string][] = [
+      ["Level 1: Customer Support", { allDepartments: true, departments: [] }, support],
+      ["Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, asst],
+      ["Level 12: AGM", { allDepartments: true, departments: [] }, agm],
+      ["Level 13: MD", { allDepartments: true, departments: [] }, md],
+      ["Admin", { allDepartments: true, departments: [] }, admin],
+    ];
+    for (const [role, scope, who] of tries) {
+      current = userAs(role, scope, who);
+      const r = await issueReportAction(id);
+      expect(r, role).toMatchObject({ ok: false });
+      expect((r as { message: string }).message, role).toMatch(/Only the head of this report's department/);
+    }
+    expect(await reportRow(id)).toMatchObject({ status: "AUTHORISED", issuedAt: null });
+    // The report page offers "Issue the report" to the HOD only.
+    const { getReportPage } = await import("@/lib/lab-report-data");
+    current = userAs("Level 1: Customer Support", { allDepartments: true, departments: [] }, support);
+    expect((await getReportPage(id))?.can).toMatchObject({ issue: false, mail: false });
+    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["ENV"] }, hod);
+    expect((await getReportPage(id))?.can.issue).toBe(true);
     expect(await issueReportAction(id)).toMatchObject({ ok: true });
+    current = userAs("Level 1: Customer Support", { allDepartments: true, departments: [] }, support);
+    expect((await getReportPage(id))?.can).toMatchObject({ issue: false, mail: true });
     expect(await queueReportEmailAction(id, { toEmail: "asha@lab-test.example", subject: "Report", body: "Attached." })).toMatchObject({ ok: true });
     current = null;
+  });
+
+  it("the department's alternate authorised signatory (Settings > Lab work, empty at first) issues too, and stops when removed", async () => {
+    const { issueReportAction } = await import("@/lib/actions/lab-report");
+    const { saveAlternateSignatoryAction } = await import("@/lib/actions/lab-settings");
+    const { issuersOf } = await import("@/db/lab-issuer");
+    expect(await issuersOf(db, "ENV")).toEqual([hod]); // only the head until somebody is named
+    const first = await authorisedReport("Alternate signatory");
+    current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
+    expect(await issueReportAction(first)).toMatchObject({ ok: false });
+    // Settings is for those with lab.settings; a Level 5 cannot name themselves.
+    expect(await saveAlternateSignatoryAction("ENV", alternate)).toMatchObject({ ok: false });
+    current = userAs("Admin", { allDepartments: true, departments: [] }, admin);
+    expect(await saveAlternateSignatoryAction("ENV", alternate)).toMatchObject({ ok: true });
+    expect(await saveAlternateSignatoryAction("ENV", "00000000-0000-4000-8000-000000000000")).toMatchObject({ ok: false });
+    expect((await issuersOf(db, "ENV")).sort()).toEqual([hod, alternate].sort());
+    expect(await issuersOf(db, "PPF")).toEqual([otherHod]); // named for ENV only
+    current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
+    expect(await issueReportAction(first)).toMatchObject({ ok: true });
+    expect(await reportRow(first)).toMatchObject({ status: "ISSUED", issuedByName: "Vikas Alt-Env" });
+    // Removed again: only the head.
+    current = userAs("Admin", { allDepartments: true, departments: [] }, admin);
+    expect(await saveAlternateSignatoryAction("ENV", null)).toMatchObject({ ok: true });
+    const second = await authorisedReport("Alternate removed");
+    current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
+    expect(await issueReportAction(second)).toMatchObject({ ok: false });
+    expect(await issuersOf(db, "ENV")).toEqual([hod]);
+    current = null;
+  });
+
+  it("Issue #97 on the report page: while an amendment is under way the issued version stays the one printed and sent; once the HOD issues the amendment it says what it replaces, and the earlier version shows superseded", async () => {
+    const { getReportPage } = await import("@/lib/lab-report-data");
+    const id = await authorisedReport("Amendment on the page");
+    await issueReport(db, id, hod);
+    // Open it for an amendment as an approved change request would (row 8 is tested in lab-module6.db.test.ts).
+    await db.update(s.labReports).set({ status: "AMENDING", editRequestId: "00000000-0000-4000-8000-0000000000ee" }).where(eq(s.labReports.id, id));
+    await saveAmendment(db, id, { ...(await reportRow(id)).content, conclusion: "The samples passed (corrected)." }, exec);
+    current = userAs("Level 1: Customer Support", { allDepartments: true, departments: [] }, support);
+    let page = (await getReportPage(id))!;
+    expect(page).toMatchObject({ status: "AMENDING", issuedAmendNo: 0, pdfVersion: 0, replaces: null });
+    expect(page.can).toMatchObject({ pdf: true, mail: true, issue: false });
+    const { requestId } = await sendReportForReview(db, id, exec);
+    await decideFlow(db, requestId, asst, "APPROVE", "Readings checked again.");
+    await decideFlow(db, requestId, hod, "APPROVE", "Amendment authorised.");
+    page = (await getReportPage(id))!;
+    expect(page).toMatchObject({ status: "AUTHORISED", amendNo: 1, issuedAmendNo: 0, pdfVersion: 0 });
+    expect(page.can).toMatchObject({ issue: false, mail: true });
+    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["ENV"] }, hod);
+    expect((await getReportPage(id))!.can.issue).toBe(true);
+    await issueReport(db, id, hod);
+    page = (await getReportPage(id))!;
+    expect(page).toMatchObject({ status: "ISSUED", amendNo: 1, issuedAmendNo: 1, pdfVersion: null, supersededOn: null });
+    expect(page.replaces).toMatchObject({ amendNo: 0 });
+    expect(page.replaces?.issuedOn).toBe(today);
+    const old = (await getReportPage(id, "0"))!;
+    expect(old.supersededOn).toBe(today);
+    expect(old.can).toMatchObject({ pdf: true, mail: false });
+    expect(old.versions.map((v) => [v.amendNo, !!v.issuedAt, !!v.supersededAt])).toEqual([[0, true, true], [1, true, false]]);
+    current = null;
+  });
+
+  it("db/manual/2026-12-lab-issue-and-amendments.sql fills reports issued before the change, adds nothing else, and a second run changes nothing", async () => {
+    const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim());
+    expect(order.filter((f) => f === "2026-12-lab-issue-and-amendments.sql")).toHaveLength(1);
+    const file = readFileSync("db/manual/2026-12-lab-issue-and-amendments.sql", "utf8");
+    const code = file.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+    for (const bad of [/\bDROP\b/i, /\bDELETE FROM\b/i, /\bTRUNCATE\b/i, /\bINSERT\b/i]) expect(code).not.toMatch(bad); // "ON DELETE set null" of the new key is fine
+    // A report issued and amended the old way: amendment 1 was issued at once; one email of it still waits; nothing knows the version.
+    const id = await authorisedReport("Issued before the change");
+    await issueReport(db, id, hod);
+    const r = await reportRow(id);
+    await db.insert(s.labReportVersions).values({ reportId: id, amendNo: 1, content: r.content, reason: "Old-style amendment.", byName: "Esha Exec-Env" });
+    await queueReportEmail(db, id, support, { toEmail: "asha@lab-test.example", subject: "Report", body: "Attached." });
+    await db.update(s.labReports).set({ amendNo: 1, issuedAmendNo: null }).where(eq(s.labReports.id, id));
+    await db.update(s.labReportVersions).set({ issuedAt: null, supersededAt: null }).where(eq(s.labReportVersions.reportId, id));
+    await db.update(s.labOutbox).set({ amendNo: 0 }).where(eq(s.labOutbox.reportId, id));
+    const untouched = await authorisedReport("Never issued");
+    const snapshot = async () => ({
+      report: (await reportRow(id)).issuedAmendNo,
+      versions: (await db.select().from(s.labReportVersions).where(eq(s.labReportVersions.reportId, id)).orderBy(asc(s.labReportVersions.amendNo))).map((v) => [v.amendNo, v.issuedAt?.getTime() ?? null, v.supersededAt?.getTime() ?? null]),
+      outbox: (await outboxOf(id)).map((o) => [o.amendNo, o.status]),
+      other: (await reportRow(untouched)).issuedAmendNo,
+    });
+    await pool.query(file);
+    const once = await snapshot();
+    const issuedAt = (await reportRow(id)).issuedAt!.getTime();
+    expect(once).toEqual({ report: 1, versions: [[0, issuedAt, issuedAt], [1, issuedAt, null]], outbox: [[1, "WAITING"]], other: null });
+    await pool.query(file);
+    expect(await snapshot()).toEqual(once);
   });
 });

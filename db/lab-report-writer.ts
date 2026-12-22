@@ -5,12 +5,15 @@
  *   ->  Reviewed  ->  Authorised (the HOD authorises)  ->  Issued (released to the customer; only now can the PDF be downloaded).
  *
  * After authorisation nothing can be edited except by asking (approval row 8: Execution team, then the HOD, then the AGM) with a reason;
- * the approved request opens the report for one amendment, and every version is kept ("Amendment 1, 2 ..."). Equipment whose calibration
+ * the approved request opens the report for one amendment, and every version is kept ("Amendment 1, 2 ..."). The amendment is reviewed and
+ * authorised again like a new report (row 9), then issued by the HOD (Issue #97); until it is issued the earlier issued version stays the
+ * valid one, and once it is issued the earlier version is superseded and is not sent any more. Only the head of the report's department, or
+ * its alternate authorised signatory, issues (Issue #96, db/lab-issuer.ts). Equipment whose calibration
  * due date is empty or before the test date blocks authorisation unless the authoriser records a reason (kept in History and printed as a
  * note). Samples are kept for the retention period after the report date; then somebody records their disposal.
  * Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { cleanReportContent, ContentError, missingForReview, photoIdsOf } from "@/lib/lab/content";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { reportNumber } from "@/lib/lab/numbers";
@@ -27,6 +30,7 @@ import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
 import { checkLabFiles, getLabSettings, labLog, nameOf, needReason, REPORT_ENTITY, timeline } from "./lab-common";
+import { mayIssueReport, NOT_ISSUER } from "./lab-issuer";
 import { inwardOf, leadParty, linkedDatesOf } from "./lab-links";
 import { reportNumberNotice, takeReportBase } from "./lab-numbers";
 import { blockedMessage } from "@/lib/maintenance/policy";
@@ -55,6 +59,11 @@ import {
 } from "./schema";
 
 export const REPORT_SUBJECT = "lab_report";
+
+/** An amendment is under way (open, in review, or authorised and not yet issued): the approved change request is kept on the report until then. */
+const amending = (r: Pick<LabReport, "editRequestId" | "status">) => !!r.editRequestId && (r.status === "AMENDING" || r.status === "IN_REVIEW");
+/** The version the next authorisation makes: the next amendment while one is under way, else the report as first authorised. */
+const versionInWork = (r: Pick<LabReport, "editRequestId" | "status" | "amendNo">) => (amending(r) ? r.amendNo + 1 : r.amendNo);
 const link = (id: string) => `/lab/reports/${id}`;
 
 const asContentError = (e: unknown): never => {
@@ -286,7 +295,8 @@ export async function chooseReportLayout(db: DB, id: string, choice: unknown, ra
 export async function sendReportForReview(db: DB, id: string, userId: string, reviewerUserId?: string | null) {
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
-    if (r.status !== "DRAFT") throw new UserFacingError("Only a draft goes for review.");
+    const amendment = r.status === "AMENDING";
+    if (r.status !== "DRAFT" && !amendment) throw new UserFacingError("Only a draft, or an amendment, goes for review.");
     const reviewerId = reviewerUserId || r.testedBy || userId;
     const [reviewer] = await tx.select({ id: appUsers.id, name: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).where(eq(appUsers.id, reviewerId));
     if (!reviewer || (reviewer.off && reviewerId !== r.testedBy)) throw new UserFacingError("Please choose who reviewed the report.");
@@ -304,13 +314,13 @@ export async function sendReportForReview(db: DB, id: string, userId: string, re
       subjectLabel: `Test report ${r.number}`,
       link: link(id),
       deptCode: r.deptCode,
-      summary: `Final review of test report ${r.number}`,
-      reason: `Test report ${r.number} is ready for review.`,
+      summary: amendment ? `Final review of amendment ${r.amendNo + 1} of test report ${r.number}` : `Final review of test report ${r.number}`,
+      reason: amendment ? `Amendment ${r.amendNo + 1} of test report ${r.number} is ready for review.` : `Test report ${r.number} is ready for review.`,
       payload: { kind: "REVIEW" },
       requestedBy: userId,
     });
     await tx.update(labReports).set({ status: "IN_REVIEW", content, reviewRequestId: req.id, testedBy: userId, testedByName: by, reviewedBy: reviewer.id, reviewedByName: reviewer.name, reviewedAt: null, updatedAt: new Date() }).where(eq(labReports.id, id));
-    await labLog(tx, { type: REPORT_ENTITY, id }, "sent for review", `${by} sent test report ${r.number} for review.`);
+    await labLog(tx, { type: REPORT_ENTITY, id }, "sent for review", amendment ? `${by} sent amendment ${r.amendNo + 1} of test report ${r.number} for review.` : `${by} sent test report ${r.number} for review.`);
     return { requestId: req.id };
   });
 }
@@ -326,41 +336,34 @@ export async function reportBeforeFinal(tx: Tx, req: FlowRequest) {
   const problems = await calibrationProblemsOf(tx, r.content);
   if (!problems.length) return;
   await refuseIfNotAllowed(tx, problems, "Not authorised");
-  if (!r.calibrationNote?.trim()) {
+  // An amendment needs a reason of its own: the one recorded for an earlier version does not count for it.
+  if (!r.calibrationNote?.trim() || (r.calibrationNoteFor ?? 0) !== versionInWork(r)) {
     throw new UserFacingError(`Not authorised yet: ${problems.join(" ")} Record why the report may go ahead first (the box on the report page), then authorise.`);
   }
 }
 
 /**
  * The authoriser records why a report may be authorised although a machine has no valid calibration date. Kept in History and printed as a
- * note. The same goes for an amendment that row 8 allowed (the person who approved the change finally records it, before the amendment is
- * saved): each amendment needs a reason of its own. Not possible when Settings > Lab work does not allow an expired calibration.
+ * note. An amendment is authorised again (Issue #97), so its authoriser records a reason of its own then. Not possible when Settings > Lab
+ * work does not allow an expired calibration.
  */
 export async function recordCalibrationReason(db: DB, id: string, userId: string, reason: string) {
   const why = needReason(reason);
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
-    const amending = r.status === "AMENDING";
-    const requestId = amending ? r.editRequestId : r.status === "IN_REVIEW" ? r.reviewRequestId : null;
-    if (!requestId) throw new UserFacingError("This report is not waiting for authorisation or open for an amendment.");
+    const requestId = r.status === "IN_REVIEW" ? r.reviewRequestId : null;
+    if (!requestId) throw new UserFacingError("This report is not waiting for authorisation.");
     await refuseIfNotAllowed(tx, [], "");
     const [req] = await tx.select().from(flowRequests).where(eq(flowRequests.id, requestId));
     const dir = await loadDirectory(tx);
     const mayDecide = req ? resolveApprovers(req.finalTokens, { deptCode: r.deptCode }, dir).userIds.includes(userId) : false;
-    if (!mayDecide) throw new UserFacingError(amending ? "Only the person who approved the change records the reason." : "Only the person who authorises this report records the reason.");
-    // An amendment's new content is only known when it is saved, so the check against the machines is made then (saveAmendment).
-    const problems = amending ? [] : await calibrationProblemsOf(tx, r.content);
-    if (!amending && !problems.length) throw new UserFacingError("Every machine on this report has a valid calibration date, so no reason is needed.");
+    if (!mayDecide) throw new UserFacingError("Only the person who authorises this report records the reason.");
+    const problems = await calibrationProblemsOf(tx, r.content);
+    if (!problems.length) throw new UserFacingError("Every machine on this report has a valid calibration date, so no reason is needed.");
     const by = await nameOf(tx, userId);
-    const forNo = amending ? r.amendNo + 1 : r.amendNo;
+    const forNo = versionInWork(r);
     await tx.update(labReports).set({ calibrationNote: why, calibrationNoteBy: by, calibrationNoteFor: forNo }).where(eq(labReports.id, id));
-    await labLog(
-      tx,
-      { type: REPORT_ENTITY, id },
-      "calibration reason",
-      amending ? `${by} recorded why amendment ${forNo} of test report ${r.number} may go ahead if a machine has no valid calibration date.` : `${by} recorded why test report ${r.number} may go ahead: ${problems.join(" ")}`,
-      why,
-    );
+    await labLog(tx, { type: REPORT_ENTITY, id }, "calibration reason", `${by} recorded why ${forNo > 0 ? `amendment ${forNo} of ` : ""}test report ${r.number} may go ahead: ${problems.join(" ")}`, why);
   });
 }
 
@@ -383,10 +386,20 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
   const reviewer = a.first ?? a.last;
   const content: ReportContent = await refreshContentEquipment(tx, r.content);
   const now = new Date();
+  // Issue #97: an amendment that was reviewed and authorised becomes the next version. It is issued by the HOD afterwards; until then the
+  // version the customer holds stays the valid one.
+  const amendment = amending(r);
+  const no = amendment ? r.amendNo + 1 : r.amendNo;
+  const [editReq] = amendment && r.editRequestId ? await tx.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
+  // The note printed on the report belongs to the version as it stands: one recorded for an earlier version is dropped.
+  const note = (r.calibrationNoteFor ?? 0) === no ? {} : { calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null };
   await tx
     .update(labReports)
     .set({
       status: "AUTHORISED",
+      amendNo: no,
+      editRequestId: null,
+      ...note,
       content,
       // The person picked when the report was sent for review stays "Reviewed By"; a report sent before that choice existed falls back to the first reviewer.
       reviewedBy: r.reviewedBy ?? reviewer?.userId ?? null,
@@ -398,10 +411,15 @@ export async function applyReportApproved(tx: Tx, req: FlowRequest) {
       updatedAt: now,
     })
     .where(eq(labReports.id, r.id));
-  await tx.insert(labReportVersions).values({ reportId: r.id, amendNo: r.amendNo, content, reason: "As authorised.", byName: a.last ? await nameOf(tx, a.last.userId) : "" });
-  await labLog(tx, { type: REPORT_ENTITY, id: r.id }, "authorised", `Test report ${r.number} was authorised.`);
+  await tx.insert(labReportVersions).values({ reportId: r.id, amendNo: no, content, reason: amendment ? editReq?.reason ?? "" : "As authorised.", byName: a.last ? await nameOf(tx, a.last.userId) : "" });
+  await labLog(
+    tx,
+    { type: REPORT_ENTITY, id: r.id },
+    "authorised",
+    amendment ? `Amendment ${no} of test report ${r.number} was authorised.${r.issuedAmendNo !== null ? " It is valid once the HOD issues it; until then the version already issued stays valid." : ""}` : `Test report ${r.number} was authorised.`,
+  );
   const [card] = await tx.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
-  if (card) await timeline(tx, card.projectId, "REPORT", `Test report ${r.number} authorised.`, { id: a.last?.userId ?? null, name: a.last ? await nameOf(tx, a.last.userId) : "System" });
+  if (card) await timeline(tx, card.projectId, "REPORT", amendment ? `Amendment ${no} of test report ${r.number} authorised.` : `Test report ${r.number} authorised.`, { id: a.last?.userId ?? null, name: a.last ? await nameOf(tx, a.last.userId) : "System" });
 }
 
 /** A request ended without approval: a rejected review sends the draft back for changes; a refused edit leaves the report as it was. */
@@ -415,26 +433,57 @@ export async function reportRequestEnded(tx: Tx, req: FlowRequest, why: "rejecte
     await labLog(tx, { type: REPORT_ENTITY, id: r.id }, "amendment refused", `The request to change test report ${r.number} was ${why}. The report stays as it is.`, last?.reason);
     return;
   }
-  if (r.status === "IN_REVIEW") await tx.update(labReports).set({ status: "DRAFT", reviewRequestId: null, calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null, updatedAt: new Date() }).where(eq(labReports.id, r.id));
-  await labLog(tx, { type: REPORT_ENTITY, id: r.id }, why === "rejected" ? "review rejected" : "review withdrawn", `The review of test report ${r.number} was ${why}. It is a draft again.`, last?.reason);
+  // A rejected amendment goes back to be put right (still open for the amendment); the version the customer holds is untouched.
+  const amendment = amending(r);
+  const keepNote = amendment && (r.calibrationNoteFor ?? 0) !== r.amendNo + 1 ? {} : { calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null };
+  if (r.status === "IN_REVIEW") await tx.update(labReports).set({ status: amendment ? "AMENDING" : "DRAFT", reviewRequestId: null, ...keepNote, updatedAt: new Date() }).where(eq(labReports.id, r.id));
+  await labLog(
+    tx,
+    { type: REPORT_ENTITY, id: r.id },
+    why === "rejected" ? "review rejected" : "review withdrawn",
+    amendment ? `The review of amendment ${r.amendNo + 1} of test report ${r.number} was ${why}. It is open for the amendment again.` : `The review of test report ${r.number} was ${why}. It is a draft again.`,
+    last?.reason,
+  );
 }
 
 // ---- Issue ------------------------------------------------------------------------------------------------------------------------------------
 
-/** The authorised report is released to the customer: it is Issued, and only now can the PDF be downloaded. */
+/**
+ * The authorised report is released to the customer: it is Issued, and only now can the PDF be downloaded. Only the head of the report's
+ * department, or its alternate authorised signatory, issues (Issue #96). Issuing an authorised amendment (Issue #97) makes it the valid
+ * version: every earlier version is marked superseded, and emails of an earlier version still waiting in the outbox are not sent.
+ */
 export async function issueReport(db: DB, id: string, userId: string) {
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
     if (r.status !== "AUTHORISED") throw new UserFacingError(r.status === "ISSUED" ? "This report is already issued." : "Only an authorised report is issued.");
+    if (!(await mayIssueReport(tx, userId, r.deptCode))) throw new UserFacingError(NOT_ISSUER);
     if (!r.content.reportDate) throw new UserFacingError("Please set the report date first.");
     const [card] = await tx.select().from(labJobCards).where(eq(labJobCards.id, r.cardId));
-    const inward = await inwardOf(tx, card.projectId);
-    const [out] = await tx.select({ d: projectDeliveries.deliveredOn }).from(projectDeliveries).where(eq(projectDeliveries.projectId, card.projectId)).orderBy(desc(projectDeliveries.deliveredOn)).limit(1);
     const by = await nameOf(tx, userId);
-    await tx.update(labReports).set({ status: "ISSUED", issuedAt: new Date(), issuedBy: userId, issuedByName: by, inwardNo: inward.numbers, inwardOn: inward.firstOn, outwardOn: out?.d ?? null, updatedAt: new Date() }).where(eq(labReports.id, id));
-    await labLog(tx, { type: REPORT_ENTITY, id }, "issued", `${by} issued test report ${r.number}.`);
-    await timeline(tx, card.projectId, "REPORT", `Test report ${r.number} issued.`, { id: userId, name: by });
-    return { number: r.number };
+    const now = new Date();
+    const again = r.issuedAmendNo !== null; // an amendment of a report the customer already has
+    // The material in/out dates are kept as they were first issued; a first issue takes them from Projects.
+    const moved = again
+      ? {}
+      : await (async () => {
+          const inward = await inwardOf(tx, card.projectId);
+          const [out] = await tx.select({ d: projectDeliveries.deliveredOn }).from(projectDeliveries).where(eq(projectDeliveries.projectId, card.projectId)).orderBy(desc(projectDeliveries.deliveredOn)).limit(1);
+          return { inwardNo: inward.numbers, inwardOn: inward.firstOn, outwardOn: out?.d ?? null };
+        })();
+    await tx.update(labReports).set({ status: "ISSUED", issuedAt: now, issuedBy: userId, issuedByName: by, issuedAmendNo: r.amendNo, ...moved, updatedAt: now }).where(eq(labReports.id, id));
+    await tx.update(labReportVersions).set({ issuedAt: now }).where(and(eq(labReportVersions.reportId, id), eq(labReportVersions.amendNo, r.amendNo)));
+    if (again) {
+      await tx.update(labReportVersions).set({ supersededAt: now }).where(and(eq(labReportVersions.reportId, id), lt(labReportVersions.amendNo, r.amendNo), isNull(labReportVersions.supersededAt)));
+      await tx.update(labOutbox).set({ status: "SUPERSEDED" }).where(and(eq(labOutbox.reportId, id), eq(labOutbox.status, "WAITING"), lt(labOutbox.amendNo, r.amendNo)));
+      const earlier = r.issuedAmendNo === 0 ? `report no. ${r.number}` : `amendment ${r.issuedAmendNo}`;
+      await labLog(tx, { type: REPORT_ENTITY, id }, "issued", `${by} issued amendment ${r.amendNo} of test report ${r.number}. It replaces ${earlier}, which is superseded and is not sent any more.`);
+      await timeline(tx, card.projectId, "REPORT", `Amendment ${r.amendNo} of test report ${r.number} issued.`, { id: userId, name: by });
+    } else {
+      await labLog(tx, { type: REPORT_ENTITY, id }, "issued", `${by} issued test report ${r.number}${r.amendNo > 0 ? ` (amendment ${r.amendNo})` : ""}.`);
+      await timeline(tx, card.projectId, "REPORT", `Test report ${r.number} issued.`, { id: userId, name: by });
+    }
+    return { number: r.number, amendNo: r.amendNo };
   });
 }
 
@@ -464,9 +513,9 @@ export async function askReportEdit(db: DB, id: string, userId: string, reason: 
 }
 
 /**
- * Saves the one amendment an approved request allows: a new version (Amendment 1, 2 ...), the earlier ones kept. The calibration check is
- * made again on the amended report (the machines' dates as they are now, the test date of the amended report): a machine with no valid
- * calibration date needs a reason recorded for this amendment first, or cannot go ahead at all when Settings > Lab work does not allow it.
+ * Saves the amendment an approved request allows, as work in progress (Issue #97): it is sent for review and authorised again like a new
+ * report, and the HOD issues it. Nothing the customer holds changes until then; the version is kept when it is authorised. The calibration
+ * check is made at that authorisation, on the amended report.
  */
 export async function saveAmendment(db: DB, id: string, raw: unknown, userId: string) {
   let typed: ReportContent;
@@ -481,23 +530,8 @@ export async function saveAmendment(db: DB, id: string, raw: unknown, userId: st
     await checkPhotos(tx, typed);
     const content: ReportContent = await refreshContentEquipment(tx, typed);
     const no = r.amendNo + 1;
-    const problems = await calibrationProblemsOf(tx, content);
-    if (problems.length) {
-      await refuseIfNotAllowed(tx, problems, "Not saved");
-      if (!r.calibrationNote?.trim() || r.calibrationNoteFor !== no) {
-        throw new UserFacingError(`Not saved yet: ${problems.join(" ")} The person who approved the change records why the amendment may go ahead first (the box on the report page), then save the amendment again.`);
-      }
-    }
-    const [req] = r.editRequestId ? await tx.select().from(flowRequests).where(eq(flowRequests.id, r.editRequestId)) : [];
-    const by = await nameOf(tx, userId);
-    await tx.insert(labReportVersions).values({ reportId: id, amendNo: no, content, reason: req?.reason ?? "", byName: by });
-    // The note on the printed report belongs to the report as it stands: an amendment with every machine in date carries none.
-    const note = problems.length ? {} : { calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null };
-    await tx
-      .update(labReports)
-      .set({ content, amendNo: no, status: r.issuedAt ? "ISSUED" : "AUTHORISED", editRequestId: null, updatedAt: new Date(), ...note })
-      .where(eq(labReports.id, id));
-    await labLog(tx, { type: REPORT_ENTITY, id }, "amended", `${by} saved amendment ${no} of test report ${r.number}. The earlier version is kept.`, req?.reason);
+    await tx.update(labReports).set({ content, updatedAt: new Date() }).where(eq(labReports.id, id));
+    await labLog(tx, { type: REPORT_ENTITY, id }, "amendment saved", `${await nameOf(tx, userId)} saved amendment ${no} of test report ${r.number}. It goes for review next; the version already issued stays valid until the amendment is issued.`);
     return { amendNo: no };
   });
 }
@@ -526,7 +560,7 @@ export async function recordDisposal(db: DB, id: string, userId: string, note: s
   if (n.length > LIMIT.line) throw new UserFacingError(`Please keep the note under ${LIMIT.line} characters.`);
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
-    if (r.status !== "AUTHORISED" && r.status !== "ISSUED" && r.status !== "AMENDING") throw new UserFacingError("Only the sample of an authorised or issued report is disposed of.");
+    if (r.status !== "AUTHORISED" && r.status !== "ISSUED" && r.status !== "AMENDING" && r.issuedAmendNo === null) throw new UserFacingError("Only the sample of an authorised or issued report is disposed of.");
     if (r.disposedAt) throw new UserFacingError("This sample is already recorded as disposed of.");
     const by = await nameOf(tx, userId);
     await tx.update(labReports).set({ disposedAt: new Date(), disposedByName: by, disposalNote: n || null }).where(eq(labReports.id, id));
@@ -544,7 +578,7 @@ export async function sendDisposalReminders(db: DB, now: Date = new Date()): Pro
   const open = await db
     .select()
     .from(labReports)
-    .where(and(inArray(labReports.status, ["AUTHORISED", "ISSUED", "AMENDING"]), isNull(labReports.disposedAt), isNull(labReports.remindedAt)))
+    .where(and(or(inArray(labReports.status, ["AUTHORISED", "ISSUED", "AMENDING"]), isNotNull(labReports.issuedAmendNo)), isNull(labReports.disposedAt), isNull(labReports.remindedAt)))
     .limit(300);
   let reminded = 0;
   const dir = await loadDirectory(db);
@@ -591,9 +625,10 @@ export async function queueReportEmail(db: DB, id: string, userId: string, m: Ma
   if (!body || body.length > LIMIT.text) throw new UserFacingError(`Please write the message (under ${LIMIT.text} characters).`);
   return db.transaction(async (tx) => {
     const r = await lockReport(tx, id);
-    if (r.status !== "ISSUED") throw new UserFacingError("Only an issued report is sent to the customer.");
-    const [row] = await tx.insert(labOutbox).values({ reportId: id, toEmail: to, subject, body, createdBy: userId }).returning();
-    await labLog(tx, { type: REPORT_ENTITY, id }, "email queued", `${await nameOf(tx, userId)} put the email with test report ${r.number} in the outbox (to ${to}).`);
+    // The valid version is the one issued last: while an amendment is being prepared it is still the earlier one (Issue #97).
+    if (r.issuedAmendNo === null) throw new UserFacingError("Only an issued report is sent to the customer.");
+    const [row] = await tx.insert(labOutbox).values({ reportId: id, toEmail: to, subject, body, amendNo: r.issuedAmendNo, createdBy: userId }).returning();
+    await labLog(tx, { type: REPORT_ENTITY, id }, "email queued", `${await nameOf(tx, userId)} put the email with test report ${r.number}${r.issuedAmendNo > 0 ? ` (amendment ${r.issuedAmendNo})` : ""} in the outbox (to ${to}).`);
     return { id: row.id };
   });
 }

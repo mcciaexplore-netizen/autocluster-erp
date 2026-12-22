@@ -534,7 +534,7 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       const { requestId } = await sendReportForReview(db, id, exec);
       await decideFlow(db, requestId, asst, "APPROVE", "Checked.");
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised.");
-      await issueReport(db, id, support);
+      await issueReport(db, id, hod);
       current = userAs("Level 6: Execution Team");
       try {
         const r = (await getReportPage(id))!;

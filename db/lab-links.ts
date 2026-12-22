@@ -4,7 +4,7 @@
  * TRF answer about witnessing. Everything is read when the screen is shown, so it is always the latest; nothing is copied except where a
  * document must keep what it said (an issued report keeps its inward and outward dates).
  */
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { noLinks, type LinkedDates } from "@/lib/lab/jobcard";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
@@ -105,7 +105,7 @@ export async function linkedDatesOf(db: DB | Tx, p: Pick<Project, "id" | "leadId
     .select({ at: labReports.issuedAt })
     .from(labReports)
     .innerJoin(labJobCards, eq(labJobCards.id, labReports.cardId))
-    .where(and(eq(labJobCards.projectId, p.id), eq(labReports.status, "ISSUED")))
+    .where(and(eq(labJobCards.projectId, p.id), or(eq(labReports.status, "ISSUED"), isNotNull(labReports.issuedAmendNo))))
     .orderBy(asc(labReports.issuedAt))
     .limit(1);
   links.report = day(r?.at);

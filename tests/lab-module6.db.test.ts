@@ -586,11 +586,11 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       // Assistant Manager approved, not the time the HOD authorised it.
       const [firstStep] = await db.select().from(s.flowSteps).where(and(eq(s.flowSteps.requestId, requestId), eq(s.flowSteps.stage, "FIRST"), eq(s.flowSteps.action, "APPROVE")));
       expect(r.reviewedAt?.getTime()).toBe(firstStep.at.getTime());
-      await expect(issueReport(db, j.reportId, support)).resolves.toMatchObject({ number: j.number });
+      await expect(issueReport(db, j.reportId, hod)).resolves.toMatchObject({ number: j.number });
       const issued = await reportRow(j.reportId);
       expect(issued.status).toBe("ISSUED");
       expect(issued.issuedAt).not.toBeNull();
-      await expect(issueReport(db, j.reportId, support)).rejects.toThrow(/already issued/);
+      await expect(issueReport(db, j.reportId, hod)).rejects.toThrow(/already issued/);
       const versions = await db.select().from(s.labReportVersions).where(eq(s.labReportVersions.reportId, j.reportId));
       expect(versions).toMatchObject([{ amendNo: 0, reason: "As authorised." }]);
       const log = (await history("lab_report", j.reportId)).map((x) => x.action);
@@ -622,7 +622,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       const j = await jobWithReport("Issued is locked");
       await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
-      await issueReport(db, j.reportId, support);
+      await issueReport(db, j.reportId, hod);
       const frozen = await reportRow(j.reportId);
       expect(frozen.status).toBe("ISSUED");
       const changed = contentOf({ conclusion: "Changed after it was issued" });
@@ -634,7 +634,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow();
       await expect(cancelReport(db, j.reportId, hod, "Not wanted any more.")).rejects.toThrow(/Only a draft/);
       await expect(recordCalibrationReason(db, j.reportId, hod, "A reason given after the report was issued.")).rejects.toThrow();
-      await expect(issueReport(db, j.reportId, support)).rejects.toThrow(/already issued/);
+      await expect(issueReport(db, j.reportId, hod)).rejects.toThrow(/already issued/);
       // Nothing moved: status, content, number, versions.
       const after = await reportRow(j.reportId);
       expect(after.status).toBe("ISSUED");
@@ -690,26 +690,34 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       return j;
     }
 
-    it("an amendment through row 8 is checked for calibration again: a machine out of date needs a reason recorded for that amendment, by the person who approved the change", async () => {
+    it("an amendment is checked for calibration again when it is authorised (Issue #97): a machine out of date needs a reason recorded for that amendment by its authoriser", async () => {
       const worse = withMachines(okMachine, expiredMachine);
       const j = await openForAmendment("Calibration on an amendment", withMachines(okMachine));
-      await expect(saveAmendment(db, j.reportId, worse, exec)).rejects.toThrow(/Not saved yet: .*Thermal shock chamber \(TS-03\) was due for calibration.*records why the amendment may go ahead/);
-      expect((await reportRow(j.reportId)).status).toBe("AMENDING"); // nothing was saved
-      // The Execution team and the first approver (the HOD) do not record it; the final approver of the change does.
-      await expect(recordCalibrationReason(db, j.reportId, exec, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
-      await expect(recordCalibrationReason(db, j.reportId, hod, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who approved the change/);
-      await expect(recordCalibrationReason(db, j.reportId, agm, " ")).rejects.toThrow(NEEDS_REASON);
-      await recordCalibrationReason(db, j.reportId, agm, "The chamber's own recorder was verified against a reference on the test day.");
+      // The amendment is saved as work in progress; it is checked when it is authorised, like a new report.
       expect((await saveAmendment(db, j.reportId, worse, exec)).amendNo).toBe(1);
-      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 1, calibrationNoteBy: "Asha AGM-Lab", calibrationNoteFor: 1 });
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AMENDING", amendNo: 0 });
+      const { requestId } = await sendReportForReview(db, j.reportId, exec);
+      await decideFlow(db, requestId, asst, "APPROVE", "Readings checked.");
+      await expect(decideFlow(db, requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised yet: .*Thermal shock chamber \(TS-03\) was due for calibration/);
+      await expect(recordCalibrationReason(db, j.reportId, exec, "The chamber was checked by hand.")).rejects.toThrow(/Only the person who authorises/);
+      await expect(recordCalibrationReason(db, j.reportId, hod, " ")).rejects.toThrow(NEEDS_REASON);
+      await recordCalibrationReason(db, j.reportId, hod, "The chamber's own recorder was verified against a reference on the test day.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Authorised with the recorded reason.");
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 1, calibrationNoteBy: "Hari HOD-Lab", calibrationNoteFor: 1, editRequestId: null });
       expect((await history("lab_report", j.reportId)).some((x) => x.action === "calibration reason" && /amendment 1/.test(x.summary))).toBe(true);
       // The next amendment needs a reason of its own; the first one's does not count. With every machine in date, none is needed and the printed note goes.
-      const { requestId } = await askReportEdit(db, j.reportId, exec, "Another change.");
-      await decideFlow(db, requestId, hod, "APPROVE", "Approved by the HOD.");
-      await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
-      await expect(saveAmendment(db, j.reportId, worse, exec)).rejects.toThrow(/Not saved yet/);
+      const next = await askReportEdit(db, j.reportId, exec, "Another change.");
+      await decideFlow(db, next.requestId, hod, "APPROVE", "Approved by the HOD.");
+      await decideFlow(db, next.requestId, agm, "APPROVE", "Approved.");
+      await saveAmendment(db, j.reportId, worse, exec);
+      const again = await sendReportForReview(db, j.reportId, exec);
+      await decideFlow(db, again.requestId, asst, "APPROVE", "Readings checked.");
+      await expect(decideFlow(db, again.requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised yet/);
+      await decideFlow(db, again.requestId, hod, "REJECT", "Use the other chamber.");
+      expect((await reportRow(j.reportId)).status).toBe("AMENDING"); // a rejected amendment goes back to be put right, not to a draft
       await saveAmendment(db, j.reportId, withMachines(okMachine), exec);
-      expect(await reportRow(j.reportId)).toMatchObject({ amendNo: 2, calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null });
+      await authorise(j.reportId);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 2, calibrationNote: null, calibrationNoteBy: null, calibrationNoteFor: null });
     });
 
     it("with the Settings switch off, a report with a machine out of date cannot be authorised or amended at all, and no reason is taken", async () => {
@@ -727,9 +735,15 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
         expect((await reportRow(j.reportId)).status).toBe("IN_REVIEW");
         // A report whose machines are all in date is not touched by the switch, and its amendment is checked the same way.
         const k = await openForAmendment("Calibration switch off, amendment", withMachines(okMachine));
-        await expect(saveAmendment(db, k.reportId, withMachines(okMachine, expiredMachine), exec)).rejects.toThrow(/Not saved: .*switched off in Settings > Lab work/);
-        await expect(recordCalibrationReason(db, k.reportId, agm, "The chamber was checked by hand on the day.")).rejects.toThrow(/switched off in Settings > Lab work/);
-        expect((await saveAmendment(db, k.reportId, withMachines(okMachine), exec)).amendNo).toBe(1);
+        await saveAmendment(db, k.reportId, withMachines(okMachine, expiredMachine), exec);
+        const amend = await sendReportForReview(db, k.reportId, exec);
+        await decideFlow(db, amend.requestId, asst, "APPROVE", "Checked.");
+        await expect(decideFlow(db, amend.requestId, hod, "APPROVE", "Authorise.")).rejects.toThrow(/Not authorised: .*switched off in Settings > Lab work/);
+        await expect(recordCalibrationReason(db, k.reportId, hod, "The chamber was checked by hand on the day.")).rejects.toThrow(/switched off in Settings > Lab work/);
+        await decideFlow(db, amend.requestId, hod, "REJECT", "Use a machine in date.");
+        await saveAmendment(db, k.reportId, withMachines(okMachine), exec);
+        await authorise(k.reportId);
+        expect((await reportRow(k.reportId)).amendNo).toBe(1);
       } finally {
         await saveCalibrationRule(db, true);
         await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
@@ -748,11 +762,13 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   });
 
   describe("changing a report after it is authorised (approval row 8): Execution team asks, the HOD and the AGM approve, every version is kept", () => {
-    it("needs a reason to ask; the amendment is allowed only once approved; the old version stays; the number does not change", async () => {
+    it("needs a reason to ask; the amendment is allowed only once approved, is reviewed and authorised again, and the HOD issues it; the old version stays valid until then; the number does not change (Issue #97)", async () => {
       const j = await jobWithReport("Amend me");
       await saveReport(db, j.reportId, contentOf(), exec);
       await authorise(j.reportId);
-      await issueReport(db, j.reportId, support);
+      await issueReport(db, j.reportId, hod);
+      const mail = { toEmail: "customer@lab-test.example", subject: `Test report ${j.number}`, body: "Please find the report attached." };
+      const early = await queueReportEmail(db, j.reportId, support, mail); // waits in the outbox with the first version
       await expect(askReportEdit(db, j.reportId, exec, "")).rejects.toThrow(NEEDS_REASON);
       const { requestId } = await askReportEdit(db, j.reportId, exec, "The customer's address was written wrongly.");
       await expect(saveAmendment(db, j.reportId, contentOf({ customerAddress: "Plot 10" }), exec)).rejects.toThrow(/not open for an amendment/);
@@ -760,18 +776,54 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await reportRow(j.reportId)).status).toBe("ISSUED"); // still not open: the AGM has not said yes
       await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
       expect((await reportRow(j.reportId)).status).toBe("AMENDING");
-      const r = await saveAmendment(db, j.reportId, contentOf({ customerAddress: "Plot 10, Demo Estate, Pune" }), exec);
-      expect(r.amendNo).toBe(1);
+      expect((await saveAmendment(db, j.reportId, contentOf({ customerAddress: "Plot 10, Demo Estate, Pune" }), exec)).amendNo).toBe(1);
+      // Saving is not issuing: the amendment is not valid yet, and the customer's version stays the valid one.
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AMENDING", amendNo: 0, issuedAmendNo: 0, number: j.number });
+      await expect(issueReport(db, j.reportId, hod)).rejects.toThrow(/Only an authorised report/);
+      // Meanwhile the issued version can still be sent: the email goes with it.
+      const during = await queueReportEmail(db, j.reportId, support, mail);
+      expect((await db.select().from(s.labOutbox).where(eq(s.labOutbox.id, during.id)))[0]).toMatchObject({ amendNo: 0, status: "WAITING" });
+      await authorise(j.reportId); // review and authorisation again, like a new report
+      const authorised = await reportRow(j.reportId);
+      expect(authorised).toMatchObject({ status: "AUTHORISED", amendNo: 1, issuedAmendNo: 0, editRequestId: null });
+      // Only the HOD of the report's department issues it; not Level 1, the Assistant Manager or the AGM.
+      for (const who of [support, asst, agm, exec]) await expect(issueReport(db, j.reportId, who)).rejects.toThrow(/Only the head of this report's department/);
+      expect((await reportRow(j.reportId)).status).toBe("AUTHORISED");
+      await expect(issueReport(db, j.reportId, hod)).resolves.toMatchObject({ amendNo: 1 });
       const after = await reportRow(j.reportId);
-      expect(after).toMatchObject({ status: "ISSUED", amendNo: 1, number: j.number });
+      expect(after).toMatchObject({ status: "ISSUED", amendNo: 1, issuedAmendNo: 1, number: j.number });
       expect(after.content.customerAddress).toBe("Plot 10, Demo Estate, Pune");
       const versions = await db.select().from(s.labReportVersions).where(eq(s.labReportVersions.reportId, j.reportId)).orderBy(s.labReportVersions.amendNo);
       expect(versions.map((v) => v.amendNo)).toEqual([0, 1]);
-      expect(versions[0].content.customerAddress).toBe(""); // the report as first authorised is kept as it was
-      expect(versions[1].reason).toBe("The customer's address was written wrongly.");
+      expect(versions[0].content.customerAddress).toBe(""); // the report as first issued is kept as it was
+      expect(versions[0].supersededAt).not.toBeNull();
+      expect(versions[1]).toMatchObject({ reason: "The customer's address was written wrongly.", supersededAt: null });
+      expect(versions[1].issuedAt).not.toBeNull();
+      // The emails of the earlier version that were still waiting are not sent any more; a new one goes with the amendment.
+      const rows = await db.select().from(s.labOutbox).where(inArray(s.labOutbox.id, [early.id, during.id]));
+      expect(rows.map((r) => r.status)).toEqual(["SUPERSEDED", "SUPERSEDED"]);
+      const later = await queueReportEmail(db, j.reportId, support, mail);
+      expect((await db.select().from(s.labOutbox).where(eq(s.labOutbox.id, later.id)))[0]).toMatchObject({ amendNo: 1, status: "WAITING" });
       await expect(saveAmendment(db, j.reportId, contentOf(), exec)).rejects.toThrow(/not open for an amendment/); // one amendment per approval
       const log = (await history("lab_report", j.reportId)).map((x) => x.action);
-      expect(log).toEqual(expect.arrayContaining(["asked to change", "amendment allowed", "amended"]));
+      expect(log).toEqual(expect.arrayContaining(["asked to change", "amendment allowed", "amendment saved", "authorised", "issued"]));
+      expect((await history("lab_report", j.reportId)).some((x) => x.action === "issued" && /amendment 1 .*replaces report no\. .*superseded/.test(x.summary))).toBe(true);
+    });
+
+    it("an amendment of a report that was authorised but never issued is reviewed again, and then issued as usual", async () => {
+      const j = await jobWithReport("Amend before issue");
+      await saveReport(db, j.reportId, contentOf(), exec);
+      await authorise(j.reportId);
+      const { requestId } = await askReportEdit(db, j.reportId, exec, "A reading was typed wrongly.");
+      await decideFlow(db, requestId, hod, "APPROVE", "Yes, it was typed wrongly.");
+      await decideFlow(db, requestId, agm, "APPROVE", "Approved.");
+      await saveAmendment(db, j.reportId, contentOf({ conclusion: "The samples passed the corrected test." }), exec);
+      await authorise(j.reportId);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", amendNo: 1, issuedAmendNo: null });
+      await issueReport(db, j.reportId, hod);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "ISSUED", amendNo: 1, issuedAmendNo: 1 });
+      const versions = await db.select().from(s.labReportVersions).where(eq(s.labReportVersions.reportId, j.reportId)).orderBy(s.labReportVersions.amendNo);
+      expect(versions.map((v) => [v.amendNo, !!v.issuedAt, !!v.supersededAt])).toEqual([[0, false, false], [1, true, false]]); // version 0 never went out
     });
 
     it("a request that is refused leaves the report as it was, and a draft cannot be asked about", async () => {
@@ -793,7 +845,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       const mail = { toEmail: "customer@lab-test.example", subject: `Test report ${j.number}`, body: "Please find the report attached." };
       await expect(queueReportEmail(db, j.reportId, support, mail)).rejects.toThrow(/Only an issued report/);
       await authorise(j.reportId);
-      await issueReport(db, j.reportId, support);
+      await issueReport(db, j.reportId, hod);
       await expect(queueReportEmail(db, j.reportId, support, { ...mail, toEmail: "not an email" })).rejects.toThrow(/correct email address/);
       await expect(queueReportEmail(db, j.reportId, support, { ...mail, body: "" })).rejects.toThrow(/write the message/);
       const q = await queueReportEmail(db, j.reportId, support, mail);
@@ -805,7 +857,7 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       const j = await jobWithReport("Retention test");
       await saveReport(db, j.reportId, contentOf({ reportDate: addDays(today, -45) }), exec);
       await authorise(j.reportId);
-      await issueReport(db, j.reportId, support);
+      await issueReport(db, j.reportId, hod);
       const first = await sendDisposalReminders(db);
       expect(first.reminded).toBeGreaterThanOrEqual(1);
       const notes = await db.select().from(hrNotifications).where(and(eq(hrNotifications.kind, "lab"), sql`${hrNotifications.title} like ${`%${j.number}%`}`));

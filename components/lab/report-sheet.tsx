@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { readReportSheetAction } from "@/lib/actions/lab-report";
 import { calibrationState } from "@/lib/lab/calibration";
 import { LIMIT } from "@/lib/lab/limits";
-import { annexureList, reportPageCount } from "@/lib/lab/report";
+import { annexureList, replacesText, reportPageCount, supersededText } from "@/lib/lab/report";
 import { coverLabel, SIGN_LINE_INDEX } from "@/lib/lab/report-format";
 import type { OtherAnnex, PhotoItem, ReportContent, ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
@@ -75,6 +75,8 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
       {status !== "ISSUED" ? <p className="pointer-events-none absolute top-24 right-4 hidden -rotate-12 text-6xl font-bold text-red-600/15 uppercase select-none print:block">Not issued</p> : null}
       <SheetHead org={data.org} title="Test Report">
         {data.amendNo > 0 ? <p className="text-sm font-medium">Amendment {data.amendNo}</p> : null}
+        {data.replaces ? <p className="text-sm">{replacesText(data.number, data.replaces, formatDate)}</p> : null}
+        {data.supersededOn ? <p className="text-sm font-semibold text-red-700">Superseded. {supersededText(data.supersededOn, formatDate)}</p> : null}
       </SheetHead>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {data.layout.fields.map((k, i) => {

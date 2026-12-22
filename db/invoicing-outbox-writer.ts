@@ -3,7 +3,7 @@
  * project). Email is not connected yet, so a message WAITS here with a preview; the person downloads the files and sends them, then marks
  * it "sent". Nothing is ever sent from here. Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { checkMail, type MailInput } from "@/lib/invoicing/outbox";
 import type { OutboxAttachment } from "@/lib/invoicing/types";
 import type { DB, Tx } from "./client";
@@ -22,7 +22,7 @@ export async function issuedReportsFor(db: Conn, projectId: string | null): Prom
     .select({ id: labReports.id, number: labReports.number })
     .from(labReports)
     .innerJoin(labJobCards, eq(labJobCards.id, labReports.cardId))
-    .where(and(eq(labJobCards.projectId, projectId), eq(labReports.status, "ISSUED")))
+    .where(and(eq(labJobCards.projectId, projectId), or(eq(labReports.status, "ISSUED"), isNotNull(labReports.issuedAmendNo))))
     .orderBy(asc(labReports.number));
 }
 

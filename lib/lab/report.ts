@@ -27,10 +27,23 @@ export function shownStatus(status: string, flowStage: string | null): ReportSta
 /** Who may change the content: only a draft, or a report being amended after an approved edit request. Nothing else, ever. */
 export const isEditable = (status: string) => status === "DRAFT" || status === "AMENDING";
 
-/** The report may be downloaded as a PDF only once it is issued (or issued again after an amendment). */
+/** The report may be downloaded as a PDF only once it is issued (or issued again after an amendment). Used for the stored status alone. */
 export const pdfAllowed = (status: string) => status === "ISSUED";
 
 export const amendmentText = (n: number) => (n > 0 ? `Amendment ${n}` : "");
+
+/**
+ * The line an amended report prints under its number (Issue #97): "This report replaces report no. X, issued on ...". The report keeps its
+ * number, so the replaced version is named by its amendment when it was itself one. Empty when nothing issued is replaced.
+ */
+export function replacesText(number: string, replaces: { amendNo: number; issuedOn: string | null } | null, date: (iso: string) => string): string {
+  if (!replaces) return "";
+  const which = replaces.amendNo > 0 ? `${number} (Amendment ${replaces.amendNo})` : number;
+  return `This report replaces report no. ${which}${replaces.issuedOn ? `, issued on ${date(replaces.issuedOn)}` : ""}.`;
+}
+
+/** The mark of a version that a later, issued amendment replaced: it is kept for the record and not sent any more. */
+export const supersededText = (on: string | null, date: (iso: string) => string) => (on ? `Superseded on ${date(on)}: a later amendment replaces this version. It is not sent any more.` : "");
 
 export const PHOTOS_PER_PAGE = 4;
 

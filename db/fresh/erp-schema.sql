@@ -1118,6 +1118,7 @@ CREATE TABLE "lab_dept_report_settings" (
 	"email" text,
 	"report_format" text DEFAULT 'CONSOLIDATED' NOT NULL,
 	"field_choices" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"alternate_signatory_id" uuid,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -1226,6 +1227,7 @@ CREATE TABLE "lab_outbox" (
 	"to_email" text NOT NULL,
 	"subject" text NOT NULL,
 	"body" text NOT NULL,
+	"amend_no" integer DEFAULT 0 NOT NULL,
 	"status" text DEFAULT 'WAITING' NOT NULL,
 	"error" text,
 	"created_by" uuid,
@@ -1240,7 +1242,9 @@ CREATE TABLE "lab_report_versions" (
 	"content" jsonb NOT NULL,
 	"reason" text DEFAULT '' NOT NULL,
 	"by_name" text DEFAULT '' NOT NULL,
-	"at" timestamp with time zone DEFAULT now() NOT NULL
+	"at" timestamp with time zone DEFAULT now() NOT NULL,
+	"issued_at" timestamp with time zone,
+	"superseded_at" timestamp with time zone
 );
 
 CREATE TABLE "lab_reports" (
@@ -1254,6 +1258,7 @@ CREATE TABLE "lab_reports" (
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"amend_no" integer DEFAULT 0 NOT NULL,
 	"content" jsonb NOT NULL,
+	"issued_amend_no" integer,
 	"inward_no" text,
 	"inward_on" date,
 	"outward_on" date,
@@ -4245,6 +4250,7 @@ ALTER TABLE "jobs" ADD CONSTRAINT "jobs_ticket_id_tickets_id_fk" FOREIGN KEY ("t
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_operator_id_team_members_id_fk" FOREIGN KEY ("operator_id") REFERENCES "public"."team_members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lab_changes" ADD CONSTRAINT "lab_changes_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lab_dept_report_settings" ADD CONSTRAINT "lab_dept_report_settings_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lab_dept_report_settings" ADD CONSTRAINT "lab_dept_report_settings_alternate_signatory_id_app_users_id_fk" FOREIGN KEY ("alternate_signatory_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lab_feasibility" ADD CONSTRAINT "lab_feasibility_prepared_by_app_users_id_fk" FOREIGN KEY ("prepared_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;

@@ -1,6 +1,6 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { ComponentProps } from "react";
-import { checklistOf, PHOTOS_PER_PAGE } from "@/lib/lab/report";
+import { checklistOf, PHOTOS_PER_PAGE, replacesText, supersededText } from "@/lib/lab/report";
 import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, SIGN_LINE_INDEX, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportTest } from "@/lib/lab/types";
 import type { ReportView, SignView } from "@/lib/lab/views";
@@ -89,6 +89,8 @@ function Header({ r, images }: { r: ReportView; images: ReportImages }) {
       </View>
       <View style={s.rule} />
       {c.formNo || detail ? <Text style={s.docNo}>{[c.formNo ? `Document No. ${c.formNo}` : "", detail].filter(Boolean).join("      ")}</Text> : null}
+      {r.replaces ? <Text style={[s.docNo, { fontWeight: 600 }]}>{replacesText(r.number, r.replaces, dotDate)}</Text> : null}
+      {r.supersededOn ? <Text style={[s.docNo, { fontWeight: 600, color: "#b91c1c" }]}>{`SUPERSEDED. ${supersededText(r.supersededOn, dotDate)}`}</Text> : null}
     </View>
   );
 }
