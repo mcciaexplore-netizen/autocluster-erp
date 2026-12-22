@@ -7,7 +7,7 @@ import type { CustomerListRow } from "@/lib/crm-m3-data";
 /** The read-only customer list: a plain search form (reloads the page with ?q=) and the companies with their contact people. */
 export function CustomerListView({ rows, capped, q }: { rows: CustomerListRow[]; capped: boolean; q: string }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 wrap-anywhere">
       <form method="get" className="flex flex-wrap items-end gap-3" role="search" aria-label="Search the customer list">
         <div className="relative min-w-60 flex-1">
           <label htmlFor="cl-q" className="sr-only">
@@ -30,15 +30,15 @@ export function CustomerListView({ rows, capped, q }: { rows: CustomerListRow[];
         <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">{q ? "No company or contact person matches. Try fewer letters." : "There are no companies in the list yet."}</p>
       ) : (
         <>
-          <ul className="flex flex-col gap-3" aria-label="Companies">
+          <ul className="flex min-w-0 flex-col gap-3" aria-label="Companies">
             {rows.map((c) => (
-              <li key={c.id} className="rounded-2xl border bg-card p-4">
-                <h2 className="text-lg font-semibold">{c.name}</h2>
+              <li key={c.id} className="min-w-0 rounded-2xl border bg-card p-4">
+                <h2 className="text-lg font-semibold wrap-anywhere">{c.name}</h2>
                 {c.city ? <p className="text-sm text-muted-foreground">{c.city}</p> : null}
                 {c.contacts.length ? (
                   <ul className="mt-3 grid gap-3 md:grid-cols-2" aria-label={`Contact people at ${c.name}`}>
                     {c.contacts.map((k) => (
-                      <li key={k.id} className="rounded-xl bg-secondary/50 p-3">
+                      <li key={k.id} className="min-w-0 rounded-xl bg-secondary/50 p-3">
                         <p className="font-medium">
                           {k.name}
                           {k.designation ? <span className="font-normal text-muted-foreground"> · {k.designation}</span> : null}
