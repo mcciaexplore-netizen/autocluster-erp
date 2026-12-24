@@ -40,7 +40,7 @@ async function Body({ searchParams }: { searchParams: Sp }) {
       <div className="flex flex-col gap-6">
         <PageHeader title="Executive Dashboard" description="Organization-wide payment pipeline overview" />
         <DashboardTabs tabs={tabs} label="Approvals" />
-        <ExecutiveDashboard metrics={d.metrics} intervals={d.intervals} withApprovalLevels={d.withApprovalLevels} />
+        <ExecutiveDashboard metrics={d.metrics} intervals={d.intervals} perMonth={d.perMonth} withApprovalLevels={d.withApprovalLevels} />
       </div>
     );
   }

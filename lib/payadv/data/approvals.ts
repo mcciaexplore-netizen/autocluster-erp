@@ -18,7 +18,7 @@ import { needPa, paCan } from "@/lib/payadv/context";
 import { hasActiveFilters, parseDashboardFilters } from "@/lib/payadv/dashboard/filters";
 import { approvalsView, loadDashboardTable, loadExecutiveData, myRequestsView, pendingRefundCount, teamView, viewerAuthority } from "@/lib/payadv/dashboard/query";
 import { resolveApprovalsTab, teamGrantsFor } from "@/lib/payadv/dashboard/scope";
-import { buildExecutiveSummaryMetrics, calculateIntervalMetrics } from "@/lib/payadv/dashboard/executive";
+import { buildExecutiveSummaryMetrics, calculateIntervalMetrics, requestsPerMonth } from "@/lib/payadv/dashboard/executive";
 import { displayNoFor, documentLabelFor, type PaymentMode } from "@/lib/payadv/document-identity";
 import { pipelineStageInfo } from "@/lib/payadv/pipeline";
 
@@ -47,6 +47,7 @@ export async function getApprovalsPage(sp: Sp) {
       tab: "executive" as const,
       metrics: buildExecutiveSummaryMetrics(data.metrics, data.levels > 0),
       intervals: calculateIntervalMetrics(data.intervalRows, now),
+      perMonth: requestsPerMonth(data.intervalRows, now),
       withApprovalLevels: data.levels > 0,
     };
   }
