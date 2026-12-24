@@ -5,11 +5,15 @@ import { AlertTriangle, Download, Info } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/common/page-header";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
 import { InsightsFilters } from "@/components/inventory/insights-filters";
 import { BlockedChart, LabelBars, OnTimeChart, UseBars } from "@/components/planning/insights-charts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { topWithOther } from "@/lib/dashboard/chart-data";
 import { formatDate } from "@/lib/format";
+import { onTimeLine, waitingRows } from "@/lib/planning/insight-charts";
 import type { PlanningSection } from "@/lib/planning/insights-tables";
 import { BLOCK_TYPE_NAMES, BUSY_PCT, getPlanningInsights, planningInsightFiltersFromParams, QUIET_PCT, type PlanningInsights } from "@/lib/planning-insights";
 import { formatINRShort } from "@/lib/pricing";
@@ -73,6 +77,15 @@ async function Body({ searchParams }: { searchParams: Sp }) {
         >
           {d.waiting.some((w) => w.hours > 0 || w.noTimeJobs) ? (
             <>
+              <div className="mb-5">
+                <BreakdownChart
+                  title="Hours of work waiting, by department"
+                  unit="waiting"
+                  fmt="hours"
+                  rows={topWithOther(waitingRows(d.waiting), 7, (n) => `${n} other departments`)}
+                  kind="donut"
+                />
+              </div>
               <LabelBars
                 label="Working days of work waiting, per department"
                 rows={d.waiting.map((w) => ({
@@ -264,6 +277,11 @@ function OnTimeSection({ d }: { d: PlanningInsights }) {
               on time ({o.overall.onTime} of {o.overall.done} jobs done)
             </span>
           </p>
+          <h3 className="mb-2 text-sm font-semibold">By week</h3>
+          <div className="mb-5">
+            <TrendChart title="Jobs done on time, each week" unit="jobs done on time (%)" fmt="percent" points={onTimeLine(o.weeks)} />
+          </div>
+          <h3 className="mb-2 text-sm font-semibold">By month</h3>
           <OnTimeChart rows={o.months} />
           <div className="mt-4">
             <Table

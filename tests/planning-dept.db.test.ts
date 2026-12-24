@@ -4,13 +4,18 @@
  * machine ids, machine names and ticket numbers in what comes back).
  */
 import { sql } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ensureDefaultRoles } from "@/db/role-writer";
+import { BreakdownChart, showValue } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
 import * as s from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { istDate } from "@/lib/planning/hours";
+import { onTimeLine, waitingRows } from "@/lib/planning/insight-charts";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb } from "./helpers";
 
@@ -89,6 +94,32 @@ describe.skipIf(skip)("Planning: a one-department person gets no other departmen
     // Another department's job is as if it didn't exist; another department's machine page is refused.
     expect(await d.getJobDetail(ppfJob)).toBeNull();
     await expect(d.getMachine(ppfMachine)).rejects.toSatisfy(isForbidden);
+    current = null;
+  });
+
+  it("charts: the weekly on-time line counts the very jobs the table counts, the waiting donut adds up the hours beside it, and the demo gives both something to draw", async () => {
+    current = planner([], true);
+    const ins = await import("@/lib/planning-insights");
+    const f = await ins.planningInsightFiltersFromParams({ from: istDate(new Date(Date.now() - 400 * 86_400_000)), to: istDate(new Date()) });
+    const d = await ins.getPlanningInsights(f);
+    const o = d.onTime;
+    expect(o.overall.done).toBeGreaterThan(0);
+    expect(o.weeks.length).toBeGreaterThan(0);
+    expect(o.weeks.reduce((n, w) => n + w.done, 0)).toBe(o.overall.done);
+    expect(o.weeks.reduce((n, w) => n + w.onTime, 0)).toBe(o.overall.onTime);
+    const line = onTimeLine(o.weeks);
+    expect(line).toHaveLength(o.weeks.length);
+    expect(line.every((p) => p.value >= 0 && p.value <= 100)).toBe(true);
+    const lineOut = renderToStaticMarkup(createElement(TrendChart, { title: "Jobs done on time, each week", unit: "jobs done on time (%)", fmt: "percent", points: line }));
+    expect(lineOut).toContain('data-chart="line"');
+    expect(lineOut).toContain('aria-label="Legend"');
+
+    const rows = waitingRows(d.waiting);
+    const hours = d.waiting.reduce((n, w) => n + w.hours, 0);
+    expect(hours).toBeGreaterThan(0);
+    expect(rows.reduce((n, r) => n + r.value, 0)).toBeCloseTo(hours, 6);
+    const donut = renderToStaticMarkup(createElement(BreakdownChart, { title: "Hours of work waiting, by department", unit: "waiting", fmt: "hours", rows, kind: "donut" }));
+    expect(donut).toContain(`>${showValue("hours", hours)}</span>`);
     current = null;
   });
 
