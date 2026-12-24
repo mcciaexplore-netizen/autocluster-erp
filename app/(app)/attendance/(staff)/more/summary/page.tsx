@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { AttChart } from "@/components/attendance/AttendanceCharts";
 import { Card, DayBadge, Kpi, LinkTabs, PageHeader, PlaceDot } from "@/components/attendance/ui";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
+import { hoursPerDay, myDaysRows } from "@/lib/attendance/charts";
 import { MonthGrid } from "@/components/attendance/MonthGrid";
 import { MonthNav } from "@/components/attendance/MonthNav";
 import { requireMember } from "@/lib/attendance/dal";
@@ -25,6 +29,8 @@ export default async function SummaryPage({ searchParams }: PageProps<"/attendan
   const byDay = new Map(views.map((v) => [v.day, v]));
   const excess = views.reduce((n, v) => n + (v.record?.excessHours ?? 0), 0);
   const deficit = views.reduce((n, v) => n + (v.record?.deficitHours ?? 0), 0);
+  const daysRows = myDaysRows(t);
+  const hoursLine = hoursPerDay(views);
   const href = (m: string, v = view) => `/attendance/more/summary?month=${m}&view=${v}`;
   return (
     <>
@@ -54,6 +60,18 @@ export default async function SummaryPage({ searchParams }: PageProps<"/attendan
         Against your shift this month: <span className="font-semibold text-[var(--att-green-dark)]">+{formatHours(excess)}</span> excess,{" "}
         <span className="font-semibold text-[var(--att-red)]">−{formatHours(deficit)}</span> short.
       </p>
+      <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card title="How your days counted" subtitle="The Present, WFH, Leave and Absent figures above, as parts of the month. Half days count half.">
+          <AttChart>
+            {daysRows.some((r) => r.value > 0) ? <BreakdownChart title="How your days counted this month" unit="days" rows={daysRows} kind="donut" /> : <p className="text-sm att-muted">No days are counted yet this month.</p>}
+          </AttChart>
+        </Card>
+        <Card title="Hours worked each day" subtitle="Hours on each working day so far this month. Their total is the Hours figure above.">
+          <AttChart>
+            {hoursLine.some((p) => p.value > 0) ? <TrendChart title="Hours worked each day" unit="hours worked" fmt="hours" points={hoursLine} /> : <p className="text-sm att-muted">No hours are recorded yet this month.</p>}
+          </AttChart>
+        </Card>
+      </div>
       {view === "calendar" ? (
         <Card>
           <MonthGrid

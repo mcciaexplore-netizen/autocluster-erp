@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { DailyReportView } from "@/components/attendance/admin/DailyReportView";
-import { Kpi, PageHeader } from "@/components/attendance/ui";
+import { AttChart } from "@/components/attendance/AttendanceCharts";
+import { Card, Kpi, PageHeader } from "@/components/attendance/ui";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
+import { dayRows, dayTotal } from "@/lib/attendance/charts";
 import { requireAdmin } from "@/lib/attendance/dal";
-import { dailyReport } from "@/lib/attendance/reports";
+import { dailyCharts, dailyReport } from "@/lib/attendance/reports";
 import { addDays, formatDay, isDay, istDay } from "@/lib/attendance/time";
 
 export const instant = false;
@@ -18,7 +22,8 @@ export default async function DailyReportPage({ searchParams }: PageProps<"/atte
   const sp = await searchParams;
   const today = istDay();
   const day = isDay(sp.date) && sp.date <= today ? sp.date : today;
-  const rows = await dailyReport(day);
+  const [rows, charts] = await Promise.all([dailyReport(day), dailyCharts(day)]);
+  const counted = dayTotal(charts.counts);
   const href = (d: string) => (d === today ? "/attendance/admin/daily-report" : `/attendance/admin/daily-report?date=${d}`);
   const next = addDays(day, 1);
   return (
@@ -60,6 +65,17 @@ export default async function DailyReportPage({ searchParams }: PageProps<"/atte
         <Kpi label="In Office" value={rows.filter((r) => r.place === "in_office").length} tone="green" />
         <Kpi label="Remote" value={rows.filter((r) => r.place === "remote").length} tone="orange" />
         <Kpi label="Late" value={rows.filter((r) => r.isLate).length} tone="amber" />
+      </div>
+      <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card
+          title="How the day counted"
+          subtitle={`Everyone in the organisation: ${counted} ${counted === 1 ? "person" : "people"} counted. Holidays and weekly offs are left out.${day === today ? " People who have not checked in yet are shown as Not in yet, not as absent." : ""}`}
+        >
+          <AttChart>{counted > 0 ? <BreakdownChart title="How the day counted" unit="people" rows={dayRows(charts.counts)} kind="donut" /> : <p className="text-sm att-muted">Nobody is counted on this day (a holiday, a weekly off, or before Attendance began).</p>}</AttChart>
+        </Card>
+        <Card title="People present each day" subtitle="The last 14 days up to this one. Days nobody is counted on (holidays, weekly offs) are left out.">
+          <AttChart>{charts.trend.length ? <TrendChart title="People present each day" unit="people present" hideTotal points={charts.trend} /> : <p className="text-sm att-muted">No working days in the last 14 days.</p>}</AttChart>
+        </Card>
       </div>
       <DailyReportView key={day} rows={rows} />
     </>

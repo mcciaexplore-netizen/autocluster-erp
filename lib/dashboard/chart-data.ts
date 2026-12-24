@@ -18,7 +18,7 @@ export interface ChartRow {
 }
 
 /** One colour for a row: its tone, else the next categorical colour (`kind` "donut" gives each row its own, "bars" one blue). */
-const colourOf = (r: BreakdownRow, i: number, kind: "donut" | "bars") => (r.tone ? TONE_COLOURS[r.tone] : kind === "donut" ? CHART_COLOURS[i % CHART_COLOURS.length] : CHART_COLOURS[0]);
+const colourOf = (r: BreakdownRow, i: number, kind: "donut" | "bars") => (r.colour ? r.colour : r.tone ? TONE_COLOURS[r.tone] : kind === "donut" ? CHART_COLOURS[i % CHART_COLOURS.length] : CHART_COLOURS[0]);
 
 export interface BreakdownChartData {
   rows: ChartRow[];

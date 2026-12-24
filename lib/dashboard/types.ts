@@ -24,6 +24,8 @@ export interface BreakdownRow {
   value: number;
   href?: string;
   tone?: Tone;
+  /** A colour of its own for this row in a chart (a hex colour); without one, its tone's, else the next in the usual order. */
+  colour?: string;
 }
 
 export interface CompareRow {
