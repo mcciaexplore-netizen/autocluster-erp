@@ -48,7 +48,15 @@ export interface Compare {
 export interface CardBody {
   stats?: Stat[];
   /** Rows shown as bars with their numbers beneath (a table is always there, too). */
-  breakdown?: { title: string; unit: string; rows: BreakdownRow[]; /** "rupees": the row values are rupees and are written as money. */ fmt?: "count" | "rupees" };
+  breakdown?: {
+    title: string;
+    unit: string;
+    rows: BreakdownRow[];
+    /** "rupees": the row values are rupees and are written as money. */
+    fmt?: "count" | "rupees";
+    /** Drawn as a chart above the rows: "donut" for the parts of one whole, "bars" for steps or amounts to compare. None: the rows only. */
+    chart?: "donut" | "bars";
+  };
   /** Actual figures against a target or budget, in rupees, one bar per row. */
   compares?: Compare[];
   /** Said instead of an empty chart ("No enquiries yet"). */

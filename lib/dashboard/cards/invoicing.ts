@@ -52,7 +52,7 @@ export const invoicingCard: DashboardCard = {
         { label: "Of that, past its due date", value: formatINRShort(late), tone: late ? ("late" as const) : undefined, href: "/invoicing/dues" },
         { label: "Cancellations waiting for approval", value: String(inv.cancelAsked), tone: inv.cancelAsked ? ("warn" as const) : undefined, href: "/invoicing/invoices" },
       ],
-      breakdown: { title: "Owed now, by how late", unit: "owed", fmt: "rupees", rows: AGE_BUCKETS.map((b) => ({ label: b.label, value: owed.totals[b.key] / 100, href: "/invoicing/dues", tone: b.key === "OVER_90" ? ("late" as const) : b.key === "NOT_DUE" ? undefined : ("warn" as const) })) },
+      breakdown: { title: "Owed now, by how late", unit: "owed", fmt: "rupees", chart: "bars", rows: AGE_BUCKETS.map((b) => ({ label: b.label, value: owed.totals[b.key] / 100, href: "/invoicing/dues", tone: b.key === "OVER_90" ? ("late" as const) : b.key === "NOT_DUE" ? undefined : ("warn" as const) })) },
       empty: empty ? "No invoices yet." : undefined,
       notes: depts ? ["You see the invoices of your own departments."] : undefined,
     };

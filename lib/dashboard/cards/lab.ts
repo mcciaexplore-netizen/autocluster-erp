@@ -51,6 +51,7 @@ export const labCard: DashboardCard = {
       breakdown: {
         title: "Reports not yet issued, by step",
         unit: "reports",
+        chart: "donut",
         rows: [
           { label: "Being written (draft)", value: reportCount("DRAFT"), href: "/lab/reports" },
           { label: "Waiting for review", value: reportCount("IN_REVIEW"), href: "/lab/reports" },

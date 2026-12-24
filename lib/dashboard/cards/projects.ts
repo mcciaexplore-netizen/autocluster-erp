@@ -75,7 +75,7 @@ export const projectsCard: DashboardCard = {
         { label: "Opened in these dates", value: String(opened), href: "/projects" },
         { label: "Finished in these dates", value: String(finished), href: "/projects" },
       ],
-      breakdown: { title: "Live jobs by board column, as of now", unit: "live jobs", rows: cols.map((c) => ({ label: c.name, value: perColumn.get(c.key) ?? 0, href: "/projects" })) },
+      breakdown: { title: "Live jobs by board column, as of now", unit: "live jobs", chart: "bars", rows: cols.map((c) => ({ label: c.name, value: perColumn.get(c.key) ?? 0, href: "/projects" })) },
       empty: mine.length === 0 && waiting === 0 ? "No projects yet." : undefined,
       notes: [`${live.filter((p) => p.isOutsourced).length} of the live jobs are outsourced.`, ...(depts ? ["You see the projects of your own departments."] : [])],
     };
