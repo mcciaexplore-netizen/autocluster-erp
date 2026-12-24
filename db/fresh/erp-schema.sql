@@ -1856,6 +1856,7 @@ CREATE TABLE "project_stages" (
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"path" text DEFAULT 'ALL' NOT NULL,
 	"owner_level" smallint,
+	"owner_levels" smallint[] DEFAULT '{}'::smallint[] NOT NULL,
 	"owner_user_id" uuid,
 	"board_column" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,

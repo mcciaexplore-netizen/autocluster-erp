@@ -48,6 +48,7 @@ import { cleanAsks } from "@/lib/crm/stage-asks";
 import { feasibilityOfLead } from "@/lib/lab-data";
 import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
+import { ownerLevelsOf } from "@/lib/projects/board";
 import { todayInIndia } from "@/lib/tickets";
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -495,7 +496,7 @@ export async function getCrmSetup() {
   return {
     canStages: can(me, "crm.stages"),
     stages: stages.map((s) => ({ id: s.id, name: s.name, type: s.type, key: s.key, ownerLevel: s.ownerLevel, ownerUserId: s.ownerUserId, asks: cleanAsks(s.asks), count: counts[s.id] ?? 0 })),
-    project: project.map((p) => ({ id: p.id, key: p.key, name: p.name, color: p.color, path: p.path as "ALL" | "OUTSOURCED", ownerLevel: p.ownerLevel, ownerUserId: p.ownerUserId, count: projectCounts[p.id] ?? 0 })),
+    project: project.map((p) => ({ id: p.id, key: p.key, name: p.name, color: p.color, path: p.path as "ALL" | "OUTSOURCED", ownerLevel: p.ownerLevel, ownerLevels: ownerLevelsOf(p), ownerUserId: p.ownerUserId, count: projectCounts[p.id] ?? 0 })),
     people,
     levels: AUTHORITY_LEVELS.map((l) => ({ no: l.no, name: l.name, holders: holders[l.no] ?? 0 })),
     certificateAlertDays: set[0]?.days ?? 30,

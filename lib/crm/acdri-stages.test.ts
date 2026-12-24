@@ -99,6 +99,18 @@ describe("ACDRI's 27 steps", () => {
     expect(GENERIC_STAGE_MAPPING.Contacted).toBe("contacted");
   });
 
+  it("gives the Invoice step two owner levels, Level 3 (ERP / Sales Order) and Level 11 (Finance), and every other project step one (Issue #107)", () => {
+    const invoice = ACDRI_PROJECT_STAGES.find((s) => s.key === "invoice")!;
+    expect(invoice.ownerLevel).toBe(3);
+    expect(invoice.ownerLevels).toEqual([3, 11]);
+    const levels = new Set<number>(AUTHORITY_LEVELS.map((l) => l.no));
+    for (const s of ACDRI_PROJECT_STAGES) {
+      if (s.key !== "invoice") expect(s.ownerLevels, s.key).toBeUndefined();
+      for (const n of s.ownerLevels ?? []) expect(levels.has(n), `${s.key}: ${n}`).toBe(true);
+      if (s.ownerLevels) expect(s.ownerLevels[0], s.key).toBe(s.ownerLevel);
+    }
+  });
+
   it("holds no person's name (owners are levels, people are chosen in Settings)", () => {
     expect(JSON.stringify([ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES])).not.toMatch(/Pritam/i);
   });

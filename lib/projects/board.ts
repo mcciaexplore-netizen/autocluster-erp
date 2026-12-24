@@ -3,6 +3,7 @@
  * column the project is in, and who may mark a step done. The columns and the step-to-column choices are settings (Settings > Projects);
  * nothing here is a fixed list of stages except the app's DEFAULT for a step nobody has chosen a column for yet.
  */
+import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 
 /** The default column of the stages ACDRI's set-up makes (project_stages.key -> project_columns.key). A step not listed here has no column by default. */
 export const DEFAULT_COLUMN_OF_KEY: Record<string, string> = {
@@ -47,7 +48,15 @@ export interface StageLike {
   /** null = not chosen yet (the default for its key); "" = on purpose none. */
   boardColumn: string | null;
   ownerLevel: number | null;
+  /** Every owner level of the step (Issue #107); empty or missing = `ownerLevel` alone. */
+  ownerLevels?: readonly number[] | null;
   ownerUserId: string | null;
+}
+
+/** The authority levels that own a step: the list when it has any, otherwise the one older `ownerLevel`. */
+export function ownerLevelsOf(step: Pick<StageLike, "ownerLevel" | "ownerLevels">): number[] {
+  if (step.ownerLevels?.length) return [...new Set(step.ownerLevels)].sort((a, b) => a - b);
+  return step.ownerLevel != null ? [step.ownerLevel] : [];
 }
 
 /** The column key a step sits in, or null when it sits in none (the early purchase steps of an outsourced job are Purchase's own work). */
@@ -115,14 +124,28 @@ export interface Actor {
 export const DEPT_LEVELS: readonly number[] = [4, 5, 6];
 
 /**
- * May this person mark this step done, or move it back? The step's owner: the named person, or anyone holding its owner level
+ * The words for who owns a step, for the screen: "Level 3: ERP / Sales Order, Level 11: Finance" (every owner level), the named person
+ * (with the level names after them), or "Anyone who works on steps" when nobody is set.
+ */
+export function ownerLabel(s: Pick<StageLike, "ownerLevel" | "ownerLevels" | "ownerUserId">, names: ReadonlyMap<string, string>): string {
+  const lvls = ownerLevelsOf(s).map((n) => AUTHORITY_LEVELS.find((l) => l.no === n)).filter((l): l is (typeof AUTHORITY_LEVELS)[number] => !!l);
+  const who = s.ownerUserId ? names.get(s.ownerUserId) ?? null : null;
+  if (who && lvls.length) return `${who} (${lvls.map((l) => l.name).join(", ")})`;
+  if (who) return who;
+  return lvls.length ? lvls.map((l) => `Level ${l.no}: ${l.name}`).join(", ") : "Anyone who works on steps";
+}
+
+/**
+ * May this person mark this step done, or move it back? The step's owner: the named person, or anyone holding any of its owner levels
  * (levels 4 to 6 only for projects of their own departments). A step with no owner set at all is for anyone who may work on steps.
  */
-export function mayActOnStep(step: Pick<StageLike, "ownerLevel" | "ownerUserId">, who: Actor, projectDepts: readonly string[]): boolean {
+export function mayActOnStep(step: Pick<StageLike, "ownerLevel" | "ownerLevels" | "ownerUserId">, who: Actor, projectDepts: readonly string[]): boolean {
   if (step.ownerUserId && step.ownerUserId === who.userId) return true;
-  if (step.ownerLevel == null) return !step.ownerUserId;
-  if (!who.levels.includes(step.ownerLevel)) return false;
-  if (!DEPT_LEVELS.includes(step.ownerLevel)) return true;
+  const levels = ownerLevelsOf(step);
+  if (!levels.length) return !step.ownerUserId;
+  const mine = levels.filter((l) => who.levels.includes(l));
+  if (!mine.length) return false;
+  if (mine.some((l) => !DEPT_LEVELS.includes(l))) return true;
   return projectDepts.some((d) => who.deptCodes.includes(d));
 }
 
@@ -130,12 +153,12 @@ export function mayActOnStep(step: Pick<StageLike, "ownerLevel" | "ownerUserId">
  * The people who may work on a step now (for the board's person filter): the named person and everyone holding the owner level
  * (levels 4 to 6 only those of the project's own departments, `deptPeople`). Mirrors mayActOnStep.
  */
-export function peopleOfStep(step: Pick<StageLike, "ownerLevel" | "ownerUserId">, levelHolders: ReadonlyMap<number, readonly string[]>, deptPeople: ReadonlySet<string>): string[] {
+export function peopleOfStep(step: Pick<StageLike, "ownerLevel" | "ownerLevels" | "ownerUserId">, levelHolders: ReadonlyMap<number, readonly string[]>, deptPeople: ReadonlySet<string>): string[] {
   const ids = new Set<string>();
   if (step.ownerUserId) ids.add(step.ownerUserId);
-  if (step.ownerLevel != null) {
-    const limited = DEPT_LEVELS.includes(step.ownerLevel);
-    for (const id of levelHolders.get(step.ownerLevel) ?? []) if (!limited || deptPeople.has(id)) ids.add(id);
+  for (const level of ownerLevelsOf(step)) {
+    const limited = DEPT_LEVELS.includes(level);
+    for (const id of levelHolders.get(level) ?? []) if (!limited || deptPeople.has(id)) ids.add(id);
   }
   return [...ids];
 }

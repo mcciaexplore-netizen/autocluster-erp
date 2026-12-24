@@ -98,7 +98,7 @@ describe.skipIf(skip)("Invoicing on the Projects board (database)", () => {
     expect(events.some((e) => e.kind === "STEP_DONE" && /Sales Order/i.test(e.summary) && e.byName === kit.rita.name)).toBe(true);
   });
 
-  it("a draft invoice does not count; once the tax invoice is raised Invoice is ready, and the owner (Level 3) ticks it", async () => {
+  it("a draft invoice does not count; once the tax invoice is raised Invoice is ready, and its owners (Level 3 and Level 11) tick it, nobody else (issue #107)", async () => {
     const draft = await startInvoiceDraft(db, orderId, "TAX", kit.rita.id);
     docId = draft.id;
     expect((await facts()).taxRaised).toBe(0);
@@ -108,8 +108,8 @@ describe.skipIf(skip)("Invoicing on the Projects board (database)", () => {
     expect(f.taxRaised).toBe(1);
     expect(f.owedPaise).toBe(1_699_412);
     expect(f.docs.map((d) => d.kind)).toEqual(["TAX"]);
-    await expect(tick("invoice", kit.fiona.id)).rejects.toThrow(/belongs to someone else/);
-    await tick("invoice", kit.rita.id);
+    await expect(tick("invoice", kit.hod.id)).rejects.toThrow(/belongs to someone else/); // a HOD is neither Level 3 nor Level 11
+    await tick("invoice", kit.fiona.id); // Finance (Level 11) owns the Invoice step together with Level 3
     expect((await step("invoice")).status).toBe("DONE");
   });
 

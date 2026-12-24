@@ -2343,7 +2343,10 @@ export const projectStages = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
     /** "ALL" (every project) or "OUTSOURCED" (only outsourced jobs have this step). */
     path: text("path").notNull().default("ALL"),
+    /** The first owner level (kept readable for older readers): always the first of `ownerLevels` when that has any. */
     ownerLevel: smallint("owner_level"),
+    /** Every authority level that owns this step (Issue #107: Invoice is for Level 3 and Level 11). Empty = use `ownerLevel` alone. */
+    ownerLevels: smallint("owner_levels").array().notNull().default(sql`'{}'::smallint[]`),
     ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     /** The board column this step sits in (project_columns.key). Null = not chosen yet (the app's default); empty = on purpose no column. */
     boardColumn: text("board_column"),

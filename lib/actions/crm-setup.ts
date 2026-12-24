@@ -54,12 +54,12 @@ export async function addProjectStageAction(input: { name: string; color?: strin
   return run("crm.stages", async () => ({ id: (await addProjectStage(db, z.object({ name: z.string().max(120), color: z.string().max(20).optional(), path: z.string().max(20).optional() }).parse(input))).id }));
 }
 
-export async function updateProjectStageAction(stageId: string, patch: { name?: string; color?: string; path?: string; ownerLevel?: number | null; ownerUserId?: string | null }) {
+export async function updateProjectStageAction(stageId: string, patch: { name?: string; color?: string; path?: string; ownerLevel?: number | null; ownerLevels?: number[]; ownerUserId?: string | null }) {
   return run("crm.stages", () =>
     updateProjectStage(
       db,
       id.parse(stageId),
-      z.object({ name: z.string().max(120).optional(), color: z.string().max(20).optional(), path: z.string().max(20).optional(), ownerLevel: z.number().int().min(1).max(13).nullable().optional(), ownerUserId: id.nullable().optional() }).parse(patch),
+      z.object({ name: z.string().max(120).optional(), color: z.string().max(20).optional(), path: z.string().max(20).optional(), ownerLevel: z.number().int().min(1).max(13).nullable().optional(), ownerLevels: z.array(z.number().int().min(1).max(13)).max(13).optional(), ownerUserId: id.nullable().optional() }).parse(patch),
     ),
   );
 }

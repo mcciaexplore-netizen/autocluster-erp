@@ -14,6 +14,7 @@ import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, GENERIC_STAGE_MAPPING, OLD_CONT
 import { cleanAsks, type StageAsk } from "@/lib/crm/stage-asks";
 import { STAGE_COLOR_KEYS, stageNameProblem, type StageColor } from "@/lib/crm/stages";
 import { isLevelNo } from "@/lib/org/authority-levels";
+import { ownerLevelsOf } from "@/lib/projects/board";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
 import { UserFacingError } from "./quote-writer";
@@ -112,7 +113,8 @@ export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
     const [{ top }] = await tx.select({ top: sql<number>`coalesce(max(${projectStages.sortOrder}), 0)::int` }).from(projectStages);
     let order = top;
     for (const d of ACDRI_PROJECT_STAGES.filter((p) => !haveProject.has(p.key))) {
-      await tx.insert(projectStages).values({ key: d.key, name: d.name, color: d.color, path: d.path, ownerLevel: d.ownerLevel, sortOrder: ++order });
+      const levels = d.ownerLevels ?? [d.ownerLevel];
+      await tx.insert(projectStages).values({ key: d.key, name: d.name, color: d.color, path: d.path, ownerLevel: levels[0], ownerLevels: levels, sortOrder: ++order });
       result.projectAdded++;
     }
     await logChange(tx, "ACDRI_SET", { stage: "ACDRI's stages", crmAdded: result.crmAdded, projectAdded: result.projectAdded, adopted: result.adopted, asksFixed: result.asksFixed });
@@ -257,7 +259,11 @@ export async function addProjectStage(db: DB | Tx, input: { name: string; color?
   });
 }
 
-export async function updateProjectStage(db: DB | Tx, id: string, patch: { name?: string; color?: string; path?: string; ownerLevel?: number | null; ownerUserId?: string | null }) {
+/**
+ * Changes a project step. The owner can be one level (`ownerLevel`, as before) or several (`ownerLevels`, Issue #107: Invoice is for
+ * Level 3 and Level 11). Whoever holds any of the levels may mark the step done; `ownerLevel` is kept as the first of them.
+ */
+export async function updateProjectStage(db: DB | Tx, id: string, patch: { name?: string; color?: string; path?: string; ownerLevel?: number | null; ownerLevels?: number[]; ownerUserId?: string | null }) {
   return db.transaction(async (tx) => {
     const s = await projectStage(tx, id);
     const set: Partial<typeof projectStages.$inferInsert> = {};
@@ -281,11 +287,14 @@ export async function updateProjectStage(db: DB | Tx, id: string, patch: { name?
       }
       set.path = patch.path;
     }
-    if (patch.ownerLevel !== undefined || patch.ownerUserId !== undefined) {
-      const level = patch.ownerLevel === undefined ? s.ownerLevel : patch.ownerLevel;
+    if (patch.ownerLevel !== undefined || patch.ownerLevels !== undefined || patch.ownerUserId !== undefined) {
+      const wanted = patch.ownerLevels !== undefined ? patch.ownerLevels : patch.ownerLevel !== undefined ? (patch.ownerLevel == null ? [] : [patch.ownerLevel]) : ownerLevelsOf(s);
+      const levels = [...new Set(wanted)].sort((a, b) => a - b);
       const user = patch.ownerUserId === undefined ? s.ownerUserId : patch.ownerUserId;
-      await checkOwner(tx, level, user);
-      set.ownerLevel = level;
+      for (const level of levels) await checkOwner(tx, level, null);
+      await checkOwner(tx, null, user);
+      set.ownerLevels = levels;
+      set.ownerLevel = levels[0] ?? null;
       set.ownerUserId = user;
     }
     if (!Object.keys(set).length) return;

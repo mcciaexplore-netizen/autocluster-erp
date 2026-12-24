@@ -34,7 +34,10 @@ export interface AcdriProjectStage {
   no: number | null;
   name: string;
   color: StageColor;
+  /** The first (or only) owner level. */
   ownerLevel: number;
+  /** All the owner levels when a step has more than one (Issue #107); `ownerLevel` is the first of them. */
+  ownerLevels?: number[];
   /** "ALL" or "OUTSOURCED": only outsourced jobs have this step. */
   path: "ALL" | "OUTSOURCED";
   note?: string;
@@ -101,7 +104,7 @@ export const ACDRI_PROJECT_STAGES: AcdriProjectStage[] = [
   { key: "quality_check", no: 21, name: "Quality Check", color: "purple", ownerLevel: 4, path: "ALL" },
   { key: "material_packing", no: 22, name: "Material Packing", color: "purple", ownerLevel: 4, path: "ALL" },
   { key: "sales_order", no: 23, name: "Sales Order", color: "green", ownerLevel: 3, path: "ALL" },
-  { key: "invoice", no: 24, name: "Invoice", color: "green", ownerLevel: 3, path: "ALL", note: "ERP / Sales Order with Finance." },
+  { key: "invoice", no: 24, name: "Invoice", color: "green", ownerLevel: 3, ownerLevels: [3, 11], path: "ALL", note: "ERP / Sales Order (Level 3) with Finance (Level 11): both own this step." },
   { key: "report_to_customer", no: 25, name: "Report, invoice, customer feedback link etc. to customer", color: "green", ownerLevel: 1, path: "ALL" },
   { key: "material_out", no: 26, name: "Material Out / Delivery", color: "pink", ownerLevel: 7, path: "ALL" },
   { key: "payment_followup", no: 27, name: "Payment Follow-up / Recovery", color: "pink", ownerLevel: 11, path: "ALL" },
