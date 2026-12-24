@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
+import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
@@ -18,6 +19,7 @@ import { RATE_KIND_LABEL, listRateFor, missingKindRateProblem } from "@/lib/quot
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
+import { witnessRowLabel, type WitnessTerms } from "@/lib/quotes/witness";
 import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
 import { fillTerms, templateFor } from "@/lib/quotes/terms";
 import type { BuilderData } from "@/lib/quotes-data";
@@ -83,6 +85,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const [refEmailDate, setRefEmailDate] = useState(ex?.refEmailDate ?? "");
   const [ticked, setTicked] = useState<string[]>(ex?.discountKinds ?? []);
   const [special, setSpecial] = useState(ex?.specialDiscountPct != null ? String(ex.specialDiscountPct) : "");
+  // The witness charge (Issue #112). A saved quotation keeps the percentage and what it is taken on that it was saved with; a new one uses Settings.
+  // The box starts ticked when the enquiry's Test Request Form says the test is witnessed (a saved quotation shows what it was saved with).
+  const witnessTerms: WitnessTerms | null = ex?.witness ?? (data.witness.pct != null ? { pct: data.witness.pct, base: data.witness.base } : null);
+  const [witness, setWitness] = useState(ex ? !!ex.witness : data.witness.trfWitnessed && witnessTerms != null);
   const [paymentTermId, setPaymentTermId] = useState(ex?.paymentTermId ?? "");
   const [overridden, setOverridden] = useState(ex?.termsOverridden ?? false);
   const [termsText, setTermsText] = useState(ex?.terms ?? "");
@@ -132,7 +138,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const tickedPct = combinedTickedPct(ticked, values, data.maxDiscountPct);
   const specialPct = Number(special) > 0 ? Number(special) : null;
   const taxRate = data.defaults.taxRate != null ? Number(data.defaults.taxRate) : null;
-  const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate);
+  const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate, witness ? witnessTerms : null);
   // CGST + SGST or IGST by the customer's state (Issue #100). When the state is not known the quotation cannot be saved, and this says why.
   const place = { stateCode: data.tax.customerStateCode, outsideIndia: data.tax.outsideIndia };
   const taxRows = taxLines({ taxPaise: totals.taxPaise, taxRate, mode: quoteTaxMode(data.tax.homeStateCode, place) });
@@ -199,6 +205,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, unitCode: unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null })),
     discountKinds: ticked,
     specialDiscountPct: specialPct,
+    witness: witness && witnessTerms != null,
     paymentTermId: paymentTermId || null,
     terms,
     termsOverridden: overridden,
@@ -519,6 +526,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         </div>
       </Panel>
 
+      <WitnessPanel terms={witnessTerms} ticked={witness} onChange={setWitness} chargePaise={totals.witnessPaise} trfWitnessed={data.witness.trfWitnessed} />
+
       <Panel title="Payment and terms">
         <div className="grid gap-4 sm:grid-cols-2">
           <Labelled label="Payment terms *" hint="Choose the one that applies. It is never picked for you.">
@@ -608,6 +617,14 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
             <>
               <dt>Discount ({tickedPct + (specialPct ?? 0)}%)</dt>
               <dd className="text-right">- {formatINR(totals.discountPaise)}</dd>
+            </>
+          ) : null}
+          {witness && witnessTerms ? (
+            <>
+              <dt className="wrap-anywhere">{witnessRowLabel(witnessTerms)}</dt>
+              <dd className="text-right">{formatINR(totals.witnessPaise)}</dd>
+              <dt>Taxable value</dt>
+              <dd className="text-right">{formatINR(totals.taxablePaise)}</dd>
             </>
           ) : null}
           {taxRows.map((t) => (

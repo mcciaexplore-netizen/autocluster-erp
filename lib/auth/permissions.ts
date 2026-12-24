@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   "quotes.status": { area: "Quotations", label: "Mark quotations Accepted or Rejected" },
   "quotes.rates": { area: "Quotations", label: "Set customer rate cards, special rates and rate contracts" },
   "quotes.trf": { area: "Quotations", label: "Make, send and record Test Request Forms (and see the outbox)" },
+  "quotes.witness": { area: "Quotations", label: "Change the witness charge: the percentage and what it is taken on (Settings > Quotations)" },
   // Projects
   "projects.view": { area: "Projects", label: "See the Project board, projects, timelines and plans" },
   "projects.edit": { area: "Projects", label: "Open a project, change its promise date, put it on hold, ask to cancel it" },
@@ -220,7 +221,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("maintenance.").filter((p) => p !== "maintenance.settings"), "dashboard.view", ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes.").filter((p) => p !== "quotes.witness"), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("maintenance.").filter((p) => p !== "maintenance.settings"), "dashboard.view", ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",

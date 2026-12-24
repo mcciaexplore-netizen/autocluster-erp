@@ -1,4 +1,5 @@
 import { unitOf } from "./units";
+import { witnessChargePaise, type WitnessTerms } from "./witness";
 
 /**
  * The money on ACDRI's quotation sheet: value = rate per unit (per hour unless a line says another) x quantity, a total, discounts ticked as boxes, tax. All in
@@ -27,6 +28,8 @@ export interface Totals {
   tickedPct: number;
   specialPct: number;
   discountPaise: number;
+  /** The witness charge (Issue #112); 0 when the quotation has none. It is part of the taxable value. */
+  witnessPaise: number;
   taxablePaise: number;
   taxPaise: number;
   totalPaise: number;
@@ -39,13 +42,15 @@ export function combinedTickedPct(ticked: readonly string[], values: Readonly<Re
   return Math.round(capped * 100) / 100;
 }
 
-export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours">[], tickedPct: number, specialPct: number | null, taxRate: number | null): Totals {
+/** `witness`: the witness charge the quotation is made with, or none. It is added to the taxable value, so the tax is worked out on it too. */
+export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours">[], tickedPct: number, specialPct: number | null, taxRate: number | null, witness: WitnessTerms | null = null): Totals {
   const subtotalPaise = lines.reduce((s, l) => s + lineValuePaise(l), 0);
   const pct = Math.min(100, tickedPct + (specialPct ?? 0));
   const discountPaise = Math.round((subtotalPaise * pct) / 100);
-  const taxablePaise = subtotalPaise - discountPaise;
+  const witnessPaise = witnessChargePaise(subtotalPaise, discountPaise, witness);
+  const taxablePaise = subtotalPaise - discountPaise + witnessPaise;
   const taxPaise = taxRate != null && taxRate > 0 ? Math.round((taxablePaise * taxRate) / 100) : 0;
-  return { subtotalPaise, tickedPct, specialPct: specialPct ?? 0, discountPaise, taxablePaise, taxPaise, totalPaise: taxablePaise + taxPaise };
+  return { subtotalPaise, tickedPct, specialPct: specialPct ?? 0, discountPaise, witnessPaise, taxablePaise, taxPaise, totalPaise: taxablePaise + taxPaise };
 }
 
 /** Rupees typed by a person ("1,250.50") to paise; null when it is not a number. */

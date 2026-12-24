@@ -92,20 +92,36 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
               </View>
             </View>
           ))}
+          {totals.discountPaise > 0 || sheet.witness ? (
+            <View style={s.tr}>
+              <Text style={[s.td, { width: "86%", textAlign: "right" }]}>Sub total</Text>
+              <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
+                <Money paise={totals.subtotalPaise} />
+              </View>
+            </View>
+          ) : null}
           {totals.discountPaise > 0 ? (
+            <View style={s.tr}>
+              <Text style={[s.td, { width: "86%", textAlign: "right" }]}>
+                Less discount ({[...sheet.discounts.map((d) => d.label), sheet.specialPct != null ? "special discount" : ""].filter(Boolean).join(", ")}) {totals.tickedPct + totals.specialPct}%
+              </Text>
+              <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
+                <Money paise={totals.discountPaise} />
+              </View>
+            </View>
+          ) : null}
+          {sheet.witness ? (
             <>
               <View style={s.tr}>
-                <Text style={[s.td, { width: "86%", textAlign: "right" }]}>Sub total</Text>
+                <Text style={[s.td, { width: "86%", textAlign: "right" }]}>{sheet.witness.label}</Text>
                 <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
-                  <Money paise={totals.subtotalPaise} />
+                  <Money paise={sheet.witness.paise} />
                 </View>
               </View>
               <View style={s.tr}>
-                <Text style={[s.td, { width: "86%", textAlign: "right" }]}>
-                  Less discount ({[...sheet.discounts.map((d) => d.label), sheet.specialPct != null ? "special discount" : ""].filter(Boolean).join(", ")}) {totals.tickedPct + totals.specialPct}%
-                </Text>
+                <Text style={[s.td, { width: "86%", textAlign: "right" }]}>Taxable value</Text>
                 <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
-                  <Money paise={totals.discountPaise} />
+                  <Money paise={totals.taxablePaise} />
                 </View>
               </View>
             </>

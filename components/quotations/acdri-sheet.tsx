@@ -64,17 +64,29 @@ export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A li
               <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(l.valuePaise)}</td>
             </tr>
           ))}
+          {totals.discountPaise > 0 || sheet.witness ? (
+            <tr>
+              <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">Sub total</td>
+              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(totals.subtotalPaise)}</td>
+            </tr>
+          ) : null}
           {totals.discountPaise > 0 ? (
+            <tr>
+              <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">
+                Less discount ({[...sheet.discounts.map((d) => d.label), sheet.specialPct != null ? "special discount" : ""].filter(Boolean).join(", ")}) {totals.tickedPct + totals.specialPct}%
+              </td>
+              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">- {rupees(totals.discountPaise)}</td>
+            </tr>
+          ) : null}
+          {sheet.witness ? (
             <>
               <tr>
-                <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">Sub total</td>
-                <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(totals.subtotalPaise)}</td>
+                <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">{sheet.witness.label}</td>
+                <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(sheet.witness.paise)}</td>
               </tr>
               <tr>
-                <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">
-                  Less discount ({[...sheet.discounts.map((d) => d.label), sheet.specialPct != null ? "special discount" : ""].filter(Boolean).join(", ")}) {totals.tickedPct + totals.specialPct}%
-                </td>
-                <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">- {rupees(totals.discountPaise)}</td>
+                <td colSpan={5} className="border border-neutral-700 px-2 py-1 text-right">Taxable value</td>
+                <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(totals.taxablePaise)}</td>
               </tr>
             </>
           ) : null}

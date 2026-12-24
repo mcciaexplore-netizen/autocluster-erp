@@ -11,6 +11,8 @@ import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
 import { rateKindForQuotation } from "@/db/quote-rate-kind";
+import { readWitnessSettings, trfSaysWitnessed } from "@/db/quote-witness";
+import { pctText, type WitnessBase } from "@/lib/quotes/witness";
 import {
   appUsers,
   companyIssues,
@@ -44,6 +46,7 @@ import {
   trfOutbox,
   type QuoteContent,
 } from "@/db/schema";
+import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { toPaise } from "@/lib/pricing";
 import { customerPlace, effectiveTaxRate } from "@/lib/quotes/tax";
@@ -81,6 +84,8 @@ export interface QuoteSettingsData {
   defaultTerms: string;
   trfReminderDays: string;
   trfTerms: string;
+  /** The witness charge (Issue #112): its percentage ("" = none set) and what it is taken on; `canChange` is only for a person who holds quotes.witness (an Admin). */
+  witness: { pct: string; base: WitnessBase; canChange: boolean };
   validityDays: number;
   orgName: string;
   discountKinds: { key: string; label: string; pct: string }[];
@@ -97,8 +102,9 @@ const s = (v: string | number | null | undefined) => (v == null ? "" : String(v)
 
 export async function getQuoteSettings(): Promise<QuoteSettingsData> {
   await connection();
-  await need("settings.edit");
+  const me = await need("settings.edit");
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
+  const witness = await readWitnessSettings(db);
   const kinds = await db.select().from(quoteDiscountKinds).orderBy(asc(quoteDiscountKinds.sortOrder));
   const signs = await db.select().from(quoteSignoffs).orderBy(asc(quoteSignoffs.position));
   const depts = await db.select().from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder));
@@ -135,6 +141,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
     defaultTerms: row.quoteDefaultTerms,
     trfReminderDays: s(row.trfReminderDays),
     trfTerms: row.trfTerms,
+    witness: { pct: witness.pct == null ? "" : pctText(witness.pct), base: witness.base, canChange: can(me, "quotes.witness") },
     validityDays: row.quoteValidityDays,
     orgName: row.orgName,
     discountKinds: DISCOUNT_KINDS.map((d) => ({ key: d.key, label: known.get(d.key)?.label ?? d.label, pct: s(known.get(d.key)?.pct) })),
@@ -203,6 +210,11 @@ export interface BuilderData {
   tax: { homeStateCode: string; customerStateCode: string | null; outsideIndia: boolean };
   defaults: { sacCode: string; taxRate: string | null; leadTimeDays: number | null; validityDays: number; chequePayee: string; generalTerms: string; deptTerms: Record<string, string> };
   alertDays: number;
+  /**
+   * The witness charge (Issue #112): Settings' percentage (null = none set, so the box cannot be ticked) and what it is taken on, and whether the
+   * enquiry's Test Request Form says the test is witnessed (the box is then ticked to begin with on a new quotation).
+   */
+  witness: { pct: number | null; base: WitnessBase; trfWitnessed: boolean };
   /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
   numberingProblem: string | null;
   today: string;
@@ -340,6 +352,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
       deptTerms: Object.fromEntries(ds.filter((d) => d.terms?.trim()).map((d) => [d.deptCode, d.terms as string])),
     },
     alertDays: row.certificateAlertDays,
+    witness: { ...(await readWitnessSettings(db)), trfWitnessed: await trfSaysWitnessed(db, leadId) },
     numberingProblem: counterChoiceProblem(row.quoteCounterScope, row.quoteCounterReset),
     today: todayInIndia(),
     existing,

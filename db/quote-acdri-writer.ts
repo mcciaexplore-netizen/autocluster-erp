@@ -19,6 +19,7 @@ import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Total
 import { rateKindForQuotation } from "./quote-rate-kind";
 import { hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { hoursTimesSamples, unitOf } from "@/lib/quotes/units";
+import { pctText, witnessOf, type WitnessTerms } from "@/lib/quotes/witness";
 import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProblem, type QuoteTaxMode, type TaxSplit } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
@@ -103,6 +104,8 @@ export interface QuoteSheetInput {
   lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null }[];
   discountKinds: string[];
   specialDiscountPct: number | null;
+  /** Issue #112: the "Witness charges" tick box. Left out = not ticked. */
+  witness?: boolean;
   paymentTermId: string | null;
   /** The final wording (the department's, or the person's override). */
   terms: string;
@@ -123,7 +126,11 @@ interface Built {
 
 const dateOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
-async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built> {
+/**
+ * `priorWitness`: the witness charge the quotation already holds (a change of a saved quotation). It keeps its percentage and what it is taken
+ * on, even when Settings were changed since; a quotation that holds none takes the Settings of now.
+ */
+async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: WitnessTerms | null): Promise<Built> {
   const [company] = await tx.select().from(crmCompanies).where(and(eq(crmCompanies.id, input.companyId), isNull(crmCompanies.deletedAt)));
   if (!company) throw new UserFacingError("This company could not be found.");
   const [s] = await tx.select().from(settingsTable).where(eq(settingsTable.id, 1));
@@ -185,7 +192,12 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
 
   // The rate is Settings > Quotations "Tax rate", else the standard GST rate in Settings; the split follows the customer's state (Issue #100).
   const taxRate = effectiveTaxRate(s.quoteTaxRate, s.gstPct);
-  const totals = sheetTotals(lines, tickedPct, special, taxRate);
+  let witness: WitnessTerms | null = null;
+  if (input.witness) {
+    witness = priorWitness ?? witnessOf(s.quoteWitnessPct, s.quoteWitnessBase);
+    if (!witness) throw new UserFacingError("The witness charge is not set up yet. An Admin sets its percentage in Settings > Quotations. Until then, please leave “Witness charges” unticked.");
+  }
+  const totals = sheetTotals(lines, tickedPct, special, taxRate, witness);
   const place = customerPlace({ stateCode: company.stateCode, gstin: company.gstin, country: company.country });
   const stateProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: s.homeStateCode, place });
   if (stateProblem) throw new UserFacingError(stateProblem);
@@ -226,6 +238,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
     discountKinds: ticked,
     discountPct: tickedPct,
     specialDiscountPct: special,
+    witness,
     paymentTermId: input.paymentTermId,
     paymentTermsText,
     terms: input.terms.trim(),
@@ -319,6 +332,9 @@ function headerOf(b: Built, input: { leadId?: string | null }) {
     termsOverridden: c.termsOverridden,
     discountKinds: c.discountKinds,
     specialDiscountPct: c.specialDiscountPct != null ? String(c.specialDiscountPct) : null,
+    witnessPct: c.witness ? String(c.witness.pct) : null,
+    witnessBase: c.witness ? c.witness.base : null,
+    witnessCharge: money(b.totals.witnessPaise),
     ...(input.leadId !== undefined && input.leadId !== null ? { leadId: input.leadId } : {}),
   };
 }
@@ -391,6 +407,7 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
     discountKinds: q.discountKinds,
     discountPct: Number(q.memberDiscountPct),
     specialDiscountPct: q.specialDiscountPct != null ? Number(q.specialDiscountPct) : null,
+    witness: witnessOf(q.witnessPct, q.witnessBase),
     paymentTermId: q.paymentTermId,
     paymentTermsText: q.paymentTermsText ?? "",
     terms: q.terms,
@@ -401,6 +418,15 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
 const personName = async (tx: Tx | DB, userId: string) => (await tx.execute<{ n: string }>(sql`select full_name as n from app_users where id = ${userId}`)).rows[0]?.n ?? "Someone";
 
 const moneyText = (p: number) => `Rs ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** A few words about the witness charge for the history of a quotation: added, removed or kept; nothing when there was none before and none now. */
+function witnessNote(before: WitnessTerms | null, b: Pick<Built, "content" | "totals">): string {
+  const now = b.content.witness ?? null;
+  if (!before && !now) return "";
+  if (!now) return " The witness charge was removed.";
+  const words = `${pctText(now.pct)}%, ${moneyText(b.totals.witnessPaise)}`;
+  return before ? ` The witness charge is kept (${words}).` : ` A witness charge was added (${words}).`;
+}
 
 /** What the HOD, AGM and MD are asked to approve, in plain words. */
 function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "specialPct">): string {
@@ -462,7 +488,7 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
       .returning({ id: quotations.id, quoteNo: quotations.quoteNo });
     await tx.insert(quotationItems).values(itemRows(b.content, q.id));
     await tx.insert(quoteRevisions).values({ quotationId: q.id, kind: "ORIGINAL", no: 0, label: "Original", status: "APPLIED", reason: "First issue of the quotation.", snapshot: b.content, createdBy: userId });
-    await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
+    await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(null, b)}${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
 
     let approvalRequestId: string | null = null;
     let needsAsk = false;
@@ -587,12 +613,13 @@ export async function updateAcdriQuotation(db: DB, id: string, input: QuoteSheet
     const q = await lockQuote(tx, id);
     if (q.status !== "DRAFT") throw new UserFacingError("This quotation has been sent. Make a revision instead, so the earlier version is kept.");
     if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. Withdraw the request first, or wait for the answer.");
-    const b = await buildContent(tx, { ...input, leadId: q.leadId });
+    const before = (await contentOfQuotation(tx, id)).witness ?? null;
+    const b = await buildContent(tx, { ...input, leadId: q.leadId }, before);
     const [cust] = await tx.select().from(customers).where(eq(customers.id, q.customerId));
     await tx.update(quotations).set({ ...headerOf(b, { leadId: undefined }), customerSnapshot: snapshotOf(cust), approvalState: "NONE", approvalRequestId: null }).where(eq(quotations.id, id));
     await replaceItems(tx, id, b.content);
     // The first snapshot stays what was first issued; edits of a draft are in the history with their reasons.
-    await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(before, b)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
     let approvalRequestId: string | null = null;
     let needsAsk = false;
     if (b.deviations.length || b.specialPct != null) {
@@ -653,8 +680,8 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.status, ["WAITING", "TO_ASK"]), inArray(quoteRevisions.kind, ["REVISION", "AMENDMENT"])));
       if (waiting) throw new UserFacingError("A revision of this quotation is already waiting for approval.");
     }
-    const b = await buildContent(tx, { ...input, leadId: q.leadId });
     const current = await contentOfQuotation(tx, id);
+    const b = await buildContent(tx, { ...input, leadId: q.leadId }, current.witness ?? null);
     const termsChanged = (current.paymentTermId ?? null) !== (b.content.paymentTermId ?? null);
     const rateApproval = b.specialPct != null && b.specialPct !== (current.specialDiscountPct ?? null);
     // "Below the approved rate": the live quotation only ever holds rates that were approved (or authorised), so a facility already on it
@@ -680,7 +707,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? (rateApproval && !askAllowed ? "TO_ASK" : "WAITING") : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, emailFileId, poFileId, createdBy: userId })
       .returning();
     const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
-    await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(current.witness ?? null, b)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
 
     if (needsApproval && !askAllowed) {
       await tellAskers(tx, "quote_special_rate", b.content.deptCode, { title: "A revision needs your request for approval", body: `${label} of quotation ${q.quoteNo}: a special discount`, link: `/quotations/${id}`, key: `${rev.id}:toask` }, userId);
@@ -720,7 +747,7 @@ export async function applyRevision(tx: Tx, revisionId: string) {
   const [q] = await tx.select().from(quotations).where(eq(quotations.id, rev.quotationId));
   if (!q) return;
   const c = rev.snapshot;
-  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null);
+  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null, c.witness ?? null);
   const split = splitTax(totals.taxPaise, c.taxMode);
   await tx
     .update(quotations)
@@ -731,6 +758,9 @@ export async function applyRevision(tx: Tx, revisionId: string) {
       validUntil: c.validUntil,
       subtotal: money(totals.subtotalPaise),
       discountTotal: money(totals.discountPaise),
+      witnessPct: c.witness ? String(c.witness.pct) : null,
+      witnessBase: c.witness ? c.witness.base : null,
+      witnessCharge: money(totals.witnessPaise),
       taxableValue: money(totals.taxablePaise),
       taxTotal: money(totals.taxPaise),
       grandTotal: money(totals.totalPaise),

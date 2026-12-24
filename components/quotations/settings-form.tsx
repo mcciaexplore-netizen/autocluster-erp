@@ -9,13 +9,14 @@ import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction } from "@/lib/actions/quote-settings";
+import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction, saveWitnessSettingsAction } from "@/lib/actions/quote-settings";
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
 import { formatINR } from "@/lib/pricing";
 import type { FacilityGap } from "@/lib/quotes/facility-gaps";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
 import { DEFAULT_QUOTE_UNIT, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
+import { isWitnessBase, WITNESS_BASE_LABEL, WITNESS_BASES, witnessPctProblem } from "@/lib/quotes/witness";
 import type { BlobEnv } from "@/lib/files";
 import type { QuoteSettingsData } from "@/lib/quotes-data";
 
@@ -26,6 +27,7 @@ export function QuoteSettingsForm({ data, uploadEnv }: { data: QuoteSettingsData
   return (
     <div className="flex flex-col gap-8">
       <General data={data} />
+      <WitnessCharges data={data} />
       <FacilitiesToComplete data={data} />
       <Facilities data={data} />
       <Departments data={data} />
@@ -172,6 +174,73 @@ function General({ data }: { data: QuoteSettingsData }) {
           </Button>
         </div>
       </div>
+    </Panel>
+  );
+}
+
+/**
+ * The witness charge (Issue #112): the percentage of the basic amount ACDRI adds when a test is witnessed, and what it is taken on. Only a person who
+ * holds quotes.witness (the Admin role) changes it, and every change needs a one-line reason, which is kept in the History. Everyone else sees the
+ * values and no way to change them.
+ */
+export function WitnessCharges({ data }: { data: QuoteSettingsData }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const w = data.witness;
+  const [pct, setPct] = useState(w.pct);
+  const [base, setBase] = useState<string>(w.base);
+  const [reason, setReason] = useState("");
+  const problem = witnessPctProblem(pct);
+  const changed = pct.trim() !== w.pct || base !== w.base;
+  const save = () =>
+    start(async () => {
+      const r = await saveWitnessSettingsAction({ pct, base, reason });
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Saved. The change and your reason are in the History.");
+      setReason("");
+      router.refresh();
+    });
+  return (
+    <Panel title="Witness charges">
+      <p className="mb-3 text-sm text-muted-foreground">
+        When a test is witnessed, a quotation can add this charge as its own line, with the same tax and SAC code as the other lines. A saved quotation keeps the percentage it was saved with, even if this changes later.
+      </p>
+      {w.canChange ? (
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Labelled label="Witness charge (% of the basic amount)" hint="Leave empty if there is no witness charge yet: it cannot be added to a quotation then.">
+              <Input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value.replace(/[^0-9.]/g, ""))} maxLength={6} aria-label="Witness charge percentage" />
+            </Labelled>
+            <Labelled label="Taken on">
+              <select className={selectCls} value={base} onChange={(e) => setBase(e.target.value)} aria-label="Witness charge is taken on">
+                {WITNESS_BASES.map((b) => (
+                  <option key={b} value={b}>
+                    {WITNESS_BASE_LABEL[b]}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+          </div>
+          {problem ? <p role="alert" className="text-sm text-red-700">{problem}</p> : null}
+          <Labelled label="Why are you changing it? *" hint="One line. It is kept in the History with the old and the new value.">
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="Reason for the change" />
+          </Labelled>
+          <div>
+            <Button type="button" onClick={save} disabled={pending || !!problem || !changed || reason.trim().length < 5 || !isWitnessBase(base)}>
+              <Save className="size-4" aria-hidden />
+              <span>Save witness charge</span>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+          <dt>Witness charge</dt>
+          <dd className="text-right">{w.pct === "" ? "not set" : `${w.pct}% of the basic amount`}</dd>
+          <dt>Taken on</dt>
+          <dd className="text-right">{WITNESS_BASE_LABEL[isWitnessBase(w.base) ? w.base : "AFTER_DISCOUNT"]}</dd>
+        </dl>
+      )}
+      {!w.canChange ? <p className="mt-3 text-sm text-muted-foreground">Only an Admin changes these. You can see them here.</p> : null}
     </Panel>
   );
 }

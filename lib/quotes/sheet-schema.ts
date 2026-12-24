@@ -37,6 +37,8 @@ export const sheetSchema = z.object({
     .max(100),
   discountKinds: z.array(z.string().max(20)).max(10),
   specialDiscountPct: num.min(0).max(100).nullable(),
+  /** The "Witness charges" tick box (Issue #112). Left out = not ticked. */
+  witness: z.boolean().optional(),
   paymentTermId: uuid.nullable(),
   terms: z.string().max(6000),
   termsOverridden: z.boolean(),

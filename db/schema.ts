@@ -273,6 +273,10 @@ export const quotations = pgTable(
     discountKinds: text("discount_kinds").array().notNull().default(sql`'{}'::text[]`),
     /** A special discount (never a tick box): needs the MD through the approval flow. */
     specialDiscountPct: numeric("special_discount_pct", { precision: 5, scale: 2 }),
+    /** Issue #112: the witness charge the quotation was saved with (the percentage and what it was taken on), and its amount. Empty percentage = no witness charge. */
+    witnessPct: numeric("witness_pct", { precision: 5, scale: 2 }),
+    witnessBase: text("witness_base"),
+    witnessCharge: money("witness_charge").notNull().default(sql`0`),
     /** "" for the first issue, then R1, R2... */
     revLabel: text("rev_label").notNull().default(""),
     revisionNo: integer("revision_no").notNull().default(0),
@@ -379,6 +383,10 @@ export const settings = pgTable("settings", {
   quoteLeadTimeDays: integer("quote_lead_time_days"),
   /** Empty = no limit on the combined discount. */
   quoteMaxDiscountPct: numeric("quote_max_discount_pct", { precision: 5, scale: 2 }),
+  /** The witness charge (Issue #112): a percentage of the basic amount. Empty = no witness charge can be added. Only an Admin changes it (quotes.witness). */
+  quoteWitnessPct: numeric("quote_witness_pct", { precision: 5, scale: 2 }).default("10"),
+  /** What the witness percentage is taken on: AFTER_DISCOUNT (the amount after discounts) or BEFORE_DISCOUNT (the basic amount). */
+  quoteWitnessBase: text("quote_witness_base").notNull().default("AFTER_DISCOUNT"),
   quoteDefaultTerms: text("quote_default_terms").notNull().default(""),
   /** Empty = no reminder. */
   trfReminderDays: integer("trf_reminder_days"),
@@ -2518,6 +2526,11 @@ export type QuoteContent = {
   /** Combined percentage of the ticked discounts, as it was when saved. */
   discountPct: number;
   specialDiscountPct: number | null;
+  /**
+   * Issue #112: the witness charge, with the percentage and what it is taken on as they were when saved (a later change in Settings never moves a
+   * saved quotation). Left out or null = no witness charge on this quotation. The amount is worked out from these (lib/quotes/witness.ts).
+   */
+  witness?: { pct: number; base: "AFTER_DISCOUNT" | "BEFORE_DISCOUNT" } | null;
   paymentTermId: string | null;
   paymentTermsText: string;
   terms: string;

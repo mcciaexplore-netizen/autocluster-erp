@@ -9,6 +9,7 @@ import { withRevision } from "./number";
 import { RATE_KIND_LABEL } from "./rate-kind";
 import { taxLines, type TaxLine } from "./tax";
 import { columnHeaders, qtyWordFor, unitOf } from "./units";
+import { witnessRowLabel } from "./witness";
 
 export interface SheetOrg {
   isoLine: string;
@@ -61,6 +62,8 @@ export interface SheetModel {
   rateNote: string;
   discounts: { label: string; pct: number }[];
   specialPct: number | null;
+  /** The witness charge as its own row (Issue #112): its words and its amount; null when the quotation has none. It is part of the taxable value. */
+  witness: { label: string; paise: number } | null;
   totals: Totals;
   taxRate: number | null;
   /** The tax rows to print: CGST + SGST, IGST, or the single "Tax at x%" row of an older quotation. Empty when there is no tax. */
@@ -77,7 +80,7 @@ export const MIN_SHEET_LINES = 5;
 export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel: string; org: SheetOrg; signs: SheetSign[]; discountLabels: Readonly<Record<string, string>> }): SheetModel {
   const c = a.content;
   const taxRate = c.taxRate != null ? Number(c.taxRate) : null;
-  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, taxRate);
+  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, taxRate, c.witness ?? null);
   const lines: SheetLineView[] = c.lines.map((l, i) => ({
     sr: i + 1,
     testDetails: l.testDetails,
@@ -108,6 +111,7 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     rateNote: c.rateKind ? `Facility list rates used: ${RATE_KIND_LABEL[c.rateKind]}.` : "",
     discounts: c.discountKinds.map((k) => ({ label: a.discountLabels[k] ?? k, pct: 0 })),
     specialPct: c.specialDiscountPct,
+    witness: c.witness ? { label: witnessRowLabel(c.witness), paise: totals.witnessPaise } : null,
     totals,
     taxRate,
     taxLines: taxLines({ taxPaise: totals.taxPaise, taxRate, mode: c.taxMode }),

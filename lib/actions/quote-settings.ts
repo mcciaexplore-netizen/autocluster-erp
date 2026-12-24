@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
+import { saveWitnessSettings } from "@/db/quote-witness";
 import { UserFacingError } from "@/db/quote-writer";
 import { files, quoteDeptSettings, quoteDiscountKinds, quoteFacilities, quoteSignoffs, settings } from "@/db/schema";
 import { runAction, uuid } from "@/lib/actions/run-action";
@@ -90,6 +91,19 @@ export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
       }
     });
     await logActivity({ area: "Settings", action: "changed", summary: "Changed the quotation settings (sheet, numbers, tax, discounts, terms and the Test Request Form).", entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
+
+const witnessInput = z.object({ pct: z.string().max(10), base: z.string().max(20), reason: z.string().max(600) });
+
+/**
+ * The witness charge (Issue #112): its percentage and what it is taken on. Its own permission (quotes.witness, the Admin role only), apart from
+ * the other settings; a reason is always kept in the History with what it was and what it is now. Anyone else is refused and nothing is written.
+ */
+export async function saveWitnessSettingsAction(input: z.input<typeof witnessInput>) {
+  return runAction("quotes.witness", async () => {
+    await saveWitnessSettings(db, witnessInput.parse(input));
     return {};
   }, { module: "quotations" });
 }
