@@ -3,15 +3,20 @@
  * (days booked per hall, money per month, how bookings ended, pencils paid).
  */
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { approveBooking, createWebsiteBooking } from "@/db/venue-booking-writer";
 import { recordOfflinePayment } from "@/db/venue-payment-writer";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { todayInIndia } from "@/lib/tickets";
 import type { WebsiteBookingInput } from "@/lib/venues/booking-rules";
+import { outcomeRows, receivedLine, rupees } from "@/lib/venues/insight-charts";
 import { addDaysTo } from "@/lib/venues/rules";
 import { freshDemoData } from "./helpers";
 import { db, pool } from "./shared-db";
@@ -86,6 +91,26 @@ describe.skipIf(skip)("Venues home cards and insights (database)", () => {
     // Exhibition: set-up and dismantling days count too (3 days for a one-day event).
     const ex = (d: typeof before) => d.use.find((h) => h.name === "Exhibition Centre")!.booked;
     expect(ex(after) - ex(before)).toBe(3);
+  });
+
+  it("charts: the line's total is the Received card, the donut's total is the Made column, and the demo data shows something", async () => {
+    const { getVenueInsights, venueInsightFilters } = await import("@/lib/venue-insights");
+    const f = await venueInsightFilters({ from: addDaysTo(TODAY, -400), to: addDaysTo(TODAY, 400) });
+    const d = await getVenueInsights(f);
+    // The demo data has bookings made and money taken, so neither chart is empty.
+    expect(d.sources.length).toBeGreaterThan(0);
+    expect(d.totals.receivedPaise).toBeGreaterThan(0);
+
+    const line = receivedLine(d.months, d.from, d.to);
+    expect(line.length).toBeGreaterThanOrEqual(d.months.length);
+    expect(line.reduce((n, p) => n + p.value, 0) * 100).toBeCloseTo(d.totals.receivedPaise, 5);
+    const lineOut = renderToStaticMarkup(createElement(TrendChart, { title: "Money received, per month", unit: "received", fmt: "rupees", points: line }));
+    expect(/data-chart-total[^>]*>([^<]*)</.exec(lineOut)?.[1]).toBe(rupees(d.totals.receivedPaise));
+
+    const rows = outcomeRows(d.sources);
+    expect(rows.reduce((n, r) => n + r.value, 0)).toBe(d.sources.reduce((n, s) => n + s.made, 0));
+    const donutOut = renderToStaticMarkup(createElement(BreakdownChart, { title: "How bookings ended", unit: "bookings", rows, kind: "donut" }));
+    expect(donutOut).toContain(`>${d.sources.reduce((n, s) => n + s.made, 0).toLocaleString("en-IN")}</span>`);
   });
 
   it("dates out of order are swapped; a stranger can't open insights", async () => {
