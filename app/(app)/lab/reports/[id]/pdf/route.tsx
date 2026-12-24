@@ -37,7 +37,7 @@ export async function GET(request: Request, ctx: RouteContext<"/lab/reports/[id]
   return new Response(new Blob([pdf as BlobPart], { type: "application/pdf" }), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Test-report-${fileSafe(r.number)}${r.amendNo > 0 ? `-Amendment-${r.amendNo}` : ""}${r.notIssued ? "-Not-issued" : ""}.pdf"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Test-report-${fileSafe(r.number)}${r.amendNo > 0 ? `-Amendment-${r.amendNo}` : ""}${r.notIssued ? "-DRAFT" : ""}.pdf"`,
       "Cache-Control": "no-store",
     },
   });

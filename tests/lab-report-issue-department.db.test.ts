@@ -246,7 +246,7 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     for (const res of [print, download, preview]) expect(res.status).toBe(200);
     expect(preview.headers.get("Content-Disposition")).toMatch(/^inline;/);
     expect(download.headers.get("Content-Disposition")).toMatch(/^attachment;.*Test-report-[^"]*\.pdf"$/);
-    expect(download.headers.get("Content-Disposition")).not.toMatch(/Not-issued/);
+    expect(download.headers.get("Content-Disposition")).not.toMatch(/DRAFT/);
     const [pw, dw, vw] = [await words(print), await words(download), await words(preview)];
     expect(pw.length).toBeGreaterThan(20);
     expect(dw).toEqual(pw);
@@ -259,7 +259,7 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     for (const id of [waiting, draft]) {
       const [a, b, c] = [await call(id), await call(id, "?download=1"), await call(id, "?preview=1")];
       for (const res of [a, b, c]) expect(res.status).toBe(200);
-      expect(b.headers.get("Content-Disposition")).toMatch(/^attachment;.*-Not-issued\.pdf"$/);
+      expect(b.headers.get("Content-Disposition")).toMatch(/^attachment;.*-DRAFT\.pdf"$/);
       const [aw, bw, cw] = [await words(a), await words(b), await words(c)];
       expect(marks(aw)).toBeGreaterThanOrEqual(1);
       expect(bw).toEqual(aw);
@@ -278,6 +278,32 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     expect(v2).toContain("The samples passed (corrected).");
     expect(marks(v2)).toBeGreaterThanOrEqual(1);
     expect(p2).not.toContain("The samples passed (corrected).");
+    // The amendment's file says it is a draft; the issued version's file does not.
+    expect(preview2.headers.get("Content-Disposition")).toMatch(/-DRAFT\.pdf"$/);
+    expect(download2.headers.get("Content-Disposition")).not.toMatch(/DRAFT/);
+    current = null;
+  }, 120_000);
+
+  it("a draft, or a report waiting to be issued, can be previewed and printed but never emailed: the email is refused and nothing reaches the outbox", async () => {
+    const { queueReportEmailAction } = await import("@/lib/actions/lab-report");
+    const { getReportPage } = await import("@/lib/lab-report-data");
+    const mail = { toEmail: "customer@example.test", subject: "Test report", body: "Please find the report attached." };
+    const outbox = async () => (await db.select().from(s.labOutbox)).length;
+    const draft = await draftReport("A draft that must not be sent");
+    const waiting = await authorisedReport("A report waiting to be issued that must not be sent");
+    const issued = await authorisedReport("An issued report that can be sent");
+    await issueReport(db, issued, hod);
+    current = userAs("Level 1: Customer Support", { allDepartments: true, departments: [] }, support);
+    const before = await outbox();
+    for (const id of [draft, waiting]) {
+      expect((await getReportPage(id))!.can.mail, "the page offers no email").toBe(false);
+      expect(await queueReportEmailAction(id, mail)).toEqual({ ok: false, message: "Only an issued report is sent to the customer." });
+    }
+    expect(await outbox()).toBe(before);
+    // The same person can send the issued one: the refusal is about the report, not the person.
+    expect((await getReportPage(issued))!.can.mail).toBe(true);
+    expect(await queueReportEmailAction(issued, mail)).toMatchObject({ ok: true });
+    expect(await outbox()).toBe(before + 1);
     current = null;
   }, 120_000);
 

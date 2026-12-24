@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, replacesText, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, supersededText, withLayoutParts } from "./report";
+import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, replacesText, reportPageCount, pdfDownloadHref, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, supersededText, withLayoutParts } from "./report";
 import { emptyReportContent, emptyReportTest, type PhotoItem, type ReportContent } from "./types";
 
 const photo = (n: number): PhotoItem => ({ fileId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, caption: "" });
@@ -84,6 +84,11 @@ describe("reportPdfHref", () => {
     expect(reportPdfHref("abc", null)).toBe("/lab/reports/abc/pdf");
     expect(reportPdfHref("abc", 0)).toBe("/lab/reports/abc/pdf?version=0");
     expect(reportPdfHref("abc", 2)).toBe("/lab/reports/abc/pdf?version=2");
+  });
+
+  it("the download address is the same one with download=1 added, whether or not it already has a query", () => {
+    expect(pdfDownloadHref(reportPdfHref("abc", null))).toBe("/lab/reports/abc/pdf?download=1");
+    expect(pdfDownloadHref(reportPdfHref("abc", 2))).toBe("/lab/reports/abc/pdf?version=2&download=1");
   });
 
   it("Preview is the same address with preview=1: the report as it is saved now (the amendment under way), or the amendment being viewed", () => {

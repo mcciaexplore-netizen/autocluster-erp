@@ -580,7 +580,7 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
         // Not issued: the same PDF, drawn from what is saved, with a "Not issued" mark across the page (Preview, Print and PDF alike).
         const notIssued = await call(draft.id);
         expect(notIssued.status).toBe(200);
-        expect(notIssued.headers.get("Content-Disposition")).toMatch(/-Not-issued\.pdf"$/);
+        expect(notIssued.headers.get("Content-Disposition")).toMatch(/-DRAFT\.pdf"$/);
         const { readPdf } = await import("@/lib/pdf/pdf-read");
         const drawn = await readPdf(new Uint8Array(await notIssued.arrayBuffer()));
         expect(drawn.runs.filter((x) => x.text.trim() === "Not issued").length).toBe(drawn.pages);

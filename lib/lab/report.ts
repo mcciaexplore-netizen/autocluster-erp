@@ -57,6 +57,9 @@ export const reportPdfHref = (id: string, viewingVersion: number | null, preview
   return `/lab/reports/${id}/pdf${query ? `?${query}` : ""}`;
 };
 
+/** The same address, asking the browser to save the file instead of showing it. */
+export const pdfDownloadHref = (href: string) => `${href}${href.includes("?") ? "&" : "?"}download=1`;
+
 /** The consolidated form lists seven annexures: the sample photo comes ready, the rest are made when somebody ticks them. */
 export function checklistAnnexures(): OtherAnnex[] {
   const one = (title: string, included: boolean): OtherAnnex => ({ title, kind: "BOTH", included, photos: [], text: "" });

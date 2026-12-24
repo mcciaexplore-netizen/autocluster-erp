@@ -271,6 +271,91 @@ describe("a word longer than its column (as on the invoice, issue #68)", () => {
     expect(joined(spec)).toBe(LONG);
   }, 60_000);
 
+  it("the header lines (organisation, support line, web and email line, ISO line, Document No.) stay inside their columns, every character printed once", async () => {
+    const orgLeft = 36 + 86 + 10;
+    const orgRight = 36 + PAGE_W - 86 - 10;
+    // Every other header line is left empty, so what is read back in the header is the one long word, a lone hyphen included.
+    const run = async (patch: (r: ReportView) => void, word = LONG) => {
+      const r = view("SAMPLE_WISE");
+      Object.assign(r.layout, { orgName: "", supportLine: "", website: "", email: "", isoLine: "" });
+      Object.assign(r.control, { formNo: null });
+      patch(r);
+      const read = await readPdf(await draw(r, 2));
+      // The header is what is above the title.
+      const title = read.runs.find((x) => x.page === 0 && x.text.trim() === "TEST REPORT");
+      expect(title).toBeTruthy();
+      return read.runs.filter((x) => x.page === 0 && x.y < title!.y - 1 && word.includes(x.text.trim()));
+    };
+    for (const [name, patch] of [
+      ["organisation name", (r: ReportView) => void (r.layout.orgName = LONG)],
+      ["support line", (r: ReportView) => void (r.layout.supportLine = LONG)],
+      ["web and email line", (r: ReportView) => void (r.layout.website = LONG)],
+    ] as const) {
+      const list = await run(patch);
+      expect(list.length, name).toBeGreaterThan(1);
+      for (const x of list) {
+        expect(x.x, name).toBeGreaterThanOrEqual(orgLeft - 1);
+        expect(x.x + x.w, name).toBeLessThanOrEqual(orgRight + 1);
+      }
+      expect(joined(list), name).toBe(LONG);
+    }
+    // The Document No. line is right-aligned across the page: it wraps inside the margins.
+    // (Two long words in a row: one alone fits on the line, which is wide.)
+    const DOC = `${LONG}-${LONG}`;
+    const doc = await run((r) => void (r.control.formNo = DOC), DOC);
+    expect(doc.length).toBeGreaterThan(1);
+    for (const x of doc) {
+      expect(x.x).toBeGreaterThanOrEqual(36 - 1);
+      expect(x.x + x.w).toBeLessThanOrEqual(36 + PAGE_W + 1);
+    }
+    expect(joined(doc)).toBe(DOC);
+    // The ISO line sits under the logo, in a column of 86 points.
+    const iso = await run((r) => void (r.layout.isoLine = LONG));
+    expect(iso.length).toBeGreaterThan(1);
+    for (const x of iso) expect(x.x + x.w).toBeLessThanOrEqual(36 + 86 + 1);
+    expect(joined(iso)).toBe(LONG);
+  }, 120_000);
+
+  it("a name or a designation on a signature line stays inside its block, and is printed once", async () => {
+    // Sample-wise prints two blocks of 44% of the page, Consolidated three of 31%.
+    for (const [format, share] of [["SAMPLE_WISE", 0.44], ["CONSOLIDATED", 0.31]] as const) {
+      for (const field of ["name", "designation"] as const) {
+        const r = view(format);
+        for (const sign of r.signs) sign[field] = LONG;
+        const read = await readPdf(await draw(r, 2));
+        // The sign-off is between its first label and the foot ("Page x of N") of the page it is on.
+        const top = read.runs.find((x) => /^(Reviewed By:|Tested By)$/.test(x.text.trim()));
+        const last = top?.page ?? 0;
+        const foot = read.runs.find((x) => x.page === last && /^Page \d+ of \d+$/.test(x.text.trim()));
+        expect(top && foot, `${format} sign-off found`).toBeTruthy();
+        const list = read.runs.filter((x) => x.page === last && x.y >= top!.y - 1 && x.y < foot!.y - 1 && LONG.includes(x.text.trim()));
+        const label = `${format} ${field}`;
+        expect(list.length, label).toBeGreaterThan(1);
+        for (const x of list) {
+          expect(x.w, label).toBeLessThanOrEqual(share * PAGE_W + 1);
+          expect(x.x + x.w, label).toBeLessThanOrEqual(36 + PAGE_W + 1);
+        }
+        // The word is printed whole each time it is printed: nothing is added or lost.
+        const all = joined(list);
+        expect(all.length % LONG.length, label).toBe(0);
+        expect(all.split(LONG).join(""), label).toBe("");
+      }
+    }
+  }, 120_000);
+
+  it("a test box of a Sample-wise report: a long test name and a long setting value stay inside the box", async () => {
+    const r = view("SAMPLE_WISE");
+    r.content.tests[0].name = LONG;
+    r.content.tests[0].settings = [{ parameter: "Speed of testing", value: LONG }];
+    const read = await readPdf(await draw(r, 2));
+    const right = 36 + 0.8 + BOX_W;
+    const list = read.runs.filter((x) => x.text.trim().length > 2 && LONG.includes(x.text.replace(/\s+/g, "")));
+    expect(list.length).toBeGreaterThan(3);
+    for (const x of list) expect(x.x + x.w).toBeLessThanOrEqual(right);
+    // The name and the value are each printed whole: the word twice in all.
+    expect(joined(list)).toBe(LONG + LONG);
+  }, 120_000);
+
   it("leaves ordinary text alone: words wrap at spaces as before, and a long but normal part number stays in one piece", async () => {
     const r = view("SAMPLE_WISE");
     r.content.customerName = "Demo Customer with a long name Pvt Ltd, ref ABC-1234567";

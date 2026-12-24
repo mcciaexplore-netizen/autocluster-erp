@@ -66,6 +66,8 @@ const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 /** The width of an A4 page between its side paddings, and of a bordered table or box inside it (the border takes a little). */
 const PAGE_W = 595.28 - 72;
 const BOX_W = PAGE_W - 1.6;
+/** The header's middle column: the page less the logo column and the empty column that balances it, and the two gaps between them. */
+const ORG_W = PAGE_W - 86 * 2 - 20;
 /**
  * A word wider than its cell is cut onto lines that fit it: react-pdf does not break a word with no space, so it would run on into the next
  * column (issue #68, as on the invoice). Every other word, space and line break is left as it was, so ordinary text prints exactly as before.
@@ -99,19 +101,19 @@ function Header({ r, images }: { r: ReportView; images: ReportImages }) {
         <View style={s.logoCol}>
           {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
           {images.logo ? <Image src={images.logo} style={s.logo} /> : null}
-          {l.isoLine ? <Text style={s.iso}>{l.isoLine}</Text> : null}
+          {l.isoLine ? <Text style={s.iso}>{fit(l.isoLine, 6.5, 84)}</Text> : null}
         </View>
         <View style={s.orgCol}>
-          {l.orgName ? <Text style={s.org}>{l.orgName}</Text> : null}
-          {l.supportLine ? <Text style={s.support}>{l.supportLine}</Text> : null}
-          {l.website || l.email ? <Text style={s.contact}>{[l.website ? `Web Site: ${l.website}` : "", l.email ? `Email: ${l.email}` : ""].filter(Boolean).join("   ")}</Text> : null}
+          {l.orgName ? <Text style={s.org}>{fit(l.orgName, 15, ORG_W - 6)}</Text> : null}
+          {l.supportLine ? <Text style={s.support}>{fit(l.supportLine, 8, ORG_W)}</Text> : null}
+          {l.website || l.email ? <Text style={s.contact}>{fit([l.website ? `Web Site: ${l.website}` : "", l.email ? `Email: ${l.email}` : ""].filter(Boolean).join("   "), 8, ORG_W)}</Text> : null}
         </View>
         <View style={{ width: 86 }} />
       </View>
       <View style={s.rule} />
-      {c.formNo || detail ? <Text style={s.docNo}>{[c.formNo ? `Document No. ${c.formNo}` : "", detail].filter(Boolean).join("      ")}</Text> : null}
-      {r.replaces ? <Text style={[s.docNo, { fontWeight: 600 }]}>{replacesText(r.number, r.replaces, dotDate)}</Text> : null}
-      {r.supersededOn ? <Text style={[s.docNo, { fontWeight: 600, color: "#b91c1c" }]}>{`SUPERSEDED. ${supersededText(r.supersededOn, dotDate)}`}</Text> : null}
+      {c.formNo || detail ? <Text style={s.docNo}>{fit([c.formNo ? `Document No. ${c.formNo}` : "", detail].filter(Boolean).join("      "), 8, PAGE_W)}</Text> : null}
+      {r.replaces ? <Text style={[s.docNo, { fontWeight: 600 }]}>{fit(replacesText(r.number, r.replaces, dotDate), 8, PAGE_W - 6)}</Text> : null}
+      {r.supersededOn ? <Text style={[s.docNo, { fontWeight: 600, color: "#b91c1c" }]}>{fit(`SUPERSEDED. ${supersededText(r.supersededOn, dotDate)}`, 8, PAGE_W - 6)}</Text> : null}
     </View>
   );
 }
