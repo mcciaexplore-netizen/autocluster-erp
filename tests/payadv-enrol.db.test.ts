@@ -18,6 +18,7 @@ import { createSignInUser } from "@/db/user-writer";
 import { readAccess } from "@/lib/auth/access";
 import { createAuth } from "@/lib/auth/better-auth";
 import type { CurrentUser } from "@/lib/auth/current-user";
+import { wipe } from "@/scripts/demo-data";
 
 let current: CurrentUser | null = null;
 let orgCookie: string | undefined;
@@ -122,6 +123,11 @@ describe.skipIf(skip)("Payment Desk: enrolling existing ERP users (database)", (
 
   beforeAll(async () => {
     delete process.env.DEMO_MODE;
+    // This test counts EVERY real sign-in in the database ("the list of ERP sign-ins that can be added"), so it starts from an empty one: the
+    // test files share one database and another file's sign-ins (the onboarding import leaves three) would otherwise be counted too (Issue #109).
+    await wipe(db);
+    const { rows } = await db.execute<{ tablename: string }>(sql`select tablename from pg_tables where schemaname = 'public' and tablename like 'pa\_%'`);
+    if (rows.length) await db.execute(sql.raw(`truncate ${rows.map((r) => `"${r.tablename}"`).join(", ")} restart identity cascade`));
     erp = await ensureDefaultRoles(db);
     await ensureAdminPlatformAccess(db);
     const a = await createOrganizationWithAdmin(db, auth, { name: "Alpha Chamber", code: "ALPHA" }, { name: "Asha Admin", email: "asha@enrol-alpha.test" }, pw);
