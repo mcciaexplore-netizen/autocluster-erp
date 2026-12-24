@@ -1,8 +1,9 @@
 /**
  * ACDRI's stage sheet: the steps from enquiry to payment (Part E of ACDRI's inputs). Two boards:
  *   CRM board     steps 1 to 14, enquiry to order confirmed (it ends when the customer confirms by PO, email or advance).
- *                 Steps 2 and 3 (NDA if required, Test Request Form) are done inside one stage, "Contacted", together with the GST
- *                 details: the board shows Enquiry Generation, then Contacted, then Feasibility Check (decision 1, 19 Dec 2026).
+ *                 "Contacted" (not a step of the sheet) comes right after Enquiry Generation and asks the GST details and what is pending.
+ *                 Steps 2 and 3, "NDA, if required" and "Test Request Form", are stages of their own right after Contacted
+ *                 (decision of 22 Dec 2026, replacing decision 1 of 19 Dec 2026).
  *   Project board steps 15 to 27, material in to payment, then a Customer feedback step (ACDRI: "after payment, customer feedback is important")
  * plus the extra steps an outsourced (OS) job adds on the Project board (vendor feasibility ... GRN).
  *
@@ -16,10 +17,8 @@ import type { StageColor } from "./stages";
 export interface AcdriCrmStage {
   /** Stable name, so applying the set twice never adds a stage twice. */
   key: string;
-  /** ACDRI's step number on the stage sheet. */
-  no: number;
-  /** Other steps of the sheet that are done inside this stage and are not stages of their own. */
-  alsoSteps?: number[];
+  /** ACDRI's step number on the stage sheet; null for a stage added to the sheet (Contacted). */
+  no: number | null;
   name: string;
   color: StageColor;
   probability: number;
@@ -46,15 +45,16 @@ export const ACDRI_CRM_STAGES: AcdriCrmStage[] = [
   { key: "enquiry_generation", no: 1, name: "Enquiry Generation", color: "grey", probability: 5, ownerLevel: 1, asks: [] },
   {
     key: "contacted",
-    no: 2,
-    alsoSteps: [3],
+    no: null,
     name: "Contacted",
     color: "grey",
     probability: 10,
     ownerLevel: 1,
-    asks: ["gst", "pending", "nda"],
-    note: "The customer has been contacted. Inside this stage: the NDA (if required), the GST details, what is pending, and the Test Request Form (made when the enquiry moves here).",
+    asks: ["gst", "pending"],
+    note: "The customer has been contacted: the GST details and what is still pending.",
   },
+  { key: "nda", no: 2, name: "NDA, if required", color: "grey", probability: 10, ownerLevel: 1, asks: ["nda"], note: "Share ACDRI's NDA or attach the customer's own. It never blocks the enquiry." },
+  { key: "test_request_form", no: 3, name: "Test Request Form", color: "grey", probability: 15, ownerLevel: 1, asks: [], note: "The form is made when the enquiry moves here (Quotations on), once; the button on the enquiry makes it again." },
   { key: "feasibility", no: 4, name: "Feasibility Check", color: "blue", probability: 20, ownerLevel: 4, asks: [] },
   { key: "quotation", no: 5, name: "Quotation", color: "purple", probability: 30, ownerLevel: 2, asks: [] },
   { key: "approvals", no: 6, name: "Approvals", color: "purple", probability: 35, ownerLevel: 2, asks: [] },
@@ -73,6 +73,12 @@ export const ACDRI_CRM_STAGES: AcdriCrmStage[] = [
  * and a starter stage with no suggestion is left alone unless the admin picks a stage for it.
  */
 export const GENERIC_STAGE_MAPPING: Record<string, string> = { New: "enquiry_generation", Contacted: "contacted", Negotiation: "negotiation" };
+
+/**
+ * What Contacted asked before 22 Dec 2026 (GST, pending and the NDA). "Add ACDRI's stages" changes a Contacted (or NDA) stage that still
+ * has exactly these asks to the current ones, and leaves a stage staff set differently alone.
+ */
+export const OLD_CONTACTED_ASKS: StageAsk[] = ["gst", "pending", "nda"];
 
 /** What Won (the board's existing Won stage) asks: how the customer confirmed. */
 export const WON_STAGE_ASKS: StageAsk[] = ["confirmation"];

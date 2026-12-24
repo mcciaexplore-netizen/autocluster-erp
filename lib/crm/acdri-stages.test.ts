@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
-import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, ACDRI_STEP_COUNT, GENERIC_STAGE_MAPPING, WON_STAGE_ASKS } from "./acdri-stages";
+import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, ACDRI_STEP_COUNT, GENERIC_STAGE_MAPPING, OLD_CONTACTED_ASKS, WON_STAGE_ASKS } from "./acdri-stages";
 import { isStageAsk } from "./stage-asks";
 import { STAGE_COLOR_KEYS } from "./stages";
 
 describe("ACDRI's 27 steps", () => {
   it("has every step number 1 to 27 exactly once across the two boards", () => {
-    // Steps 2 and 3 (NDA, Test Request Form) are done inside the one stage "Contacted", so that stage covers both numbers.
-    const nos = [...ACDRI_CRM_STAGES.flatMap((s) => [s.no, ...(s.alsoSteps ?? [])]), ...ACDRI_PROJECT_STAGES.map((s) => s.no).filter((n): n is number => n != null)].sort((a, b) => a - b);
+    // "Contacted" is not a step of the sheet (no number); the NDA and the Test Request Form are steps 2 and 3, stages of their own.
+    const nos = [...ACDRI_CRM_STAGES.map((s) => s.no), ...ACDRI_PROJECT_STAGES.map((s) => s.no)].filter((n): n is number => n != null).sort((a, b) => a - b);
     expect(nos).toEqual(Array.from({ length: ACDRI_STEP_COUNT }, (_, i) => i + 1));
   });
 
   it("puts steps 1 to 14 on the CRM board and 15 to 27 on the Project board", () => {
-    expect(ACDRI_CRM_STAGES.flatMap((s) => [s.no, ...(s.alsoSteps ?? [])]).sort((a, b) => a - b)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(ACDRI_CRM_STAGES.map((s) => s.no).filter((n): n is number => n != null).sort((a, b) => a - b)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(ACDRI_CRM_STAGES).toHaveLength(15);
     const projectNos = ACDRI_PROJECT_STAGES.map((s) => s.no).filter((n): n is number => n != null);
     expect(projectNos[0]).toBe(15);
     expect(Math.max(...projectNos)).toBe(27);
@@ -30,15 +31,14 @@ describe("ACDRI's 27 steps", () => {
     expect(project).toContain("Payment Follow-up / Recovery");
   });
 
-  it("makes Contacted its own stage right after Enquiry Generation, with the NDA, GST and Test Request Form inside it, not stages of their own (issue #23)", () => {
+  it("puts Contacted, then \"NDA, if required\" and \"Test Request Form\" as stages of their own, right after Enquiry Generation and before Feasibility Check (issue #99)", () => {
     const keys = ACDRI_CRM_STAGES.map((s) => s.key);
-    expect(keys.slice(0, 3)).toEqual(["enquiry_generation", "contacted", "feasibility"]);
-    expect(keys).not.toContain("nda");
-    expect(keys).not.toContain("test_request_form");
-    const names = ACDRI_CRM_STAGES.map((s) => s.name);
-    expect(names).not.toContain("NDA, if required");
-    expect(names).not.toContain("Test Request Form");
-    expect(ACDRI_CRM_STAGES[1]).toMatchObject({ no: 2, alsoSteps: [3] });
+    expect(keys.slice(0, 5)).toEqual(["enquiry_generation", "contacted", "nda", "test_request_form", "feasibility"]);
+    expect(ACDRI_CRM_STAGES[1]).toMatchObject({ name: "Contacted", no: null, color: "grey", probability: 10, ownerLevel: 1 });
+    expect(ACDRI_CRM_STAGES[2]).toMatchObject({ name: "NDA, if required", no: 2, color: "grey", probability: 10, ownerLevel: 1 });
+    expect(ACDRI_CRM_STAGES[3]).toMatchObject({ name: "Test Request Form", no: 3, color: "grey", probability: 15, ownerLevel: 1, asks: [] });
+    // Contacted is no longer a stage that covers other steps.
+    expect(JSON.stringify(ACDRI_CRM_STAGES)).not.toContain("alsoSteps");
   });
 
   it("adds the 'Customer feedback' step after step 27, and says it was added", () => {
@@ -80,9 +80,11 @@ describe("ACDRI's 27 steps", () => {
     expect(owner("sales_order")).toBe(3);
   });
 
-  it("asks for GST, pending details and the NDA at Contacted, and for the confirmation at Receipt of PO, Advance and Won", () => {
+  it("asks for GST and pending details at Contacted, the NDA only at the NDA stage (no repeated question), and the confirmation at Receipt of PO, Advance and Won (issue #99)", () => {
     const asks = (key: string) => ACDRI_CRM_STAGES.find((s) => s.key === key)!.asks;
-    expect(asks("contacted")).toEqual(["gst", "pending", "nda"]);
+    expect(asks("contacted")).toEqual(["gst", "pending"]);
+    expect(asks("nda")).toEqual(["nda"]);
+    expect(OLD_CONTACTED_ASKS).toEqual(["gst", "pending", "nda"]);
     expect(asks("receipt_of_po")).toContain("confirmation");
     expect(asks("advance")).toContain("confirmation");
     expect(WON_STAGE_ASKS).toEqual(["confirmation"]);

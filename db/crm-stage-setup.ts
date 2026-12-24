@@ -3,12 +3,14 @@
  *
  * "Add ACDRI's stages" (applyAcdriStages) is safe to press any number of times: a stage ACDRI's set made is found again by its key,
  * so nothing is added twice and nothing staff renamed or reordered is touched. It only ADDS: it never deletes a stage or moves an enquiry.
+ * A stage staff added by hand with exactly an ACDRI name and no key (say "NDA, if required") is adopted instead of copied: it gets the key and
+ * keeps its name, colour, owner and place. The one thing it also changes is a Contacted or NDA stage that still asks the old three things.
  * The three generic starter stages (New, Contacted, Negotiation) are replaced on the mapping screen (mapStages): the person sees each
  * old stage, how many enquiries it holds and where they will go, and confirms the whole mapping. A stage is removed only once empty.
  */
 import { actorName, reportActivity } from "../lib/auth/actor";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, WON_STAGE_ASKS } from "@/lib/crm/acdri-stages";
+import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, GENERIC_STAGE_MAPPING, OLD_CONTACTED_ASKS, WON_STAGE_ASKS } from "@/lib/crm/acdri-stages";
 import { cleanAsks, type StageAsk } from "@/lib/crm/stage-asks";
 import { STAGE_COLOR_KEYS, stageNameProblem, type StageColor } from "@/lib/crm/stages";
 import { isLevelNo } from "@/lib/org/authority-levels";
@@ -36,7 +38,15 @@ async function checkOwner(tx: DB | Tx, level: number | null | undefined, userId:
 export interface ApplyResult {
   crmAdded: number;
   projectAdded: number;
+  /** Stages added by hand (no key) that took ACDRI's key instead of being added a second time. */
+  adopted: number;
+  /** Contacted / NDA stages that still asked the old three things and now ask what ACDRI's list says. */
+  asksFixed: number;
 }
+
+const sameAsks = (a: readonly string[], b: readonly string[]) => a.length === b.length && b.every((x) => a.includes(x));
+/** The starter stages (New, Contacted, Negotiation) are replaced on the mapping screen, so a stage with their name is never adopted. */
+const STARTER_NAMES = new Set(Object.keys(GENERIC_STAGE_MAPPING).map((n) => n.toLowerCase()));
 
 /**
  * Adds ACDRI's CRM stages (steps 1 to 14) and Project stages (15 to 27 + the outsourced extras + customer feedback).
@@ -47,8 +57,20 @@ export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
     // The same lock the other stage changes take, so two people can't break the rules together.
     await tx.execute(sql`select pg_advisory_xact_lock(4242003)`);
     const stages = await tx.select().from(crmStages).orderBy(asc(crmStages.sortOrder), asc(crmStages.createdAt));
+    const result: ApplyResult = { crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 0 };
+
+    // 0. A stage staff added by hand, open, with no key and exactly ACDRI's name, IS that stage: it takes the key, and nothing else about it
+    //    changes (name, colour, owner and place stay as staff set them); only an empty "what is asked" gets ACDRI's, since nobody set it.
+    for (const d of ACDRI_CRM_STAGES) {
+      if (stages.some((s) => s.key === d.key) || STARTER_NAMES.has(d.name.toLowerCase())) continue;
+      const at = stages.findIndex((s) => !s.key && s.type === "OPEN" && s.name.trim().toLowerCase() === d.name.toLowerCase());
+      if (at < 0) continue;
+      const asks = stages[at].asks.length ? stages[at].asks : d.asks;
+      await tx.update(crmStages).set({ key: d.key, asks }).where(eq(crmStages.id, stages[at].id));
+      stages[at] = { ...stages[at], key: d.key, asks };
+      result.adopted++;
+    }
     const have = new Map(stages.filter((s) => s.key).map((s) => [s.key!, s]));
-    const result: ApplyResult = { crmAdded: 0, projectAdded: 0 };
 
     // 1. The missing CRM stages, in ACDRI's order: each goes right after the ACDRI stage that comes before it on the sheet (so Contacted
     //    lands right after Enquiry Generation, even when the rest was added earlier), or just before Won and Lost when none is there yet.
@@ -69,6 +91,15 @@ export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
     }
     result.crmAdded = created;
 
+    // 1b. Contacted used to ask GST, pending and the NDA, and the NDA stage the same three. Where one still asks exactly those three (nobody
+    //     changed it), it now asks what ACDRI's list says, so nobody is asked twice. A stage staff set differently is left alone.
+    for (const d of ACDRI_CRM_STAGES.filter((x) => x.key === "contacted" || x.key === "nda")) {
+      const st = have.get(d.key);
+      if (!st || st.type !== "OPEN" || !sameAsks(st.asks, OLD_CONTACTED_ASKS) || sameAsks(st.asks, d.asks)) continue;
+      await tx.update(crmStages).set({ asks: d.asks }).where(eq(crmStages.id, st.id));
+      result.asksFixed++;
+    }
+
     // 2. The Won stage asks how the customer confirmed (only when nobody set its asks yet).
     const won = ordered.find((s) => s.type === "WON");
     if (won && !won.asks.length) await tx.update(crmStages).set({ asks: WON_STAGE_ASKS }).where(eq(crmStages.id, won.id));
@@ -84,7 +115,7 @@ export async function applyAcdriStages(db: DB | Tx): Promise<ApplyResult> {
       await tx.insert(projectStages).values({ key: d.key, name: d.name, color: d.color, path: d.path, ownerLevel: d.ownerLevel, sortOrder: ++order });
       result.projectAdded++;
     }
-    await logChange(tx, "ACDRI_SET", { stage: "ACDRI's stages", crmAdded: result.crmAdded, projectAdded: result.projectAdded });
+    await logChange(tx, "ACDRI_SET", { stage: "ACDRI's stages", crmAdded: result.crmAdded, projectAdded: result.projectAdded, adopted: result.adopted, asksFixed: result.asksFixed });
     return result;
   });
 }

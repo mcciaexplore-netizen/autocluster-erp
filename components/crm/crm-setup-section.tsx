@@ -55,7 +55,7 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
   const addAcdri = async () => {
     const ok = await confirm({
       title: "Add ACDRI's stages?",
-      description: "ACDRI's 27 steps are added: 13 stages on the enquiry board (the NDA and the Test Request Form are steps inside Contacted) and the rest on the Projects board. Nothing is deleted and no enquiry is moved. Pressing this again adds nothing twice. To replace New, Contacted and Negotiation, use the mapping below.",
+      description: "ACDRI's 27 steps are added: 15 stages on the enquiry board (Contacted, then \"NDA, if required\" and \"Test Request Form\" as stages of their own) and the rest on the Projects board. Nothing is deleted and no enquiry is moved. A stage you added yourself with exactly ACDRI's name is kept as it is and becomes ACDRI's stage. Pressing this again adds nothing twice. To replace New, Contacted and Negotiation, use the mapping below.",
       confirmLabel: "Add the stages",
     });
     if (!ok) return;
@@ -63,7 +63,9 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
       const r = await applyAcdriStagesAction();
       if (!r.ok) return void toast.error(r.message);
       const d = r.data;
-      toast.success(`Added ${d.crmAdded} enquiry stage${d.crmAdded === 1 ? "" : "s"} and ${d.projectAdded} project step${d.projectAdded === 1 ? "" : "s"}`);
+      const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      const extra = [d.adopted ? `${plural(d.adopted, "stage you added", "stages you added")} kept as ACDRI's` : "", d.asksFixed ? `what is asked changed at ${plural(d.asksFixed, "stage", "stages")}` : ""].filter(Boolean);
+      toast.success(`Added ${plural(d.crmAdded, "enquiry stage", "enquiry stages")} and ${plural(d.projectAdded, "project step", "project steps")}${extra.length ? `; ${extra.join("; ")}` : ""}`);
       refresh();
     });
   };
@@ -75,7 +77,7 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
         {/* Stages */}
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-semibold">CRM board: enquiry stages (steps 1 to 14; steps 2 and 3 are inside Contacted)</h3>
+            <h3 className="text-lg font-semibold">CRM board: enquiry stages (steps 1 to 14, and Contacted)</h3>
             {setup.canStages ? (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={pending} onClick={() => addAcdri()}>

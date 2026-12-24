@@ -67,7 +67,7 @@ export function useLeadMove({ stages, lostReasons, onMoved }: { stages: StageLit
       if (d.trfBuilt && d.trfMessage) toast.success(d.trfMessage, { action: { label: "Open enquiry", onClick: () => router.push(`/crm/enquiries/${d.leadId}`) }, duration: 10000 });
       else if (d.trfMessage) toast(d.trfMessage, { duration: 10000 });
       if (d.quoteStage && can("quotes.edit")) toast("Ready to quote this enquiry?", { action: { label: "Create quotation", onClick: () => router.push(`/quotations/new?lead=${d.leadId}`) }, duration: 10000 });
-      // "NDA, if required", a step inside Contacted: offered after the move, never blocking.
+      // "NDA, if required": the stage that asks for the NDA offers it after the move, never blocking.
       if (d.toType === "OPEN" && stages.find((s) => s.id === stageId)?.asks?.includes("nda"))
         toast("NDA, if required: share ACDRI's NDA or attach the customer's own on the enquiry page.", { action: { label: "Open enquiry", onClick: () => router.push(`/crm/enquiries/${d.leadId}`) }, duration: 10000 });
     });
