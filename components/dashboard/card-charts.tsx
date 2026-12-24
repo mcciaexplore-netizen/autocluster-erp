@@ -9,11 +9,20 @@ import { formatINRShort } from "@/lib/pricing";
 /** A fixed size, for tests and print; without it a chart is as wide as its card. */
 export type ChartSize = { width: number; height: number };
 
-const axisText = { fontSize: 12, fill: "var(--muted-foreground)" };
+export const axisText = { fontSize: 12, fill: "var(--muted-foreground)" };
 const money = (n: number) => formatINRShort(Math.round(n * 100));
 const count = (n: number) => n.toLocaleString("en-IN");
 
-function Legend({ items }: { items: { name: string; colour: string }[] }) {
+/** How a chart writes a number: a count, rupees (the values are rupees), hours of work, or a per cent. */
+export type ValueFormat = "count" | "rupees" | "hours" | "percent";
+export function showValue(fmt: ValueFormat, n: number): string {
+  if (fmt === "rupees") return money(n);
+  if (fmt === "hours") return `${(Math.round(n * 10) / 10).toLocaleString("en-IN")} h`;
+  if (fmt === "percent") return `${Math.round(n)}%`;
+  return count(n);
+}
+
+export function Legend({ items }: { items: { name: string; colour: string }[] }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground" aria-label="Legend">
       {items.map((s) => (
@@ -26,7 +35,7 @@ function Legend({ items }: { items: { name: string; colour: string }[] }) {
   );
 }
 
-function Tip({ title, lines }: { title: string; lines: { label: string; value: string; colour?: string }[] }) {
+export function Tip({ title, lines }: { title: string; lines: { label: string; value: string; colour?: string }[] }) {
   return (
     <div className="max-w-60 rounded-lg border bg-popover px-3 py-2 text-sm shadow-md">
       <p className="mb-1 font-medium wrap-anywhere">{title}</p>
@@ -44,7 +53,7 @@ function Tip({ title, lines }: { title: string; lines: { label: string; value: s
 }
 
 /** The chart at a fixed size when `size` is given, else as wide as its card and `height` tall. */
-function Sized({ size, height, render }: { size?: ChartSize; height: number; render: (p: { width?: number; height?: number }) => ReactElement }) {
+export function Sized({ size, height, render }: { size?: ChartSize; height: number; render: (p: { width?: number; height?: number }) => ReactElement }) {
   if (size) return <div style={{ width: size.width, height: size.height }}>{render({ width: size.width, height: size.height })}</div>;
   return (
     <div className="w-full min-w-0" style={{ height }}>
@@ -59,8 +68,8 @@ function Sized({ size, height, render }: { size?: ChartSize; height: number; ren
  * A breakdown drawn as a chart: a donut for the parts of one whole (its total in the middle), horizontal bars for steps or
  * amounts. It is made from the same rows as the list beneath it, so the two always agree. A legend is always shown.
  */
-export function BreakdownChart({ title, unit, rows, fmt = "count", kind, size }: { title: string; unit: string; rows: BreakdownRow[]; fmt?: "count" | "rupees"; kind: "donut" | "bars"; size?: ChartSize }) {
-  const show = fmt === "rupees" ? money : count;
+export function BreakdownChart({ title, unit, rows, fmt = "count", kind, size }: { title: string; unit: string; rows: BreakdownRow[]; fmt?: ValueFormat; kind: "donut" | "bars"; size?: ChartSize }) {
+  const show = (n: number) => showValue(fmt, n);
   const d = breakdownChart(rows, kind);
   if (!d.rows.length) return null;
   const summary = `${title}: ${d.rows.map((r) => `${r.label} ${show(r.value)}`).join(", ")}`;

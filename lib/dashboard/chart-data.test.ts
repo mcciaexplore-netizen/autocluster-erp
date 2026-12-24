@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTUAL_COLOUR, axisLabel, breakdownChart, CHART_COLOURS, compareChart, sharePct, TONE_COLOURS } from "./chart-data";
+import { ACTUAL_COLOUR, axisLabel, breakdownChart, CHART_COLOURS, compactRupees, compareChart, dayShort, lastMonths, monthSeries, monthsBetween, sharePct, TONE_COLOURS, trendChart } from "./chart-data";
 
 const rows = [
   { label: "Being written", value: 6 },
@@ -67,5 +67,39 @@ describe("compareChart: actual against a target or budget", () => {
     expect(d.hasTarget).toBe(false);
     expect(d.max).toBe(100000);
     expect(ACTUAL_COLOUR).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("lines over time", () => {
+  it("trendChart draws every point as given; its total is the sum of all of them (the figure above the line)", () => {
+    const d = trendChart([{ label: "Oct 26", value: 4 }, { label: "Nov 26", value: 0 }, { label: "Dec 26", value: 6 }]);
+    expect(d.points.map((p) => p.value)).toEqual([4, 0, 6]);
+    expect(d.total).toBe(10);
+    expect(d.max).toBe(6);
+    expect(trendChart([])).toEqual({ points: [], total: 0, max: 0 });
+  });
+
+  it("lastMonths counts back across the new year, oldest first", () => {
+    expect(lastMonths("2026-12", 3)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(lastMonths("2027-02", 4)).toEqual(["2026-11", "2026-12", "2027-01", "2027-02"]);
+    expect(lastMonths("2026-12", 1)).toEqual(["2026-12"]);
+  });
+
+  it("monthsBetween lists every month from the first date's to the last date's, and keeps the latest when there are too many", () => {
+    expect(monthsBetween("2026-10-15", "2026-12-02")).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(monthsBetween("2026-12-01", "2026-12-31")).toEqual(["2026-12"]);
+    expect(monthsBetween("2026-11-30", "2027-01-01")).toEqual(["2026-11", "2026-12", "2027-01"]);
+    expect(monthsBetween("2020-01-01", "2026-12-31", 3)).toEqual(["2026-10", "2026-11", "2026-12"]);
+  });
+
+  it("monthSeries gives a month with nothing in it a 0, so the line is not broken, and short labels", () => {
+    const pts = monthSeries(new Map([["2026-10", 5], ["2026-12", 7]]), ["2026-10", "2026-11", "2026-12"]);
+    expect(pts).toEqual([{ label: "Oct 26", value: 5 }, { label: "Nov 26", value: 0 }, { label: "Dec 26", value: 7 }]);
+    expect(dayShort("2026-12-04")).toBe("4 Dec");
+  });
+
+  it("compactRupees writes money short in lakh and crore, the Indian way", () => {
+    expect([950, 12000, 125000, 3_500_000, 35_000_000].map(compactRupees)).toEqual(["₹950", "₹12K", "₹1.3L", "₹35L", "₹3.5Cr"]);
+    expect(compactRupees(0)).toBe("₹0");
   });
 });
