@@ -13,7 +13,7 @@ import { ACTIVE, type BookingStatus } from "@/lib/venues/booking-rules";
 import { hallPhoto } from "@/lib/venues/hall-photos";
 import { holidayKind, type HolidayKind } from "@/lib/venues/holidays";
 import { isTimelineView, paymentStatusOf, type PayFilter, type TimelineView, windowDays } from "@/lib/venues/home-rules";
-import { fromPrice, isDate, priceForDate, type DayStatus } from "@/lib/venues/rules";
+import { fromPrice, isDate, monthGrid, priceForDate, type DayStatus } from "@/lib/venues/rules";
 import { venueTemplates } from "@/lib/venues/emails";
 
 const hallOut = (h: typeof venueHalls.$inferSelect) => ({
@@ -85,6 +85,8 @@ export interface TimelineOptions {
   hall?: string | null;
   view?: string | null;
   date?: string | null;
+  /** Also load the whole month of `date` (in whole weeks) for the phone's month grid; what the view shows does not change. */
+  grid?: boolean;
 }
 
 /**
@@ -98,8 +100,11 @@ export async function getVenueTimeline(opts: TimelineOptions) {
   const date = isDate(opts.date) ? opts.date : today;
   const view: TimelineView = isTimelineView(opts.view) ? opts.view : "week";
   const days = windowDays(view, date);
-  const first = days[0];
-  const last = days[days.length - 1];
+  // What is loaded: the dates the view shows, and with `grid` the month's whole weeks too.
+  const gridDays = opts.grid ? monthGrid(date).days : [];
+  const loaded = opts.grid ? [...new Set([...days, ...gridDays])].sort() : days;
+  const first = loaded[0];
+  const last = loaded[loaded.length - 1];
   const all = (await db.select().from(venueHalls).orderBy(asc(venueHalls.sortOrder), asc(venueHalls.name))).filter((h) => h.isActive);
   const one = opts.hall && opts.hall !== "all" ? all.find((h) => h.slug === opts.hall) : undefined;
   const halls = one ? [one] : all;
@@ -135,7 +140,7 @@ export async function getVenueTimeline(opts: TimelineOptions) {
   const bookingById = new Map(dayBookings.map((b) => [b.id, b]));
   const cells: Record<string, CalendarCell> = {};
   for (const h of halls) {
-    for (const d of days) {
+    for (const d of loaded) {
       const r = byKey.get(`${h.id}|${d}`);
       const p = priceForDate(h, r);
       const own = (r?.status ?? "OPEN") as DayStatus;
@@ -209,7 +214,10 @@ export async function getVenueTimeline(opts: TimelineOptions) {
     allHalls: all.map((h) => ({ slug: h.slug, name: h.name })),
     cells,
     bars,
-    holidays: holidayRows.map((h): TimelineHoliday => ({ date: h.date, name: h.name, kind: holidayKind(h) })),
+    // The holidays of the dates the view shows (the month grid has its own list).
+    holidays: holidayRows.filter((h) => h.date >= days[0] && h.date <= days[days.length - 1]).map((h): TimelineHoliday => ({ date: h.date, name: h.name, kind: holidayKind(h) })),
+    /** The phone's month grid: the month, its whole weeks, and the holidays in them. Null unless asked for. */
+    grid: opts.grid ? { month: `${date.slice(0, 8)}01`, days: gridDays, holidays: holidayRows.filter((h) => h.date >= gridDays[0] && h.date <= gridDays[gridDays.length - 1]).map((h): TimelineHoliday => ({ date: h.date, name: h.name, kind: holidayKind(h) })) } : null,
   };
 }
 export type VenueTimeline = Awaited<ReturnType<typeof getVenueTimeline>>;
