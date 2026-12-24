@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction } from "@/lib/actions/quote-settings";
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
+import { formatINR } from "@/lib/pricing";
+import type { FacilityGap } from "@/lib/quotes/facility-gaps";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
 import { DEFAULT_QUOTE_UNIT, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import type { BlobEnv } from "@/lib/files";
@@ -24,6 +26,7 @@ export function QuoteSettingsForm({ data, uploadEnv }: { data: QuoteSettingsData
   return (
     <div className="flex flex-col gap-8">
       <General data={data} />
+      <FacilitiesToComplete data={data} />
       <Facilities data={data} />
       <Departments data={data} />
       <Signoffs data={data} uploadEnv={uploadEnv} />
@@ -168,6 +171,51 @@ function General({ data }: { data: QuoteSettingsData }) {
             <Save aria-hidden /> Save the quotation settings
           </Button>
         </div>
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * Read only: the facilities in use that still have no MSME rate, and the ones that still have no unit, with the Rate Card line as a suggestion
+ * where exactly one line has the same department and name. Nothing on this list saves or changes anything: the boxes are in the list below.
+ */
+export function FacilitiesToComplete({ data }: { data: QuoteSettingsData }) {
+  const { noMsme, noUnit } = data.gaps;
+  const group = (title: string, rows: QuoteSettingsData["gaps"]["noMsme"], empty: string) => (
+    <section aria-label={title}>
+      <h3 className="font-semibold">
+        {title}: <span data-testid={`count-${title}`}>{rows.length}</span>
+      </h3>
+      {rows.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-2">
+          {rows.map((f: FacilityGap & { deptName: string }) => (
+            <li key={f.id} className="rounded-lg border p-3 text-sm">
+              <span className="font-medium">{f.name}</span> <span className="text-muted-foreground">({f.deptName})</span>
+              {f.suggestion ? (
+                <p className="mt-1 text-muted-foreground">
+                  Rate Card suggestion (one line has this department and name): MSME rate {formatINR(f.suggestion.rateMsmePaise)}, {unitOf(f.suggestion.unitCode).per}. Its OEM rate there is {formatINR(f.suggestion.rateOemPaise)}
+                  {f.ownOemPaise != null ? `; this facility's OEM rate is ${formatINR(f.ownOemPaise)}` : "; this facility has no OEM rate"}.
+                </p>
+              ) : (
+                <p className="mt-1 text-muted-foreground">No single Rate Card line has this department and name, so there is no suggestion.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+  return (
+    <Panel title="Facilities to complete">
+      <p className="mb-4 text-sm text-muted-foreground">
+        Only facilities marked In use are counted. A facility with no MSME rate cannot give an MSME customer a list rate, and one with no unit is read as per hour. This list only shows; to fill a facility in, use its boxes in the list below.
+      </p>
+      <div className="flex flex-col gap-6">
+        {group("Facilities with no MSME rate", noMsme, "None. Every facility in use has an MSME rate.")}
+        {group("Facilities with no unit", noUnit, "None. Every facility in use has a unit.")}
       </div>
     </Panel>
   );

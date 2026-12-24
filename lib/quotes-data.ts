@@ -38,6 +38,7 @@ import {
   quoteRates,
   quoteRevisions,
   quoteSignoffs,
+  services,
   settings,
   trfForms,
   trfOutbox,
@@ -52,6 +53,7 @@ import { resolveApprovers } from "@/lib/org/approval-table";
 import { QUOTE_STAGE_KEYS } from "@/db/quote-acdri-writer";
 import { signatureDataUrl } from "@/lib/quotes/signature";
 import { counterChoiceProblem } from "@/lib/quotes/number";
+import { facilityGaps, type FacilityGap } from "@/lib/quotes/facility-gaps";
 import { todayInIndia } from "@/lib/tickets";
 
 const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -84,6 +86,11 @@ export interface QuoteSettingsData {
   discountKinds: { key: string; label: string; pct: string }[];
   signoffs: { position: number; label: string; token: string; signatureFileId: string | null; holders: string }[];
   depts: { code: string; name: string; terms: string; trfIntro: string; trfExtraQuestions: string; facilities: { id: string; name: string; rate: string; rateMsme: string; unitCode: string; active: boolean }[] }[];
+  /**
+   * "Facilities to complete" (read only): the facilities in use with no MSME rate and with no unit, with the Rate Card line as a suggestion where
+   * exactly one line has the same department and name. Part of this loader, so only a person who may change the quotation settings gets it.
+   */
+  gaps: { noMsme: (FacilityGap & { deptName: string })[]; noUnit: (FacilityGap & { deptName: string })[] };
 }
 
 const s = (v: string | number | null | undefined) => (v == null ? "" : String(v));
@@ -97,10 +104,18 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
   const depts = await db.select().from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder));
   const ds = await db.select().from(quoteDeptSettings);
   const fac = await db.select().from(quoteFacilities).orderBy(asc(quoteFacilities.sortOrder), asc(quoteFacilities.name));
+  const card = await db.select({ deptCode: services.deptCode, name: services.name, rateMsme: services.rateMsme, rateOem: services.rateOem, unitType: services.unitType }).from(services);
   const dir = await loadDirectory(db);
   const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const signRows = signs.length ? signs : SIGNOFF_DEFAULTS.map((d) => ({ ...d, signatureFileId: null }));
   const known = new Map(kinds.map((k) => [k.key, k]));
+  // The departments are listed in their own order, so the gaps are too.
+  const gapsOf = facilityGaps(
+    depts.flatMap((d) => fac.filter((f) => f.deptCode === d.code)).map((f) => ({ id: f.id, deptCode: f.deptCode, name: f.name, rateOemPaise: f.ratePerHour != null ? toPaise(f.ratePerHour) : null, rateMsmePaise: f.rateMsme != null ? toPaise(f.rateMsme) : null, unitCode: f.unitCode, active: f.isActive })),
+    card.map((c) => ({ deptCode: c.deptCode, name: c.name, rateMsmePaise: toPaise(c.rateMsme), rateOemPaise: toPaise(c.rateOem), unitType: c.unitType })),
+  );
+  const deptName = new Map(depts.map((d) => [d.code, d.name]));
+  const withDept = (g: FacilityGap) => ({ ...g, deptName: deptName.get(g.deptCode) ?? g.deptCode });
   return {
     numberPattern: row.quoteNumberPattern,
     numberPrefix: row.quoteNumberPrefix,
@@ -138,6 +153,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
       trfExtraQuestions: ds.find((x) => x.deptCode === d.code)?.trfExtraQuestions ?? "",
       facilities: fac.filter((f) => f.deptCode === d.code).map((f) => ({ id: f.id, name: f.name, rate: s(f.ratePerHour), rateMsme: s(f.rateMsme), unitCode: f.unitCode ?? "", active: f.isActive })),
     })),
+    gaps: { noMsme: gapsOf.noMsme.map(withDept), noUnit: gapsOf.noUnit.map(withDept) },
   };
 }
 
