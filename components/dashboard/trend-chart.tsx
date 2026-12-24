@@ -41,6 +41,7 @@ export function TrendChart({ title, unit, points, fmt = "count", hideTotal = fal
                 axisLine={false}
                 width={fmt === "rupees" ? 58 : 44}
                 tickCount={4}
+                ticks={fmt === "percent" ? [0, 25, 50, 75, 100] : undefined}
                 allowDecimals={fmt === "hours"}
                 domain={fmt === "percent" ? [0, 100] : [0, Math.max(d.max, 1)]}
                 tickFormatter={(v) => tick(Number(v))}
