@@ -158,7 +158,9 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     termA = terms[0].id;
     termB = terms[1].id;
 
-    company = await createCompany(db, { name: "Quote Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM" });
+    // The customer has a type (OEM): a facility with list rates needs it to tell which rate applies (Issue #113).
+    const [oemType] = await db.select().from(s.crmCustomerTypes).where(eq(s.crmCustomerTypes.name, "OEM"));
+    company = await createCompany(db, { name: "Quote Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [oemType.id] });
     lead = await createLead(db, { title: "Salt spray test of 12 housings", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
   }, 240_000);
   afterAll(() => pool.end());

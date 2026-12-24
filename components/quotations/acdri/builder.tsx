@@ -14,6 +14,8 @@ import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-hi
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
+import { RATE_KIND_LABEL, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
+import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
@@ -40,10 +42,18 @@ interface FormLine {
   testDetails: string;
   facility: string;
   rate: string;
+  /** The quantity in the line's unit (for hours x samples, the hours). */
   hours: string;
+  /** Hours x samples only. */
+  samples: string;
+  /** The unit of a facility that is not on the list (a list facility has its own). */
+  unitCode: string;
 }
 
 const RATE_SOURCE_TEXT: Record<Authorised["source"], string> = { SPECIAL: "approved special rate", CARD: "customer rate card", LIST: "facility list" };
+
+/** Where an authorised rate comes from, in words; a list rate says which of the two it is. */
+const sourceTextOf = (a: Authorised, kind: "MSME" | "OEM" | null) => (a.source === "LIST" && kind ? `facility list, ${RATE_KIND_LABEL[kind]}` : RATE_SOURCE_TEXT[a.source]);
 
 /**
  * ACDRI's quotation form: made from an enquiry (the company, address, GST, contact and reference email are copied in), changed while a
@@ -79,9 +89,19 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   // Each added line gets its own key. A ref, not state: nothing is shown from it, and state must never be changed directly.
   const nextKey = useRef(100);
   const [lines, setLines] = useState<FormLine[]>(() => {
-    if (ex) return ex.lines.map((l, i) => ({ key: i, testDetails: l.testDetails, facility: l.facility, rate: paiseToRupees(l.ratePaise), hours: String(l.hours) }));
-    const fromItems = (lead?.items ?? []).map((it, i) => ({ key: i, testDetails: [it.description, it.quantity ? `(${it.quantity})` : ""].filter(Boolean).join(" "), facility: "", rate: "", hours: "" }));
-    return fromItems.length ? fromItems : [{ key: 0, testDetails: "", facility: "", rate: "", hours: "" }];
+    if (ex)
+      return ex.lines.map((l, i) => ({
+        key: i,
+        testDetails: l.testDetails,
+        facility: l.facility,
+        rate: paiseToRupees(l.ratePaise),
+        // Hours x samples: the saved quantity is the product, the form shows its two numbers.
+        hours: unitOf(l.unitCode).twoBoxes && l.samples ? String(Math.round((l.hours / l.samples) * 1000) / 1000) : String(l.hours),
+        samples: l.samples ? String(l.samples) : "",
+        unitCode: l.unitCode ?? "",
+      }));
+    const fromItems = (lead?.items ?? []).map((it, i) => ({ key: i, testDetails: [it.description, it.quantity ? `(${it.quantity})` : ""].filter(Boolean).join(" "), facility: "", rate: "", hours: "", samples: "", unitCode: "" }));
+    return fromItems.length ? fromItems : [{ key: 0, testDetails: "", facility: "", rate: "", hours: "", samples: "", unitCode: "" }];
   });
   // Supplementary and revision extras.
   const [kind, setKind] = useState<RevisionKind>("REVISION");
@@ -91,11 +111,23 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const [poFile, setPoFile] = useState<{ id: string; name: string } | null>(null);
 
   const facilities = useMemo(() => data.facilities.filter((f) => f.deptCode === deptCode), [data.facilities, deptCode]);
-  const authFor = (l: FormLine): Authorised | null => {
-    const list = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase())?.ratePaise ?? null;
-    return l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, list) : null;
+  const facilityOf = (name: string) => facilities.find((f) => f.name.trim().toLowerCase() === name.trim().toLowerCase());
+  /** The facility's list rate for this customer's type (MSME or OEM, Issue #113); none when the type cannot be told. */
+  const listRateOf = (name: string): number | null => {
+    const f = facilityOf(name);
+    return f ? listRateFor(data.rateKind.kind, { rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise }) : null;
   };
-  const parsed = lines.map((l) => ({ ratePaise: rupeesToPaise(l.rate) ?? 0, hours: Number(l.hours) > 0 ? Number(l.hours) : 0 }));
+  /** A list facility has its own unit; one that is only typed takes the unit chosen on the line (Issue #114). */
+  const unitOfLine = (l: FormLine) => unitOf(facilityOf(l.facility) ? facilityOf(l.facility)!.unitCode : l.unitCode);
+  const authFor = (l: FormLine): Authorised | null => (l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, listRateOf(l.facility)) : null);
+  const parsed = lines.map((l) => {
+    const u = unitOfLine(l);
+    const typed = Number(l.hours) > 0 ? Number(l.hours) : 0;
+    const samples = Number(l.samples) > 0 ? Number(l.samples) : 0;
+    return { ratePaise: rupeesToPaise(l.rate) ?? 0, hours: u.twoBoxes ? hoursTimesSamples(typed, samples) : typed, typed, samples };
+  });
+  const kindUsed = data.rateKind.kind;
+  const sourceText = (a: Authorised) => sourceTextOf(a, kindUsed);
   const values = Object.fromEntries(data.discountKinds.map((k) => [k.key, k.pct]));
   const tickedPct = combinedTickedPct(ticked, values, data.maxDiscountPct);
   const specialPct = Number(special) > 0 ? Number(special) : null;
@@ -164,7 +196,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     contactEmail,
     refEmailSubject,
     refEmailDate: refEmailDate || null,
-    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].hours })),
+    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, unitCode: unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null })),
     discountKinds: ticked,
     specialDiscountPct: specialPct,
     paymentTermId: paymentTermId || null,
@@ -218,7 +250,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
 
   const addLine = () => {
     const key = nextKey.current++;
-    setLines((ls) => (ls.length >= 100 ? ls : [...ls, { key, testDetails: "", facility: "", rate: "", hours: "" }]));
+    setLines((ls) => (ls.length >= 100 ? ls : [...ls, { key, testDetails: "", facility: "", rate: "", hours: "", samples: "", unitCode: "" }]));
   };
 
   return (
@@ -349,6 +381,15 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           </Button>
         }
       >
+        {kindUsed ? (
+          <p className="mb-3 text-sm text-muted-foreground">
+            List rates for this customer: <span className="font-medium text-foreground">{RATE_KIND_LABEL[kindUsed]}</span> (customer type: {data.rateKind.types.join(", ")}). An approved special rate or the customer&apos;s own rate card still comes first.
+          </p>
+        ) : (
+          <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            {data.rateKind.problem} The list rates are not filled in until then.
+          </p>
+        )}
         <datalist id="facility-list">
           {facilities.map((f) => (
             <option key={f.name} value={f.name} />
@@ -358,6 +399,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         <ol className="flex flex-col gap-4">
           {lines.map((l, i) => {
             const a = authFor(l);
+            const unit = unitOfLine(l);
+            const onList = !!facilityOf(l.facility);
+            /** The customer's kind is known, the facility has list rates but none of that kind (Issue #113): said in plain words, nothing is filled in. */
+            const noKindRate = onList ? missingKindRateProblem(kindUsed, l.facility, { rateMsmePaise: facilityOf(l.facility)!.rateMsmePaise, rateOemPaise: facilityOf(l.facility)!.ratePaise }) : "";
             const rateP = parsed[i].ratePaise;
             const dev = a && rateP > 0 && isDeviation(rateP, a);
             return (
@@ -380,29 +425,58 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                       value={l.facility}
                       onChange={(e) => {
                         const v = e.target.value;
-                        const list = facilities.find((f) => f.name.trim().toLowerCase() === v.trim().toLowerCase())?.ratePaise ?? null;
-                        const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, list) : null;
+                        const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, listRateOf(v)) : null;
                         setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
                       }}
                       maxLength={200}
                     />
                   </Labelled>
-                  <Labelled label="Rate per hour (Rs)">
+                  <Labelled label={`Rate ${unit.per} (Rs)`}>
                     <Input inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value.replace(/[^0-9.,]/g, "") })} />
                   </Labelled>
-                  <Labelled label="Hours">
-                    <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
-                  </Labelled>
+                  {unit.twoBoxes ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Labelled label="Hours">
+                        <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
+                      </Labelled>
+                      <Labelled label="Samples">
+                        <Input inputMode="numeric" value={l.samples} onChange={(e) => setLine(l.key, { samples: e.target.value.replace(/\D/g, "") })} />
+                      </Labelled>
+                    </div>
+                  ) : (
+                    <Labelled label={unit.qtyBox}>
+                      <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
+                    </Labelled>
+                  )}
                   <div className="flex flex-col gap-1.5 text-base font-medium">
                     <span>Value (Rs)</span>
                     <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(lineValuePaise(parsed[i]))}</span>
                   </div>
                 </div>
+                {l.facility.trim() && !onList ? (
+                  <div className="mt-2 max-w-xs">
+                    <Labelled label="Unit of this line" hint="A facility that is not on the list is charged per hour unless you choose another unit.">
+                      <select className={selectCls} value={l.unitCode} onChange={(e) => setLine(l.key, { unitCode: e.target.value })} aria-label={`Unit of line ${i + 1}`}>
+                        <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per}</option>
+                        {QUOTE_UNIT_CODES.filter((c) => c !== DEFAULT_QUOTE_UNIT).map((c) => (
+                          <option key={c} value={c}>
+                            {QUOTE_UNITS[c].per}
+                          </option>
+                        ))}
+                      </select>
+                    </Labelled>
+                  </div>
+                ) : null}
+                {unit.twoBoxes && parsed[i].hours > 0 ? <p className="mt-2 text-sm text-muted-foreground">{l.hours} hours x {l.samples} samples = {parsed[i].hours} hours x samples.</p> : null}
                 {a ? (
                   <p className={`mt-2 text-sm ${dev ? "font-medium text-amber-800" : "text-muted-foreground"}`}>
                     {dev ? <AlertTriangle className="mr-1 inline size-4" aria-hidden /> : null}
-                    {dev ? `This rate is different from the authorised ${formatINR(a.ratePaise)} (${RATE_SOURCE_TEXT[a.source]}). It will need approval before the quotation is sent.` : `Authorised rate: ${formatINR(a.ratePaise)} per hour (${RATE_SOURCE_TEXT[a.source]}).`}
+                    {dev ? `This rate is different from the authorised ${formatINR(a.ratePaise)} (${sourceText(a)}). It will need approval before the quotation is sent.` : `Authorised rate: ${formatINR(a.ratePaise)} ${unit.per} (${sourceText(a)}).`}
                   </p>
+                ) : l.facility.trim() && onList && !kindUsed && (facilityOf(l.facility)!.ratePaise != null || facilityOf(l.facility)!.rateMsmePaise != null) ? (
+                  <p className="mt-2 text-sm font-medium text-amber-800">{data.rateKind.problem}</p>
+                ) : l.facility.trim() && noKindRate ? (
+                  <p className="mt-2 text-sm font-medium text-amber-800">{noKindRate}</p>
                 ) : l.facility.trim() ? (
                   <p className="mt-2 text-sm text-muted-foreground">No authorised rate is set for this facility yet, so type the rate.</p>
                 ) : null}

@@ -24,6 +24,7 @@ import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColu
 import { takeDocNumber } from "./invoicing-numbers";
 import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
+import { unitOf } from "@/lib/quotes/units";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
 
@@ -137,8 +138,8 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   if (!q.companyId || !q.deptCode) throw new UserFacingError("This quotation has no company or department. Please check the quotation first.");
   const [company] = await db.select().from(crmCompanies).where(eq(crmCompanies.id, q.companyId));
   if (!company) throw new UserFacingError("The company of this quotation could not be found.");
-  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string }>(
-    sql`select description, facility, hours, billable_qty, final_rate from quotation_items where quotation_id = ${quotationId} order by sort_order`,
+  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string; unit_code: string | null }>(
+    sql`select description, facility, hours, billable_qty, final_rate, unit_code from quotation_items where quotation_id = ${quotationId} order by sort_order`,
   );
   if (!items.rows.length) throw new UserFacingError("This quotation has no lines.");
   const home = await loadHome(db);
@@ -169,7 +170,7 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
     lines.push({
       description: [it.description, it.facility?.trim()].filter(Boolean).join(" — "),
       hsnSac: code,
-      uom: "Hours",
+      uom: unitOf(it.unit_code).uom, // the line's own unit (Issue #114); a line saved before units was per hour
       qty: String(it.hours ?? it.billable_qty),
       unitPrice: it.final_rate,
       discountPct: String(tickedAndSpecial),

@@ -124,6 +124,10 @@ export function lineProblems(d: DraftLine): string[] {
       if (!pos(d.hours)) p.push("Enter the test hours.");
       if (!pos(d.samples)) p.push("Enter the number of samples.");
       break;
+    case "PER_HOUR_SAMPLES":
+      if (!pos(d.hours)) p.push("Enter the hours.");
+      if (!pos(d.samples)) p.push("Enter the number of samples.");
+      break;
     default:
       if (!pos(d.quantity)) p.push("Enter a quantity.");
   }

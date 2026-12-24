@@ -21,7 +21,7 @@ CREATE TYPE "public"."machine_status" AS ENUM('AVAILABLE', 'MAINTENANCE', 'BREAK
 CREATE TYPE "public"."payment_mode" AS ENUM('BANK', 'UPI', 'CHEQUE', 'CASH');
 CREATE TYPE "public"."quotation_status" AS ENUM('DRAFT', 'SENT', 'ACCEPTED', 'REJECTED');
 CREATE TYPE "public"."ticket_stage" AS ENUM('WAITING_PO', 'BILLING', 'PAYMENT', 'PAID', 'CANCELLED');
-CREATE TYPE "public"."unit_type" AS ENUM('PER_CC', 'PER_HOUR', 'PER_SAMPLE', 'PER_HOUR_3_SAMPLES');
+CREATE TYPE "public"."unit_type" AS ENUM('PER_CC', 'PER_HOUR', 'PER_SAMPLE', 'PER_HOUR_3_SAMPLES', 'PER_DAY', 'PER_KG', 'PER_MONTH', 'FULL_CHAMBER', 'PER_HOUR_SAMPLES');
 CREATE TYPE "public"."apr_attachment_slot" AS ENUM('file_upload', 'file_upload_2', 'tax_invoice', 'quotation', 'supporting');
 CREATE TYPE "public"."apr_event_action" AS ENUM('submitted', 'assigned', 'approved', 'rejected', 'withdrawn', 'resubmitted', 'reassigned', 'comment', 'viewed', 'returned');
 CREATE TYPE "public"."apr_request_status" AS ENUM('draft', 'pending', 'approved', 'rejected', 'withdrawn', 'returned', 'historical');
@@ -1934,6 +1934,7 @@ CREATE TABLE "quotation_items" (
 	"amount" numeric(14, 2) NOT NULL,
 	"notes" text,
 	"facility" text,
+	"unit_code" text,
 	"rate_source" text,
 	"authorised_rate" numeric(14, 2)
 );
@@ -1971,6 +1972,7 @@ CREATE TABLE "quotations" (
 	"sac_code" text,
 	"lead_time_days" integer,
 	"tax_rate" numeric(5, 2),
+	"rate_kind" text,
 	"tax_total" numeric(14, 2) DEFAULT 0 NOT NULL,
 	"ref_email_subject" text,
 	"ref_email_date" date,
@@ -2017,6 +2019,8 @@ CREATE TABLE "quote_facilities" (
 	"dept_code" text NOT NULL,
 	"name" text NOT NULL,
 	"rate_per_hour" numeric(14, 2),
+	"rate_msme" numeric(14, 2),
+	"unit_code" text,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"machine_code" text,

@@ -39,7 +39,7 @@ export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A li
       <table className="w-full min-w-[34rem] border-collapse text-xs print:min-w-0">
         <thead>
           <tr className="bg-neutral-100">
-            {["Sr no", "Test details", "Facility used", "Rate per hour", "Number of hours", "Value in Rs"].map((h, i) => (
+            {["Sr no", "Test details", "Facility used", sheet.heads.rate, sheet.heads.qty, "Value in Rs"].map((h, i) => (
               <th key={h} className={`border border-neutral-700 px-2 py-1.5 font-semibold ${i >= 3 ? "text-right" : "text-left"}`}>
                 {h}
               </th>
@@ -52,8 +52,15 @@ export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A li
               <td className="border border-neutral-700 px-2 py-1">{l.sr}</td>
               <td className="border border-neutral-700 px-2 py-1 whitespace-pre-line">{l.testDetails}</td>
               <td className="border border-neutral-700 px-2 py-1">{l.facility}</td>
-              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(l.ratePaise)}</td>
-              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{l.hours ?? ""}</td>
+              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">
+                {rupees(l.ratePaise)}
+                {l.ratePaise != null && sheet.heads.mixed ? <span className="block text-[0.65rem] font-normal text-neutral-600">{l.rateUnit}</span> : null}
+                {l.ratePaise != null && l.rateTag ? <span className="block text-[0.65rem] font-normal text-neutral-600">({l.rateTag})</span> : null}
+              </td>
+              <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">
+                {l.hours ?? ""}
+                {l.hours != null && sheet.heads.mixed ? <span className="block text-[0.65rem] font-normal text-neutral-600">{l.qtyUnit}</span> : null}
+              </td>
               <td className="border border-neutral-700 px-2 py-1 text-right tabular-nums">{rupees(l.valuePaise)}</td>
             </tr>
           ))}
@@ -84,6 +91,7 @@ export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A li
         </tbody>
       </table>
       </div>
+      {sheet.rateNote ? <p className="-mt-2 mb-3 text-xs text-neutral-600">{sheet.rateNote}</p> : null}
       <section className="mb-5">
         <h4 className="mb-1 text-xs font-semibold">Terms and conditions</h4>
         <ol className="list-none space-y-0.5 text-xs">

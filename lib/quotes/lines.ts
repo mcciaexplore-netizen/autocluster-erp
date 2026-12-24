@@ -1,14 +1,21 @@
+import { unitOf } from "./units";
+
 /**
- * The money on ACDRI's quotation sheet: value = rate per hour x number of hours, a total, discounts ticked as boxes, tax. All in
+ * The money on ACDRI's quotation sheet: value = rate per unit (per hour unless a line says another) x quantity, a total, discounts ticked as boxes, tax. All in
  * paise (whole numbers), so nothing is lost to decimals. Plain functions: the builder uses them live in the browser and the server
  * uses them again when the quotation is saved.
  */
 export interface SheetLine {
   testDetails: string;
   facility: string;
-  /** Rate per hour, in paise. */
+  /** The rate per the line's unit, in paise (per hour unless the line says another unit). */
   ratePaise: number;
+  /** The quantity in the line's unit (hours, samples, cc, days...); for hours x samples, the product. */
   hours: number;
+  /** The line's unit (lib/quotes/units.ts); empty is per hour. */
+  unitCode?: string | null;
+  /** Hours x samples only: the number of samples. On the form `hours` is then the hours; in the saved content it is the product. */
+  samples?: number | null;
 }
 
 /** Hours may have up to 3 decimals (e.g. 2.5). The value is rounded to the nearest paisa. */
@@ -50,11 +57,15 @@ export function rupeesToPaise(v: string | number | null | undefined): number | n
 
 export const paiseToRupees = (p: number): string => (p / 100).toFixed(2);
 
-/** Problems with one line, in plain words (empty = fine). */
+/** Problems with one line, in plain words (empty = fine); the words follow the line's own unit (Issue #114). */
 export function lineProblem(l: SheetLine): string | null {
+  const u = unitOf(l.unitCode);
   if (!l.testDetails.trim()) return "Please write the test details.";
   if (!l.facility.trim()) return "Please choose or write the facility used.";
-  if (!(l.hours > 0)) return "Please enter the number of hours.";
-  if (!Number.isFinite(l.ratePaise) || l.ratePaise <= 0) return "Please enter the rate per hour.";
+  if (u.twoBoxes) {
+    if (!(l.hours > 0)) return "Please enter the hours.";
+    if (!((l.samples ?? 0) > 0)) return "Please enter the number of samples.";
+  } else if (!(l.hours > 0)) return `Please enter the ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}.`;
+  if (!Number.isFinite(l.ratePaise) || l.ratePaise <= 0) return `Please enter the rate ${u.per}.`;
   return null;
 }

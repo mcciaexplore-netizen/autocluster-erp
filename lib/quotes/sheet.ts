@@ -6,7 +6,9 @@
 import type { QuoteContent } from "@/db/schema";
 import { lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
+import { RATE_KIND_LABEL } from "./rate-kind";
 import { taxLines, type TaxLine } from "./tax";
+import { columnHeaders, unitOf } from "./units";
 
 export interface SheetOrg {
   isoLine: string;
@@ -31,8 +33,14 @@ export interface SheetLineView {
   testDetails: string;
   facility: string;
   ratePaise: number | null;
+  /** The quantity in the line's own unit (the name is from when every line was per hour). */
   hours: number | null;
   valuePaise: number | null;
+  /** The line's own unit, printed under its figures when the quotation mixes units (Issue #114): "per sample", "samples". */
+  rateUnit: string;
+  qtyUnit: string;
+  /** Where a rate that is not the facility list's comes from: "special rate" or "customer rate card"; empty otherwise (Issue #113). */
+  rateTag: string;
 }
 
 export interface SheetModel {
@@ -47,6 +55,10 @@ export interface SheetModel {
   contactEmail: string;
   subject: string;
   lines: SheetLineView[];
+  /** The headings of the rate and quantity columns: one unit for every line says it; mixed units say "Rate" and "Quantity". */
+  heads: { rate: string; qty: string; mixed: boolean };
+  /** "Facility list rates used: MSME rate." (Issue #113); empty when no list rate was used (an older quotation, or every rate typed or special). */
+  rateNote: string;
   discounts: { label: string; pct: number }[];
   specialPct: number | null;
   totals: Totals;
@@ -66,8 +78,19 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
   const c = a.content;
   const taxRate = c.taxRate != null ? Number(c.taxRate) : null;
   const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, taxRate);
-  const lines: SheetLineView[] = c.lines.map((l, i) => ({ sr: i + 1, testDetails: l.testDetails, facility: l.facility, ratePaise: l.ratePaise, hours: l.hours, valuePaise: lineValuePaise(l) }));
-  for (let i = lines.length; i < MIN_SHEET_LINES; i++) lines.push({ sr: i + 1, testDetails: "", facility: "", ratePaise: null, hours: null, valuePaise: null });
+  const lines: SheetLineView[] = c.lines.map((l, i) => ({
+    sr: i + 1,
+    testDetails: l.testDetails,
+    facility: l.facility,
+    ratePaise: l.ratePaise,
+    hours: l.hours,
+    valuePaise: lineValuePaise(l),
+    rateUnit: unitOf(l.unitCode).per,
+    qtyUnit: unitOf(l.unitCode).qtyWord,
+    rateTag: l.rateSource === "SPECIAL" ? "special rate" : l.rateSource === "CARD" ? "customer rate card" : "",
+  }));
+  const heads = columnHeaders(c.lines.map((l) => l.unitCode));
+  for (let i = lines.length; i < MIN_SHEET_LINES; i++) lines.push({ sr: i + 1, testDetails: "", facility: "", ratePaise: null, hours: null, valuePaise: null, rateUnit: "", qtyUnit: "", rateTag: "" });
   const refEmail = [c.refEmailSubject, c.refEmailDate ? `dated ${c.refEmailDate}` : ""].filter(Boolean).join(" ");
   return {
     org: a.org,
@@ -81,6 +104,8 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     contactEmail: c.contactEmail,
     subject: c.subject,
     lines,
+    heads,
+    rateNote: c.rateKind ? `Facility list rates used: ${RATE_KIND_LABEL[c.rateKind]}.` : "",
     discounts: c.discountKinds.map((k) => ({ label: a.discountLabels[k] ?? k, pct: 0 })),
     specialPct: c.specialDiscountPct,
     totals,

@@ -9,7 +9,8 @@
 import Decimal from "decimal.js";
 
 export type Category = "OEM" | "TIER1" | "TIER2" | "MSME";
-export type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";
+/** How a service or a facility is charged. The first four were the Rate Card's; the last five came with Issue #111 (per day, per kg, per month, a full chamber, hours times samples). */
+export type UnitType = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES" | "PER_DAY" | "PER_KG" | "PER_MONTH" | "FULL_CHAMBER" | "PER_HOUR_SAMPLES";
 export type RateKind = "MSME" | "OEM";
 
 export const CATEGORY_LABELS: Record<Category, string> = {
@@ -24,6 +25,11 @@ export const UNIT_LABELS: Record<UnitType, string> = {
   PER_HOUR: "per hour",
   PER_SAMPLE: "per sample",
   PER_HOUR_3_SAMPLES: "per hour (up to 3 samples)",
+  PER_DAY: "per day",
+  PER_KG: "per kg",
+  PER_MONTH: "per month",
+  FULL_CHAMBER: "per full chamber",
+  PER_HOUR_SAMPLES: "per hour per sample",
 };
 
 /** Short unit used next to a quantity, e.g. "200 cc". */
@@ -32,6 +38,11 @@ export const UNIT_SHORT: Record<UnitType, string> = {
   PER_HOUR: "hours",
   PER_SAMPLE: "samples",
   PER_HOUR_3_SAMPLES: "hours",
+  PER_DAY: "days",
+  PER_KG: "kg",
+  PER_MONTH: "months",
+  FULL_CHAMBER: "chambers",
+  PER_HOUR_SAMPLES: "hours x samples",
 };
 
 export const SAMPLES_PER_RUN = 3;
@@ -197,6 +208,11 @@ export interface QuantityInputs {
   parts?: number | null;
   hours?: number | null;
   samples?: number | null;
+  /** The plain counts of the units added with Issue #111. */
+  days?: number | null;
+  kg?: number | null;
+  months?: number | null;
+  chambers?: number | null;
   /** Used for custom items and anything with a plain quantity. */
   quantity?: number | null;
 }
@@ -219,6 +235,17 @@ export function billableQuantity(unitType: UnitType | null, q: QuantityInputs): 
       return n(q.samples);
     case "PER_HOUR_3_SAMPLES":
       return new Decimal(n(q.hours)).times(runsForSamples(n(q.samples))).toNumber();
+    // A plain count: its own field, or the plain quantity box of a Rate Card line.
+    case "PER_DAY":
+      return n(q.days) || n(q.quantity);
+    case "PER_KG":
+      return n(q.kg) || n(q.quantity);
+    case "PER_MONTH":
+      return n(q.months) || n(q.quantity);
+    case "FULL_CHAMBER":
+      return n(q.chambers) || n(q.quantity);
+    case "PER_HOUR_SAMPLES":
+      return new Decimal(n(q.hours)).times(n(q.samples)).toNumber();
     default:
       return n(q.quantity);
   }
@@ -243,6 +270,16 @@ export function quantityInWords(
       const runs = runsForSamples(q.samples ?? 0);
       return `${plural(q.hours ?? 0, "hour", "hours")} x ${plural(runs, "run", "runs")} (${plural(q.samples ?? 0, "sample", "samples")}) = ${formatQty(qty)} hours`;
     }
+    case "PER_DAY":
+      return plural(qty, "day", "days");
+    case "PER_KG":
+      return `${formatQty(qty)} kg`;
+    case "PER_MONTH":
+      return plural(qty, "month", "months");
+    case "FULL_CHAMBER":
+      return plural(qty, "chamber", "chambers");
+    case "PER_HOUR_SAMPLES":
+      return `${plural(q.hours ?? 0, "hour", "hours")} x ${plural(q.samples ?? 0, "sample", "samples")} = ${formatQty(qty)} hours x samples`;
     default:
       return `${formatQty(qty)}${customUnit ? ` ${customUnit}` : ""}`;
   }

@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
+import { rateKindForQuotation } from "@/db/quote-rate-kind";
 import {
   appUsers,
   companyIssues,
@@ -82,7 +83,7 @@ export interface QuoteSettingsData {
   orgName: string;
   discountKinds: { key: string; label: string; pct: string }[];
   signoffs: { position: number; label: string; token: string; signatureFileId: string | null; holders: string }[];
-  depts: { code: string; name: string; terms: string; trfIntro: string; trfExtraQuestions: string; facilities: { id: string; name: string; rate: string; active: boolean }[] }[];
+  depts: { code: string; name: string; terms: string; trfIntro: string; trfExtraQuestions: string; facilities: { id: string; name: string; rate: string; rateMsme: string; unitCode: string; active: boolean }[] }[];
 }
 
 const s = (v: string | number | null | undefined) => (v == null ? "" : String(v));
@@ -135,7 +136,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
       terms: ds.find((x) => x.deptCode === d.code)?.terms ?? "",
       trfIntro: ds.find((x) => x.deptCode === d.code)?.trfIntro ?? "",
       trfExtraQuestions: ds.find((x) => x.deptCode === d.code)?.trfExtraQuestions ?? "",
-      facilities: fac.filter((f) => f.deptCode === d.code).map((f) => ({ id: f.id, name: f.name, rate: s(f.ratePerHour), active: f.isActive })),
+      facilities: fac.filter((f) => f.deptCode === d.code).map((f) => ({ id: f.id, name: f.name, rate: s(f.ratePerHour), rateMsme: s(f.rateMsme), unitCode: f.unitCode ?? "", active: f.isActive })),
     })),
   };
 }
@@ -174,7 +175,10 @@ export interface BuilderData {
   company: { id: string; name: string; addressLines: string[]; city: string | null; pincode: string | null; gstin: string | null; redFlag: boolean; redFlagReason: string | null; certificates: { kind: string; expiresOn: string | null }[] };
   contacts: { id: string; name: string; designation: string | null; phones: string[]; emails: string[] }[];
   departments: { code: string; name: string }[];
-  facilities: { deptCode: string; name: string; ratePaise: number | null }[];
+  /** `ratePaise` is the OEM rate (OEM, Tier 1, Tier 2); `rateMsmePaise` the MSME rate (Issue #113); `unitCode` the unit both are per (Issue #114), empty = per hour. */
+  facilities: { deptCode: string; name: string; ratePaise: number | null; rateMsmePaise: number | null; unitCode: string }[];
+  /** Which list rate this customer gets, by the enquiry's (else the company's) customer type, and why not when it cannot be told (Issue #113). */
+  rateKind: { kind: "MSME" | "OEM" | null; problem: string; types: string[] };
   rateRows: RateRow[];
   discountKinds: { key: string; label: string; pct: number | null; certificate: "MCCIA" | "MSME" | null }[];
   maxDiscountPct: number | null;
@@ -297,7 +301,8 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     company: { id: c.id, name: c.name, addressLines: [c.addressLine1, c.addressLine2].filter((x): x is string => !!x && !!x.trim()), city: c.city, pincode: c.pincode, gstin: c.gstin, redFlag: c.redFlag, redFlagReason: c.redFlagReason, certificates: certs },
     contacts: contacts.map((x) => ({ id: x.id, name: x.name, designation: x.designation, phones: phones.filter((p) => p.contactId === x.id).map((p) => p.number), emails: emails.filter((e) => e.contactId === x.id).map((e) => e.email) })),
     departments: labs,
-    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name, ratePaise: f.ratePerHour != null ? toPaise(f.ratePerHour) : null })),
+    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name, ratePaise: f.ratePerHour != null ? toPaise(f.ratePerHour) : null, rateMsmePaise: f.rateMsme != null ? toPaise(f.rateMsme) : null, unitCode: f.unitCode ?? "" })),
+    rateKind: await rateKindForQuotation(db, c.id, leadId, c.name),
     rateRows: rates.map((r) => ({ kind: r.kind as RateRow["kind"], facility: r.facility, deptCode: r.deptCode, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, status: r.status })),
     discountKinds: DISCOUNT_KINDS.map((d) => {
       const k = kinds.find((x) => x.key === d.key);
@@ -457,7 +462,8 @@ export async function getCustomerHistory(companyId: string): Promise<CustomerHis
 
 export interface RatesPage {
   companies: { id: string; name: string }[];
-  facilities: { deptCode: string; name: string }[];
+  /** `unitCode`: the unit the facility's rates are per (Issue #114), empty = per hour. */
+  facilities: { deptCode: string; name: string; unitCode: string }[];
   departments: { code: string; name: string }[];
   rates: { id: string; companyId: string; companyName: string; kind: string; deptCode: string | null; facility: string; ratePaise: number; validFrom: string; validTo: string | null; note: string | null; status: string; requestId: string | null }[];
   contracts: { id: string; companyId: string; companyName: string; title: string; validFrom: string; validTo: string | null; note: string | null; status: string; fileId: string | null }[];
@@ -480,7 +486,7 @@ export async function getRatesPage(): Promise<RatesPage> {
     canAskSpecial: await mayAsk(db, "quote_special_rate", me.id),
     canAskContract: await mayAsk(db, "rate_contract", me.id),
     companies,
-    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name })),
+    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name, unitCode: f.unitCode ?? "" })),
     departments: depts,
     rates: rates.map((r) => ({ id: r.id, companyId: r.companyId, companyName: name.get(r.companyId) ?? "", kind: r.kind, deptCode: r.deptCode, facility: r.facility, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, note: r.note, status: r.status, requestId: r.requestId })),
     contracts: contracts.map((c) => ({ id: c.id, companyId: c.companyId, companyName: name.get(c.companyId) ?? "", title: c.title, validFrom: c.validFrom, validTo: c.validTo, note: c.note, status: c.status, fileId: c.fileId })),

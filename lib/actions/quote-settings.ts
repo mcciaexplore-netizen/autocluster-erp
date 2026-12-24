@@ -15,6 +15,7 @@ import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
 import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
+import { isQuoteUnitCode, unitOf } from "@/lib/quotes/units";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
 
 const optNum = (max: number, what: string) =>
@@ -112,6 +113,10 @@ const facility = z.object({
   deptCode: z.string().min(1).max(10),
   name: z.string().trim().min(2, { message: "Please write the facility name." }).max(200),
   rate: z.string().trim().transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
+  /** The MSME rate (Issue #113); `rate` above is the OEM rate (OEM, Tier 1 and Tier 2 customers). */
+  rateMsme: z.string().trim().optional().default("").transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
+  /** The unit both rates are per (Issue #114); empty is per hour. */
+  unitCode: z.string().trim().optional().default("").refine((x) => x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
   active: z.boolean(),
 });
 
@@ -119,14 +124,16 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
   return runAction("settings.edit", async () => {
     const v = facility.parse(input);
     const rate = v.rate != null ? v.rate.toFixed(2) : null;
+    const rateMsme = v.rateMsme != null ? v.rateMsme.toFixed(2) : null;
+    const unitCode = v.unitCode || null;
     if (v.id) {
-      await db.update(quoteFacilities).set({ name: v.name, ratePerHour: rate, isActive: v.active }).where(eq(quoteFacilities.id, v.id));
+      await db.update(quoteFacilities).set({ name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active }).where(eq(quoteFacilities.id, v.id));
     } else {
       const dup = await db.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, v.deptCode), eq(quoteFacilities.name, v.name)));
       if (dup.length) throw new UserFacingError("This facility is already on the list.");
-      await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, isActive: v.active });
+      await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active });
     }
-    await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}${rate ? ` at Rs ${rate} per hour` : " (rate not set yet)"}.`, entityType: "settings", entityId: null });
+    await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}, ${[rateMsme ? `MSME rate Rs ${rateMsme}` : null, rate ? `OEM rate Rs ${rate}` : null].filter(Boolean).join(" and ") || "rates not set yet"} ${unitOf(unitCode).per}.`, entityType: "settings", entityId: null });
     return {};
   }, { module: "quotations" });
 }

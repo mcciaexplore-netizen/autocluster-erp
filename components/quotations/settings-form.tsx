@@ -13,6 +13,7 @@ import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsActio
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
+import { DEFAULT_QUOTE_UNIT, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import type { BlobEnv } from "@/lib/files";
 import type { QuoteSettingsData } from "@/lib/quotes-data";
 
@@ -175,19 +176,24 @@ function General({ data }: { data: QuoteSettingsData }) {
 function Facilities({ data }: { data: QuoteSettingsData }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [drafts, setDrafts] = useState<Record<string, { rate: string; active: boolean; name: string }>>({});
-  const [adds, setAdds] = useState<Record<string, { name: string; rate: string }>>({});
-  const save = (deptCode: string, f: { id?: string; name: string; rate: string; active: boolean }, done?: () => void) =>
+  type Draft = { rate: string; rateMsme: string; unitCode: string; active: boolean; name: string };
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  type Add = { name: string; rate: string; rateMsme: string; unitCode: string };
+  const [adds, setAdds] = useState<Record<string, Add>>({});
+  const setAdd = (code: string, patch: Partial<Add>) => setAdds((o) => ({ ...o, [code]: { ...(o[code] ?? { name: "", rate: "", rateMsme: "", unitCode: "" }), ...patch } }));
+  const save = (deptCode: string, f: { id?: string; name: string; rate: string; rateMsme: string; unitCode: string; active: boolean }, done?: () => void) =>
     start(async () => {
-      const r = await saveFacilityAction({ id: f.id ?? null, deptCode, name: f.name, rate: f.rate, active: f.active });
+      const r = await saveFacilityAction({ id: f.id ?? null, deptCode, name: f.name, rate: f.rate, rateMsme: f.rateMsme, unitCode: f.unitCode, active: f.active });
       if (!r.ok) return void toast.error(r.message);
       toast.success("Facility saved.");
       done?.();
       router.refresh();
     });
   return (
-    <Panel title="Facilities and rate per hour">
-      <p className="mb-4 text-sm text-muted-foreground">The list each department chooses from on a quotation. Leave the rate empty until ACDRI gives it: staff then type the rate by hand.</p>
+    <Panel title="Facilities and rate per unit">
+      <p className="mb-4 text-sm text-muted-foreground">
+        The list each department chooses from on a quotation. Each facility has two rates, one for MSME customers and one for OEM, Tier 1 and Tier 2 customers, both for the unit chosen on its line (per hour, per sample, per cc and so on). Leave a rate empty until ACDRI gives it: staff then type the rate by hand.
+      </p>
       <div className="flex flex-col gap-5">
         {data.depts.map((d) => (
           <section key={d.code} className="rounded-xl border p-4">
@@ -197,12 +203,22 @@ function Facilities({ data }: { data: QuoteSettingsData }) {
             {d.facilities.length === 0 ? <p className="mb-2 text-sm text-muted-foreground">No facility yet.</p> : null}
             <ul className="flex flex-col gap-2">
               {d.facilities.map((f) => {
-                const cur = drafts[f.id] ?? { rate: f.rate, active: f.active, name: f.name };
-                const dirty = cur.rate !== f.rate || cur.active !== f.active || cur.name !== f.name;
+                const cur: Draft = drafts[f.id] ?? { rate: f.rate, rateMsme: f.rateMsme, unitCode: f.unitCode, active: f.active, name: f.name };
+                const dirty = cur.rate !== f.rate || cur.rateMsme !== f.rateMsme || cur.unitCode !== f.unitCode || cur.active !== f.active || cur.name !== f.name;
+                const per = unitOf(cur.unitCode).per;
                 return (
-                  <li key={f.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_auto_auto]">
+                  <li key={f.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_1.3fr_auto_auto]">
                     <Input aria-label={`Facility name, ${f.name}`} value={cur.name} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, name: e.target.value } }))} maxLength={200} />
-                    <Input aria-label={`Rate per hour, ${f.name}`} inputMode="decimal" placeholder="Rate per hour (Rs)" value={cur.rate} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rate: e.target.value } }))} />
+                    <Input aria-label={`MSME rate ${per}, ${f.name}`} inputMode="decimal" placeholder={`MSME rate ${per} (Rs)`} value={cur.rateMsme} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rateMsme: e.target.value } }))} />
+                    <Input aria-label={`OEM rate ${per}, ${f.name}`} inputMode="decimal" placeholder={`OEM rate ${per} (Rs)`} value={cur.rate} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rate: e.target.value } }))} />
+                    <select aria-label={`Unit of the rates, ${f.name}`} className={selectCls} value={cur.unitCode} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, unitCode: e.target.value } }))}>
+                      <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per} (not set)</option>
+                      {QUOTE_UNIT_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {QUOTE_UNITS[c].per}
+                        </option>
+                      ))}
+                    </select>
                     <label className="flex h-11 items-center gap-2">
                       <Checkbox checked={cur.active} onCheckedChange={(c) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, active: !!c } }))} aria-label={`In use, ${f.name}`} />
                       <span className="text-sm">In use</span>
@@ -214,10 +230,19 @@ function Facilities({ data }: { data: QuoteSettingsData }) {
                 );
               })}
             </ul>
-            <div className="mt-3 grid items-end gap-2 sm:grid-cols-[2fr_1fr_auto]">
-              <Input aria-label={`New facility in ${d.name}`} placeholder="New facility" value={adds[d.code]?.name ?? ""} onChange={(e) => setAdds((o) => ({ ...o, [d.code]: { name: e.target.value, rate: o[d.code]?.rate ?? "" } }))} maxLength={200} />
-              <Input aria-label={`Rate per hour of the new facility in ${d.name}`} inputMode="decimal" placeholder="Rate per hour (Rs), optional" value={adds[d.code]?.rate ?? ""} onChange={(e) => setAdds((o) => ({ ...o, [d.code]: { name: o[d.code]?.name ?? "", rate: e.target.value } }))} />
-              <Button type="button" variant="outline" size="sm" disabled={pending || (adds[d.code]?.name ?? "").trim().length < 2} onClick={() => save(d.code, { name: adds[d.code]?.name ?? "", rate: adds[d.code]?.rate ?? "", active: true }, () => setAdds((o) => ({ ...o, [d.code]: { name: "", rate: "" } })))}>
+            <div className="mt-3 grid items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_1.3fr_auto]">
+              <Input aria-label={`New facility in ${d.name}`} placeholder="New facility" value={adds[d.code]?.name ?? ""} onChange={(e) => setAdd(d.code, { name: e.target.value })} maxLength={200} />
+              <Input aria-label={`MSME rate of the new facility in ${d.name}`} inputMode="decimal" placeholder="MSME rate (Rs), optional" value={adds[d.code]?.rateMsme ?? ""} onChange={(e) => setAdd(d.code, { rateMsme: e.target.value })} />
+              <Input aria-label={`OEM rate of the new facility in ${d.name}`} inputMode="decimal" placeholder="OEM rate (Rs), optional" value={adds[d.code]?.rate ?? ""} onChange={(e) => setAdd(d.code, { rate: e.target.value })} />
+              <select aria-label={`Unit of the new facility in ${d.name}`} className={selectCls} value={adds[d.code]?.unitCode ?? ""} onChange={(e) => setAdd(d.code, { unitCode: e.target.value })}>
+                <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per} (not set)</option>
+                {QUOTE_UNIT_CODES.map((c) => (
+                  <option key={c} value={c}>
+                    {QUOTE_UNITS[c].per}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" disabled={pending || (adds[d.code]?.name ?? "").trim().length < 2} onClick={() => save(d.code, { name: adds[d.code]?.name ?? "", rate: adds[d.code]?.rate ?? "", rateMsme: adds[d.code]?.rateMsme ?? "", unitCode: adds[d.code]?.unitCode ?? "", active: true }, () => setAdds((o) => ({ ...o, [d.code]: { name: "", rate: "", rateMsme: "", unitCode: "" } })))}>
                 <Plus aria-hidden /> Add
               </Button>
             </div>

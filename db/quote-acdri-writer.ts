@@ -1,7 +1,7 @@
 /**
  * ACDRI's quotation sheet (Module 4). A quotation is made from a CRM enquiry; the company, address, GST, contact and reference
  * email are COPIED onto it, so a later edit of the company never changes an issued quotation. Lines are test details, facility,
- * rate per hour and number of hours; value = rate x hours; a total at the bottom.
+ * rate per unit (per hour unless the line says another) and quantity; value = rate x quantity; a total at the bottom.
  *
  * Rates: a rate that departs from what is authorised (the customer's rate card, an approved special rate, or the facility list) is
  * a deviation and needs the approval table's row 1 (a special rate: HOD, AGM, MD). A special discount always needs the MD.
@@ -16,6 +16,9 @@ import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
 import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, isCounterScope, revisionLabel } from "@/lib/quotes/number";
 import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
+import { rateKindForQuotation } from "./quote-rate-kind";
+import { hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
+import { hoursTimesSamples, unitOf } from "@/lib/quotes/units";
 import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProblem, type QuoteTaxMode, type TaxSplit } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
@@ -93,7 +96,11 @@ export interface QuoteSheetInput {
   contactEmail: string;
   refEmailSubject: string;
   refEmailDate: string | null;
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number }[];
+  /**
+   * `hours` is the quantity in the line's unit, or for hours x samples the hours. `unitCode` is only read for a facility that is not on
+   * the list (a list facility has its own unit); `samples` only for an hours x samples line.
+   */
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null }[];
   discountKinds: string[];
   specialDiscountPct: number | null;
   paymentTermId: string | null;
@@ -133,16 +140,31 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
   const rateRows: RateRow[] = rates.map((r) => ({ kind: r.kind as RateRow["kind"], facility: r.facility, deptCode: r.deptCode, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, status: r.status }));
   const facilities = await tx.select().from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, input.deptCode), eq(quoteFacilities.isActive, true)));
 
+  // Which of the facility list's two rates this customer gets (Issue #113): by the enquiry's (else the company's) customer type. Nothing is guessed.
+  const kindOfCustomer = await rateKindForQuotation(tx, company.id, input.leadId, company.name);
+  let listRateUsed = false;
+
   const deviations: Built["deviations"] = [];
   const lines: QuoteContent["lines"] = [];
   for (const [i, l] of input.lines.entries()) {
-    const p = lineProblem({ testDetails: l.testDetails, facility: l.facility, ratePaise: l.ratePaise, hours: l.hours });
+    const fac = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase());
+    // A facility on the list has its own unit; one that is only typed takes the unit chosen on the line (per hour when none).
+    const unit = unitOf(fac ? fac.unitCode : l.unitCode);
+    const p = lineProblem({ testDetails: l.testDetails, facility: l.facility, ratePaise: l.ratePaise, hours: l.hours, unitCode: unit.code, samples: l.samples });
     if (p) throw new UserFacingError(`Line ${i + 1}: ${p}`);
-    const listRate = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase())?.ratePerHour;
-    const auth: Authorised | null = authorisedRate(l.facility, input.deptCode, input.quoteDate, rateRows, listRate != null ? toPaise(listRate) : null);
+    const quantity = unit.twoBoxes ? hoursTimesSamples(l.hours, l.samples ?? 0) : l.hours;
+    const listPaise = fac ? { rateMsmePaise: fac.rateMsme != null ? toPaise(fac.rateMsme) : null, rateOemPaise: fac.ratePerHour != null ? toPaise(fac.ratePerHour) : null } : null;
+    const listRate = listPaise ? listRateFor(kindOfCustomer.kind, listPaise) : null;
+    const auth: Authorised | null = authorisedRate(l.facility, input.deptCode, input.quoteDate, rateRows, listRate);
+    // The facility has list rates but nothing says which applies to this customer, and no special or customer rate covers it: the rate cannot be checked.
+    if (!kindOfCustomer.kind && listPaise && hasAnyListRate(listPaise) && !auth) throw new UserFacingError(`Line ${i + 1}: ${kindOfCustomer.problem}`);
+    // The customer's kind is known but the facility has no rate of that kind (only the other one): a list-rate line is refused, nothing is borrowed.
+    const noRate = listPaise && !auth ? missingKindRateProblem(kindOfCustomer.kind, l.facility, listPaise) : "";
+    if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
+    if (auth?.source === "LIST") listRateUsed = true;
     const dev = isDeviation(l.ratePaise, auth);
     if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise });
-    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: l.hours, authorisedRatePaise: auth?.ratePaise ?? null, rateSource: dev || !auth ? "TYPED" : auth.source });
+    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource: dev || !auth ? "TYPED" : auth.source });
   }
 
   // Discounts: tick boxes that combine; MCCIA and MSME need a certificate that has not run out.
@@ -192,6 +214,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
     leadTimeDays: input.leadTimeDays,
     taxRate: String(taxRate),
     taxMode,
+    rateKind: listRateUsed ? kindOfCustomer.kind : null,
     company: snapshot,
     contactId: input.contactId,
     kindAttention: input.kindAttention.trim(),
@@ -285,6 +308,7 @@ function headerOf(b: Built, input: { leadId?: string | null }) {
     sacCode: c.sacCode,
     leadTimeDays: c.leadTimeDays,
     taxRate: c.taxRate,
+    rateKind: c.rateKind ?? null,
     refEmailSubject: c.refEmailSubject || null,
     refEmailDate: c.refEmailDate,
     kindAttention: c.kindAttention || null,
@@ -307,8 +331,11 @@ function itemRows(content: QuoteContent, quotationId: string) {
     deptCode: content.deptCode,
     description: l.testDetails,
     unitType: null,
-    unitLabel: "per hour",
-    hours: String(l.hours),
+    // Issue #114: the line's own unit. Hours is kept for the hour units (what the planner and the invoice read); billableQty is always the quantity.
+    unitLabel: unitOf(l.unitCode).per,
+    unitCode: unitOf(l.unitCode).code,
+    hours: unitOf(l.unitCode).code === "PER_HOUR" || unitOf(l.unitCode).code === "PER_HOUR_3_SAMPLES" ? String(l.hours) : null,
+    samples: unitOf(l.unitCode).twoBoxes && l.samples ? Math.round(l.samples) : null,
     billableQty: String(l.hours),
     listRate: money(l.ratePaise),
     discountPct: "0",
@@ -353,10 +380,14 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
       testDetails: it.description,
       facility: it.facility ?? "",
       ratePaise: toPaise(it.finalRate),
-      hours: Number(it.hours ?? it.billableQty),
+      // A line saved before units (no unit code) has its hours in `hours`; a later one has its quantity in billableQty (hours x samples: the product).
+      hours: Number(it.unitCode ? it.billableQty : (it.hours ?? it.billableQty)),
+      unitCode: it.unitCode ?? null,
+      samples: it.samples ?? null,
       authorisedRatePaise: it.authorisedRate != null ? toPaise(it.authorisedRate) : null,
       rateSource: it.rateSource ?? "TYPED",
     })),
+    rateKind: q.rateKind === "MSME" || q.rateKind === "OEM" ? q.rateKind : null,
     discountKinds: q.discountKinds,
     discountPct: Number(q.memberDiscountPct),
     specialDiscountPct: q.specialDiscountPct != null ? Number(q.specialDiscountPct) : null,
@@ -711,6 +742,7 @@ export async function applyRevision(tx: Tx, revisionId: string) {
       sacCode: c.sacCode,
       leadTimeDays: c.leadTimeDays,
       taxRate: c.taxRate,
+      rateKind: c.rateKind ?? null,
       companySnapshot: c.company,
       contactId: c.contactId,
       kindAttention: c.kindAttention || null,

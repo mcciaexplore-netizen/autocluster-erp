@@ -40,6 +40,8 @@ const sheetSchema = z.object({
         facility: z.string().max(200),
         ratePaise: num.int().min(0).max(1_000_000_000),
         hours: num.min(0).max(100_000),
+        unitCode: z.string().max(30).nullable().optional(),
+        samples: num.min(0).max(100_000).nullable().optional(),
       }),
     )
     .min(1, { message: "Please add at least one line." })

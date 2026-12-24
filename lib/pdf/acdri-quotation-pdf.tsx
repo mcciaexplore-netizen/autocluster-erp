@@ -9,6 +9,7 @@ const s = StyleSheet.create({
   head: { alignItems: "center", borderBottomWidth: 1.5, borderBottomColor: LINE, paddingBottom: 8, marginBottom: 8 },
   org: { fontSize: 13, fontWeight: 600, marginBottom: 3 },
   small: { fontSize: 8, color: "#475569", textAlign: "center" },
+  unitNote: { fontSize: 6.5, color: "#475569", textAlign: "right" },
   title: { fontSize: 14, fontWeight: 600, textAlign: "center", marginBottom: 8, letterSpacing: 0.6 },
   fld: { flexDirection: "row", marginBottom: 2 },
   fl: { width: 105, color: "#475569" },
@@ -62,8 +63,8 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
                 ["Sr no", COL.sr],
                 ["Test details", COL.test],
                 ["Facility used", COL.fac],
-                ["Rate per hour", COL.rate],
-                ["Number of hours", COL.hrs],
+                [sheet.heads.rate, COL.rate],
+                [sheet.heads.qty, COL.hrs],
                 ["Value in Rs", COL.val],
               ] as const
             ).map(([h, w]) => (
@@ -79,8 +80,13 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
               <Text style={[s.td, { width: COL.fac }]}>{l.facility}</Text>
               <View style={[s.td, { width: COL.rate, alignItems: "flex-end" }]}>
                 <Money paise={l.ratePaise} />
+                {l.ratePaise != null && sheet.heads.mixed ? <Text style={s.unitNote}>{l.rateUnit}</Text> : null}
+                {l.ratePaise != null && l.rateTag ? <Text style={s.unitNote}>({l.rateTag})</Text> : null}
               </View>
-              <Text style={[s.td, { width: COL.hrs, textAlign: "right" }]}>{l.hours ?? ""}</Text>
+              <View style={[s.td, { width: COL.hrs, alignItems: "flex-end" }]}>
+                <Text>{l.hours ?? ""}</Text>
+                {l.hours != null && sheet.heads.mixed ? <Text style={s.unitNote}>{l.qtyUnit}</Text> : null}
+              </View>
               <View style={[s.td, { width: COL.val, alignItems: "flex-end" }]}>
                 <Money paise={l.valuePaise} />
               </View>
@@ -119,6 +125,7 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
             </View>
           </View>
         </View>
+        {sheet.rateNote ? <Text style={{ fontSize: 8, color: "#475569", marginTop: 3 }}>{sheet.rateNote}</Text> : null}
         <View style={{ marginTop: 10 }} wrap={false}>
           <Text style={{ fontWeight: 600, marginBottom: 2 }}>Terms and conditions</Text>
           {sheet.terms.map((t, i) => (

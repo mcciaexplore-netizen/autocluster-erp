@@ -80,6 +80,15 @@ const ENQUIRIES: { daysAgo: number; body: Record<string, unknown> }[] = [
   },
 ];
 
+/**
+ * The price type (MSME or OEM) of each demo website enquiry's company, by company name (Issue #113): the form's own company type when it
+ * says OEM, else MSME. The CRM demo gives the companies this type in the CRM's customer types. An enquiry with no company is kept as a
+ * customer under the person's own name, so that name is the key.
+ */
+export const DEMO_WEBSITE_RATE_TYPES: Record<string, "MSME" | "OEM"> = Object.fromEntries(
+  ENQUIRIES.map((e) => [String(e.body.company ?? "").trim() || String(e.body.name), e.body.companyType === "OEM" ? "OEM" : "MSME"] as const),
+);
+
 export async function loadWebsiteEnquiriesDemo(db: DB | Tx, now = new Date(), log: (m: string) => void = () => {}) {
   for (const e of ENQUIRIES) {
     const at = new Date(now.getTime() - e.daysAgo * DAY - (e.daysAgo ? 3 * 3600_000 : 0));

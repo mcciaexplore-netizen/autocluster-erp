@@ -19,7 +19,7 @@ const rateSchema = z.object({
   companyId: uuid,
   deptCode: z.string().max(10).nullish(),
   facility: z.string().trim().min(1, { message: "Please choose or write the facility." }).max(200),
-  ratePaise: z.number().int().min(1, { message: "Please enter the rate per hour." }).max(1_000_000_000),
+  ratePaise: z.number().int().min(1, { message: "Please enter the rate." }).max(1_000_000_000),
   validFrom: day,
   validTo: day.nullish(),
   note: z.string().trim().max(500).nullish(),

@@ -46,7 +46,7 @@ import {
 } from "../lib/crm/website-emails";
 
 export const categoryEnum = pgEnum("company_category", ["OEM", "TIER1", "TIER2", "MSME"]);
-export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]);
+export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES", "PER_DAY", "PER_KG", "PER_MONTH", "FULL_CHAMBER", "PER_HOUR_SAMPLES"]);
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
@@ -258,6 +258,8 @@ export const quotations = pgTable(
     leadTimeDays: integer("lead_time_days"),
     /** Empty = "tax as applicable" on the sheet (Settings > Quotations). */
     taxRate: numeric("tax_rate", { precision: 5, scale: 2 }),
+    /** ACDRI quotations (Issue #113): the facility list's rate the quotation was made at, "MSME" or "OEM" (by the customer's type), or empty (an older quotation, or no list rate used). */
+    rateKind: text("rate_kind"),
     taxTotal: money("tax_total").notNull().default(sql`0`),
     refEmailSubject: text("ref_email_subject"),
     refEmailDate: date("ref_email_date"),
@@ -321,8 +323,10 @@ export const quotationItems = pgTable(
     isCustomItem: boolean("is_custom_item").notNull().default(false),
     amount: money("amount").notNull(),
     notes: text("notes"),
-    /** ACDRI layout: the facility used, with the rate per hour in finalRate and the number of hours in hours. */
+    /** ACDRI layout: the facility used, with the rate per unit in finalRate and the quantity in billableQty (and in hours when the unit is an hour). */
     facility: text("facility"),
+    /** ACDRI layout (Issue #114): the unit the line is charged in (a code of lib/quotes/units.ts); empty on a line saved before units, which was per hour. */
+    unitCode: text("unit_code"),
     /** Where the rate came from: TYPED, LIST, CARD, SPECIAL or CONTRACT. */
     rateSource: text("rate_source"),
     /** The authorised rate at the time (card or list), so a deviation can be seen later. */
@@ -2431,7 +2435,12 @@ export const quoteFacilities = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     deptCode: text("dept_code").notNull(),
     name: text("name").notNull(),
+    /** The OEM rate (OEM, Tier 1 and Tier 2 customers), per the facility's unit. Named for the hour it began with (Issue #113 added the MSME rate beside it). */
     ratePerHour: money("rate_per_hour"),
+    /** The MSME rate (Issue #113); empty until filled. */
+    rateMsme: money("rate_msme"),
+    /** The unit both rates are per (Issue #114): a code of lib/quotes/units.ts; empty means per hour. */
+    unitCode: text("unit_code"),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     /** Optional machine ID and calibration due date (Settings > Projects); empty until ACDRI gives them. */
@@ -2494,7 +2503,14 @@ export type QuoteContent = {
   contactEmail: string;
   refEmailSubject: string;
   refEmailDate: string | null;
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string }[];
+  /**
+   * `hours` is the line's quantity in its own unit (the name is from when every line was per hour). `unitCode` (Issue #114) is that unit, a
+   * code of lib/quotes/units.ts; empty on a line saved before units, which was per hour. `samples` is the second number of an
+   * hours-times-samples line (then `hours` is the product).
+   */
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null }[];
+  /** Issue #113: which of the facility list's two rates a list-rate line was made at, "MSME" or "OEM", by the customer type; empty on an older quotation. */
+  rateKind?: "MSME" | "OEM" | null;
   discountKinds: string[];
   /** Combined percentage of the ticked discounts, as it was when saved. */
   discountPct: number;

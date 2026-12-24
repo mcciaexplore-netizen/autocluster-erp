@@ -15,6 +15,7 @@ import { addCardRateAction, addContractAction, addSpecialRateAction, endContract
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { paiseToRupees, rupeesToPaise } from "@/lib/quotes/lines";
+import { unitOf } from "@/lib/quotes/units";
 import type { BlobEnv } from "@/lib/files";
 import type { RatesPage } from "@/lib/quotes-data";
 
@@ -66,7 +67,7 @@ export function RatesView({ data, today, uploadEnv }: { data: RatesPage; today: 
             <tr>
               <th className="px-3 py-2">Customer</th>
               <th className="px-3 py-2">Facility</th>
-              <th className="px-3 py-2 text-right">Rate per hour</th>
+              <th className="px-3 py-2 text-right">Rate</th>
               <th className="px-3 py-2">Valid</th>
               <th className="px-3 py-2">Status</th>
               {canEdit ? <th className="px-3 py-2 text-right">Actions</th> : null}
@@ -80,7 +81,10 @@ export function RatesView({ data, today, uploadEnv }: { data: RatesPage; today: 
                   {r.facility}
                   {r.deptCode ? <span className="text-sm text-muted-foreground"> ({r.deptCode})</span> : null}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatINR(r.ratePaise)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {formatINR(r.ratePaise)}
+                  <span className="block text-xs font-normal text-muted-foreground">{unitOf(data.facilities.find((f) => f.name.trim().toLowerCase() === r.facility.trim().toLowerCase() && (!r.deptCode || f.deptCode === r.deptCode))?.unitCode).per}</span>
+                </td>
                 <td className="px-3 py-2 text-sm">
                   {formatDate(r.validFrom)} to {r.validTo ? formatDate(r.validTo) : "no end date"}
                 </td>
@@ -238,7 +242,7 @@ function RateDialog({ mode, onClose, data, today, defaultCompany, onDone }: { mo
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{e ? "Change the rate" : mode.kind === "CARD" ? "Add a rate card line" : "Ask for a special rate"}</DialogTitle>
-          <DialogDescription>{mode.kind === "SPECIAL" ? "The rate is used only after it is approved (HOD, then AGM, then MD)." : "The rate per hour agreed for this customer."}</DialogDescription>
+          <DialogDescription>{mode.kind === "SPECIAL" ? "The rate is used only after it is approved (HOD, then AGM, then MD)." : "The rate agreed for this customer, per the unit of the facility."}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <Labelled label="Customer">
@@ -270,7 +274,7 @@ function RateDialog({ mode, onClose, data, today, defaultCompany, onDone }: { mo
             </datalist>
           </Labelled>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Labelled label="Rate per hour (Rs)">
+            <Labelled label={`Rate ${unitOf(data.facilities.find((f) => f.name.trim().toLowerCase() === facility.trim().toLowerCase() && (!deptCode || f.deptCode === deptCode))?.unitCode).per} (Rs)`}>
               <Input inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value.replace(/[^0-9.,]/g, ""))} />
             </Labelled>
             <Labelled label="Valid from">

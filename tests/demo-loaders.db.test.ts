@@ -26,6 +26,7 @@ import { DemoRun } from "@/scripts/demo-kit";
 import { ageing } from "@/lib/invoicing/dues";
 import { loadModuleDemos } from "@/scripts/demo-modules";
 import { loadPaymentDeskDemo } from "@/scripts/demo-payment-desk";
+import { rateKindOf } from "@/lib/quotes/rate-kind";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { clearWipeLeftovers, TEST_DB_URL, testDb } from "./helpers";
 
@@ -171,6 +172,21 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     expect(again.counts.added).toBe(0);
     expect(await fingerprint(db)).toEqual(loaded);
   }, 300_000);
+
+  it("every demo customer carries exactly one price type, MSME or OEM, so a demo quotation can pick its list rate (Issue #113)", async () => {
+    const rows = await db
+      .select({ company: s.crmCompanies.name, type: s.crmCustomerTypes.name })
+      .from(s.crmCompanies)
+      .leftJoin(s.crmCompanyTypes, sql`${s.crmCompanyTypes.companyId} = ${s.crmCompanies.id}`)
+      .leftJoin(s.crmCustomerTypes, sql`${s.crmCustomerTypes.id} = ${s.crmCompanyTypes.typeId}`)
+      .where(sql`${s.crmCompanies.deletedAt} is null and ${s.crmCompanies.name} <> 'Zeta Test Works'`); // Zeta is a customer a person made, not the demo's
+    const byCompany = new Map<string, string[]>();
+    for (const r of rows) byCompany.set(r.company, [...(byCompany.get(r.company) ?? []), ...(r.type ? [r.type] : [])]);
+    expect(byCompany.size).toBeGreaterThanOrEqual(10);
+    for (const [name, types] of byCompany) expect(rateKindOf(types, name), name).toMatchObject({ problem: "" });
+    // Both kinds are there, so the demo shows both rates.
+    expect(new Set([...byCompany].map(([n, t]) => rateKindOf(t, n).kind))).toEqual(new Set(["MSME", "OEM"]));
+  });
 
   it("a dry run on the loaded database finds nothing to add and writes nothing", async () => {
     const run = await loadModuleDemos(roDb, TEST_DB_URL, quiet, { dryRun: true });

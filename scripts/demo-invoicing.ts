@@ -27,6 +27,7 @@ import { defaultMail } from "../lib/invoicing/outbox";
 import { formatDate } from "../lib/format";
 import { formatINR } from "../lib/pricing";
 import { addDays, todayInIndia } from "../lib/tickets";
+import { ensureDemoRateType, hasDemoRateType } from "./demo-customer-types";
 import { DemoRun, runFor } from "./demo-kit";
 
 const userId = async (db: DB, name: string) => (await db.select({ id: s.appUsers.id }).from(s.appUsers).where(eq(s.appUsers.fullName, name)))[0]?.id ?? null;
@@ -35,8 +36,8 @@ const NAME_A = "Demo Invoicing Works Pvt Ltd";
 const NAME_B = "Demo Gujarat Fabricators Pvt Ltd";
 /** Made-up GST numbers: the right shape only. */
 const COMPANIES = {
-  A: { name: NAME_A, addressLine1: "Plot 1, Demo Estate", city: "Pune", stateCode: "27", pincode: "411019", gstin: "27AAAAA0000A1Z5" },
-  B: { name: NAME_B, addressLine1: "Plot 7, Demo GIDC", city: "Vadodara", stateCode: "24", pincode: "390010", gstin: "24AAAAA0000A1Z5" },
+  A: { name: NAME_A, addressLine1: "Plot 1, Demo Estate", city: "Pune", stateCode: "27", pincode: "411019", gstin: "27AAAAA0000A1Z5", rateType: "OEM" },
+  B: { name: NAME_B, addressLine1: "Plot 7, Demo GIDC", city: "Vadodara", stateCode: "24", pincode: "390010", gstin: "24AAAAA0000A1Z5", rateType: "MSME" },
 } as const;
 
 /** The demo number patterns (a DEMO choice, filled only while a kind has no pattern). */
@@ -109,6 +110,14 @@ export async function loadInvoicingDemo(db: DB, log: (m: string) => void, run?: 
     await kit.piece(`invoicing:company:${key}`, `company ${c.name}`, async () => !!(await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(eq(s.crmCompanies.name, c.name)))[0], async () => {
       await createCompany(db, { name: c.name, addressLine1: c.addressLine1, city: c.city, stateCode: c.stateCode, pincode: c.pincode, gstRegistered: true, gstin: c.gstin });
     });
+    // The customer's one price type (Issue #113), also for a company made by an earlier run of this demo.
+    const made = async () => (await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(eq(s.crmCompanies.name, c.name)))[0];
+    await kit.piece(`invoicing:company:${key}:price-type`, `${c.rateType} price type of ${c.name}`, async () => {
+      const co = await made();
+      return !co || (await hasDemoRateType(db, co.id, c.rateType));
+    }, async () => {
+      await ensureDemoRateType(db, (await made())!.id, c.rateType);
+    }, [`invoicing:company:${key}`]);
   }
   const companyOf = async (key: "A" | "B") => (await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.name, COMPANIES[key].name)))[0];
   const quoteOf = async (n: number) => (await db.select().from(s.quotations).where(eq(s.quotations.quoteNo, quoteNo(n))))[0];
