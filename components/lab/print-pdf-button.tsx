@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/button";
  * a hidden frame and the browser's print dialog is opened for that frame. If the browser will not print a frame, the PDF opens in a new
  * tab, where it can be printed from the viewer.
  */
-export function PrintPdfButton({ href, label = "Print" }: { href: string; label?: string }) {
+export function PrintPdfButton({ href, label = "Print", guard }: { href: string; label?: string; guard?: () => string | null }) {
   const [busy, setBusy] = useState(false);
 
   async function print() {
+    // A reason not to print yet (for instance, changes on the screen that are not saved): said in words, nothing is fetched.
+    const stop = guard?.();
+    if (stop) return void toast.error(stop);
     setBusy(true);
     try {
       const res = await fetch(href, { cache: "no-store" });

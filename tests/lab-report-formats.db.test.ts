@@ -563,7 +563,7 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect(x.text).not.toContain("End of Report");
     });
 
-    it("the PDF route (the Print button uses it too) gives the ACDRI-layout PDF to a person who may view Lab work once the report is issued, and refuses a draft, a person without the right and a signed-out visit", async () => {
+    it("the PDF route (Preview, Print and PDF all use it) gives the ACDRI-layout PDF to a person who may view Lab work, with a 'Not issued' mark on a draft, and refuses a person without the right and a signed-out visit", async () => {
       const { GET } = await import("@/app/(app)/lab/reports/[id]/pdf/route");
       const call = (id: string, qs = "") => GET(new Request(`http://erp.test/lab/reports/${id}/pdf${qs}`), { params: Promise.resolve({ id }) } as never);
       const x = await issued("SAMPLE_WISE");
@@ -577,7 +577,14 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
         expect(ok.headers.get("Content-Disposition")).toMatch(/^inline;/); // opens in the browser, so Print can hand it to the print dialog
         expect(Buffer.from(await ok.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
         expect((await call(x.r.id, "?version=0")).status).toBe(200); // the amendment being viewed
-        expect((await call(draft.id)).status).toBe(409); // not issued: no PDF, so no Print either
+        // Not issued: the same PDF, drawn from what is saved, with a "Not issued" mark across the page (Preview, Print and PDF alike).
+        const notIssued = await call(draft.id);
+        expect(notIssued.status).toBe(200);
+        expect(notIssued.headers.get("Content-Disposition")).toMatch(/-Not-issued\.pdf"$/);
+        const { readPdf } = await import("@/lib/pdf/pdf-read");
+        const drawn = await readPdf(new Uint8Array(await notIssued.arrayBuffer()));
+        expect(drawn.runs.filter((x) => x.text.trim() === "Not issued").length).toBe(drawn.pages);
+        expect((await call(draft.id, "?preview=1")).status).toBe(200);
         current = { ...userAs("Level 6: Execution Team"), grants: buildGrants([{ scopeOwnDepartments: false, permissions: [] }], { allDepartments: true, departments: [] }) };
         expect((await call(x.r.id)).status).toBe(403); // no right to see Lab work: the same refusal for Print and for PDF
       } finally {
@@ -586,11 +593,12 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect((await call(x.r.id)).status).toBe(401); // signed out
     });
 
-    it("the PDF route still asks permission before it reads a record, refuses a report that is not issued, and no longer draws page numbers by hand", () => {
+    it("the PDF route still asks permission before it reads a record, marks a report that is not issued instead of refusing it, and no longer draws page numbers by hand", () => {
       const route = readFileSync("app/(app)/lab/reports/[id]/pdf/route.tsx", "utf8");
       expect(route.indexOf('routeAllow("lab.view")')).toBeGreaterThan(-1);
       expect(route.indexOf('routeAllow("lab.view")')).toBeLessThan(route.indexOf("getReportPage("));
-      expect(route).toMatch(/if \(!r\.can\.pdf\) return new Response\([^)]*409/);
+      expect(route).not.toMatch(/status: 409/); // a draft is no longer refused ...
+      expect(route).toMatch(/r\.notIssued/); // ... its file says so
       expect(route).not.toMatch(/stampPageNumbers/);
     });
   });

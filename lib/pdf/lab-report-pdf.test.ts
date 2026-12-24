@@ -191,3 +191,91 @@ describe("the test report PDF", () => {
     }
   });
 });
+
+describe("a report that is not issued (Preview, Print and PDF of a draft)", () => {
+  const texts = async (r: ReportView) => (await readPdf(await draw(r, 0))).runs.filter((x) => x.text.trim() !== "Not issued").map((x) => x.text.trim()).filter(Boolean);
+  const marks = (read: Awaited<ReturnType<typeof readPdf>>, page: number) => read.runs.filter((x) => x.page === page && x.text.trim() === "Not issued");
+
+  it("carries a 'Not issued' mark on every page when the version is not issued, and on no page when it is", async () => {
+    for (const [format, over] of [["SAMPLE_WISE", { tests: 3 }], ["CONSOLIDATED", { sampleAnnexure: true }]] as const) {
+      const draft = await readPdf(await draw({ ...view(format, over), notIssued: true } as ReportView, 0));
+      expect(draft.pages, format).toBeGreaterThanOrEqual(2);
+      for (let p = 0; p < draft.pages; p++) expect(marks(draft, p), `${format} page ${p + 1}`).toHaveLength(1);
+      const issued = await readPdf(await draw({ ...view(format, over), notIssued: false } as ReportView, 0));
+      expect(issued.runs.filter((x) => /not issued/i.test(x.text)), format).toEqual([]);
+      // The mark is only laid over the page: the number of pages is the same, and so is every word of the report.
+      expect(issued.pages, format).toBe(draft.pages);
+      expect(await texts({ ...view(format, over), notIssued: true } as ReportView), format).toEqual(await texts({ ...view(format, over), notIssued: false } as ReportView));
+    }
+  }, 120_000);
+
+  it("a view that says nothing about it (an issued report) has no mark", async () => {
+    expect((await readPdf(await draw(view("SAMPLE_WISE"), 2))).runs.filter((x) => /not issued/i.test(x.text))).toEqual([]);
+  });
+});
+
+describe("a word longer than its column (as on the invoice, issue #68)", () => {
+  // 114 characters with no space: wider than the cover table's value column (about 317 points at 9 pt), so it has to be cut.
+  const LONG = "ACDRI-PN-0000123456789-REVISION-B-SERIAL-9876543210ABCDEF-ACDRI-PN-0000123456789-REVISION-B-SERIAL-9876543210ABCDEF";
+  const PAGE_W = 595.28 - 72;
+  const BOX_W = PAGE_W - 1.6;
+  const pieces = (read: Awaited<ReturnType<typeof readPdf>>, page = 0) => read.runs.filter((x) => x.page === page && x.text.trim().length > 2 && LONG.includes(x.text.replace(/\s+/g, "")));
+  const joined = (list: { text: string }[]) => list.map((x) => x.text).join("").replace(/\s+/g, "");
+
+  it("the cover table's value stays inside its column, and every character is printed once, in order", async () => {
+    const r = view("SAMPLE_WISE");
+    r.content.customerName = `Demo ${LONG}`;
+    const read = await readPdf(await draw(r, 2));
+    const list = pieces(read);
+    const left = 36 + 0.8 + 0.38 * BOX_W;
+    const right = 36 + 0.8 + BOX_W;
+    expect(list.length).toBeGreaterThan(1);
+    for (const x of list) {
+      expect(x.x).toBeGreaterThanOrEqual(left - 1);
+      expect(x.x + x.w).toBeLessThanOrEqual(right);
+    }
+    expect(joined(list)).toBe(LONG);
+  }, 60_000);
+
+  it("a cell of the observation table stays inside its own column and does not run into the next one", async () => {
+    const r = view("SAMPLE_WISE");
+    r.content.tests[0].table.rows[0].a = LONG;
+    const read = await readPdf(await draw(r, 2));
+    const list = pieces(read, 1);
+    const next = read.runs.find((x) => x.page === 1 && x.text.trim() === "Thickness");
+    expect(list.length).toBeGreaterThan(1);
+    expect(next).toBeTruthy();
+    for (const x of list) expect(x.x + x.w).toBeLessThanOrEqual(next!.x); // the next column's heading starts where this column ends (its padding is inside)
+    // Every piece of the cell, a lone hyphen included, found by where it is drawn: the word again, nothing added or lost.
+    const [top, bottom, left] = [Math.min(...list.map((x) => x.y)) - 1, Math.max(...list.map((x) => x.y)) + 1, Math.min(...list.map((x) => x.x)) - 6];
+    const cell = read.runs.filter((x) => x.page === 1 && x.y >= top && x.y <= bottom && x.x >= left && x.x < next!.x);
+    expect(joined(cell)).toBe(LONG);
+    // The numbers beside it are where they always are, printed once each.
+    expect(read.runs.filter((x) => x.page === 1 && x.text.trim() === "18")).toHaveLength(2); // the first row of each of the two tests
+  }, 60_000);
+
+  it("a test-box value, an equipment cell and a specification value of a Consolidated report stay inside the page's table", async () => {
+    const r = view("CONSOLIDATED", { sampleAnnexure: true });
+    r.content.annex1.spec = [{ parameter: "Duration", value: LONG }];
+    r.content.annex1.equipment = [{ ...machine, name: LONG }];
+    const read = await readPdf(await draw(r, 0));
+    const right = 36 + 0.8 + BOX_W;
+    // Nothing in the tables (below the page's heading, above the foot) runs past the table's right edge.
+    for (const x of read.runs.filter((y) => y.page === 1 && y.y > 150 && y.y < 700)) expect(x.x + x.w, x.text).toBeLessThanOrEqual(right);
+    // The equipment name (its cell starts after 35% of the table) and the specification value (after 45%) each print whole, over several lines.
+    const cellAt = (leftEdge: number) => read.runs.filter((x) => x.page === 1 && Math.abs(x.x - leftEdge) < 1.5 && /[A-Z0-9-]/.test(x.text));
+    const equipment = cellAt(36 + 0.8 + 0.35 * BOX_W + 3.5);
+    const spec = cellAt(36 + 0.8 + 0.45 * BOX_W + 3.5);
+    expect(equipment.length).toBeGreaterThan(1);
+    expect(joined(equipment)).toContain(LONG);
+    expect(joined(spec)).toBe(LONG);
+  }, 60_000);
+
+  it("leaves ordinary text alone: words wrap at spaces as before, and a long but normal part number stays in one piece", async () => {
+    const r = view("SAMPLE_WISE");
+    r.content.customerName = "Demo Customer with a long name Pvt Ltd, ref ABC-1234567";
+    const read = await readPdf(await draw(r, 2));
+    expect(read.runs.some((x) => x.text.includes("ABC-1234567"))).toBe(true);
+    expect(pagesOf(await draw(r, 2))).toBe(2);
+  }, 60_000);
+});

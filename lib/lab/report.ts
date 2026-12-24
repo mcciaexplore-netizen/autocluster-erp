@@ -27,9 +27,6 @@ export function shownStatus(status: string, flowStage: string | null): ReportSta
 /** Who may change the content: only a draft, or a report being amended after an approved edit request. Nothing else, ever. */
 export const isEditable = (status: string) => status === "DRAFT" || status === "AMENDING";
 
-/** The report may be downloaded as a PDF only once it is issued (or issued again after an amendment). Used for the stored status alone. */
-export const pdfAllowed = (status: string) => status === "ISSUED";
-
 export const amendmentText = (n: number) => (n > 0 ? `Amendment ${n}` : "");
 
 /**
@@ -51,10 +48,14 @@ export const PHOTOS_PER_PAGE = 4;
 export const TESTS_PER_PAGE = 2;
 
 /**
- * Where the report's PDF is drawn. The Print button and the PDF button both use this one address, so they give the same pages: the ACDRI
- * layout of the report's format, never the form on the screen. A report shown as an earlier amendment gives that amendment.
+ * Where the report's PDF is drawn. Preview, Print and the PDF button all use this one address (Preview adds `preview=1`: the report as it is
+ * saved now, which differs only while an amendment is under way), so they give the same pages: the ACDRI layout of the report's format, never
+ * the form on the screen. A report shown as an earlier amendment gives that amendment.
  */
-export const reportPdfHref = (id: string, viewingVersion: number | null) => `/lab/reports/${id}/pdf${viewingVersion !== null ? `?version=${viewingVersion}` : ""}`;
+export const reportPdfHref = (id: string, viewingVersion: number | null, preview = false) => {
+  const query = [viewingVersion !== null ? `version=${viewingVersion}` : "", preview ? "preview=1" : ""].filter(Boolean).join("&");
+  return `/lab/reports/${id}/pdf${query ? `?${query}` : ""}`;
+};
 
 /** The consolidated form lists seven annexures: the sample photo comes ready, the rest are made when somebody ticks them. */
 export function checklistAnnexures(): OtherAnnex[] {

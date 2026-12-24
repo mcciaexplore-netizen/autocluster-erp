@@ -71,8 +71,8 @@ const userAs = (role: string, scope: { allDepartments: boolean; departments: str
 const reportRow = async (id: string) => (await db.select().from(s.labReports).where(eq(s.labReports.id, id)))[0];
 const outboxOf = (id: string) => db.select().from(s.labOutbox).where(eq(s.labOutbox.reportId, id));
 
-/** A report of ENV taken through review and authorisation by the Assistant Manager and the HOD. */
-async function authorisedReport(title: string) {
+/** A report of ENV as a person has saved it: still a draft, never sent for review. */
+async function draftReport(title: string) {
   const lead = await createLead(db, { title, companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000100002", email: "asha@lab-test.example", deptCodes: ["ENV"] });
   const [po] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "receipt_of_po"));
   await moveLead(db, lead.id, po.id, { confirmation: { kind: "PO", note: "PO dated 2 Dec" } });
@@ -82,6 +82,13 @@ async function authorisedReport(title: string) {
   const sheet = await createSheet(db, card.id, tpl.id, "Salt spray", exec);
   const report = await createReport(db, card.id, exec, sheet.id);
   await saveReport(db, report.id, { reportDate: today, conclusion: "The samples passed.", customerName: company.name, testName: "Salt spray" }, exec);
+  return report.id;
+}
+
+/** A report of ENV taken through review and authorisation by the Assistant Manager and the HOD. */
+async function authorisedReport(title: string) {
+  const reportId = await draftReport(title);
+  const report = { id: reportId };
   const { requestId } = await sendReportForReview(db, report.id, exec);
   await decideFlow(db, requestId, asst, "APPROVE", "Readings checked against the sheet.");
   await decideFlow(db, requestId, hod, "APPROVE", "Authorised.");
@@ -222,6 +229,57 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     expect(await issuersOf(db, "ENV")).toEqual([hod]);
     current = null;
   });
+
+  it("Preview, Print and PDF are one file: an issued report gives the same pages three ways; a report not issued gives them with a 'Not issued' mark on every page; while an amendment is under way Print and PDF stay on the issued version and only Preview shows the amendment", async () => {
+    const { GET } = await import("@/app/(app)/lab/reports/[id]/pdf/route");
+    const { readPdf } = await import("@/lib/pdf/pdf-read");
+    const call = (id: string, qs = "") => GET(new Request(`http://erp.test/lab/reports/${id}/pdf${qs}`), { params: Promise.resolve({ id }) } as never);
+    const words = async (res: Response) => (await readPdf(new Uint8Array(await res.arrayBuffer()))).runs.map((x) => x.text.trim()).filter(Boolean);
+    const marks = (w: string[]) => w.filter((x) => /not issued/i.test(x)).length;
+    const asExec = () => userAs("Level 6: Execution Team", { allDepartments: false, departments: ["ENV"] }, exec);
+
+    // 1. An issued report: Print (the address as it is), PDF (download) and Preview are the same pages, with no mark.
+    const done = await authorisedReport("Preview of an issued report");
+    await issueReport(db, done, hod);
+    current = asExec();
+    const [print, download, preview] = [await call(done), await call(done, "?download=1"), await call(done, "?preview=1")];
+    for (const res of [print, download, preview]) expect(res.status).toBe(200);
+    expect(preview.headers.get("Content-Disposition")).toMatch(/^inline;/);
+    expect(download.headers.get("Content-Disposition")).toMatch(/^attachment;.*Test-report-[^"]*\.pdf"$/);
+    expect(download.headers.get("Content-Disposition")).not.toMatch(/Not-issued/);
+    const [pw, dw, vw] = [await words(print), await words(download), await words(preview)];
+    expect(pw.length).toBeGreaterThan(20);
+    expect(dw).toEqual(pw);
+    expect(vw).toEqual(pw);
+    expect(marks(pw)).toBe(0);
+
+    // 2. A report that is authorised but not issued yet, and a draft that was never sent: the file is drawn from what is saved, with the mark.
+    const waiting = await authorisedReport("Preview of a report waiting to be issued");
+    const draft = await draftReport("Preview of a draft");
+    for (const id of [waiting, draft]) {
+      const [a, b, c] = [await call(id), await call(id, "?download=1"), await call(id, "?preview=1")];
+      for (const res of [a, b, c]) expect(res.status).toBe(200);
+      expect(b.headers.get("Content-Disposition")).toMatch(/^attachment;.*-Not-issued\.pdf"$/);
+      const [aw, bw, cw] = [await words(a), await words(b), await words(c)];
+      expect(marks(aw)).toBeGreaterThanOrEqual(1);
+      expect(bw).toEqual(aw);
+      expect(cw).toEqual(aw);
+      expect(aw).toContain("The samples passed.");
+    }
+
+    // 3. An issued report with an amendment under way: Print and PDF are the issued version the customer holds, Preview is the amendment, marked.
+    await db.update(s.labReports).set({ status: "AMENDING", editRequestId: "00000000-0000-4000-8000-0000000000ee" }).where(eq(s.labReports.id, done));
+    await saveAmendment(db, done, { ...(await reportRow(done)).content, conclusion: "The samples passed (corrected)." }, exec);
+    const [print2, download2, preview2] = [await call(done), await call(done, "?download=1"), await call(done, "?preview=1")];
+    const [p2, d2, v2] = [await words(print2), await words(download2), await words(preview2)];
+    expect(p2).toEqual(pw); // the very pages the customer already has
+    expect(d2).toEqual(pw);
+    expect(marks(p2)).toBe(0);
+    expect(v2).toContain("The samples passed (corrected).");
+    expect(marks(v2)).toBeGreaterThanOrEqual(1);
+    expect(p2).not.toContain("The samples passed (corrected).");
+    current = null;
+  }, 120_000);
 
   it("Issue #97 on the report page: while an amendment is under way the issued version stays the one printed and sent; once the HOD issues the amendment it says what it replaces, and the earlier version shows superseded", async () => {
     const { getReportPage } = await import("@/lib/lab-report-data");

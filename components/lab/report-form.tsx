@@ -1,6 +1,5 @@
 "use client";
 
-import { Download } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { HistoryButton } from "@/components/common/history-button";
@@ -34,7 +33,7 @@ import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { Notice } from "./chrome";
-import { PrintPdfButton } from "./print-pdf-button";
+import { ReportPdfButtons } from "./report-pdf-buttons";
 import { ReportSheet } from "./report-sheet";
 
 const TONE: Record<string, "plain" | "info" | "ok" | "soon" | "cancelled"> = { DRAFT: "plain", IN_REVIEW: "soon", REVIEWED: "info", AUTHORISED: "info", ISSUED: "ok", AMENDING: "soon", CANCELLED: "cancelled" };
@@ -44,6 +43,8 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const { pending, run } = useAct();
   const [reasonDialog, askReason] = useAskReason();
   const [c, setC] = useState<ReportContent>(data.content);
+  // What the server holds from this form's last save (the server trims the text, so it is not compared with what the server sends back).
+  const [saved, setSaved] = useState(() => JSON.stringify(data.content));
   const [mailOpen, setMailOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewer, setReviewer] = useState(data.reviewerDefault ?? "");
@@ -59,13 +60,14 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   // Issue #97: an amendment under way (open, in review, or authorised and not yet issued) while the customer holds an earlier version.
   const amendingIssued = data.issuedAmendNo !== null && data.status !== "ISSUED" && data.viewingVersion === null;
 
-  const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. Send it for review when it is ready.") : run(() => saveReportAction(data.id, c), "Saved."));
+  const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. Send it for review when it is ready.", () => setSaved(JSON.stringify(c))) : run(() => saveReportAction(data.id, c), "Saved.", () => setSaved(JSON.stringify(c))));
 
   /** The review is of the saved report, so what is on the screen is saved first. */
   const sendForReview = () =>
     run(async () => {
-      const saved = data.can.amend ? await saveAmendmentAction(data.id, c) : await saveReportAction(data.id, c);
-      if (!saved.ok) return saved;
+      const result = data.can.amend ? await saveAmendmentAction(data.id, c) : await saveReportAction(data.id, c);
+      if (!result.ok) return result;
+      setSaved(JSON.stringify(c));
       const sent = await sendReportForReviewAction(data.id, reviewer || null);
       if (sent.ok) setReviewOpen(false);
       return sent;
@@ -76,7 +78,10 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
     run(
       () => chooseReportLayoutAction(data.id, choice, c),
       "The layout is changed and the report is saved.",
-      (r) => setC(r.content as ReportContent),
+      (r) => {
+        setC(r.content as ReportContent);
+        setSaved(JSON.stringify(r.content));
+      },
     );
 
   async function ask(title: string, description: string, confirmLabel: string, fn: (reason: string) => Promise<ActionResult<unknown>>, ok: string) {
@@ -250,19 +255,14 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         ) : null}
         <span className="ml-auto flex flex-wrap items-center gap-1">
           <HistoryButton kind="lab_report" id={data.id} name={data.number} />
-          {data.can.pdf ? (
-            <>
-              {/* Print and PDF are the same file, the ACDRI layout: the screen is never what is printed. */}
-              <PrintPdfButton href={reportPdfHref(data.id, data.pdfVersion)} />
-              <Button asChild variant="ghost" size="sm">
-                <Link href={reportPdfHref(data.id, data.pdfVersion)} prefetch={false}>
-                  <Download className="size-4" aria-hidden /> PDF
-                </Link>
-              </Button>
-            </>
-          ) : (
-            <span className="px-2 text-xs text-muted-foreground">The report can be printed, and the PDF downloaded, after it is issued.</span>
-          )}
+          {/* Preview, Print and PDF are the same file, the ACDRI layout: the screen is never what is printed. */}
+          <ReportPdfButtons
+            pdfHref={reportPdfHref(data.id, data.pdfVersion)}
+            previewHref={reportPdfHref(data.id, data.viewingVersion, true)}
+            pdfNotIssued={data.pdfNotIssued}
+            previewDiffers={data.viewingVersion === null && data.notIssued && !data.pdfNotIssued}
+            unsaved={!readOnly && JSON.stringify(c) !== saved}
+          />
         </span>
       </div>
 

@@ -4,6 +4,7 @@ import { checklistOf, PHOTOS_PER_PAGE, replacesText, supersededText } from "@/li
 import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, signBlocks, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportTest } from "@/lib/lab/types";
 import type { ReportView, SignView } from "@/lib/lab/views";
+import { breakLongWords } from "./break-long-words";
 import { registerFonts } from "./quotation-pdf";
 
 /**
@@ -61,6 +62,25 @@ const s = StyleSheet.create({
 });
 
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+
+/** The width of an A4 page between its side paddings, and of a bordered table or box inside it (the border takes a little). */
+const PAGE_W = 595.28 - 72;
+const BOX_W = PAGE_W - 1.6;
+/**
+ * A word wider than its cell is cut onto lines that fit it: react-pdf does not break a word with no space, so it would run on into the next
+ * column (issue #68, as on the invoice). Every other word, space and line break is left as it was, so ordinary text prints exactly as before.
+ */
+const fit = (text: string, size: number, width: number) => breakLongWords(text, size, Math.max(12, width - 0.5));
+
+/** "Not issued" across every page of a version that has not been issued: a draft, a report in review, an amendment being prepared (not the issued report). */
+function Watermark({ on }: { on: boolean }) {
+  if (!on) return null;
+  return (
+    <View fixed style={{ position: "absolute", top: 330, left: 0, right: 0, alignItems: "center", transform: "rotate(-30deg)" }}>
+      <Text style={{ fontSize: 80, fontWeight: 600, color: "#DC2626", opacity: 0.15 }}>Not issued</Text>
+    </View>
+  );
+}
 
 // ---- Pieces both forms use ---------------------------------------------------------------------------------------------------
 
@@ -132,9 +152,9 @@ function Signs({ r }: { r: ReportView }) {
         {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
         {g?.signature ? <Image src={g.signature} style={{ maxHeight: 40, objectFit: "contain", objectPosition: "left" }} /> : null}
       </View>
-      <Text style={{ fontWeight: 600 }}>{label}</Text>
-      <Text>{g?.name ?? ""}</Text>
-      {g?.designation ? <Text style={s.small}>{g.designation}</Text> : null}
+      <Text style={{ fontWeight: 600 }}>{fit(label, 9, (blocks.length > 2 ? 0.31 : 0.44) * PAGE_W)}</Text>
+      <Text>{fit(g?.name ?? "", 9, (blocks.length > 2 ? 0.31 : 0.44) * PAGE_W)}</Text>
+      {g?.designation ? <Text style={s.small}>{fit(g.designation, 7.5, (blocks.length > 2 ? 0.31 : 0.44) * PAGE_W)}</Text> : null}
     </View>
   );
   return (
@@ -149,7 +169,7 @@ function Photo({ src, caption }: { src: string | undefined; caption: string }) {
     <View style={s.photo} wrap={false}>
       {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
       {src ? <Image src={src} style={{ width: 250, height: 170, objectFit: "contain" }} /> : <Text style={s.small}>(photo not available)</Text>}
-      {caption ? <Text style={[s.small, { marginTop: 2 }]}>{caption}</Text> : null}
+      {caption ? <Text style={[s.small, { marginTop: 2 }]}>{fit(caption, 7.5, 250)}</Text> : null}
     </View>
   );
 }
@@ -217,7 +237,7 @@ function CoverTable({ r, pages, skip }: { r: ReportView; pages: number; skip?: C
               {i + 1}. {coverLabel(k, r.layout.format)}
             </Text>
             <View style={s.tvalue}>
-              <Text>{v}</Text>
+              <Text>{fit(v, 9, BOX_W * 0.62 - 7)}</Text>
             </View>
           </View>
         );
@@ -230,7 +250,7 @@ function PlaceAndDate({ r, bold, flush }: { r: ReportView; bold?: boolean; flush
   const look = bold ? { fontWeight: 600 as const, fontSize: 8 } : {};
   return (
     <View style={[s.between, flush ? { marginTop: 0 } : {}]}>
-      <Text style={look}>Place of Issue: {r.content.placeOfIssue}</Text>
+      <Text style={look}>Place of Issue: {fit(r.content.placeOfIssue, bold ? 8 : 9, PAGE_W * 0.55)}</Text>
       <Text style={look}>Date of Issue: {dotDate(r.issuedOn)}</Text>
     </View>
   );
@@ -290,6 +310,11 @@ function Obs({ t, method, minRows }: { t: ObsTable; method?: string; minRows?: n
   const weight = (c: ObsTable["columns"][number]) => Math.min(14, Math.max(5, longest(c.label), longest(c.unit ?? ""), ...t.rows.map((r) => Math.min(12, longest(r[c.key] ?? "")))));
   const dense = n > 7;
   const cell = (flexGrow: number) => ({ flexGrow, flexBasis: 0, ...(dense ? { fontSize: 6.5, padding: 2 } : {}) });
+  // What a cell's text may be as wide as: its share of the table (the cells share it in proportion to their flexGrow), less its padding and edge.
+  const total = 5 + t.columns.reduce((a, c) => a + weight(c), 0) + (method !== undefined ? 12 : 0);
+  const room = (grow: number, last = false) => (BOX_W * grow) / total - 2 * (dense ? 2 : 3) - (last ? 0 : 0.6);
+  const headSize = dense ? 6.5 : 7.5;
+  const bodySize = dense ? 6.5 : 8;
   const rows = t.rows.length < (minRows ?? 0) ? [...t.rows, ...Array.from({ length: (minRows ?? 0) - t.rows.length }, () => ({} as Record<string, string>))] : t.rows;
   return (
     <View style={{ borderTopWidth: 0.6, borderTopColor: LINE }}>
@@ -297,8 +322,8 @@ function Obs({ t, method, minRows }: { t: ObsTable; method?: string; minRows?: n
         <Text style={[s.th, cell(5)]}>Sr. No</Text>
         {t.columns.map((c) => (
           <Text key={c.key} style={[s.th, cell(weight(c))]}>
-            {c.label}
-            {c.unit ? `\n(${c.unit})` : ""}
+            {fit(c.label, headSize, room(weight(c)))}
+            {c.unit ? `\n(${fit(c.unit, headSize, room(weight(c)))})` : ""}
           </Text>
         ))}
         {method !== undefined ? <Text style={[s.th, cell(12), { borderRightWidth: 0 }]}>Test Method</Text> : null}
@@ -308,10 +333,10 @@ function Obs({ t, method, minRows }: { t: ObsTable; method?: string; minRows?: n
           <Text style={[s.td, cell(5)]}>{t.rows.length ? i + 1 : ""}</Text>
           {t.columns.map((c) => (
             <Text key={c.key} style={[s.td, cell(weight(c))]}>
-              {row[c.key] ?? ""}
+              {fit(row[c.key] ?? "", bodySize, room(weight(c)))}
             </Text>
           ))}
-          {method !== undefined ? <Text style={[s.td, cell(12), { borderRightWidth: 0 }]}>{t.rows.length ? method : ""}</Text> : null}
+          {method !== undefined ? <Text style={[s.td, cell(12), { borderRightWidth: 0 }]}>{t.rows.length ? fit(method, bodySize, room(12, true)) : ""}</Text> : null}
         </View>
       ))}
     </View>
@@ -322,8 +347,8 @@ function Obs({ t, method, minRows }: { t: ObsTable; method?: string; minRows?: n
 function Pair({ cell, last }: { cell: BoxCell | null; last?: boolean }) {
   return (
     <>
-      <Text style={s.glabel}>{cell?.label ?? ""}</Text>
-      <Text style={[s.gvalue, last ? { borderRightWidth: 0 } : {}]}>{cell?.value ?? ""}</Text>
+      <Text style={s.glabel}>{fit(cell?.label ?? "", 9, BOX_W * 0.22 - 6.6)}</Text>
+      <Text style={[s.gvalue, last ? { borderRightWidth: 0 } : {}]}>{fit(cell?.value ?? "", 9, BOX_W * 0.28 - (last ? 6 : 6.6))}</Text>
     </>
   );
 }
@@ -332,7 +357,7 @@ function TestBox({ t }: { t: ReportTest }) {
   const grid = testBoxGrid(t);
   return (
     <View style={s.box} wrap={false}>
-      <Text style={s.boxTitle}>{t.name}</Text>
+      <Text style={s.boxTitle}>{fit(t.name, 10.5, BOX_W - 6)}</Text>
       {grid.rows.map(([left, right], i) => (
         <View key={i} style={s.brow}>
           <Pair cell={left} />
@@ -355,6 +380,7 @@ function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages;
   return (
     <>
       <Page size="A4" style={s.page}>
+        <Watermark on={r.notIssued} />
         <Header r={r} images={images} />
         <Text style={s.title}>TEST REPORT</Text>
         <CoverTable r={r} pages={pages} />
@@ -362,18 +388,19 @@ function SampleWise({ r, images, pages }: { r: ReportView; images: ReportImages;
         <Foot r={r} images={images} withSeal />
       </Page>
       <Page size="A4" style={s.page}>
+        <Watermark on={r.notIssued} />
         <View fixed>
           <Header r={r} images={images} />
           <View style={{ marginTop: 6 }}>
             <Text>Test Report No.: {r.number}</Text>
             <Text>Date of Report: {dotDate(c.reportDate)}</Text>
-            <Text>Sample Condition: {c.sampleCondition}</Text>
+            <Text>Sample Condition: {fit(c.sampleCondition, 9, PAGE_W - 90)}</Text>
           </View>
         </View>
         {c.tests.map((t, i) => (
           <TestBox key={i} t={t} />
         ))}
-        {r.calibrationNote ? <Text style={s.note}>Note: {r.calibrationNote}</Text> : null}
+        {r.calibrationNote ? <Text style={s.note}>{fit(`Note: ${r.calibrationNote}`, 8, PAGE_W - 9.2)}</Text> : null}
         <View wrap={false}>
           <Signs r={r} />
           <Text style={s.end}>****************End of Report****************</Text>
@@ -393,6 +420,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
   return (
     <>
       <Page size="A4" style={s.page}>
+        <Watermark on={r.notIssued} />
         <Header r={r} images={images} />
         <View style={{ marginTop: 8, marginBottom: 8, flexDirection: "row", alignItems: "center" }}>
           <View style={{ width: 110 }} />
@@ -406,7 +434,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
             <Tick on={a.included} />
             <Text style={{ flex: 1 }}>
               Annexure {a.no}
-              {a.no > 1 && a.title && a.title !== `Annexure ${a.no}` ? `: ${a.title}` : ""}
+              {a.no > 1 && a.title && a.title !== `Annexure ${a.no}` ? `: ${fit(a.title, 9, PAGE_W - 90)}` : ""}
             </Text>
           </View>
         ))}
@@ -418,6 +446,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
       {c.annex1Included
         ? chunk(c.annex1.setupPhotos, PHOTOS_PER_PAGE).map((group, gi) => (
             <Page key={`a1-${gi}`} size="A4" style={s.page}>
+              <Watermark on={r.notIssued} />
               <Header r={r} images={images} />
               <Text style={s.title}>Annexure 1{gi ? " (continued)" : ""}</Text>
               {gi === 0 ? (
@@ -425,7 +454,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
                   <View style={s.table}>
                     <View style={s.trow}>
                       <Text style={s.tlabel}>Test Name</Text>
-                      <Text style={s.tvalue}>{c.annex1.testName}</Text>
+                      <Text style={s.tvalue}>{fit(c.annex1.testName, 9, BOX_W * 0.62 - 7)}</Text>
                     </View>
                   </View>
                   <Text style={s.h}>Equipment Used</Text>
@@ -433,23 +462,23 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
                     {eqRows.map((row, i) => (
                       <View key={i} style={s.trow} wrap={false}>
                         <Text style={[s.tlabel, { width: "5%" }]}>{i + 1}</Text>
-                        <Text style={[s.tlabel, { width: "30%" }]}>{row.label}</Text>
+                        <Text style={[s.tlabel, { width: "30%" }]}>{fit(row.label, 9, BOX_W * 0.3 - 7.6)}</Text>
                         {row.cells.map((cell, j) => (
                           <Text key={j} style={[s.tvalue, { width: eqWidth, borderRightWidth: j < row.cells.length - 1 ? 0.6 : 0, borderRightColor: LINE }]}>
-                            {cell || " "}
+                            {cell ? fit(cell, 9, (BOX_W * 0.65) / row.cells.length - 7.6) : " "}
                           </Text>
                         ))}
                       </View>
                     ))}
                   </View>
-                  {r.calibrationNote ? <Text style={s.note}>Note: {r.calibrationNote}</Text> : null}
+                  {r.calibrationNote ? <Text style={s.note}>{fit(`Note: ${r.calibrationNote}`, 8, PAGE_W - 9.2)}</Text> : null}
                   <Text style={s.h}>Test Specification</Text>
                   <View style={s.table}>
                     {spec.map((p, i) => (
                       <View key={i} style={s.trow} wrap={false}>
                         <Text style={[s.tlabel, { width: "5%" }]}>{i + 1}</Text>
-                        <Text style={[s.tlabel, { width: "40%" }]}>{p.parameter || " "}</Text>
-                        <Text style={[s.tvalue, { width: "55%" }]}>{p.value || " "}</Text>
+                        <Text style={[s.tlabel, { width: "40%" }]}>{p.parameter ? fit(p.parameter, 9, BOX_W * 0.4 - 7.6) : " "}</Text>
+                        <Text style={[s.tvalue, { width: "55%" }]}>{p.value ? fit(p.value, 9, BOX_W * 0.55 - 7) : " "}</Text>
                       </View>
                     ))}
                   </View>
@@ -467,7 +496,7 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
                   {c.annex1.table.columns.length ? <View style={s.table}><Obs t={c.annex1.table} minRows={3} /></View> : null}
                   {c.annex1.observation || !c.annex1.table.columns.length ? (
                     <View style={[s.area, { minHeight: c.annex1.table.columns.length ? 30 : 100, marginTop: c.annex1.table.columns.length ? 4 : 0 }]}>
-                      <Text>{c.annex1.observation}</Text>
+                      <Text>{fit(c.annex1.observation, 9, PAGE_W - 9.6)}</Text>
                     </View>
                   ) : null}
                 </>
@@ -483,13 +512,14 @@ function Consolidated({ r, images, photos, pages }: { r: ReportView; images: Rep
         .flatMap(({ a, no }) =>
           chunk(a.kind === "TEXT" ? [] : a.photos, PHOTOS_PER_PAGE).map((group, gi) => (
             <Page key={`an-${no}-${gi}`} size="A4" style={s.page}>
+              <Watermark on={r.notIssued} />
               <Header r={r} images={images} />
               <Text style={s.title}>
                 {annexureHeading(no, a.title).title}
                 {gi ? " (continued)" : ""}
               </Text>
               {gi === 0 && annexureHeading(no, a.title).heading ? <Text style={[s.h, { marginTop: 0 }]}>{annexureHeading(no, a.title).heading}</Text> : null}
-              {gi === 0 && a.text ? <Text style={{ marginBottom: 8 }}>{a.text}</Text> : null}
+              {gi === 0 && a.text ? <Text style={{ marginBottom: 8 }}>{fit(a.text, 9, PAGE_W)}</Text> : null}
               {a.kind !== "TEXT" ? (
                 <View style={[s.photoRow, group.length ? {} : s.area]}>
                   {group.map((p) => (

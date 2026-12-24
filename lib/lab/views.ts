@@ -261,6 +261,10 @@ export interface ReportView {
   /** The version the customer holds (null: not issued yet), and the version the PDF button gives (null: the report as it is now). */
   issuedAmendNo: number | null;
   pdfVersion: number | null;
+  /** The version this view shows has not been issued: its PDF carries a "Not issued" mark (a draft, a report in review or waiting to be issued, an amendment being prepared). */
+  notIssued: boolean;
+  /** The file the Print and PDF buttons give is not issued either (the report has no issued version yet, or the earlier version viewed was never issued). */
+  pdfNotIssued: boolean;
   /** On an amendment: the issued version it replaces ("This report replaces report no. ..."). */
   replaces: { amendNo: number; issuedOn: string | null } | null;
   /** The version shown was replaced by a later amendment that was issued: kept, but not sent any more. */

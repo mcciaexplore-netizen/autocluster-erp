@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, pdfAllowed, replacesText, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, supersededText, withLayoutParts } from "./report";
+import { addMonths, amendmentText, annexPages, annexureList, disposalDue, isEditable, replacesText, reportPageCount, reportPdfHref, REPORT_STATUS_LABEL, REPORT_STATUSES, retentionDueOn, shownStatus, supersededText, withLayoutParts } from "./report";
 import { emptyReportContent, emptyReportTest, type PhotoItem, type ReportContent } from "./types";
 
 const photo = (n: number): PhotoItem => ({ fileId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, caption: "" });
@@ -23,10 +23,6 @@ describe("test report status", () => {
 
   it("only a draft, or a report being amended after an approved request, can be edited", () => {
     expect(REPORT_STATUSES.filter(isEditable)).toEqual(["DRAFT", "AMENDING"]);
-  });
-
-  it("the PDF is downloadable only once the report is issued", () => {
-    expect(REPORT_STATUSES.filter(pdfAllowed)).toEqual(["ISSUED"]);
   });
 
   it("an amended report says which amendment it is", () => {
@@ -84,10 +80,15 @@ describe("sample retention: one month by default, a setting", () => {
 });
 
 describe("reportPdfHref", () => {
-  it("is the one address of the report's PDF, for the Print button and the PDF button, with the amendment being viewed", () => {
+  it("is the one address of the report's PDF, for Preview, the Print button and the PDF button, with the amendment being viewed", () => {
     expect(reportPdfHref("abc", null)).toBe("/lab/reports/abc/pdf");
     expect(reportPdfHref("abc", 0)).toBe("/lab/reports/abc/pdf?version=0");
     expect(reportPdfHref("abc", 2)).toBe("/lab/reports/abc/pdf?version=2");
+  });
+
+  it("Preview is the same address with preview=1: the report as it is saved now (the amendment under way), or the amendment being viewed", () => {
+    expect(reportPdfHref("abc", null, true)).toBe("/lab/reports/abc/pdf?preview=1");
+    expect(reportPdfHref("abc", 1, true)).toBe("/lab/reports/abc/pdf?version=1&preview=1");
   });
 });
 

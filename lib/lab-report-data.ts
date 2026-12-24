@@ -160,6 +160,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
     viewingVersion: shown ? shown.amendNo : null,
     issuedAmendNo: r.issuedAmendNo,
     pdfVersion,
+    notIssued: shown ? !shown.issuedAt : r.status !== "ISSUED",
+    pdfNotIssued: shown ? !shown.issuedAt : r.issuedAmendNo === null,
     replaces: printedNo > 0 && before ? { amendNo: before.amendNo, issuedOn: before.issuedAt ? todayInIndia(before.issuedAt) : null } : null,
     supersededOn: shown?.supersededAt ? todayInIndia(shown.supersededAt) : null,
     flow,

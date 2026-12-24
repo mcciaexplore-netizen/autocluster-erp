@@ -1038,9 +1038,10 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       }
     });
 
-    it("the report PDF only comes for an issued report, and the Lab pages sit behind the Lab area gate", () => {
+    it("the report PDF of a report that is not issued carries a 'Not issued' mark (no refusal), and the Lab pages sit behind the Lab area gate", () => {
       const pdf = readFileSync("app/(app)/lab/reports/[id]/pdf/route.tsx", "utf8");
-      expect(pdf).toMatch(/if \(!r\.can\.pdf\) return new Response\([^)]*409/);
+      expect(pdf).not.toMatch(/status: 409/);
+      expect(pdf).toMatch(/r\.notIssued/);
       expect(readFileSync("app/(app)/lab/layout.tsx", "utf8")).toMatch(/AreaGate/);
       expect(readFileSync("app/(app)/settings/lab/page.tsx", "utf8")).toMatch(/lab\.settings/);
     });
