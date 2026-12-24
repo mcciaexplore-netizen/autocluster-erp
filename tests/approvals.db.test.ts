@@ -4,13 +4,18 @@
  * follow the ERP's lists.
  */
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import * as apr from "@/db/schema-approvals";
 import type { ApprovalsUser } from "@/lib/approvals/host-adapter";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
 import { allLevels, saveLevels } from "@/lib/approvals/levels";
 import { createMaster } from "@/lib/approvals/masters";
 import { decideRequest, submitExpenditure, submitHrRequest } from "@/lib/approvals/requests";
+import { amountRows } from "@/lib/approvals/report-charts";
+import { hrReport } from "@/lib/approvals/reports";
 import { hrRequestInput, smallExpenditureInput } from "@/lib/approvals/request-schemas";
 import { getStoredFile, putChunk, startUpload, checkFilesReady } from "@/lib/approvals/files";
 import { syncApprovalsLists } from "@/lib/shared-lists/approvals-sync";
@@ -171,5 +176,18 @@ describe.skipIf(skip)("approvals: saving, approval levels, files", () => {
     const [cat] = await db.select().from(apr.aprHrCategories).limit(1);
     const made = await submitHrRequest(hrRequestInput.parse({ firstName: "Riya", lastName: "R", hrCategoryId: cat.id }), people.req);
     expect(made.requestNo).toMatch(/^HR-.*-0003$/);
+  });
+
+  it("the HR report's chart: the amounts by category add up to the amount written above its tables, and the demo requests give it something to draw", async () => {
+    const r = await hrReport({});
+    expect(r.amountPaise).toBeGreaterThan(0);
+    const rows = amountRows(r.byCategory);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Math.round(rows.reduce((n, x) => n + x.value, 0) * 100)).toBe(r.amountPaise);
+    expect(rows.map((x) => x.value)).toEqual([...rows.map((x) => x.value)].sort((a, b) => b - a));
+    const out = renderToStaticMarkup(createElement(BreakdownChart, { title: "Amounts by category", unit: "in amounts", fmt: "rupees", rows, kind: "bars" }));
+    expect(out).toContain('data-chart="bars"');
+    expect(out).toContain("Amounts by category: ");
+    expect(out).toContain('aria-label="Legend"');
   });
 });

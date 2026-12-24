@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ApprovalsChart } from "@/components/approvals/ApprovalsChart";
 import { PageHeader } from "@/components/approvals/PageHeader";
 import { RangeForm, readRange } from "@/components/approvals/RangeForm";
 import { TableSkeleton } from "@/components/approvals/Skeletons";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
 import { formatINR } from "@/lib/approvals/format";
 import { requirePage } from "@/lib/approvals/guard";
+import { amountRows } from "@/lib/approvals/report-charts";
 import { hrReport } from "@/lib/approvals/reports";
 
 /** Reads who is signed in and the address's query, so it blocks on the server: no instant-navigation validation. */
@@ -36,6 +39,17 @@ async function Body({ searchParams }: { searchParams: Sp }) {
       <PageHeader title="HR Report" intro="How many HR requests came in, by category and by month, and what became of them." />
       <RangeForm {...range} />
       <p className="mb-5 text-[var(--z-muted)]"><b className="text-[var(--z-text)]">{r.total}</b> requests{r.amountPaise > 0 ? <> · <b className="text-[var(--z-text)]">{formatINR(r.amountPaise, { symbol: true })}</b> in amounts</> : null}</p>
+
+      {r.amountPaise > 0 ? (
+        <>
+          <h2 className="mb-2">Amounts by category</h2>
+          <ApprovalsChart>
+            <BreakdownChart title="Amounts by category" unit="in amounts" fmt="rupees" rows={amountRows(r.byCategory)} kind="bars" />
+          </ApprovalsChart>
+        </>
+      ) : r.total > 0 ? (
+        <p className="mb-8 text-[var(--z-muted)]">None of these requests has an amount, so there is nothing to chart.</p>
+      ) : null}
 
       <h2 className="mb-2">By month</h2>
       <div className="table-wrap mb-8 max-w-3xl">
