@@ -127,3 +127,14 @@ export function compactRupees(n: number): string {
   if (a >= 1e3) return `₹${trim(n / 1e3)}K`;
   return `₹${Math.round(n)}`;
 }
+
+/**
+ * At most `keep` slices of a donut, so every slice has a colour of its own: the biggest `keep` rows stay as they are (biggest first) and
+ * the rest are added into one row named by `other(how many)`. The total is the same as before.
+ */
+export function topWithOther(rows: readonly BreakdownRow[], keep: number, other: (n: number) => string): BreakdownRow[] {
+  const sorted = [...rows].sort((a, b) => b.value - a.value);
+  if (sorted.length <= keep) return sorted;
+  const rest = sorted.slice(keep);
+  return [...sorted.slice(0, keep), { label: other(rest.length), value: rest.reduce((n, r) => n + r.value, 0) }];
+}

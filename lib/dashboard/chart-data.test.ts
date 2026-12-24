@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTUAL_COLOUR, axisLabel, breakdownChart, CHART_COLOURS, compactRupees, compareChart, dayShort, lastMonths, monthSeries, monthsBetween, sharePct, TONE_COLOURS, trendChart } from "./chart-data";
+import { ACTUAL_COLOUR, axisLabel, breakdownChart, CHART_COLOURS, compactRupees, compareChart, dayShort, lastMonths, monthSeries, monthsBetween, sharePct, TONE_COLOURS, topWithOther, trendChart } from "./chart-data";
 
 const rows = [
   { label: "Being written", value: 6 },
@@ -101,5 +101,18 @@ describe("lines over time", () => {
   it("compactRupees writes money short in lakh and crore, the Indian way", () => {
     expect([950, 12000, 125000, 3_500_000, 35_000_000].map(compactRupees)).toEqual(["₹950", "₹12K", "₹1.3L", "₹35L", "₹3.5Cr"]);
     expect(compactRupees(0)).toBe("₹0");
+  });
+});
+
+describe("topWithOther: a donut with a colour for every slice", () => {
+  const rows = ["A", "B", "C", "D", "E"].map((label, i) => ({ label, value: [5, 9, 1, 3, 2][i] }));
+  it("keeps the biggest rows, biggest first, and adds the rest into one slice: the total does not change", () => {
+    const out = topWithOther(rows, 3, (n) => `${n} others`);
+    expect(out.map((r) => [r.label, r.value])).toEqual([["B", 9], ["A", 5], ["D", 3], ["2 others", 3]]);
+    expect(out.reduce((n, r) => n + r.value, 0)).toBe(rows.reduce((n, r) => n + r.value, 0));
+  });
+  it("with no more rows than it keeps, nothing is joined", () => {
+    expect(topWithOther(rows, 5, (n) => `${n} others`).map((r) => r.label)).toEqual(["B", "A", "D", "E", "C"]);
+    expect(topWithOther([], 3, (n) => `${n} others`)).toEqual([]);
   });
 });

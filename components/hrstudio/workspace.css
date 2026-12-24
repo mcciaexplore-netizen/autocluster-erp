@@ -1198,6 +1198,10 @@
   font-size: 14px;
   color: var(--hr-muted);
 }
+.hrs-root .department-chart {
+  min-width: 0;
+  margin: 0 0 19px;
+}
 .hrs-root .department-bars {
   display: flex;
   flex-direction: column;
