@@ -120,6 +120,13 @@ describe.skipIf(skip)("Planning: a one-department person gets no other departmen
     expect(rows.reduce((n, r) => n + r.value, 0)).toBeCloseTo(hours, 6);
     const donut = renderToStaticMarkup(createElement(BreakdownChart, { title: "Hours of work waiting, by department", unit: "waiting", fmt: "hours", rows, kind: "donut" }));
     expect(donut).toContain(`>${showValue("hours", hours)}</span>`);
+
+    // Someone limited to one department gets the charts of that department only: no other department's hours, no other department's jobs.
+    current = planner(["RPT"]);
+    const mine = await ins.getPlanningInsights(await ins.planningInsightFiltersFromParams({ from: f.from, to: f.to }));
+    expect(waitingRows(mine.waiting).every((r) => r.label.startsWith("RPT:"))).toBe(true);
+    expect(mine.onTime.weeks.reduce((n, w) => n + w.done, 0)).toBe(mine.onTime.overall.done);
+    expect(mine.onTime.overall.done).toBeLessThan(o.overall.done);
     current = null;
   });
 
