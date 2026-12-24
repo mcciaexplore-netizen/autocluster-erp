@@ -3,11 +3,14 @@ import { AlertTriangle, Download } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/common/page-header";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
 import { MonthBars, SpendChart, ValueBars } from "@/components/inventory/insights-charts";
 import { InsightsFilters } from "@/components/inventory/insights-filters";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { topWithOther } from "@/lib/dashboard/chart-data";
 import { formatDate } from "@/lib/format";
+import { spendShareRows } from "@/lib/inventory/insight-charts";
 import { getInsights, insightFiltersFromParams, type Insights } from "@/lib/inventory-insights";
 import { VERDICT, type InsightSection } from "@/lib/inventory/insights-tables";
 import { formatQty, formatRate } from "@/lib/inventory/numbers";
@@ -50,6 +53,12 @@ async function Body({ searchParams }: { searchParams: Sp }) {
           excel={excel("spend")}
         >
           <SpendChart rows={d.spend.rows} series={d.spend.series} />
+          {d.spend.totalPaise > 0 ? (
+            <>
+              <h3 className="mt-6 mb-2 text-sm font-semibold">Share of the spend, by department</h3>
+              <BreakdownChart title="Material spend, by department" unit="spent" fmt="rupees" rows={topWithOther(spendShareRows(d.spend.byDept), 7, (n) => `${n} other departments`, "#9aa3b2")} kind="donut" />
+            </>
+          ) : null}
         </Section>
 
         <Section

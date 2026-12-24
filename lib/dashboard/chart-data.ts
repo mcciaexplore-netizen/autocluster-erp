@@ -132,9 +132,9 @@ export function compactRupees(n: number): string {
  * At most `keep` slices of a donut, so every slice has a colour of its own: the biggest `keep` rows stay as they are (biggest first) and
  * the rest are added into one row named by `other(how many)`. The total is the same as before.
  */
-export function topWithOther(rows: readonly BreakdownRow[], keep: number, other: (n: number) => string): BreakdownRow[] {
+export function topWithOther(rows: readonly BreakdownRow[], keep: number, other: (n: number) => string, otherColour?: string): BreakdownRow[] {
   const sorted = [...rows].sort((a, b) => b.value - a.value);
   if (sorted.length <= keep) return sorted;
   const rest = sorted.slice(keep);
-  return [...sorted.slice(0, keep), { label: other(rest.length), value: rest.reduce((n, r) => n + r.value, 0) }];
+  return [...sorted.slice(0, keep), { label: other(rest.length), value: rest.reduce((n, r) => n + r.value, 0), colour: otherColour }];
 }
