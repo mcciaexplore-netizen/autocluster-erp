@@ -118,9 +118,9 @@ export async function saveLabSignoffAction(input: unknown) {
 }
 
 /** Issue #96: the one person besides the head who may issue a lab department's test reports, or nobody (empty). */
-export async function saveAlternateSignatoryAction(deptCode: string, userId: string | null) {
+export async function saveAlternateSignatoryAction(deptCode: string, userId: string | null, reason: string) {
   return runAction("lab.settings", async () => {
-    await saveAlternateSignatory(db, z.string().min(1).max(10).parse(deptCode), userId ? uuid.parse(userId) : null);
+    await saveAlternateSignatory(db, z.string().min(1).max(10).parse(deptCode), userId ? uuid.parse(userId) : null, z.string().max(2000).parse(reason));
     return {};
   }, OPTS);
 }

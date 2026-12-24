@@ -119,6 +119,24 @@ describe("the test report PDF", () => {
     }
   }, 60_000);
 
+  it("a Consolidated report prints Tested By, Reviewed By and Checked & Approved By side by side with their people; a sample-wise report keeps its two blocks (#106)", async () => {
+    const find = (runs: { text: string; x: number; page: number }[], text: string) => runs.filter((r) => r.text.trim() === text);
+    const cons = (await readPdf(await draw(view("CONSOLIDATED"), 0))).runs;
+    const at = (t: string) => find(cons, t).at(-1);
+    const [tested, reviewed, approved] = [at("Tested By"), at("Reviewed By"), at("Checked & Approved By")];
+    expect(tested && reviewed && approved).toBeTruthy();
+    expect(tested!.x).toBeLessThan(reviewed!.x);
+    expect(reviewed!.x).toBeLessThan(approved!.x);
+    // Each name stands under its own label (the made-up tester, reviewer and approver of view()).
+    expect(Math.abs(at("Demo Reviewer")!.x - reviewed!.x)).toBeLessThan(2);
+    expect(Math.abs(at("Demo Tester")!.x - tested!.x)).toBeLessThan(2);
+    expect(Math.abs(at("Demo Manager")!.x - approved!.x)).toBeLessThan(2);
+    const sample = (await readPdf(await draw(view("SAMPLE_WISE"), 2))).runs;
+    expect(find(sample, "Reviewed By:").length).toBe(1);
+    expect(find(sample, "Reviewed By").length).toBe(0);
+    expect(find(sample, "Demo Tester").length).toBe(0); // the tester is not printed on a sample-wise report
+  }, 60_000);
+
   it("the Invoice No. line prints the tax invoices raised for the job, comma-separated, and a dash until there is one (both formats)", async () => {
     for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
       const cover = async (invoiceNos: string) => (await readPdf(await draw(view(format, { invoiceNos }), 0))).runs.filter((x) => x.page === 0).map((x) => x.text.trim());

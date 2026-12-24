@@ -27,6 +27,7 @@ import type { ActionResult } from "@/lib/actions/run-action";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { FORMAT_SHORT, REPORT_FORMATS } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
+import { NO_REVIEWER } from "@/lib/lab/reviewers";
 import { REPORT_STATUS_LABEL, reportPdfHref, type ReportStatus } from "@/lib/lab/report";
 import type { ReportContent } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
@@ -353,7 +354,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         open={reviewOpen}
         onOpenChange={setReviewOpen}
         title="Send the report for review"
-        description="Choose who is printed as Reviewed By on the report. It starts as the person who entered the results."
+        description="Choose who reviewed the report. Only Assistant Managers and the head of this department are listed, and never the person who tested it."
         pending={pending}
         submitLabel="Send for review"
         onSubmit={sendForReview}
@@ -361,13 +362,15 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
         <label className="flex flex-col gap-1.5 text-base font-medium">
           Reviewed by
           <select className={fieldCls} value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+            <option value="">Choose a reviewer</option>
             {data.reviewerChoices.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {p.name} ({p.kind === "HEAD" ? "Head" : "Assistant Manager"})
               </option>
             ))}
           </select>
         </label>
+        {data.reviewerChoices.length === 0 ? <p className="text-sm text-destructive">{NO_REVIEWER}</p> : null}
       </FormDialog>
       {reasonDialog}
     </div>

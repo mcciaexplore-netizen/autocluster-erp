@@ -31,6 +31,8 @@ import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
 import { checkLabFiles, getLabSettings, labLog, nameOf, needReason, REPORT_ENTITY, timeline } from "./lab-common";
 import { mayIssueReport, NOT_ISSUER } from "./lab-issuer";
+import { reviewersOf } from "./lab-reviewers";
+import { pickReviewer } from "@/lib/lab/reviewers";
 import { inwardOf, leadParty, linkedDatesOf } from "./lab-links";
 import { reportNumberNotice, takeReportBase } from "./lab-numbers";
 import { blockedMessage } from "@/lib/maintenance/policy";
@@ -39,7 +41,6 @@ import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import {
-  appUsers,
   flowRequests,
   flowSteps,
   labJobCards,
@@ -297,9 +298,10 @@ export async function sendReportForReview(db: DB, id: string, userId: string, re
     const r = await lockReport(tx, id);
     const amendment = r.status === "AMENDING";
     if (r.status !== "DRAFT" && !amendment) throw new UserFacingError("Only a draft, or an amendment, goes for review.");
-    const reviewerId = reviewerUserId || r.testedBy || userId;
-    const [reviewer] = await tx.select({ id: appUsers.id, name: appUsers.fullName, off: appUsers.deactivatedAt }).from(appUsers).where(eq(appUsers.id, reviewerId));
-    if (!reviewer || (reviewer.off && reviewerId !== r.testedBy)) throw new UserFacingError("Please choose who reviewed the report.");
+    // Issue #106: the reviewer is one of this department's reviewers, and never the person who tested the report (ISO: tested and reviewed by different people).
+    const picked = pickReviewer(await reviewersOf(tx, r.deptCode, [userId, r.testedBy]), reviewerUserId);
+    if ("problem" in picked) throw new UserFacingError(picked.problem);
+    const reviewer = picked;
     const dept = await deptReportSettings(tx, r.deptCode);
     const own = normaliseReportContent(r.content);
     const shape = reportFormatFor(dept, asLayoutChoice(own.layout)); // the layout this report prints in, not only its department's

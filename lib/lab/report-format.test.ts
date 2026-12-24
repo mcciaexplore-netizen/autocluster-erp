@@ -21,6 +21,8 @@ import {
   REPORT_FORMATS,
   SIGN_LABEL_DEFAULTS,
   SIGN_LINE_INDEX,
+  SIGN_MIDDLE,
+  signBlocks,
   testBoxGrid,
 } from "./report-format";
 import { emptyReportContent, emptyReportTest, normaliseReportContent, type OtherAnnex, type ReportContent } from "./types";
@@ -133,6 +135,21 @@ describe("the two layouts of a test report (Issue #52)", () => {
     expect(SIGN_LABEL_DEFAULTS.CONSOLIDATED).toEqual({ left: "Tested By", right: "Checked & Approved By" });
     expect(SIGN_LINE_INDEX.SAMPLE_WISE).toEqual({ left: 1, right: 2 });
     expect(SIGN_LINE_INDEX.CONSOLIDATED).toEqual({ left: 0, right: 2 });
+    // Issue #106: a Consolidated report prints the reviewer too, between the other two; a sample-wise report already prints it on its left.
+    expect(SIGN_MIDDLE.CONSOLIDATED).toEqual({ index: 1, label: "Reviewed By" });
+    expect(SIGN_MIDDLE.SAMPLE_WISE).toBeUndefined();
+    const lines = ["tested", "reviewed", "authorised"];
+    const labels = { left: "Left", right: "Right" };
+    expect(signBlocks("CONSOLIDATED", lines, labels)).toEqual([
+      { line: "tested", label: "Left" },
+      { line: "reviewed", label: "Reviewed By" },
+      { line: "authorised", label: "Right" },
+    ]);
+    expect(signBlocks("SAMPLE_WISE", lines, labels)).toEqual([
+      { line: "reviewed", label: "Left" },
+      { line: "authorised", label: "Right" },
+    ]);
+    expect(signBlocks("CONSOLIDATED", ["tested"], labels).map((b) => b.line)).toEqual(["tested", undefined, undefined]); // a report not yet reviewed
   });
 });
 

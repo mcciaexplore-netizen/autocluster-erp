@@ -29,6 +29,8 @@ import { askReportEdit, cancelReport, chooseReportLayout, createReport, issueRep
 import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, saveSignoff, saveTemplate, saveTest, saveUlrPrefix, setListValueActive } from "@/db/lab-settings-writer";
 import { approveSheet, checkSheet, createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
+import { saveAlternateSignatory } from "@/db/lab-issuer";
+import { reviewersOf } from "@/db/lab-reviewers";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { orderedStepsOf } from "@/db/project-writer";
 import { changePlanDirect, endTest, startTest } from "@/db/project-plan-writer";
@@ -42,6 +44,7 @@ import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { mayOpenFile } from "@/lib/file-access";
+import { defaultReviewer } from "@/lib/lab/reviewers";
 import { DEFAULT_TEMPLATES } from "@/lib/lab/templates";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
@@ -64,6 +67,8 @@ let asst = ""; // Level 5, the department's Assistant Manager
 let exec = ""; // Level 6, in ENV: prepares and tests
 let exec2 = ""; // Level 6, in ENV: a second person
 let otherExec = ""; // Level 6, in another department
+let otherAsst = ""; // Level 5, the Assistant Manager of another department (PPF)
+let extraAsst = ""; // Level 5, in ENV: made a second Assistant Manager by the one test that needs two
 let support = ""; // Level 1
 let agm = "";
 let md = "";
@@ -176,6 +181,8 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     exec = await person("Esha Exec-Lab");
     exec2 = await person("Eknath Exec2-Lab");
     otherExec = await person("Omkar Other-Lab");
+    otherAsst = await person("Oona Other-Asst");
+    extraAsst = await person("Edgar Extra-Asst");
     support = await person("Sunil Support-Lab");
     agm = await person("Asha AGM-Lab");
     md = await person("Mohan MD-Lab");
@@ -184,11 +191,16 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
     await giveLevel(exec, 6);
     await giveLevel(exec2, 6);
     await giveLevel(otherExec, 6);
+    await giveLevel(otherAsst, 5);
+    await giveLevel(extraAsst, 5);
     await giveLevel(support, 1);
     await saveDeptPeople(db, "ENV", { head: hod, assistants: [asst] });
     await saveLeaders(db, { AGM: [agm], MD: [md] });
     for (const u of [hod, asst, exec, exec2]) await inDepartment(u, "ENV");
     await inDepartment(otherExec, "PPF");
+    await inDepartment(extraAsst, "ENV");
+    await inDepartment(otherAsst, "PPF");
+    await saveDeptPeople(db, "PPF", { head: null, assistants: [otherAsst] });
 
     company = await createCompany(db, { name: "Lab Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM" });
     const [a] = await db.insert(s.quoteFacilities).values({ deptCode: "ENV", name: "Salt spray chamber", machineCode: "SSC-01", calibrationDueOn: addDays(today, 60) }).returning({ id: s.quoteFacilities.id });
@@ -557,17 +569,51 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       await expect(saveReport(db, j.reportId, contentOf({ annex1: { setupPhotos: [{ fileId: "00000000-0000-4000-8000-0000000000aa", caption: "" }] } }), exec)).rejects.toThrow(/photo could not be found/);
     });
 
-    it("Reviewed By is the person picked when the report is sent for review (default: whoever entered the results), and the approvers do not change it", async () => {
+    it("Reviewed By is one of the report's own department (an Assistant Manager or the head), never the tester, and the approvers do not change it (#106)", async () => {
       const j = await jobWithReport("Reviewer pick");
       await saveReport(db, j.reportId, contentOf(), exec);
-      await expect(sendReportForReview(db, j.reportId, exec, "00000000-0000-4000-8000-0000000000ee")).rejects.toThrow(/choose who reviewed the report/);
+      // Not a person at all, a colleague of the same department with no review right, the person who tested it, and another department's reviewer: all refused.
+      await expect(sendReportForReview(db, j.reportId, exec, "00000000-0000-4000-8000-0000000000ee")).rejects.toThrow(/Assistant Manager or the head of this report's department/);
+      await expect(sendReportForReview(db, j.reportId, exec, exec2)).rejects.toThrow(/Assistant Manager or the head of this report's department/);
+      await expect(sendReportForReview(db, j.reportId, exec, exec)).rejects.toThrow(/not the person who tested it/);
+      await expect(sendReportForReview(db, j.reportId, exec, otherAsst)).rejects.toThrow(/Assistant Manager or the head of this report's department/);
       expect((await reportRow(j.reportId)).status).toBe("DRAFT");
-      const { requestId } = await sendReportForReview(db, j.reportId, exec, exec2);
-      expect(await reportRow(j.reportId)).toMatchObject({ status: "IN_REVIEW", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", reviewedAt: null, testedBy: exec });
+      // The head may review; with nobody named, the department's only Assistant Manager is the pick.
+      const { requestId } = await sendReportForReview(db, j.reportId, exec, asst);
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "IN_REVIEW", reviewedBy: asst, reviewedByName: "Anita Asst-Lab", reviewedAt: null, testedBy: exec });
       await decideFlow(db, requestId, asst, "APPROVE", "Readings match the sheet.");
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
-      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", reviewedBy: exec2, reviewedByName: "Eknath Exec2-Lab", authorisedByName: "Hari HOD-Lab" });
+      expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", reviewedBy: asst, reviewedByName: "Anita Asst-Lab", authorisedByName: "Hari HOD-Lab" });
       expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();
+    });
+
+    it("naming or removing a department's alternate authorised signatory needs a one-line reason, which History keeps (#96)", async () => {
+      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "")).rejects.toThrow(NEEDS_REASON);
+      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "ok")).rejects.toThrow(NEEDS_REASON);
+      await saveAlternateSignatory(db, "ENV", extraAsst, "The head travels every other week.");
+      await saveAlternateSignatory(db, "ENV", null, "The head is back.");
+      const lines = (await history("settings", "lab")).map((h) => h.summary);
+      expect(lines.some((x) => /alternate authorised signatory/.test(x) && /The head travels every other week\./.test(x))).toBe(true);
+      expect(lines.some((x) => /no alternate authorised signatory now/.test(x) && /The head is back\./.test(x))).toBe(true);
+    });
+
+    it("the reviewer list of a report holds only its department's Assistant Managers and head, without the sender, and no default when it is not obvious (#106)", async () => {
+      const j = await jobWithReport("Reviewer list");
+      await saveReport(db, j.reportId, contentOf(), exec);
+      const names = async (sender: string, tester: string | null) => (await reviewersOf(db, "ENV", [sender, tester])).map((p) => `${p.name}:${p.kind}`);
+      expect(await names(exec, exec)).toEqual(["Anita Asst-Lab:ASSISTANT", "Hari HOD-Lab:HEAD"]);
+      expect(await names(asst, exec)).toEqual(["Hari HOD-Lab:HEAD"]); // the sender is the tester, so is left out
+      expect(await reviewersOf(db, "PPF", [exec])).toEqual([expect.objectContaining({ id: otherAsst, kind: "ASSISTANT" })]);
+      expect(await reviewersOf(db, null, [])).toEqual([]);
+      // Two Assistant Managers: nobody is picked beforehand, so a person has to choose; sending without a choice is refused.
+      await saveDeptPeople(db, "ENV", { head: hod, assistants: [asst, extraAsst] });
+      try {
+        await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow(/choose who reviewed the report/);
+        expect(defaultReviewer(await reviewersOf(db, "ENV", [exec]))).toBeNull();
+      } finally {
+        await saveDeptPeople(db, "ENV", { head: hod, assistants: [asst] });
+      }
+      expect(defaultReviewer(await reviewersOf(db, "ENV", [exec]))).toBe(asst);
     });
 
     it("runs through the Assistant Manager and the HOD, is Authorised, then Issued only by choice, with every step in History", async () => {
@@ -581,9 +627,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, requestId)))[0]).toMatchObject({ status: "WAITING", stage: "FINAL" });
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
       const r = await reportRow(j.reportId);
-      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Esha Exec-Lab" });
-      // "Reviewed By" is whoever entered the results unless another person was picked when the report was sent; "Reviewed at" is when the
-      // Assistant Manager approved, not the time the HOD authorised it.
+      expect(r).toMatchObject({ status: "AUTHORISED", authorisedByName: "Hari HOD-Lab", reviewedByName: "Anita Asst-Lab" });
+      // "Reviewed By" is the department's only Assistant Manager unless another person was picked when the report was sent (never the tester);
+      // "Reviewed at" is when the Assistant Manager approved, not the time the HOD authorised it.
       const [firstStep] = await db.select().from(s.flowSteps).where(and(eq(s.flowSteps.requestId, requestId), eq(s.flowSteps.stage, "FIRST"), eq(s.flowSteps.action, "APPROVE")));
       expect(r.reviewedAt?.getTime()).toBe(firstStep.at.getTime());
       await expect(issueReport(db, j.reportId, hod)).resolves.toMatchObject({ number: j.number });

@@ -1,7 +1,7 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { ComponentProps } from "react";
 import { checklistOf, PHOTOS_PER_PAGE, replacesText, supersededText } from "@/lib/lab/report";
-import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, SIGN_LINE_INDEX, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
+import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, signBlocks, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportTest } from "@/lib/lab/types";
 import type { ReportView, SignView } from "@/lib/lab/views";
 import { registerFonts } from "./quotation-pdf";
@@ -45,6 +45,7 @@ const s = StyleSheet.create({
   td: { padding: 3, fontSize: 8, borderRightWidth: 0.6, borderRightColor: LINE, minHeight: 16 },
   signs: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
   sign: { width: "44%" },
+  sign3: { width: "31%" },
   signImg: { height: 42, justifyContent: "flex-end" },
   end: { textAlign: "center", marginTop: 10 },
   foot: { position: "absolute", bottom: 22, left: 36, right: 36, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", borderTopWidth: 0.8, borderTopColor: LINE, paddingTop: 4 },
@@ -124,9 +125,9 @@ function Foot({ r, images, withSeal }: { r: ReportView; images: ReportImages; wi
 }
 
 function Signs({ r }: { r: ReportView }) {
-  const at = SIGN_LINE_INDEX[r.layout.format];
-  const one = (g: SignView | undefined, label: string) => (
-    <View style={s.sign}>
+  const blocks = signBlocks(r.layout.format, r.signs, r.layout.signLabels);
+  const one = (g: SignView | undefined, label: string, key: number) => (
+    <View key={key} style={blocks.length > 2 ? s.sign3 : s.sign}>
       <View style={s.signImg}>
         {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
         {g?.signature ? <Image src={g.signature} style={{ maxHeight: 40, objectFit: "contain", objectPosition: "left" }} /> : null}
@@ -138,8 +139,7 @@ function Signs({ r }: { r: ReportView }) {
   );
   return (
     <View style={s.signs} wrap={false}>
-      {one(r.signs[at.left], r.layout.signLabels.left)}
-      {one(r.signs[at.right], r.layout.signLabels.right)}
+      {blocks.map((b, i) => one(b.line, b.label, i))}
     </View>
   );
 }

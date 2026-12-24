@@ -154,6 +154,26 @@ export const SIGN_LINE_INDEX: Record<ReportFormat, { left: number; right: number
   CONSOLIDATED: { left: 0, right: 2 },
 };
 
+/**
+ * A Consolidated report prints a third block between the other two: who reviewed it (Issue #106; ISO asks that a report is tested and reviewed
+ * by different people). Its word is fixed, because Settings > Lab work names only the left and the right block. The sample-wise layout
+ * already prints the reviewer on its left.
+ */
+export const SIGN_MIDDLE: Partial<Record<ReportFormat, { index: number; label: string }>> = {
+  CONSOLIDATED: { index: 1, label: "Reviewed By" },
+};
+
+/** The signature blocks as printed, left to right: each with the stored sign-off line it shows and the label over it. */
+export function signBlocks<T>(format: ReportFormat, lines: readonly (T | undefined)[], labels: { left: string; right: string }): { line: T | undefined; label: string }[] {
+  const at = SIGN_LINE_INDEX[format];
+  const mid = SIGN_MIDDLE[format];
+  return [
+    { line: lines[at.left], label: labels.left },
+    ...(mid ? [{ line: lines[mid.index], label: mid.label }] : []),
+    { line: lines[at.right], label: labels.right },
+  ];
+}
+
 /** The sample-keeping paragraph: {months} is replaced by the retention period of Settings > Lab work. */
 export const keepingText = (text: string, months: number) => text.replace(/\{months\}/g, String(months));
 

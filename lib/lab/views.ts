@@ -242,7 +242,7 @@ export interface ReportView {
   pages: number;
   testedByName: string;
   /** Who may be printed as "Reviewed By" (the dialog when the report is sent for review) and who is chosen to begin with. */
-  reviewerChoices: { id: string; name: string }[];
+  reviewerChoices: { id: string; name: string; kind: "ASSISTANT" | "HEAD" }[];
   reviewerDefault: string | null;
   signs: SignView[];
   calibrationProblems: string[];

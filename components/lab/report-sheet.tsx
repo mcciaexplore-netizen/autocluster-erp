@@ -10,7 +10,7 @@ import { readReportSheetAction } from "@/lib/actions/lab-report";
 import { calibrationState } from "@/lib/lab/calibration";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList, replacesText, reportPageCount, supersededText } from "@/lib/lab/report";
-import { coverLabel, SIGN_LINE_INDEX } from "@/lib/lab/report-format";
+import { coverLabel, signBlocks } from "@/lib/lab/report-format";
 import type { OtherAnnex, PhotoItem, ReportContent, ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
@@ -47,8 +47,9 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
   const list = annexureList(c);
   const pages = reportPageCount(c, format);
   // The two signature blocks as printed: the labels of this layout over the people who did the work.
-  const at = SIGN_LINE_INDEX[format];
-  const printedSigns = [data.signs[at.left] && { ...data.signs[at.left], label: data.layout.signLabels.left }, data.signs[at.right] && { ...data.signs[at.right], label: data.layout.signLabels.right }].filter((x): x is NonNullable<typeof x> => !!x);
+  const printedSigns = signBlocks(format, data.signs, data.layout.signLabels)
+    .map((b) => b.line && { ...b.line, label: b.label })
+    .filter((x): x is NonNullable<typeof x> => !!x);
 
   const photoGrid = (photos: PhotoItem[], onChange: (p: PhotoItem[]) => void, label: string) => (
     <div className="mt-2">

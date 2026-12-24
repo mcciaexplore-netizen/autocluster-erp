@@ -3,7 +3,7 @@
  * Same rules as lib/lab-data.ts: the signed-in person is checked first, and a switched-off module refuses every loader.
  */
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
@@ -13,6 +13,8 @@ import { allDeptReportSettings, companyLogoFileId, deptReportSettings, designati
 import { inwardOf, leadParty } from "@/db/lab-links";
 import { reportNumberNotice } from "@/db/lab-numbers";
 import { mayIssueReport } from "@/db/lab-issuer";
+import { reviewersOf } from "@/db/lab-reviewers";
+import { defaultReviewer } from "@/lib/lab/reviewers";
 import { calibrationProblemsOf, testDateOf } from "@/db/lab-report-writer";
 import { labCalibrationRule } from "@/db/maintenance-lab-link";
 import { taxInvoiceNumbersOf } from "@/db/invoicing-read";
@@ -37,9 +39,7 @@ import {
   leads,
   projectDeliveries,
   projects,
-  rolePermissions,
   settings,
-  userRoles,
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -109,17 +109,10 @@ export async function getReportPage(id: string, version?: string | null): Promis
     r.deptCode,
   );
   const designations = await designationsOf(db, [r.testedBy, r.reviewedBy, r.authorisedBy]);
-  // Who may be printed as "Reviewed By": people who hold the review right for this department (and the person already chosen, or who made the report).
-  const reviewerRows = await db
-    .selectDistinct({ id: appUsers.id, name: appUsers.fullName })
-    .from(appUsers)
-    .innerJoin(userRoles, eq(userRoles.userId, appUsers.id))
-    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
-    .where(and(eq(rolePermissions.permission, "lab.review"), isNull(appUsers.deactivatedAt)))
-    .orderBy(asc(appUsers.fullName));
-  const keep = [r.reviewedBy, r.testedBy].filter((x): x is string => !!x && !reviewerRows.some((p) => p.id === x));
-  const kept = keep.length ? await db.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers).where(inArray(appUsers.id, keep)) : [];
-  const reviewerChoices = [...reviewerRows, ...kept].sort((a, b) => a.name.localeCompare(b.name));
+  // Who may be printed as "Reviewed By" (Issue #106): this department's Assistant Managers and head who hold the review right, never the person who tested it
+  // (the person looking at the page is the one who will send it, so becomes the tester). The server checks the same list.
+  const reviewerChoices = await reviewersOf(db, r.deptCode, [me.id, r.testedBy]);
+  const reviewerPick = defaultReviewer(reviewerChoices);
   const people = [r.testedBy, r.reviewedBy, r.authorisedBy];
   const signed = signs.map((s, i) => ({ ...s, designation: (people[i] && designations.get(people[i]!)) || "" }));
   const mayPrepare = can(me, "lab.prepare", { dept: r.deptCode });
@@ -153,7 +146,7 @@ export async function getReportPage(id: string, version?: string | null): Promis
     pages: reportPageCount(content, layout.format),
     testedByName: r.testedByName,
     reviewerChoices,
-    reviewerDefault: r.reviewedBy ?? r.testedBy ?? null,
+    reviewerDefault: reviewerChoices.some((p) => p.id === r.reviewedBy) ? r.reviewedBy : reviewerPick,
     signs: signed,
     calibrationProblems: problems,
     calibrationNote: r.calibrationNote,
