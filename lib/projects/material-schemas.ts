@@ -1,0 +1,49 @@
+/**
+ * The checks on what staff type for material in and the returnable challans (Module 5), kept out of the server-action file so a plain test
+ * can use the same schemas, and so a wrong input comes back as a sentence a person can act on (Issue #104): "Item 1: Please enter the
+ * quantity as a number."
+ */
+import { z } from "zod";
+import { parsePlain, type PlainNames } from "@/lib/plain-zod";
+import { day, uuid } from "@/lib/zod-basics";
+
+const qty = z.number().finite();
+export const inwardInput = z.object({
+  projectId: uuid,
+  receivedOn: day,
+  receivedBy: uuid.nullable(),
+  note: z.string().max(1000),
+  items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20), returnable: z.boolean(), note: z.string().max(300).optional() })).max(100),
+});
+
+export const challanOutInput = z.object({
+  projectId: uuid,
+  vendorId: uuid,
+  challanDate: day,
+  purpose: z.string().max(300),
+  expectedReturnOn: day.nullable(),
+  note: z.string().max(1000),
+  items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20) })).max(100),
+});
+
+export const challanInInput = z.object({ outChallanId: uuid, challanDate: day, note: z.string().max(1000), items: z.array(z.object({ outItemId: uuid, quantity: qty })).max(100) });
+
+/** How each field reads in a sentence. */
+export const MATERIAL_NAMES: PlainNames = {
+  rows: { items: "Item" },
+  fields: {
+    items: "the items",
+    description: "the description",
+    quantity: "the quantity",
+    unit: "the unit",
+    note: "the note",
+    purpose: "the purpose",
+    receivedOn: "the date received",
+    challanDate: "the challan date",
+    expectedReturnOn: "the expected return date",
+  },
+};
+
+export const parseInward = (input: unknown) => parsePlain(inwardInput, input, MATERIAL_NAMES);
+export const parseChallanOut = (input: unknown) => parsePlain(challanOutInput, input, MATERIAL_NAMES);
+export const parseChallanIn = (input: unknown) => parsePlain(challanInInput, input, MATERIAL_NAMES);

@@ -28,5 +28,4 @@ export async function runAction<T>(perm: Permission | Permission[], fn: (me: Cur
   }
 }
 
-export const uuid = z.string().uuid();
-export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "Please choose a date." });
+export { uuid, day } from "@/lib/zod-basics";

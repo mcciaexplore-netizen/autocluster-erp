@@ -64,12 +64,12 @@ export function InwardView({ data }: { data: InwardData }) {
       ) : (
         <ul className="flex flex-col gap-3">
           {rows.map((r) => (
-            <li key={r.id} className="rounded-2xl border bg-card p-4 text-sm">
+            <li key={r.id} className="rounded-2xl border bg-card p-4 text-sm wrap-anywhere">
               <p className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-base font-semibold text-primary">
+                <span className="min-w-0 text-base font-semibold text-primary">
                   {r.number} {r.cancelled ? <Tag tone="cancelled">Cancelled</Tag> : null}
                 </span>
-                <span className="text-muted-foreground">
+                <span className="min-w-0 text-muted-foreground">
                   {formatDate(r.receivedOn)} · received by {r.receivedByName}
                 </span>
               </p>
@@ -89,7 +89,7 @@ export function InwardView({ data }: { data: InwardData }) {
               </ul>
               {r.note ? <p className="mt-1 text-muted-foreground">{r.note}</p> : null}
               {r.cancelReason ? <p className="text-muted-foreground">Cancelled: {r.cancelReason}</p> : null}
-              <div className="mt-1 flex gap-1">
+              <div className="mt-1 flex flex-wrap gap-1">
                 <HistoryButton kind="inward_entry" id={r.id} name={`Inward ${r.number}`} />
                 {data.canRecord && !r.cancelled ? (
                   <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => cancel(r.id, r.number)}>
