@@ -383,7 +383,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
       >
         {kindUsed ? (
           <p className="mb-3 text-sm text-muted-foreground">
-            List rates for this customer: <span className="font-medium text-foreground">{RATE_KIND_LABEL[kindUsed]}</span> (customer type: {data.rateKind.types.join(", ")}). An approved special rate or the customer&apos;s own rate card still comes first.
+            List rates for this customer: <span className="font-medium text-foreground">{RATE_KIND_LABEL[kindUsed]}</span> ({[data.rateKind.types.length ? `customer type: ${data.rateKind.types.join(", ")}` : "", data.rateKind.tags.length ? `customer tag: ${data.rateKind.tags.join(", ")}` : ""].filter(Boolean).join("; ")}). An approved special rate or the customer&apos;s own rate card still comes first.
           </p>
         ) : (
           <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

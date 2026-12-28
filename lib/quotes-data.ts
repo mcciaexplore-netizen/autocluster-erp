@@ -194,7 +194,7 @@ export interface BuilderData {
   /** `ratePaise` is the OEM rate (OEM, Tier 1, Tier 2); `rateMsmePaise` the MSME rate (Issue #113); `unitCode` the unit both are per (Issue #114), empty = per hour. */
   facilities: { deptCode: string; name: string; ratePaise: number | null; rateMsmePaise: number | null; unitCode: string }[];
   /** Which list rate this customer gets, by the enquiry's (else the company's) customer type, and why not when it cannot be told (Issue #113). */
-  rateKind: { kind: "MSME" | "OEM" | null; problem: string; types: string[] };
+  rateKind: { kind: "MSME" | "OEM" | null; problem: string; types: string[]; tags: string[] };
   rateRows: RateRow[];
   discountKinds: { key: string; label: string; pct: number | null; certificate: "MCCIA" | "MSME" | null }[];
   maxDiscountPct: number | null;

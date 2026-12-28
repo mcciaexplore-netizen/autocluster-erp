@@ -161,6 +161,35 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       expect((await row(mm.id)).rateKind).toBe("MSME");
     });
 
+    it("a company TAGGED Tier 1, Tier 2 or OEM (a tag, as in ACDRI's CRM, not a type) gets the OEM rate; the quotation and the sheet say so (Issue #113 retest)", async () => {
+      const base = { addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27" };
+      const tagId = async (name: string) => (await db.select().from(s.crmCustomerTags).where(eq(s.crmCustomerTags.name, name)))[0].id;
+      for (const [name, types, tag] of [["Demo Tagged Tier One", ["MCCIA member"], "Tier 1"], ["Demo Tagged Tier Two", [], "Tier 2"], ["Demo Tagged Oem", ["MCCIA member"], "OEM"]] as const) {
+        const c = await createCompany(db, { name, ...base, typeIds: await Promise.all(types.map(typeId)) });
+        await db.insert(s.crmCompanyTags).values({ companyId: c.id, tagId: await tagId(tag) });
+        const q = await make(c, [line("Demo hour chamber", 14_700)]);
+        expect((await contentOfQuotation(db, q.id)).lines[0], name).toMatchObject({ authorisedRatePaise: 14_700, rateSource: "LIST" });
+        expect((await row(q.id)).rateKind, name).toBe("OEM");
+        expect((await sheetOf(q.id)).rateNote, name).toBe("Facility list rates used: OEM rate.");
+        // The form's data says so too, and names the tag it read.
+        const { rateKindForQuotation } = await import("@/db/quote-rate-kind");
+        expect(await rateKindForQuotation(db, c.id, null, name), name).toMatchObject({ kind: "OEM", tags: [tag] });
+      }
+    });
+
+    it("a company tagged only Tier 3, or an MSME that is also tagged Tier 1, is not guessed: a plain sentence says so and nothing is saved", async () => {
+      const base = { addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27" };
+      const tagId = async (name: string) => (await db.select().from(s.crmCustomerTags).where(eq(s.crmCustomerTags.name, name)))[0].id;
+      const tier3 = await createCompany(db, { name: "Demo Tagged Tier Three", ...base, typeIds: [await typeId("MCCIA member")] });
+      await db.insert(s.crmCompanyTags).values({ companyId: tier3.id, tagId: await tagId("Tier 3") });
+      const both = await createCompany(db, { name: "Demo Msme And Tier One", ...base, typeIds: [await typeId("MSME")] });
+      await db.insert(s.crmCompanyTags).values({ companyId: both.id, tagId: await tagId("Tier 1") });
+      const before = (await db.select().from(s.quotations)).length;
+      await expect(make(tier3, [line("Demo hour chamber", 14_700)])).rejects.toThrow(/customer type of Demo Tagged Tier Three \(MCCIA member\) does not say MSME, OEM, Tier 1 or Tier 2/);
+      await expect(make(both, [line("Demo hour chamber", 14_700)])).rejects.toThrow(/Demo Msme And Tier One is both an MSME and an OEM \/ Tier customer/);
+      expect((await db.select().from(s.quotations)).length).toBe(before);
+    });
+
     it("typing the other kind's rate is a deviation (it needs approval as before), not a silent change", async () => {
       const q = await make(co.msme, [line("Demo hour chamber", 14_700)]); // the OEM rate for an MSME customer
       expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ authorisedRatePaise: 11_100, rateSource: "TYPED" });

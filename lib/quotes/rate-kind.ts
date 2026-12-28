@@ -1,7 +1,8 @@
 /**
  * Which of a facility's two list rates a quotation is made at (Issue #113): an MSME customer gets the MSME rate, an OEM, Tier 1 or Tier 2
- * customer the OEM rate. It comes from the customer type the enquiry (or the company) has in the CRM. When there is none, or it does not
- * say which, nothing is guessed: the sentence says what to set. Plain functions: safe in the browser, the server and the tests.
+ * customer the OEM rate. It comes from the customer type the enquiry (or the company) has in the CRM, and from the company's customer tags:
+ * in ACDRI's CRM "OEM", "Tier 1" and "Tier 2" are tags (Settings > CRM > Customer tags), so a tag with one of those names counts as OEM too.
+ * When there is none, or it does not say which, nothing is guessed: the sentence says what to set. Plain functions: safe in the browser, the server and the tests.
  */
 export type ListRateKind = "MSME" | "OEM";
 
@@ -13,22 +14,33 @@ export interface RateKindResult {
   problem: string;
   /** The types read, as the CRM names them. */
   types: string[];
+  /** The customer tags that said OEM (OEM, Tier 1, Tier 2); empty when the answer came from the types, or no kind was chosen. */
+  tags: string[];
 }
 
 const IS_MSME = /\bmsme\b/i;
 const IS_OEM = /\b(oem|tier[\s-]*[12])\b/i;
 
-/** The kind from the names of the customer types (the CRM's list is editable, so the names are read, as the certificate rule already does). */
-export function rateKindOf(typeNames: readonly string[], who: string): RateKindResult {
-  const types = [...new Set(typeNames.map((t) => t.trim()).filter(Boolean))];
+const clean = (names: readonly string[]) => [...new Set(names.map((t) => t.trim()).filter(Boolean))];
+
+/**
+ * The kind from the names of the customer types (the CRM's list is editable, so the names are read, as the certificate rule already does) and, for
+ * OEM, Tier 1 and Tier 2, from the names of the company's customer tags. Only the types can say MSME. A company that is MSME and also tagged OEM,
+ * Tier 1 or Tier 2 is not guessed (both), and neither is one tagged only Tier 3 or the like: the sentence says what to set.
+ */
+export function rateKindOf(typeNames: readonly string[], who: string, tagNames: readonly string[] = []): RateKindResult {
+  const types = clean(typeNames);
+  const allTags = clean(tagNames);
+  const oemTags = allTags.filter((t) => IS_OEM.test(t));
   const msme = types.some((t) => IS_MSME.test(t));
-  const oem = types.some((t) => IS_OEM.test(t));
+  const oem = types.some((t) => IS_OEM.test(t)) || oemTags.length > 0;
   const set = "Please set the customer type on the company page (or on the enquiry), then try again.";
-  if (msme && !oem) return { kind: "MSME", problem: "", types };
-  if (oem && !msme) return { kind: "OEM", problem: "", types };
-  if (msme && oem) return { kind: null, problem: `${who} is both an MSME and an OEM / Tier customer, so the list rate (MSME or OEM) cannot be chosen. Please keep one of them. ${set}`, types };
-  if (!types.length) return { kind: null, problem: `${who} has no customer type, so the list rate (MSME or OEM) cannot be chosen. ${set}`, types };
-  return { kind: null, problem: `The customer type of ${who} (${types.join(", ")}) does not say MSME, OEM, Tier 1 or Tier 2, so the list rate cannot be chosen. ${set}`, types };
+  if (msme && !oem) return { kind: "MSME", problem: "", types, tags: [] };
+  if (oem && !msme) return { kind: "OEM", problem: "", types, tags: oemTags };
+  if (msme && oem) return { kind: null, problem: `${who} is both an MSME and an OEM / Tier customer, so the list rate (MSME or OEM) cannot be chosen. Please keep one of them. ${set}`, types, tags: oemTags };
+  // Every new company already carries a tag or two (such as "New Customer"), so the sentences do not list the tags: they stay as they were.
+  if (!types.length) return { kind: null, problem: `${who} has no customer type, so the list rate (MSME or OEM) cannot be chosen. ${set}`, types, tags: [] };
+  return { kind: null, problem: `The customer type of ${who} (${types.join(", ")}) does not say MSME, OEM, Tier 1 or Tier 2, so the list rate cannot be chosen. ${set}`, types, tags: [] };
 }
 
 /** The facility's list rate for this kind, in paise; null when it has none for that kind (staff then type the rate). */

@@ -25,6 +25,34 @@ describe("which list rate a customer gets (Issue #113)", () => {
     expect(rateKindOf(["MSME"], "Demo Co").problem).toBe("");
   });
 
+  it("OEM, Tier 1 and Tier 2 are customer TAGS in ACDRI's CRM: a company tagged so gets the OEM rate even with no price type (Issue #113 retest)", () => {
+    for (const tag of ["OEM", "Tier 1", "Tier 2", "tier-2", "TIER1"]) {
+      expect(rateKindOf([], "Demo Co", [tag]), tag).toMatchObject({ kind: "OEM", problem: "", tags: [tag] });
+      // A member type next to it is only a discount: the Preview case (type MCCIA member, tag Tier 1).
+      expect(rateKindOf(["MCCIA member"], "Demo Co", [tag]).kind, tag).toBe("OEM");
+    }
+    // Other tags on the company are not read.
+    expect(rateKindOf(["MCCIA member"], "Demo Co", ["Tier 1", "MNC", "PSU", "New Customer"])).toMatchObject({ kind: "OEM", tags: ["Tier 1"] });
+    // The kind from a type still says so as before, with no tags involved.
+    expect(rateKindOf(["OEM"], "Demo Co", [])).toMatchObject({ kind: "OEM", tags: [] });
+    expect(rateKindOf(["MSME"], "Demo Co", ["MNC"])).toMatchObject({ kind: "MSME", tags: [] });
+  });
+
+  it("only a type can say MSME; an MSME that is also tagged OEM, Tier 1 or Tier 2 is not guessed, and neither is Tier 3 alone", () => {
+    expect(rateKindOf([], "Demo Co", ["MSME"]).kind).toBeNull(); // a tag named MSME does not choose the MSME rate
+    for (const tag of ["OEM", "Tier 1", "Tier 2"]) {
+      const r = rateKindOf(["MSME"], "Demo Co", [tag]);
+      expect(r.kind, tag).toBeNull();
+      expect(r.problem, tag).toContain("both an MSME and an OEM / Tier customer");
+    }
+    // Tier 3 (and any other tag) is for Pratik to decide: it stays "cannot be chosen", in the same plain sentences as before (every new company
+    // carries a tag or two, so the sentences do not list tags).
+    expect(rateKindOf([], "Demo Co", ["Tier 3"]).problem).toBe("Demo Co has no customer type, so the list rate (MSME or OEM) cannot be chosen. Please set the customer type on the company page (or on the enquiry), then try again.");
+    expect(rateKindOf([], "Demo Co", ["Tier 3"]).problem).toBe(rateKindOf([], "Demo Co").problem);
+    expect(rateKindOf(["MCCIA member"], "Demo Co", ["Tier 3", "MNC"]).problem).toBe("The customer type of Demo Co (MCCIA member) does not say MSME, OEM, Tier 1 or Tier 2, so the list rate cannot be chosen. Please set the customer type on the company page (or on the enquiry), then try again.");
+    expect(rateKindOf(["MSME"], "Demo Co", ["Tier 3"]).kind).toBe("MSME"); // Tier 3 neither helps nor hurts an MSME
+  });
+
   it("the facility's rate for the kind, in paise; none for an empty or zero rate or an unknown kind", () => {
     const f = { rateMsmePaise: 11_100, rateOemPaise: 14_700 };
     expect(listRateFor("MSME", f)).toBe(11_100);
