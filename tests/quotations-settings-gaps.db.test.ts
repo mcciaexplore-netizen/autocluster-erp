@@ -134,6 +134,28 @@ describe.skipIf(skip)("Settings > Quotations: facilities to complete (read only)
     current = null;
   });
 
+  it("a save that leaves out the MSME rate or the unit leaves them as they are; sending them empty still empties them (Issue #113 retest)", async () => {
+    current = await userFor(db, people.admin);
+    const { saveFacilityAction } = await import("@/lib/actions/quote-settings");
+    const get = async (id: string) => (await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, id)))[0];
+    expect(await saveFacilityAction({ deptCode: "ENV", name: "Demo keep rates", rate: "60", rateMsme: "45", unitCode: "PER_KG", active: true })).toMatchObject({ ok: true });
+    const [f] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.name, "Demo keep rates"));
+    expect(f).toMatchObject({ ratePerHour: "60.00", rateMsme: "45.00", unitCode: "PER_KG" });
+    // only the OEM rate and the name are sent (what a client from before the MSME rate sends): the MSME rate and the unit stay
+    expect(await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo keep rates", rate: "65", active: true })).toMatchObject({ ok: true });
+    expect(await get(f.id)).toMatchObject({ ratePerHour: "65.00", rateMsme: "45.00", unitCode: "PER_KG" });
+    // switching it off without the other boxes changes only that
+    expect(await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo keep rates", rate: "65", active: false })).toMatchObject({ ok: true });
+    expect(await get(f.id)).toMatchObject({ rateMsme: "45.00", unitCode: "PER_KG", isActive: false });
+    // sent empty = emptied, as before
+    expect(await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo keep rates", rate: "65", rateMsme: "", unitCode: "", active: true })).toMatchObject({ ok: true });
+    expect(await get(f.id)).toMatchObject({ rateMsme: null, unitCode: null });
+    // a bad value is still refused when sent
+    expect((await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo keep rates", rate: "65", rateMsme: "abc", active: true })).ok).toBe(false);
+    expect((await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo keep rates", rate: "65", unitCode: "PER_FORTNIGHT", active: true })).ok).toBe(false);
+    current = null;
+  });
+
   it("a facility's typed rates are read strictly: hex, exponent, signs and letters are refused and nothing is saved (Issue #112, retest)", async () => {
     current = await userFor(db, people.admin);
     const { saveFacilityAction } = await import("@/lib/actions/quote-settings");

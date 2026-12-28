@@ -135,9 +135,10 @@ const facility = z.object({
   name: z.string().trim().min(2, { message: "Please write the facility name." }).max(200),
   rate: z.string().trim().transform((x) => (x === "" ? null : rupeesNumber(x))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
   /** The MSME rate (Issue #113); `rate` above is the OEM rate (OEM, Tier 1 and Tier 2 customers). */
-  rateMsme: z.string().trim().optional().default("").transform((x) => (x === "" ? null : rupeesNumber(x))).refine((x) => x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
-  /** The unit both rates are per (Issue #114); empty is per hour. */
-  unitCode: z.string().trim().optional().default("").refine((x) => x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
+  /** Left out (not sent at all) = leave what is stored as it is; sent empty = empty it. */
+  rateMsme: z.string().trim().optional().transform((x) => (x === undefined ? undefined : x === "" ? null : rupeesNumber(x))).refine((x) => x === undefined || x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
+  /** The unit both rates are per (Issue #114); empty is per hour. Left out (not sent at all) = leave what is stored as it is. */
+  unitCode: z.string().trim().optional().refine((x) => x === undefined || x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
   active: z.boolean(),
 });
 
@@ -148,7 +149,11 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
     const rateMsme = v.rateMsme != null ? v.rateMsme.toFixed(2) : null;
     const unitCode = v.unitCode || null;
     if (v.id) {
-      await db.update(quoteFacilities).set({ name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active }).where(eq(quoteFacilities.id, v.id));
+      // A box that was not sent is not emptied: only what was sent is written.
+      await db
+        .update(quoteFacilities)
+        .set({ name: v.name, ratePerHour: rate, isActive: v.active, ...(v.rateMsme !== undefined ? { rateMsme } : {}), ...(v.unitCode !== undefined ? { unitCode } : {}) })
+        .where(eq(quoteFacilities.id, v.id));
     } else {
       const dup = await db.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, v.deptCode), eq(quoteFacilities.name, v.name)));
       if (dup.length) throw new UserFacingError("This facility is already on the list.");
