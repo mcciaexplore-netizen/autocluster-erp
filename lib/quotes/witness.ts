@@ -3,6 +3,8 @@
  * percentage of the basic amount. The percentage and what it is taken on are Settings > Quotations values (only an Admin changes them); nothing about
  * them is written here. All money is paise (whole numbers). Plain functions: safe in the browser, the server and the tests.
  */
+import { percentToBasisPoints, shareOfPaise } from "./strict-number";
+
 export const WITNESS_BASES = ["AFTER_DISCOUNT", "BEFORE_DISCOUNT"] as const;
 export type WitnessBase = (typeof WITNESS_BASES)[number];
 
@@ -33,11 +35,14 @@ export function witnessPctProblem(v: string): string | null {
   return null;
 }
 
-/** The charge: the percentage of the subtotal (before discounts) or of the amount after discounts, rounded to the paisa. Never negative. */
+/**
+ * The charge: the percentage of the subtotal (before discounts) or of the amount after discounts, rounded half up to the paisa. Never negative.
+ * Whole numbers only (the percentage as basis points, 1% = 100), so 1.15% of 30.00 is 0.35 and no decimal ever lands on the wrong side of a half.
+ */
 export function witnessChargePaise(subtotalPaise: number, discountPaise: number, terms: WitnessTerms | null | undefined): number {
   if (!terms || !(terms.pct > 0)) return 0;
   const base = terms.base === "BEFORE_DISCOUNT" ? subtotalPaise : subtotalPaise - discountPaise;
-  return Math.max(0, Math.round((base * terms.pct) / 100));
+  return shareOfPaise(base, percentToBasisPoints(terms.pct));
 }
 
 /** The tick box's words: "Witness charges: 10% of basic amount". */

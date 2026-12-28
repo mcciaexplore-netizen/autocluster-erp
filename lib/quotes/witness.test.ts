@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import type { QuoteContent } from "@/db/schema";
 import { sheetTotals } from "./lines";
@@ -156,5 +157,51 @@ describe("the sheet with a witness charge", () => {
     expect(sheetOf(saved).witness?.paise).toBe(388_800);
     const other = content({ witness: { pct: 25, base: "BEFORE_DISCOUNT" } });
     expect(sheetOf(other).witness).toEqual({ label: "Witness charges (25% of the amount before discounts)", paise: 1_080_000 });
+  });
+});
+
+describe("the witness charge is worked out in whole numbers (basis points), half up (Issue #112, retest)", () => {
+  const terms = (pct: number, base: "AFTER_DISCOUNT" | "BEFORE_DISCOUNT" = "AFTER_DISCOUNT") => ({ pct, base });
+
+  it("1.15% of 30.00 is 0.35 (the old decimal arithmetic gave 0.34)", () => {
+    expect(witnessChargePaise(3000, 0, terms(1.15))).toBe(35);
+    expect(witnessChargePaise(3000, 0, terms(1.15, "BEFORE_DISCOUNT"))).toBe(35);
+  });
+
+  it("an exact half always goes up, and the other sizes round as a person would", () => {
+    expect(witnessChargePaise(50, 0, terms(1))).toBe(1); // 0.5 paisa -> 1
+    expect(witnessChargePaise(149, 0, terms(1))).toBe(1); // 1.49 -> 1
+    expect(witnessChargePaise(150, 0, terms(1))).toBe(2); // 1.50 -> 2
+    expect(witnessChargePaise(10_000, 0, terms(12.5))).toBe(1250);
+    expect(witnessChargePaise(0, 0, terms(10))).toBe(0);
+    expect(witnessChargePaise(1000, 2000, terms(10))).toBe(0); // a discount larger than the amount never gives a negative charge
+  });
+
+  it("matches a decimal reference for every percentage from 0.01 to 100.00 (both ways of taking it) on many amounts", () => {
+    let seed = 20261228;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const amounts = [1, 5, 50, 99, 100, 149, 150, 999, 3000, 12_345, 99_999, 1_000_000, 12_345_678, 987_654_321, ...Array.from({ length: 60 }, () => 1 + Math.floor(rnd() * 5_000_000))];
+    let checked = 0;
+    for (let bp = 1; bp <= 10_000; bp++) {
+      const pct = bp / 100; // the percentage as typed: two decimals at most
+      for (const base of amounts) {
+        const expected = new Decimal(base).times(bp).dividedBy(10_000).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+        const discount = Math.floor(base / 10);
+        const got = witnessChargePaise(base, 0, terms(pct, "AFTER_DISCOUNT"));
+        if (got !== expected) throw new Error(`${pct}% of ${base} paise: expected ${expected}, got ${got}`);
+        const before = witnessChargePaise(base, discount, terms(pct, "BEFORE_DISCOUNT"));
+        if (before !== expected) throw new Error(`before discounts ${pct}% of ${base} paise: expected ${expected}, got ${before}`);
+        const afterD = new Decimal(base - discount).times(bp).dividedBy(10_000).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+        const after = witnessChargePaise(base, discount, terms(pct, "AFTER_DISCOUNT"));
+        if (after !== afterD) throw new Error(`after discounts ${pct}% of ${base - discount} paise: expected ${afterD}, got ${after}`);
+        checked += 3;
+      }
+    }
+    expect(checked).toBeGreaterThan(2_000_000);
+  });
+
+  it("a very large amount does not lose a paisa", () => {
+    // Rs 9,99,99,99,999.99 (about 10 crore) at 12.34%: the product is far above what a decimal float holds exactly
+    expect(witnessChargePaise(99_999_999_999, 0, terms(12.34))).toBe(new Decimal(99_999_999_999).times(1234).dividedBy(10_000).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber());
   });
 });
