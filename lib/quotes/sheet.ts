@@ -6,7 +6,7 @@
 import type { QuoteContent } from "@/db/schema";
 import { lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
-import { RATE_KIND_LABEL } from "./rate-kind";
+import { rateNoteOf } from "./rate-kind";
 import { taxLines, type TaxLine } from "./tax";
 import { columnHeaders, qtyWordFor, unitOf } from "./units";
 import { witnessRowLabel } from "./witness";
@@ -108,7 +108,7 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     subject: c.subject,
     lines,
     heads,
-    rateNote: c.rateKind ? `Facility list rates used: ${RATE_KIND_LABEL[c.rateKind]}.` : "",
+    rateNote: rateNoteOf(c.lines, c.rateKind ?? null),
     discounts: c.discountKinds.map((k) => ({ label: a.discountLabels[k] ?? k, pct: 0 })),
     specialPct: c.specialDiscountPct,
     witness: c.witness ? { label: witnessRowLabel(c.witness), paise: totals.witnessPaise } : null,

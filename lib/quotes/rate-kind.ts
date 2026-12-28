@@ -65,6 +65,41 @@ export function rateKindFor(s: { enquiryTypes: readonly string[]; companyTypes: 
   return rateKindOf(clean([...enquiry, ...s.companyTypes]), who, s.tags ?? []);
 }
 
+export interface LineRate {
+  rateSource: string;
+  rateKind?: ListRateKind | null;
+}
+
+/** "line 1", "lines 1 and 3", "lines 1, 2 and 4". */
+export function lineNumbersText(nos: readonly number[]): string {
+  if (nos.length === 1) return `line ${nos[0]}`;
+  return `lines ${nos.slice(0, -1).join(", ")} and ${nos[nos.length - 1]}`;
+}
+
+/**
+ * The note on the sheet about the list rates (Issue #113 retest), from what each LINE used. A line counts as a list-rate line only when it was priced at
+ * the facility's list rate (rateSource LIST); a line with a special rate, a customer rate card rate or a typed rate is never described as an MSME or OEM
+ * rate. A quotation whose lines used both kinds says it is a mix. `quotationKind` is the kind saved on the quotation itself: it is what a list-rate line
+ * saved before lines carried their own kind used. Empty when no line used a list rate.
+ */
+export function rateNoteOf(lines: readonly LineRate[], quotationKind: ListRateKind | null | undefined): string {
+  const byKind: Record<ListRateKind, number[]> = { MSME: [], OEM: [] };
+  lines.forEach((l, i) => {
+    if (l.rateSource !== "LIST") return;
+    const kind = l.rateKind ?? quotationKind ?? null;
+    if (kind) byKind[kind].push(i + 1);
+  });
+  const used = (Object.keys(byKind) as ListRateKind[]).filter((k) => byKind[k].length);
+  if (!used.length) return "";
+  const others = lines.length - used.reduce((n, k) => n + byKind[k].length, 0);
+  const otherWords = others === 0 ? "" : others === 1 ? " The other line has a special, customer or typed rate." : " The other lines have special, customer or typed rates.";
+  if (used.length === 1) {
+    const k = used[0];
+    return others === 0 ? `Facility list rates used: ${RATE_KIND_LABEL[k]}.` : `Facility list rates used: ${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}.${otherWords}`;
+  }
+  return `Facility list rates used: a mix of the two (${used.map((k) => `${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}`).join(", ")}).${otherWords}`;
+}
+
 /** The facility's list rate for this kind, in paise; null when it has none for that kind (staff then type the rate). */
 export function listRateFor(kind: ListRateKind | null, f: { rateMsmePaise: number | null; rateOemPaise: number | null }): number | null {
   if (!kind) return null;

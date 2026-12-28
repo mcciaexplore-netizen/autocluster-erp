@@ -1938,6 +1938,7 @@ CREATE TABLE "quotation_items" (
 	"facility" text,
 	"unit_code" text,
 	"rate_source" text,
+	"rate_kind" text,
 	"authorised_rate" numeric(14, 2)
 );
 

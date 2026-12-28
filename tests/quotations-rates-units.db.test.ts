@@ -195,6 +195,67 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       expect(await rateKindForQuotation(db, withReal.id, null, withReal.name)).toMatchObject({ kind: "MSME", problem: "" });
     });
 
+    it("the sheet's note follows what each line used: a typed-over line is not an MSME rate, and each line keeps its kind (Issue #113 retest)", async () => {
+      // line 1 at the MSME list rate; line 2 the OEM rate typed over it (a deviation, as before): only line 1 is a list-rate line
+      const q = await make(co.msme, [line("Demo hour chamber", 11_100), line("Demo hour chamber", 14_700)]);
+      const c = await contentOfQuotation(db, q.id);
+      expect(c.lines.map((l) => [l.rateSource, l.rateKind])).toEqual([["LIST", "MSME"], ["TYPED", null]]);
+      expect((await items(q.id)).map((i) => i.rateKind)).toEqual(["MSME", null]);
+      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: MSME rate on line 1. The other line has a special, customer or typed rate.");
+      // every line typed over: no list rate is claimed at all, and the quotation's own kind is empty
+      const t = await make(co.msme, [line("Demo hour chamber", 14_700)]);
+      expect((await sheetOf(t.id)).rateNote).toBe("");
+      expect((await row(t.id)).rateKind).toBeNull();
+    });
+
+    it("saving a draft again after the company's type has changed keeps what the lines carry; a line changed on purpose takes the type of now", async () => {
+      const company = await createCompany(db, { name: "Demo Retyped Works", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27", typeIds: [await typeId("MSME")] });
+      const lead = await leadFor(company);
+      const q = await createAcdriQuotation(db, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100), line("Demo sample bench", 12_000, 3)]), quoter);
+      expect((await row(q.id)).rateKind).toBe("MSME");
+      // The company becomes an OEM: its MSME type goes, OEM comes.
+      await db.delete(s.crmCompanyTypes).where(eq(s.crmCompanyTypes.companyId, company.id));
+      await db.insert(s.crmCompanyTypes).values({ companyId: company.id, typeId: await typeId("OEM") });
+      const { updateAcdriQuotation } = await import("@/db/quote-acdri-writer");
+      // saved again as it is: both lines still carry the MSME rate (not typed over, no approval asked, the sheet still says MSME)
+      await updateAcdriQuotation(db, q.id, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100), line("Demo sample bench", 12_000, 3)]), quoter, "Checking the sheet again after the company's type changed");
+      const same = await contentOfQuotation(db, q.id);
+      expect(same.lines.map((l) => [l.rateSource, l.rateKind])).toEqual([["LIST", "MSME"], ["LIST", "MSME"]]);
+      expect((await row(q.id)).approvalState).toBe("NONE");
+      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: MSME rate.");
+      // a new line added now takes the company's type of now (OEM): the quotation says it is a mix, line by line
+      await updateAcdriQuotation(db, q.id, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100), line("Demo sample bench", 12_000, 3), line("Demo day rig", 500_000, 1)]), quoter, "Added a line");
+      expect((await contentOfQuotation(db, q.id)).lines.map((l) => [l.rateSource, l.rateKind])).toEqual([["LIST", "MSME"], ["LIST", "MSME"], ["LIST", "OEM"]]);
+      expect((await row(q.id)).rateKind).toBeNull();
+      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: a mix of the two (MSME rate on lines 1 and 2, OEM rate on line 3).");
+      // a line whose rate was changed is no longer the MSME list rate: it is read against the type of now (OEM), so the old MSME rate is a deviation
+      await updateAcdriQuotation(db, q.id, sheetFor(lead.id, company, [line("Demo hour chamber", 11_000), line("Demo sample bench", 12_000, 3), line("Demo day rig", 500_000, 1)]), quoter, "Changed a rate");
+      expect((await contentOfQuotation(db, q.id)).lines.map((l) => [l.rateSource, l.rateKind])).toEqual([["TYPED", null], ["LIST", "MSME"], ["LIST", "OEM"]]);
+    });
+
+    it("a draft saved again keeps its lines even when the company's type is no longer clear", async () => {
+      const company = await createCompany(db, { name: "Demo Unclear Works", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27", typeIds: [await typeId("MSME")] });
+      const lead = await leadFor(company);
+      const q = await createAcdriQuotation(db, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100)]), quoter);
+      await db.delete(s.crmCompanyTypes).where(eq(s.crmCompanyTypes.companyId, company.id)); // no type any more
+      const { updateAcdriQuotation } = await import("@/db/quote-acdri-writer");
+      await updateAcdriQuotation(db, q.id, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100)]), quoter, "Saved again, no change to the rates");
+      expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ rateSource: "LIST", rateKind: "MSME" });
+      // a NEW line on the same facility still needs the type to be clear
+      await expect(updateAcdriQuotation(db, q.id, sheetFor(lead.id, company, [line("Demo hour chamber", 11_100), line("Demo cc resin", 300, 5)]), quoter, "Added a line")).rejects.toThrow(/has no customer type/);
+    });
+
+    it("a quotation saved before lines carried their own kind (only the quotation's kind) is read as before, and carries on when saved again", async () => {
+      const q = await make(co.msme, [line("Demo hour chamber", 11_100), line("Demo sample bench", 12_000, 3)]);
+      // as saved before this column: no kind on the lines, the quotation's own kind says MSME
+      await db.update(s.quotationItems).set({ rateKind: null }).where(eq(s.quotationItems.quotationId, q.id));
+      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: MSME rate.");
+      const { updateAcdriQuotation } = await import("@/db/quote-acdri-writer");
+      const lead = await leadFor(co.msme);
+      await updateAcdriQuotation(db, q.id, sheetFor(lead.id, co.msme, [line("Demo hour chamber", 11_100), line("Demo sample bench", 12_000, 3)]), quoter, "Saved again");
+      expect((await contentOfQuotation(db, q.id)).lines.map((l) => l.rateKind)).toEqual(["MSME", "MSME"]);
+    });
+
     it("a company TAGGED Tier 1, Tier 2 or OEM (a tag, as in ACDRI's CRM, not a type) gets the OEM rate; the quotation and the sheet say so (Issue #113 retest)", async () => {
       const base = { addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27" };
       const tagId = async (name: string) => (await db.select().from(s.crmCustomerTags).where(eq(s.crmCustomerTags.name, name)))[0].id;
@@ -414,7 +475,7 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
 
     it("a quotation saved before units (no unit on its lines, no rate kind) reads and prints exactly as before: per hour, hours from `hours`", async () => {
       const q = await make(co.msme, [line("Demo hour chamber", 11_100, 5)]);
-      await db.update(s.quotationItems).set({ unitCode: null, unitLabel: "per hour" }).where(eq(s.quotationItems.quotationId, q.id));
+      await db.update(s.quotationItems).set({ unitCode: null, unitLabel: "per hour", rateKind: null }).where(eq(s.quotationItems.quotationId, q.id));
       await db.update(s.quotations).set({ rateKind: null }).where(eq(s.quotations.id, q.id));
       const content = await contentOfQuotation(db, q.id);
       expect(content.lines[0]).toMatchObject({ unitCode: null, hours: 5, ratePaise: 11_100 });

@@ -127,10 +127,37 @@ interface Built {
 const dateOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /**
- * `priorWitness`: the witness charge the quotation already holds (a change of a saved quotation). It keeps its percentage and what it is taken
- * on, even when Settings were changed since; a quotation that holds none takes the Settings of now.
+ * The list-rate kind a line carried when the quotation was saved, if it still stands: the earlier line has the same facility and rate, was a list-rate line,
+ * and the facility's list rate of that kind is still that rate. Each earlier line is used once (the same index first, then the next that matches).
  */
-async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: WitnessTerms | null): Promise<Built> {
+function carriedKind(prior: Prior | undefined, used: Set<number>, index: number, l: QuoteSheetInput["lines"][number], list: { rateMsmePaise: number | null; rateOemPaise: number | null }): "MSME" | "OEM" | null {
+  const before = prior?.lines;
+  if (!before?.length) return null;
+  const same = (p: QuoteContent["lines"][number], at: number) => !used.has(at) && p.rateSource === "LIST" && p.ratePaise === l.ratePaise && sameFacility(p.facility, l.facility);
+  const at = before[index] && same(before[index], index) ? index : before.findIndex(same);
+  if (at < 0) return null;
+  const kind = before[at].rateKind ?? prior?.rateKind ?? null;
+  if (!kind || listRateFor(kind, list) !== l.ratePaise) return null;
+  used.add(at);
+  return kind;
+}
+
+/** What a quotation already holds, when it is changed (a draft saved again, a revision). */
+interface Prior {
+  witness?: WitnessTerms | null;
+  lines?: QuoteContent["lines"];
+  /** The quotation's own rate kind (the older way of saying it, for lines saved before they carried their own). */
+  rateKind?: "MSME" | "OEM" | null;
+}
+
+/**
+ * `prior`: what the quotation already holds (a change of a saved quotation).
+ *  - the witness charge keeps its percentage and what it is taken on, even when Settings were changed since; a quotation that holds none takes the
+ *    Settings of now;
+ *  - a line that carries a list rate keeps it: when the company's type has changed since, a line that still has the facility's list rate of the kind it
+ *    carried (MSME or OEM) stays a list-rate line of that kind; it is not turned into a typed rate, and it does not need the company's type to be clear.
+ */
+async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior): Promise<Built> {
   const [company] = await tx.select().from(crmCompanies).where(and(eq(crmCompanies.id, input.companyId), isNull(crmCompanies.deletedAt)));
   if (!company) throw new UserFacingError("This company could not be found.");
   const [s] = await tx.select().from(settingsTable).where(eq(settingsTable.id, 1));
@@ -149,7 +176,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: 
 
   // Which of the facility list's two rates this customer gets (Issue #113): by the enquiry's (else the company's) customer type. Nothing is guessed.
   const kindOfCustomer = await rateKindForQuotation(tx, company.id, input.leadId, company.name);
-  let listRateUsed = false;
+  const listKinds = new Set<"MSME" | "OEM">();
+  const matchedPrior = new Set<number>();
 
   const deviations: Built["deviations"] = [];
   const lines: QuoteContent["lines"] = [];
@@ -161,17 +189,23 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: 
     if (p) throw new UserFacingError(`Line ${i + 1}: ${p}`);
     const quantity = unit.twoBoxes ? hoursTimesSamples(l.hours, l.samples ?? 0) : l.hours;
     const listPaise = fac ? { rateMsmePaise: fac.rateMsme != null ? toPaise(fac.rateMsme) : null, rateOemPaise: fac.ratePerHour != null ? toPaise(fac.ratePerHour) : null } : null;
-    const listRate = listPaise ? listRateFor(kindOfCustomer.kind, listPaise) : null;
+    // A line that carried a list rate when it was saved keeps the kind it carried, as long as it still has the facility's list rate of that kind.
+    const carried = listPaise ? carriedKind(prior, matchedPrior, i, l, listPaise) : null;
+    const kindForLine = carried ?? kindOfCustomer.kind;
+    const listRate = listPaise ? listRateFor(kindForLine, listPaise) : null;
     const auth: Authorised | null = authorisedRate(l.facility, input.deptCode, input.quoteDate, rateRows, listRate);
     // The facility has list rates but nothing says which applies to this customer, and no special or customer rate covers it: the rate cannot be checked.
-    if (!kindOfCustomer.kind && listPaise && hasAnyListRate(listPaise) && !auth) throw new UserFacingError(`Line ${i + 1}: ${kindOfCustomer.problem}`);
+    if (!kindForLine && listPaise && hasAnyListRate(listPaise) && !auth) throw new UserFacingError(`Line ${i + 1}: ${kindOfCustomer.problem}`);
     // The customer's kind is known but the facility has no rate of that kind (only the other one): a list-rate line is refused, nothing is borrowed.
-    const noRate = listPaise && !auth ? missingKindRateProblem(kindOfCustomer.kind, l.facility, listPaise) : "";
+    const noRate = listPaise && !auth ? missingKindRateProblem(kindForLine, l.facility, listPaise) : "";
     if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
-    if (auth?.source === "LIST") listRateUsed = true;
     const dev = isDeviation(l.ratePaise, auth);
     if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise, per: unit.per });
-    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource: dev || !auth ? "TYPED" : auth.source });
+    const rateSource = dev || !auth ? "TYPED" : auth.source;
+    // The kind belongs only to a line that really was priced at a list rate: a typed-over, special or customer-rate-card line has none.
+    const rateKind = rateSource === "LIST" ? kindForLine : null;
+    if (rateKind) listKinds.add(rateKind);
+    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource, rateKind });
   }
 
   // Discounts: tick boxes that combine; MCCIA and MSME need a certificate that has not run out.
@@ -194,7 +228,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: 
   const taxRate = effectiveTaxRate(s.quoteTaxRate, s.gstPct);
   let witness: WitnessTerms | null = null;
   if (input.witness) {
-    witness = priorWitness ?? witnessOf(s.quoteWitnessPct, s.quoteWitnessBase);
+    witness = prior?.witness ?? witnessOf(s.quoteWitnessPct, s.quoteWitnessBase);
     if (!witness) throw new UserFacingError("The witness charge is not set up yet. An Admin sets its percentage in Settings > Quotations. Until then, please leave “Witness charges” unticked.");
   }
   const totals = sheetTotals(lines, tickedPct, special, taxRate, witness);
@@ -226,7 +260,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, priorWitness?: 
     leadTimeDays: input.leadTimeDays,
     taxRate: String(taxRate),
     taxMode,
-    rateKind: listRateUsed ? kindOfCustomer.kind : null,
+    // One kind when every list-rate line used the same; none when no line did, or when they differ (each line then says which).
+    rateKind: listKinds.size === 1 ? [...listKinds][0] : null,
     company: snapshot,
     contactId: input.contactId,
     kindAttention: input.kindAttention.trim(),
@@ -361,6 +396,7 @@ function itemRows(content: QuoteContent, quotationId: string) {
     amount: money(lineValuePaise(l)),
     facility: l.facility,
     rateSource: l.rateSource,
+    rateKind: l.rateKind ?? null,
     authorisedRate: l.authorisedRatePaise != null ? money(l.authorisedRatePaise) : null,
   }));
 }
@@ -402,6 +438,7 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
       samples: it.samples ?? null,
       authorisedRatePaise: it.authorisedRate != null ? toPaise(it.authorisedRate) : null,
       rateSource: it.rateSource ?? "TYPED",
+      rateKind: it.rateKind === "MSME" || it.rateKind === "OEM" ? it.rateKind : null,
     })),
     rateKind: q.rateKind === "MSME" || q.rateKind === "OEM" ? q.rateKind : null,
     discountKinds: q.discountKinds,
@@ -613,8 +650,9 @@ export async function updateAcdriQuotation(db: DB, id: string, input: QuoteSheet
     const q = await lockQuote(tx, id);
     if (q.status !== "DRAFT") throw new UserFacingError("This quotation has been sent. Make a revision instead, so the earlier version is kept.");
     if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. Withdraw the request first, or wait for the answer.");
-    const before = (await contentOfQuotation(tx, id)).witness ?? null;
-    const b = await buildContent(tx, { ...input, leadId: q.leadId }, before);
+    const priorContent = await contentOfQuotation(tx, id);
+    const before = priorContent.witness ?? null;
+    const b = await buildContent(tx, { ...input, leadId: q.leadId }, { witness: before, lines: priorContent.lines, rateKind: priorContent.rateKind ?? null });
     const [cust] = await tx.select().from(customers).where(eq(customers.id, q.customerId));
     await tx.update(quotations).set({ ...headerOf(b, { leadId: undefined }), customerSnapshot: snapshotOf(cust), approvalState: "NONE", approvalRequestId: null }).where(eq(quotations.id, id));
     await replaceItems(tx, id, b.content);
@@ -681,7 +719,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       if (waiting) throw new UserFacingError("A revision of this quotation is already waiting for approval.");
     }
     const current = await contentOfQuotation(tx, id);
-    const b = await buildContent(tx, { ...input, leadId: q.leadId }, current.witness ?? null);
+    const b = await buildContent(tx, { ...input, leadId: q.leadId }, { witness: current.witness ?? null, lines: current.lines, rateKind: current.rateKind ?? null });
     const termsChanged = (current.paymentTermId ?? null) !== (b.content.paymentTermId ?? null);
     const rateApproval = b.specialPct != null && b.specialPct !== (current.specialDiscountPct ?? null);
     // "Below the approved rate": the live quotation only ever holds rates that were approved (or authorised), so a facility already on it

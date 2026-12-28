@@ -1,5 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { hasAnyListRate, isMsmeName, isOemName, listRateFor, missingKindRateProblem, rateKindFor, rateKindOf } from "./rate-kind";
+import { hasAnyListRate, isMsmeName, isOemName, lineNumbersText, listRateFor, missingKindRateProblem, rateKindFor, rateKindOf, rateNoteOf } from "./rate-kind";
+
+describe("the sheet's note about list rates comes from what each line used (Issue #113 retest)", () => {
+  const list = (kind: "MSME" | "OEM" | null = null) => ({ rateSource: "LIST", rateKind: kind });
+  const typed = { rateSource: "TYPED", rateKind: null };
+
+  it("every line at the list rate of one kind: the same sentence as before", () => {
+    expect(rateNoteOf([list("MSME"), list("MSME")], null)).toBe("Facility list rates used: MSME rate.");
+    expect(rateNoteOf([list("OEM")], null)).toBe("Facility list rates used: OEM rate.");
+  });
+
+  it("a typed-over, special or customer-rate-card line is not described as an MSME or OEM rate", () => {
+    expect(rateNoteOf([list("MSME"), typed], null)).toBe("Facility list rates used: MSME rate on line 1. The other line has a special, customer or typed rate.");
+    expect(rateNoteOf([typed, list("OEM"), { rateSource: "SPECIAL" }, { rateSource: "CARD" }], null)).toBe("Facility list rates used: OEM rate on line 2. The other lines have special, customer or typed rates.");
+    expect(rateNoteOf([typed, { rateSource: "SPECIAL" }], null)).toBe(""); // nothing used a list rate
+    expect(rateNoteOf([typed], "MSME")).toBe("");
+  });
+
+  it("a quotation whose lines used both kinds says it is a mix, line by line", () => {
+    expect(rateNoteOf([list("MSME"), list("OEM")], null)).toBe("Facility list rates used: a mix of the two (MSME rate on line 1, OEM rate on line 2).");
+    expect(rateNoteOf([list("OEM"), list("MSME"), list("OEM"), typed], null)).toBe("Facility list rates used: a mix of the two (MSME rate on line 2, OEM rate on lines 1 and 3). The other line has a special, customer or typed rate.");
+  });
+
+  it("a list-rate line saved before lines carried their own kind reads the quotation's kind; with neither, it says nothing", () => {
+    expect(rateNoteOf([list(), list()], "MSME")).toBe("Facility list rates used: MSME rate.");
+    expect(rateNoteOf([list(), typed], "OEM")).toBe("Facility list rates used: OEM rate on line 1. The other line has a special, customer or typed rate.");
+    expect(rateNoteOf([list("OEM"), list()], "MSME")).toContain("a mix of the two");
+    expect(rateNoteOf([list(), list()], null)).toBe("");
+  });
+
+  it("line numbers read as words", () => {
+    expect(lineNumbersText([4])).toBe("line 4");
+    expect(lineNumbersText([1, 3])).toBe("lines 1 and 3");
+    expect(lineNumbersText([1, 2, 4])).toBe("lines 1, 2 and 4");
+  });
+});
 
 describe("the enquiry's types come first, then the company's; other types never block or decide (Issue #113 retest)", () => {
   const f = (enquiryTypes: string[], companyTypes: string[], tags: string[] = []) => rateKindFor({ enquiryTypes, companyTypes, tags }, "Demo Co");

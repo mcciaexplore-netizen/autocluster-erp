@@ -333,6 +333,8 @@ export const quotationItems = pgTable(
     unitCode: text("unit_code"),
     /** Where the rate came from: TYPED, LIST, CARD, SPECIAL or CONTRACT. */
     rateSource: text("rate_source"),
+    /** Issue #113 (retest): "MSME" or "OEM" on a line priced at the facility's list rate of that kind; empty on every other line and on a line saved before this column. */
+    rateKind: text("rate_kind"),
     /** The authorised rate at the time (card or list), so a deviation can be seen later. */
     authorisedRate: money("authorised_rate"),
   },
@@ -2523,8 +2525,8 @@ export type QuoteContent = {
    * code of lib/quotes/units.ts; empty on a line saved before units, which was per hour. `samples` is the second number of an
    * hours-times-samples line (then `hours` is the product).
    */
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null }[];
-  /** Issue #113: which of the facility list's two rates a list-rate line was made at, "MSME" or "OEM", by the customer type; empty on an older quotation. */
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null; /** Issue #113: the list rate this line used ("MSME" or "OEM"); empty on a line with another rate and on a line saved before it. */ rateKind?: "MSME" | "OEM" | null }[];
+  /** Issue #113: which of the facility list's two rates the list-rate lines were made at, "MSME" or "OEM"; empty when none, or when the lines differ (each line then says). The older way of saying it, kept for quotations saved before the lines said. */
   rateKind?: "MSME" | "OEM" | null;
   discountKinds: string[];
   /** Combined percentage of the ticked discounts, as it was when saved. */
