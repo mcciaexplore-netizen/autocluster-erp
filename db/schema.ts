@@ -521,6 +521,8 @@ export type TicketSnapshot = {
   gstPct: string;
   /** Share of the quotation's round off (only ever on the last ticket). */
   roundOff: string;
+  /** Issue #112: the quotation's witness charge, included in this ticket's taxable value (only ever on the last ticket). Left out = none. */
+  witness?: string;
 };
 
 /** Running ticket number per financial year. Never goes backwards, so numbers are never reused. */

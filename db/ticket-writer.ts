@@ -53,6 +53,26 @@ async function lockQuotation(tx: Conn, id: string) {
   return rows.rows[0];
 }
 
+/**
+ * What each line's ticket is worth, from the quotation as it stands (one value per item, in the items' order). The taxable values follow the quotation (after
+ * its discounts) and the witness charge sits on the last ticket (Issue #112). Opening a ticket and the billing export both use this one function.
+ */
+export function splitForQuotation(q: Pick<typeof quotations.$inferSelect, "igst" | "gstPct" | "cgst" | "sgst" | "grandTotal" | "taxableValue" | "witnessCharge">, items: readonly Pick<typeof quotationItems.$inferSelect, "billableQty" | "listRate" | "amount">[]) {
+  return splitQuotation(
+    {
+      intraState: toPaise(q.igst) === 0,
+      gstPct: Number(q.gstPct),
+      cgstPaise: toPaise(q.cgst),
+      sgstPaise: toPaise(q.sgst),
+      igstPaise: toPaise(q.igst),
+      grandTotalPaise: toPaise(q.grandTotal),
+      taxablePaise: toPaise(q.taxableValue),
+      witnessPaise: toPaise(q.witnessCharge),
+    },
+    items.map((it) => ({ billableQty: Number(it.billableQty), listRatePaise: toPaise(it.listRate), amountPaise: toPaise(it.amount) })),
+  );
+}
+
 /** Opens tickets for every line that doesn't have one yet, and reopens auto-cancelled ones. */
 export async function openTicketsForQuotation(tx: Conn, quotationId: string, today: string) {
   const [q] = await tx.select().from(quotations).where(eq(quotations.id, quotationId));
@@ -78,17 +98,7 @@ export async function openTicketsForQuotation(tx: Conn, quotationId: string, tod
   }
 
   const n = (v: string | null) => (v == null ? null : Number(v));
-  const values = splitQuotation(
-    {
-      intraState: toPaise(q.igst) === 0,
-      gstPct: Number(q.gstPct),
-      cgstPaise: toPaise(q.cgst),
-      sgstPaise: toPaise(q.sgst),
-      igstPaise: toPaise(q.igst),
-      grandTotalPaise: toPaise(q.grandTotal),
-    },
-    items.map((it) => ({ billableQty: Number(it.billableQty), listRatePaise: toPaise(it.listRate), amountPaise: toPaise(it.amount) })),
-  );
+  const values = splitForQuotation(q, items);
   const [s] = await tx.select({ prefix: settings.ticketPrefix }).from(settings).where(eq(settings.id, 1));
   const fy = financialYear(new Date(`${today}T00:00:00`));
 
@@ -118,6 +128,7 @@ export async function openTicketsForQuotation(tx: Conn, quotationId: string, tod
       intraState: toPaise(q.igst) === 0,
       gstPct: q.gstPct,
       roundOff: paiseToRupeeString(v.roundOffPaise),
+      ...(v.witnessPaise ? { witness: paiseToRupeeString(v.witnessPaise) } : {}),
     };
     const [row] = await tx
       .insert(tickets)

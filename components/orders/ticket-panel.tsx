@@ -143,6 +143,12 @@ export function TicketPanel({
                 ) : null}
                 <dt className="font-medium">Taxable value</dt>
                 <dd className="text-right font-medium tabular-nums">{money(t.taxableValue)}</dd>
+                {Number(t.snapshot.witness ?? 0) > 0 ? (
+                  <>
+                    <dt className="text-muted-foreground">Witness charges (included in the taxable value)</dt>
+                    <dd className="text-right tabular-nums">{money(t.snapshot.witness ?? "0")}</dd>
+                  </>
+                ) : null}
                 {t.snapshot.intraState ? (
                   <>
                     <dt className="text-muted-foreground">CGST + SGST</dt>
