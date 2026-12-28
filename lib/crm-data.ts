@@ -55,7 +55,7 @@ export async function getCrmStages() {
   return rows;
 }
 
-export type CrmListItem = { id: string; name: string; isActive: boolean; phone?: string | null; email?: string | null };
+export type CrmListItem = { id: string; name: string; isActive: boolean; phone?: string | null; email?: string | null; kind?: string };
 
 /** Sources, lost reasons, tags and team members, in their set order (hidden ones included). */
 export async function getCrmLists() {
@@ -69,7 +69,7 @@ export async function getCrmLists() {
     db.select({ id: t.id, name: t.name, isActive: t.isActive }).from(t).orderBy(asc(t.sortOrder), asc(t.name));
   const [sources, lostReasons, tags, customerTypes, customerTags, paymentTerms, team] = await Promise.all([
     list(crmSources),
-    list(crmLostReasons),
+    db.select({ id: crmLostReasons.id, name: crmLostReasons.name, isActive: crmLostReasons.isActive, kind: crmLostReasons.kind }).from(crmLostReasons).orderBy(asc(crmLostReasons.sortOrder), asc(crmLostReasons.name)),
     list(crmTags),
     list(crmCustomerTypes),
     list(crmCustomerTags),
@@ -223,7 +223,7 @@ export async function getLeadDetail(id: string) {
   const me = await need(["crm.view"]);
   const sale = moneyView(me).sale;
   const [row] = await db
-    .select({ l: leads, sourceName: crmSources.name, lostReason: crmLostReasons.name })
+    .select({ l: leads, sourceName: crmSources.name, lostReason: crmLostReasons.name, lostKind: crmLostReasons.kind })
     .from(leads)
     .innerJoin(crmSources, eq(crmSources.id, leads.sourceId))
     .leftJoin(crmLostReasons, eq(crmLostReasons.id, leads.lostReasonId))
@@ -298,6 +298,7 @@ export async function getLeadDetail(id: string) {
       assignedTo: l.assignedTo,
       notes: l.notes,
       lostReason: row.lostReason,
+      lostKind: row.lostReason ? row.lostKind : null,
       lostNote: l.lostNote,
       wonAt: l.wonAt?.toISOString() ?? null,
       lostAt: l.lostAt?.toISOString() ?? null,

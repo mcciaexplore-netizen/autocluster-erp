@@ -183,6 +183,7 @@ const NEEDS: Record<string, Need[]> = {
   // Lab work (Module 6): feasibility forms, job cards, data sheets, test reports, Settings > Lab work. The end-test action is a Projects one (projects.run).
   openFeasibilityAction: p("lab.feasibility"), saveFeasibilityAction: p("lab.feasibility"), checkFeasibilityAction: p("lab.review"), approveFeasibilityAction: p("lab.authorise"),
   sendBackFeasibilityAction: p("lab.review", "lab.authorise"),
+  moveToOutsourceAction: p("lab.review", "lab.authorise"), moveBackInHouseAction: p("lab.review", "lab.authorise"),
   openJobCardAction: p("lab.prepare"), saveJobCardAction: p("lab.prepare"), checkJobCardAction: p("lab.review"), approveJobCardAction: p("lab.authorise"),
   sendBackJobCardAction: p("lab.review", "lab.authorise"), reworkJobCardAction: p("lab.authorise"),
   createSheetAction: p("lab.prepare"), saveSheetAction: p("lab.prepare"), checkSheetAction: p("lab.review"), approveSheetAction: p("lab.authorise"), sendBackSheetAction: p("lab.review", "lab.authorise"),

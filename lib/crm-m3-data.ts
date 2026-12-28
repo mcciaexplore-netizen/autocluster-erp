@@ -26,6 +26,7 @@ import {
   crmNdas,
   crmPaymentTerms,
   crmStages,
+  leadDepartments,
   departments,
   files,
   leadCustomerTypes,
@@ -45,6 +46,8 @@ import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
+import { activeLists } from "@/db/lab-feasibility-writer";
+import { mayMoveToOutsource } from "@/lib/crm/outsource-access";
 import { feasibilityOfLead } from "@/lib/lab-data";
 import { moduleOn } from "@/lib/module-switches";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
@@ -370,6 +373,20 @@ export type CompanyMatch = Awaited<ReturnType<typeof searchCompanies>>[number];
 // ---- Extra facts about an enquiry (Module 3) -----------------------------------------------------------------------------------
 
 /** What Module 3 adds to an enquiry's page: items, types, files, emails, NDAs, GST, confirmation and project. Internal. */
+async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof mayMoveToOutsource>[0]) {
+  const [stage] = await db.select({ type: crmStages.type }).from(crmStages).where(eq(crmStages.id, l.stageId));
+  const depts = (await db.select({ code: leadDepartments.deptCode }).from(leadDepartments).where(eq(leadDepartments.leadId, l.id))).map((d) => d.code);
+  const may = stage?.type === "OPEN" && mayMoveToOutsource(me, depts);
+  return {
+    on: l.isOutsourced,
+    reason: l.outsourcedReason,
+    detail: l.outsourcedDetail,
+    at: iso(l.outsourcedAt),
+    may,
+    reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
+  };
+}
+
 export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, me: Parameters<typeof mayOpenCompanyDocuments>[1]) {
   const docsOk = l.companyId ? await mayOpenCompanyDocuments(db, me, [l.companyId]) : false;
   const [items, types, attached, emails, project, company, ndas, stageRow, certs, set] = await Promise.all([
@@ -415,6 +432,8 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
     projectLink: projectLink ?? null,
+    /** Not feasible in-house: the Outsource flag, who may move the enquiry there (or back) and the reasons offered. Null when the enquiry has a project (the project carries the flag then). */
+    outsource: projectLink ? null : await outsourceOf(l, me),
     /** Lab work (Module 6): the feasibility form of this enquiry; null when the module is off or the person may not see it. */
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? { feasibility: await feasibilityOfLead(leadId), mayOpen: can(me, "lab.feasibility") } : null,
     stageAsks: cleanAsks(stageRow[0]?.asks),

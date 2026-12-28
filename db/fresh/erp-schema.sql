@@ -326,7 +326,9 @@ CREATE TABLE "crm_lost_reasons" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
-	"is_active" boolean DEFAULT true NOT NULL
+	"is_active" boolean DEFAULT true NOT NULL,
+	"kind" text DEFAULT 'OTHER' NOT NULL,
+	CONSTRAINT "crm_lost_reasons_kind_check" CHECK ("crm_lost_reasons"."kind" in ('NOT_FEASIBLE', 'NOT_CONVERTED', 'OTHER'))
 );
 
 CREATE TABLE "crm_ndas" (
@@ -1136,6 +1138,8 @@ CREATE TABLE "lab_feasibility" (
 	"technical_requirement" text DEFAULT '' NOT NULL,
 	"is_outsourced" boolean DEFAULT false NOT NULL,
 	"decision" text DEFAULT '' NOT NULL,
+	"reason" text DEFAULT '' NOT NULL,
+	"reason_note" text DEFAULT '' NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"amend_no" integer DEFAULT 0 NOT NULL,
 	"prepared_by" uuid,
@@ -1479,6 +1483,10 @@ CREATE TABLE "leads" (
 	"confirmation_note" text,
 	"confirmed_at" timestamp with time zone,
 	"is_outsourced" boolean DEFAULT false NOT NULL,
+	"outsourced_reason" text,
+	"outsourced_detail" text,
+	"outsourced_at" timestamp with time zone,
+	"outsourced_by" uuid,
 	"project_stage_id" uuid,
 	"project_started_at" timestamp with time zone,
 	"project_closed_at" timestamp with time zone,
@@ -4462,6 +4470,7 @@ ALTER TABLE "leads" ADD CONSTRAINT "leads_lost_reason_id_crm_lost_reasons_id_fk"
 ALTER TABLE "leads" ADD CONSTRAINT "leads_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_contact_id_crm_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_senior_contact_id_crm_contacts_id_fk" FOREIGN KEY ("senior_contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_outsourced_by_app_users_id_fk" FOREIGN KEY ("outsourced_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_project_stage_id_project_stages_id_fk" FOREIGN KEY ("project_stage_id") REFERENCES "public"."project_stages"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_inv_document_id_inv_documents_id_fk" FOREIGN KEY ("inv_document_id") REFERENCES "public"."inv_documents"("id") ON DELETE no action ON UPDATE no action;

@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { addCrmListItem, deleteCrmListItem, moveCrmListItem, setCrmListItemActive, updateCrmListItem } from "@/lib/actions/crm-settings";
 import type { CrmListItem, CrmLists } from "@/lib/crm-data";
+import { LOSS_KIND_LABEL, LOSS_KINDS } from "@/lib/crm/loss-kinds";
 import { cn } from "@/lib/utils";
 
 type Key = "sources" | "lostReasons" | "tags" | "customerTypes" | "customerTags" | "paymentTerms" | "team" | "invCategories" | "invUnits" | "invPurposes" | "invReasons";
@@ -20,7 +21,7 @@ type ListConfig = { key: Key; tab: string; one: string; help: string; example: s
 
 const LISTS: ListConfig[] = [
   { key: "sources", tab: "Sources", one: "source", help: "Where enquiries come from. Every enquiry needs one.", example: "e.g. LinkedIn" },
-  { key: "lostReasons", tab: "Lost reasons", one: "lost reason", help: "Asked for when an enquiry is marked as lost.", example: "e.g. Delivery time too long" },
+  { key: "lostReasons", tab: "Lost reasons", one: "lost reason", help: "Asked for when an enquiry is marked as lost. Choose the kind of loss for each: Not feasible (we could not do the work), Not converted (we could, but the customer did not go ahead) or Other.", example: "e.g. Delivery time too long" },
   { key: "tags", tab: "Tags", one: "tag", help: "Optional labels to group enquiries.", example: "e.g. Export" },
   { key: "customerTypes", tab: "Customer types", one: "customer type", help: "Chosen on the enquiry and on the company, e.g. MSME, MCCIA member, OEM. MSME and MCCIA member ask for a certificate.", example: "e.g. Startup" },
   { key: "customerTags", tab: "Customer tags", one: "customer tag", help: "Labels on a company, e.g. Tier 1, MNC, PSU. New Customer and Repeat Customer are added by the system.", example: "e.g. Tier 4" },
@@ -140,6 +141,8 @@ function ListEditor({ listKey, one, example, items }: { listKey: Key; one: strin
             pending={pending}
             onMove={(dir) => act(() => moveCrmListItem(listKey, it.id, dir))}
             onActive={(v) => act(() => setCrmListItemActive(listKey, it.id, v))}
+            kinds={listKey === "lostReasons"}
+            onKind={(kind) => act(() => updateCrmListItem(listKey, it.id, { name: it.name, kind }))}
             onSave={(v, close) => act(() => updateCrmListItem(listKey, it.id, v), close)}
             onDelete={() => remove(it)}
           />
@@ -171,6 +174,8 @@ function Row({
   onActive,
   onSave,
   onDelete,
+  kinds,
+  onKind,
 }: {
   item: CrmListItem;
   team: boolean;
@@ -181,6 +186,9 @@ function Row({
   onActive: (v: boolean) => void;
   onSave: (v: { name: string; phone: string; email: string }, close: () => void) => void;
   onDelete: () => void;
+  /** Lost reasons carry a kind (not feasible, not converted, other). */
+  kinds: boolean;
+  onKind: (kind: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState({ name: item.name, phone: item.phone ?? "", email: item.email ?? "" });
@@ -221,6 +229,21 @@ function Row({
         <p className={cn("truncate font-medium", !item.isActive && "text-muted-foreground line-through decoration-1")}>{item.name}</p>
         {team && (item.phone || item.email) ? <p className="truncate text-sm text-muted-foreground">{[item.phone && `+91 ${item.phone}`, item.email].filter(Boolean).join(" · ")}</p> : null}
       </div>
+      {kinds ? (
+        <select
+          aria-label={`Kind of loss for "${item.name}"`}
+          className="h-8 rounded-lg border bg-background px-2 text-sm"
+          value={item.kind ?? "OTHER"}
+          disabled={pending}
+          onChange={(e) => onKind(e.target.value)}
+        >
+          {LOSS_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {LOSS_KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      ) : null}
       <label className="mr-auto flex items-center gap-2 text-sm text-muted-foreground sm:mr-0">
         <Switch checked={item.isActive} onCheckedChange={onActive} disabled={pending} aria-label={`Show "${item.name}" in lists`} />
         {item.isActive ? "Shown" : "Hidden"}

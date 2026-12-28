@@ -11,6 +11,7 @@ import { selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { approveFeasibilityAction, checkFeasibilityAction, saveFeasibilityAction, sendBackFeasibilityAction } from "@/lib/actions/lab-feasibility";
+import { isNotFeasible, OTHER_REASON } from "@/lib/lab/feasibility-reason";
 import { amendLabel } from "@/lib/lab/jobcard";
 import { LIMIT } from "@/lib/lab/limits";
 import type { FeasibilityView } from "@/lib/lab/views";
@@ -53,6 +54,8 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
     technicalRequirement: data.technicalRequirement,
     isOutsourced: data.isOutsourced,
     decision: data.decision,
+    reason: data.reason,
+    reasonNote: data.reasonNote,
   });
   const [rows, setRows] = useState<RowState[]>(() => (data.rows.length ? data.rows.map((r) => ({ ...r, drawing: r.drawing })) : [blankRow()]));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -237,6 +240,26 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
               ))}
             </select>
           </Cell>
+          {isNotFeasible(f.decision) ? (
+            <div className="mt-3 flex flex-col gap-3">
+              <Cell label="Why is it not feasible?">
+                <select className={selectCls} value={f.reason} disabled={!editable} onChange={(e) => set("reason", e.target.value)}>
+                  <option value="">Choose a reason</option>
+                  {[...new Set([...(f.reason && f.reason !== OTHER_REASON ? [f.reason] : []), ...data.lists.reason])].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                  <option value={OTHER_REASON}>{OTHER_REASON}</option>
+                </select>
+              </Cell>
+              {f.reason === OTHER_REASON ? (
+                <Cell label="Write the reason">
+                  <textarea className={textareaCls} value={f.reasonNote} maxLength={500} rows={2} disabled={!editable} onChange={(e) => set("reasonNote", e.target.value)} />
+                </Cell>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <SignBlock signs={data.signs} preparedBy={data.preparedByName} />
         <ControlFooter control={data.control} org={data.org} showOffice />

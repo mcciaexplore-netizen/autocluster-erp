@@ -4,6 +4,7 @@
  * Kept free of Next.js imports so scripts can use it.
  */
 import { eq, sql } from "drizzle-orm";
+import { DEFAULT_LOSS_KIND } from "../lib/crm/loss-kinds";
 import { DEFAULT_LOST_REASONS, DEFAULT_QUOTE_MOVE_STAGE, DEFAULT_SOURCES, DEFAULT_STAGES, DEFAULT_TAGS } from "../lib/crm/stages";
 import type { DB, Tx } from "./client";
 import { crmLostReasons, crmSources, crmStages, crmTags, settings } from "./schema";
@@ -33,7 +34,7 @@ export async function ensureCrmDefaults(db: DB | Tx): Promise<string[]> {
     ] as const;
     for (const [name, table, values, label] of lists) {
       if ((await count(tx, name)) === 0) {
-        await tx.insert(table).values(values.map((v, i) => ({ name: v, sortOrder: i + 1 })));
+        await tx.insert(table).values(values.map((v, i) => ({ name: v, sortOrder: i + 1, ...(name === "crm_lost_reasons" ? { kind: DEFAULT_LOSS_KIND[v] ?? "OTHER" } : {}) })));
         added.push(label);
       }
     }

@@ -1,4 +1,5 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { describeReason } from "@/lib/lab/feasibility-reason";
 import { controlCells, type ControlDetails } from "@/lib/lab/forms";
 import { amendLabel, reworkLabel } from "@/lib/lab/jobcard";
 import { calcValues, equipmentIds, rangeState, rangeText } from "@/lib/lab/sheet";
@@ -161,6 +162,7 @@ export function FeasibilityPdf({ d }: { d: FeasibilityView }) {
         <Text style={s.h}>Feasibility</Text>
         <Table cols={cols} rows={d.rows.map((r) => [r.scopeOfWork, r.technicalRequirement, r.capabilityAvailable, r.capabilityDetails, r.capabilitySpecification, r.specialRequirements, r.drawing?.name ?? ""])} />
         <F n="" l="Overall feasibility decision" v={d.decision || "Not decided yet"} w={120} />
+        {d.reason ? <F n="" l="Why it is not feasible" v={describeReason(d.reason, d.reasonNote)} w={120} /> : null}
         <Signs signs={d.signs} preparedBy={d.preparedByName} />
         <Foot control={d.control} org={d.org} office />
       </Page>

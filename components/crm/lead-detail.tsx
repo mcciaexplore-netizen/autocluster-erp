@@ -19,6 +19,7 @@ import {
   ThumbsUp,
   Trash2,
   Trophy,
+  Truck,
   XCircle,
   Plus,
   AlertTriangle,
@@ -54,10 +55,11 @@ import type { LeadDetail } from "@/lib/crm-data";
 import { stageColor } from "@/lib/crm/stages";
 import { formatDate } from "@/lib/format";
 import { CATEGORY_LABELS, formatINRShort } from "@/lib/pricing";
+import { LOSS_KIND_LABEL, type LossKind } from "@/lib/crm/loss-kinds";
 import { STAGE_INFO } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { PriorityStars, StagePill } from "./lead-bits";
-import { CertificateNotice, EmailsCard, EnquiryFacts, FeasibilityCard, FilesCard, NdaCard, ProjectCard, TrfCard } from "./lead-m3-cards";
+import { CertificateNotice, EmailsCard, EnquiryFacts, FeasibilityCard, FilesCard, NdaCard, OutsourceCard, ProjectCard, TrfCard } from "./lead-m3-cards";
 import { useLeadMove } from "./use-lead-move";
 
 type StageLite = { id: string; name: string; color: string; type: "OPEN" | "WON" | "LOST" };
@@ -74,6 +76,7 @@ const EVENT_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   WON: Trophy,
   LOST: XCircle,
   REOPENED: RotateCcw,
+  OUTSOURCED: Truck,
   FIELD: PencilLine,
   EDITED: Pencil,
   NOTE: NotebookPen,
@@ -219,7 +222,7 @@ export function LeadDetailView({
         </div>
         {stage?.type === "LOST" ? (
           <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <strong>Lost:</strong> {l.lostReason ?? "No reason given"}
+            <strong>Lost{l.lostKind && l.lostKind !== "OTHER" ? ` (${LOSS_KIND_LABEL[l.lostKind as LossKind].toLowerCase()})` : ""}:</strong> {l.lostReason ?? "No reason given"}
             {l.lostNote ? ` · ${l.lostNote}` : ""}
             {l.lostAt ? ` · ${formatDate(new Date(l.lostAt))}` : ""}
           </p>
@@ -455,6 +458,7 @@ export function LeadDetailView({
       <FilesCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <EmailsCard m3={detail.m3} onChanged={onChanged} />
       <FeasibilityCard leadId={l.id} m3={detail.m3} />
+      <OutsourceCard leadId={l.id} m3={detail.m3} />
       <TrfCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <ProjectCard leadId={l.id} m3={detail.m3} />
 

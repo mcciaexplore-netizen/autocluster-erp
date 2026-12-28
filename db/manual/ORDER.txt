@@ -89,3 +89,4 @@
 2026-12-admin-tenants.sql
 2026-12-quotation-line-rate-kind.sql
 2026-12-admin-rates.sql
+2026-12-crm-outsource-and-loss-kinds.sql

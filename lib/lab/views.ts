@@ -114,8 +114,10 @@ export interface FeasibilityView extends DocHead {
   technicalRequirement: string;
   isOutsourced: boolean;
   decision: string;
+  reason: string;
+  reasonNote: string;
   rows: FeasibilityRowView[];
-  lists: { available: string[]; decision: string[] };
+  lists: { available: string[]; decision: string[]; reason: string[] };
   departments: { code: string; name: string }[];
   org: OrgHeader;
   control: ControlDetails;

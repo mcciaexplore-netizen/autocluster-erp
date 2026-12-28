@@ -40,7 +40,11 @@ const TABS = [
   ["templates", "Data sheet templates"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
-const LIST_TITLE: Record<string, string> = { capability_available: "Capability available (feasibility form)", feasibility_decision: "Overall feasibility decision" };
+const LIST_TITLE: Record<string, string> = {
+  capability_available: "Capability available (feasibility form)",
+  feasibility_decision: "Overall feasibility decision",
+  feasibility_reason: "Why a job is not feasible (Other is always offered, so this list may stay empty)",
+};
 
 /** Settings > Lab work: report numbers and retention, document-control details, dropdown lists, sign-off lines, the test list and the data sheet templates. */
 export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; uploadEnv: BlobEnv }) {

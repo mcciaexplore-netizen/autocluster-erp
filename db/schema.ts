@@ -724,12 +724,18 @@ export const crmSources = pgTable("crm_sources", {
   isActive: boolean("is_active").notNull().default(true),
 });
 
-export const crmLostReasons = pgTable("crm_lost_reasons", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  sortOrder: integer("sort_order").notNull().default(0),
-  isActive: boolean("is_active").notNull().default(true),
-});
+export const crmLostReasons = pgTable(
+  "crm_lost_reasons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    /** NOT_FEASIBLE, NOT_CONVERTED or OTHER (Settings > CRM). A reason added before the kinds existed is OTHER until an admin chooses. */
+    kind: text("kind").notNull().default("OTHER"),
+  },
+  (t) => [check("crm_lost_reasons_kind_check", sql`${t.kind} in ('NOT_FEASIBLE', 'NOT_CONVERTED', 'OTHER')`)],
+);
 
 export const crmTags = pgTable("crm_tags", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -820,6 +826,11 @@ export const leads = pgTable(
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     /** An outsourced (OS) job adds the vendor steps on the Project board. */
     isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** Why the enquiry was moved to Outsource before it had a project ("Not feasible in-house"), the detail the person chose or wrote, when and by whom. */
+    outsourcedReason: text("outsourced_reason"),
+    outsourcedDetail: text("outsourced_detail"),
+    outsourcedAt: timestamp("outsourced_at", { withTimezone: true }),
+    outsourcedBy: uuid("outsourced_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     /** Set once a won enquiry has become a project: its place on the Project board. */
     projectStageId: uuid("project_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
     projectStartedAt: timestamp("project_started_at", { withTimezone: true }),
@@ -3256,6 +3267,9 @@ export const labFeasibility = pgTable(
     isOutsourced: boolean("is_outsourced").notNull().default(false),
     /** A value of the feasibility_decision list; empty until decided. */
     decision: text("decision").notNull().default(""),
+    /** When the decision is "not feasible": a value of the feasibility_reason list, or "Other" (then reasonNote says why). */
+    reason: text("reason").notNull().default(""),
+    reasonNote: text("reason_note").notNull().default(""),
     /** DRAFT, CHECKED or APPROVED. */
     status: text("status").notNull().default("DRAFT"),
     amendNo: integer("amend_no").notNull().default(0),
