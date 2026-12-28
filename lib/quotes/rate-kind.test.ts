@@ -1,12 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { hasAnyListRate, listRateFor, missingKindRateProblem, rateKindOf } from "./rate-kind";
+import { hasAnyListRate, isMsmeName, isOemName, listRateFor, missingKindRateProblem, rateKindOf } from "./rate-kind";
 
 describe("which list rate a customer gets (Issue #113)", () => {
-  it("an MSME customer gets the MSME rate; OEM, Tier 1 and Tier 2 customers the OEM rate (in any spelling of the CRM's editable names)", () => {
+  it("an MSME customer gets the MSME rate; OEM, Tier 1 and Tier 2 customers the OEM rate (the whole name; capitals and spaces at the ends do not matter)", () => {
     expect(rateKindOf(["MSME"], "Demo Co").kind).toBe("MSME");
     expect(rateKindOf(["msme"], "Demo Co").kind).toBe("MSME");
+    expect(rateKindOf(["  Msme "], "Demo Co").kind).toBe("MSME");
     expect(rateKindOf(["OEM"], "Demo Co").kind).toBe("OEM");
-    for (const t of ["Tier 1", "Tier-2", "tier1", "TIER 2"]) expect(rateKindOf([t], "Demo Co").kind, t).toBe("OEM");
+    for (const t of ["Tier 1", "tier 2", "TIER 2", " Tier 1 "]) expect(rateKindOf([t], "Demo Co").kind, t).toBe("OEM");
+  });
+
+  it("a name that only CONTAINS MSME, OEM or Tier is another type: 'Non-OEM', 'Non-MSME', 'Supplier to OEM' never count (Issue #113 retest)", () => {
+    const others = ["Non-OEM", "Non-MSME", "Supplier to OEM", "OEM supplier", "Not an MSME", "MSME-registered", "Tier 10", "Tier 3", "Tier-2", "tier1", "Tier  1", "Tier 1 supplier"];
+    for (const t of others) {
+      expect(isMsmeName(t) || isOemName(t), t).toBe(false);
+      expect(rateKindOf([t], "Demo Co"), t).toMatchObject({ kind: null, types: [t] });
+      // next to a real one it neither changes nor blocks it
+      expect(rateKindOf(["MSME", t], "Demo Co").kind, `MSME + ${t}`).toBe("MSME");
+      expect(rateKindOf(["OEM", t], "Demo Co").kind, `OEM + ${t}`).toBe("OEM");
+    }
+    // and as a customer tag
+    for (const t of others) expect(rateKindOf([], "Demo Co", [t]).kind, `tag ${t}`).toBeNull();
+    expect(["MSME", "msme", " MSME "].every(isMsmeName)).toBe(true);
+    expect(["OEM", "oem", "Tier 1", "TIER 2", " tier 2 "].every(isOemName)).toBe(true);
   });
 
   it("the MCCIA member box is a discount, not a price type: it neither changes nor decides the rate", () => {
@@ -26,7 +42,7 @@ describe("which list rate a customer gets (Issue #113)", () => {
   });
 
   it("OEM, Tier 1 and Tier 2 are customer TAGS in ACDRI's CRM: a company tagged so gets the OEM rate even with no price type (Issue #113 retest)", () => {
-    for (const tag of ["OEM", "Tier 1", "Tier 2", "tier-2", "TIER1"]) {
+    for (const tag of ["OEM", "Tier 1", "Tier 2", "tier 2", "TIER 1"]) {
       expect(rateKindOf([], "Demo Co", [tag]), tag).toMatchObject({ kind: "OEM", problem: "", tags: [tag] });
       // A member type next to it is only a discount: the Preview case (type MCCIA member, tag Tier 1).
       expect(rateKindOf(["MCCIA member"], "Demo Co", [tag]).kind, tag).toBe("OEM");

@@ -2,6 +2,7 @@
  * Which of a facility's two list rates a quotation is made at (Issue #113): an MSME customer gets the MSME rate, an OEM, Tier 1 or Tier 2
  * customer the OEM rate. It comes from the customer type the enquiry (or the company) has in the CRM, and from the company's customer tags:
  * in ACDRI's CRM "OEM", "Tier 1" and "Tier 2" are tags (Settings > CRM > Customer tags), so a tag with one of those names counts as OEM too.
+ * Names are matched whole and exactly (see isMsmeName / isOemName).
  * When there is none, or it does not say which, nothing is guessed: the sentence says what to set. Plain functions: safe in the browser, the server and the tests.
  */
 export type ListRateKind = "MSME" | "OEM";
@@ -18,8 +19,14 @@ export interface RateKindResult {
   tags: string[];
 }
 
-const IS_MSME = /\bmsme\b/i;
-const IS_OEM = /\b(oem|tier[\s-]*[12])\b/i;
+/**
+ * The names that decide the list rate, matched WHOLE and exactly (spaces at the ends and capital letters are ignored, nothing else): "MSME" for the MSME
+ * rate; "OEM", "Tier 1" and "Tier 2" for the OEM rate. A name that only contains one of them ("Non-OEM", "Non-MSME", "Supplier to OEM", "Tier 10") is
+ * another type and never counts.
+ */
+const nameOf = (s: string) => s.trim().toLowerCase();
+export const isMsmeName = (s: string): boolean => nameOf(s) === "msme";
+export const isOemName = (s: string): boolean => ["oem", "tier 1", "tier 2"].includes(nameOf(s));
 
 const clean = (names: readonly string[]) => [...new Set(names.map((t) => t.trim()).filter(Boolean))];
 
@@ -31,9 +38,9 @@ const clean = (names: readonly string[]) => [...new Set(names.map((t) => t.trim(
 export function rateKindOf(typeNames: readonly string[], who: string, tagNames: readonly string[] = []): RateKindResult {
   const types = clean(typeNames);
   const allTags = clean(tagNames);
-  const oemTags = allTags.filter((t) => IS_OEM.test(t));
-  const msme = types.some((t) => IS_MSME.test(t));
-  const oem = types.some((t) => IS_OEM.test(t)) || oemTags.length > 0;
+  const oemTags = allTags.filter(isOemName);
+  const msme = types.some(isMsmeName);
+  const oem = types.some(isOemName) || oemTags.length > 0;
   const set = "Please set the customer type on the company page (or on the enquiry), then try again.";
   if (msme && !oem) return { kind: "MSME", problem: "", types, tags: [] };
   if (oem && !msme) return { kind: "OEM", problem: "", types, tags: oemTags };
