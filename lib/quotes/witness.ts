@@ -48,8 +48,8 @@ export function witnessChargePaise(subtotalPaise: number, discountPaise: number,
   return shareOfPaise(base, percentToBasisPoints(terms.pct));
 }
 
-/** The tick box's words: "Witness charges: 10% of basic amount". */
-export const witnessTickLabel = (pct: number): string => `Witness charges: ${pctText(pct)}% of basic amount`;
+/** The tick box's words, following what the charge is taken on (Settings > Quotations): "Witness charges: 10% of the amount after discounts" or "... before discounts". */
+export const witnessTickLabel = (t: WitnessTerms): string => `Witness charges: ${pctText(t.pct)}% of the ${WITNESS_BASE_LABEL[t.base]}`;
 
 /** The row on the sheet: "Witness charges (10% of the amount after discounts)". */
 export const witnessRowLabel = (t: WitnessTerms): string => `Witness charges (${pctText(t.pct)}% of the ${WITNESS_BASE_LABEL[t.base]})`;

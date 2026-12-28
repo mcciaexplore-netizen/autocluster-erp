@@ -77,8 +77,10 @@ describe("the totals with a witness charge", () => {
 
 describe("the words and the saved values", () => {
   it("names the tick box and the sheet row from the percentage and what it is taken on", () => {
-    expect(witnessTickLabel(10)).toBe("Witness charges: 10% of basic amount");
-    expect(witnessTickLabel(12.5)).toBe("Witness charges: 12.5% of basic amount");
+    // The tick box follows the "taken on" setting (Issue #112, retest): it no longer says "basic amount" whichever way it is taken.
+    expect(witnessTickLabel(after)).toBe("Witness charges: 10% of the amount after discounts");
+    expect(witnessTickLabel(before)).toBe("Witness charges: 10% of the amount before discounts");
+    expect(witnessTickLabel({ pct: 12.5, base: "AFTER_DISCOUNT" })).toBe("Witness charges: 12.5% of the amount after discounts");
     expect(witnessRowLabel(after)).toBe("Witness charges (10% of the amount after discounts)");
     expect(witnessRowLabel(before)).toBe("Witness charges (10% of the amount before discounts)");
     expect(pctText(10)).toBe("10");

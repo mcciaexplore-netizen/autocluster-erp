@@ -13,7 +13,7 @@ export function WitnessPanel({ terms, ticked, onChange, chargePaise, trfWitnesse
     <Panel title="Witness charges">
       <label className={`flex items-center gap-3 ${terms ? "" : "opacity-70"}`}>
         <Checkbox checked={ticked} disabled={!terms} onCheckedChange={(v) => onChange(!!v)} aria-label="Witness charges" />
-        <span className="font-medium wrap-anywhere">{terms ? witnessTickLabel(terms.pct) : "Witness charges"}</span>
+        <span className="font-medium wrap-anywhere">{terms ? witnessTickLabel(terms) : "Witness charges"}</span>
       </label>
       <p className="mt-2 text-sm text-muted-foreground wrap-anywhere">
         {!terms
