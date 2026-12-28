@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hoursLabel, linkPeople, normName, share, type ErpLogin, type ErpTeamMember, type HrPerson } from "./hub-rules";
+import { countedOnBoard, hoursLabel, linkPeople, normName, share, type ErpLogin, type ErpTeamMember, type HrPerson } from "./hub-rules";
 
 const emp = (id: string, name: string, email?: string): HrPerson => ({ id, name, email });
 const login = (id: string, name: string, email: string, teamMemberId: string | null = null, active = true): ErpLogin => ({ id, name, email, teamMemberId, active });
@@ -62,6 +62,16 @@ describe("linkPeople: which ERP records belong to which HR Studio employee", () 
   it("an employee with nothing in ERP has no links", () => {
     const r = linkPeople([emp("e1", "Nobody", "n@x.org")], [], []);
     expect(r.links[0]).toEqual({ employeeId: "e1", login: null, teamMember: null, by: null });
+  });
+});
+
+describe("countedOnBoard: the overview's Attendance numbers leave out accounts kept out of HR (Issue #90)", () => {
+  const board = [{ id: "u1" }, { id: "u2" }, { id: "u3" }];
+  it("counts everyone when nobody is kept out, and everyone but the kept-out accounts otherwise", () => {
+    expect(countedOnBoard(board, new Set())).toBe(3);
+    expect(countedOnBoard(board, new Set(["u2"]))).toBe(2);
+    expect(countedOnBoard(board, new Set(["u1", "u2", "u3", "u9"]))).toBe(0);
+    expect(countedOnBoard([], new Set(["u1"]))).toBe(0);
   });
 });
 

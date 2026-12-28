@@ -1445,6 +1445,8 @@ export const appUsers = pgTable("app_users", {
   /** Shared lists: the person's branch and designation (Settings > Lists), used by Payment Desk, HR Studio and Approvals. */
   branchId: uuid("branch_id").references(() => branches.id),
   designationId: uuid("designation_id").references(() => designations.id),
+  /** An account that is not a member of staff (for example the system Admin sign-in): HR Studio's sync stops creating or changing an employee record for it, and the HR overview leaves it out. Nothing is ever deleted. */
+  keepOutOfHr: boolean("keep_out_of_hr").notNull().default(false),
   /** This person's own "Machines one person can run at once" (empty = the Settings > Planning number). */
   maxMachines: integer("max_machines"),
   pinHash: text("pin_hash"),

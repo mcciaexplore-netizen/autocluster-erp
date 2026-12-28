@@ -117,6 +117,11 @@ export function linkPeople(
   };
 }
 
+/** How many people on one line of the Attendance "today" board the overview counts: everyone except the accounts kept out of HR ("Not an employee"). */
+export function countedOnBoard(people: readonly { id: string }[], keptOut: ReadonlySet<string>): number {
+  return people.filter((p) => !keptOut.has(p.id)).length;
+}
+
 /** "3 of 42" style share, never dividing by zero. */
 export const share = (part: number, whole: number) => (whole > 0 ? `${part} of ${whole}` : "0");
 

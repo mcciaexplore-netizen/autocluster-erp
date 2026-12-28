@@ -10,7 +10,7 @@ import { todayBoard, type TodayBoard } from "@/lib/attendance/overview";
 import { monthlyReport } from "@/lib/attendance/reports";
 import { istDay } from "@/lib/attendance/time";
 import { openWorkspace } from "./context";
-import { linkPeople, type ErpLogin, type ErpTeamMember } from "./hub-rules";
+import { countedOnBoard, linkPeople, type ErpLogin, type ErpTeamMember } from "./hub-rules";
 import { erpLinks } from "./access";
 import { employeeOf, previewAccess } from "./erp-access";
 import { normEmail } from "./rules";
@@ -132,6 +132,10 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
   const logins: ErpLogin[] = (users ?? []).map((u) => ({ id: u.id, name: u.name, email: u.email ?? "", teamMemberId: u.team_member_id, active: u.active }));
   const team: ErpTeamMember[] = (teamRows ?? []).map((t) => ({ id: t.id, name: t.name, email: t.email ?? "" }));
   const mobileOf = new Map((users ?? []).map((u) => [u.id, u.mobile ?? ""]));
+  // "Not an employee" (Settings > Users): kept out of HR on purpose, so they are not offered as "not in HR yet" and the overview's Attendance numbers leave them out.
+  const keptOutOfHr = new Set(
+    (await safely("the people kept out of HR", async () => rowsOf<{ id: string }>(await db.execute(sql`select id from app_users where keep_out_of_hr`))))?.map((r) => r.id) ?? [],
+  );
   const phoneOfTeam = new Map((teamRows ?? []).map((t) => [t.id, t.phone ?? ""]));
 
   // ---- Attendance ---------------------------------------------------------------------------------------------------------
@@ -240,7 +244,7 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
       const profileOf = new Map((profiles ?? []).map((p) => [p.user_id, p]));
       const loginRows = new Map((users ?? []).map((u) => [u.id, u]));
       notInHr = [
-        ...linked.unlinkedLogins.map((l): HubErpPerson => {
+        ...linked.unlinkedLogins.filter((l) => !keptOutOfHr.has(l.id)).map((l): HubErpPerson => {
           const p = profileOf.get(l.id);
           return { key: `login:${l.id}`, source: "login", name: l.name, email: l.email, phone: mobileOf.get(l.id) ?? loginRows.get(l.id)?.mobile ?? "", designation: p?.designation ?? "", joiningDate: p?.joined ?? "" };
         }),
@@ -279,7 +283,7 @@ export async function loadHub(me: CurrentUser): Promise<HubData> {
     key: "attendance",
     title: "Attendance",
     href: "/attendance/admin",
-    lines: board ? [...TODAY_LABELS.slice(0, 4).map(({ key, label }) => ({ label, value: board[key].length })), { label: "Leave requests waiting", value: waiting ?? 0 }] : [],
+    lines: board ? [...TODAY_LABELS.slice(0, 4).map(({ key, label }) => ({ label, value: countedOnBoard(board[key], keptOutOfHr) })), { label: "Leave requests waiting", value: waiting ?? 0 }] : [],
     note: board ? undefined : "Attendance is not set up on this site yet.",
   });
   if (showCrm)

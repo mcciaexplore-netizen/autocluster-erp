@@ -1,7 +1,10 @@
 /**
  * ERPOne: the ERP's people and departments are the single source for HR Studio's directory.
  *
- *  - Every ERP user gets an HR employee record (matched by email; an existing record with that email is adopted, not duplicated).
+ *  - Every ERP user gets an HR employee record (matched by email; an existing record with that email is adopted, not duplicated),
+ *    except a person marked "Not an employee" in Settings > Users (a system sign-in such as the Admin): the sync neither creates nor
+ *    updates an employee record for them. A record they already have is left exactly as it is (never changed, never deleted). Their
+ *    HR sign-in account still follows the ERP (on/off), so a deactivated ERP person cannot keep HR access.
  *  - The ERP-managed fields (name, email, department, designation when the ERP has one) follow the ERP; HR keeps everything else
  *    (salary, documents, manager, onboarding...).
  *  - A person deactivated in ERPOne has their HR Studio account switched off. Their employee record stays for HR to off-board.
@@ -25,6 +28,8 @@ export interface ErpPerson {
   /** yyyy-mm-dd: when they were added to the ERP (the hire date of a new record). */
   joined: string;
   active: boolean;
+  /** "Not an employee" (Settings > Users): an ERP sign-in that is not a member of staff gets no employee record. */
+  keepOutOfHr?: boolean;
 }
 
 export interface ErpDirectory {
@@ -77,6 +82,8 @@ export async function syncErpDirectory(store: Store, directory: ErpDirectory): P
     // Reactivated in the ERP: their HR account comes back on too (the ERP decides whether an ERP person may sign in).
     const on = await store.db.prepare("UPDATE users SET active=1 WHERE org_id=? AND lower(email)=? AND active=0").run(orgId, email);
     if (Number(on.changes) > 0) result.switchedOn += 1;
+    // Kept out of HR ("Not an employee" in Settings > Users): nothing is created or changed. A record that is already there stays exactly as it is.
+    if (person.keepOutOfHr) continue;
     if (!existing) {
       await store.save(actor, "employees", {
         name: person.name,

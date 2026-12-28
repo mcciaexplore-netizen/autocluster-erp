@@ -69,3 +69,58 @@ test("every ERP user gets one HR employee record; ERP fields follow the ERP, HR-
     await store.close();
   }
 });
+
+test("an ERP account marked 'Not an employee' gets no HR employee record and is never changed or deleted by the sync; everyone else still syncs (Issue #90)", async () => {
+  const store = new Store(":memory:");
+  try {
+    const admin = { name: "Demo Admin", email: "demo.admin@erp.example", admin: true, companyName: async () => "Erp Co" };
+    assert.equal((await ensureHrSession(store, admin, "")).ok, true);
+    const orgId = String((await store.db.prepare("SELECT id FROM organizations").get()).id);
+    const dirs = ["Machining"];
+    const emails = async () => (await store.list(orgId, "employees")).map((e) => String(e.email)).sort();
+    const counts = (over: object = {}) => ({ created: 0, updated: 0, switchedOff: 0, switchedOn: 0, ...over });
+    const signIn = (name: string, email: string) => ensureHrSession(store, { ...admin, name, email, admin: false }, "");
+    const everything = async () => ({
+      records: await store.db.prepare("SELECT id, kind, data, version, employee_id FROM records WHERE org_id=? ORDER BY id").all(orgId),
+      accounts: await store.db.prepare("SELECT email, employee_id FROM users WHERE org_id=? ORDER BY email").all(orgId),
+    });
+
+    // Before the switch: the system sign-in is in HR's list like everyone else (what the live ERP has today), and has an HR account.
+    const system = person({ name: "Demo System Admin", email: "system@erp.example" });
+    const staff = person({ name: "Ravi Rao", email: "ravi@erp.example", department: "Machining" });
+    assert.deepEqual(await syncErpDirectory(store, { people: [system, staff], departments: dirs }), counts({ created: 2 }));
+    assert.equal((await signIn("Demo System Admin", "system@erp.example")).ok, true);
+    await syncErpDirectory(store, { people: [system, staff], departments: dirs });
+
+    // The switch goes on, and the ERP also renames and moves them: nothing about their HR record changes (no update, no delete,
+    // no new history line), while other people still follow the ERP.
+    const before = JSON.stringify((await everything()).records.filter((r) => String(r.data).includes("system@erp.example") || r.kind === "employeeHistory" && String(r.data).includes("Demo System Admin")));
+    const kept = { ...system, keepOutOfHr: true, name: "Demo System Admin (renamed)", department: "Machining", designation: "Director" };
+    const ravi = { ...staff, name: "Ravi K Rao" };
+    assert.deepEqual(await syncErpDirectory(store, { people: [kept, ravi], departments: dirs }), counts({ updated: 1 }));
+    const after = JSON.stringify((await everything()).records.filter((r) => String(r.data).includes("system@erp.example") || r.kind === "employeeHistory" && String(r.data).includes("Demo System Admin")));
+    assert.equal(after, before, "their records are exactly as they were");
+    assert.deepEqual(await emails(), ["ravi@erp.example", "system@erp.example"]);
+    assert.equal((await store.list(orgId, "employees")).find((e) => e.email === "ravi@erp.example").name, "Ravi K Rao");
+    // The sync is run about once a minute: still nothing changes.
+    const snapshot = JSON.stringify(await everything());
+    for (let i = 0; i < 3; i++) assert.deepEqual(await syncErpDirectory(store, { people: [kept, ravi], departments: dirs }), counts());
+    assert.equal(JSON.stringify(await everything()), snapshot);
+
+    // A new ERP account marked from the start never gets a record; its HR sign-in still follows the ERP (on / off).
+    const service = person({ name: "Demo Service Account", email: "service@erp.example", keepOutOfHr: true });
+    assert.deepEqual(await syncErpDirectory(store, { people: [kept, ravi, service], departments: dirs }), counts());
+    assert.equal((await signIn("Demo Service Account", "service@erp.example")).ok, true);
+    assert.deepEqual(await syncErpDirectory(store, { people: [kept, ravi, { ...service, active: false }], departments: dirs }), counts({ switchedOff: 1 }));
+    assert.equal((await signIn("Demo Service Account", "service@erp.example")).ok, false);
+    assert.deepEqual(await emails(), ["ravi@erp.example", "system@erp.example"], "no record was made for the service account");
+
+    // The switch goes off again: the sync follows the ERP for them like anyone else (their record is updated, a missing one is made).
+    const back = await syncErpDirectory(store, { people: [{ ...kept, keepOutOfHr: false }, ravi, { ...service, keepOutOfHr: false }], departments: dirs });
+    assert.deepEqual(back, counts({ created: 1, updated: 1, switchedOn: 1 }));
+    assert.deepEqual(await emails(), ["ravi@erp.example", "service@erp.example", "system@erp.example"]);
+    assert.equal((await store.list(orgId, "employees")).find((e) => e.email === "system@erp.example").name, "Demo System Admin (renamed)");
+  } finally {
+    await store.close();
+  }
+});

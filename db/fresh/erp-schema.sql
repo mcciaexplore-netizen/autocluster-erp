@@ -82,6 +82,7 @@ CREATE TABLE "app_users" (
 	"all_departments" boolean DEFAULT true NOT NULL,
 	"branch_id" uuid,
 	"designation_id" uuid,
+	"keep_out_of_hr" boolean DEFAULT false NOT NULL,
 	"max_machines" integer,
 	"pin_hash" text,
 	"must_change_password" boolean DEFAULT false NOT NULL,

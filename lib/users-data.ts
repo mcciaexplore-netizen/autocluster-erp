@@ -108,6 +108,7 @@ export async function getUser(id: string) {
     maxMachines: u.maxMachines,
     branchId: u.branchId,
     designationId: u.designationId,
+    keepOutOfHr: u.keepOutOfHr,
     deptCodes: ds.map((d) => d.code),
     roleIds: rs.map((r) => r.roleId),
     deactivatedAt: u.deactivatedAt?.toISOString() ?? null,

@@ -28,6 +28,7 @@ export async function loadErpDirectory(): Promise<ErpDirectory> {
         designation: p.designationId ? (titleOf.get(p.designationId) ?? null) : null,
         joined: p.createdAt.toISOString().slice(0, 10),
         active: !p.deactivatedAt,
+        keepOutOfHr: p.keepOutOfHr,
       };
     }),
   };
