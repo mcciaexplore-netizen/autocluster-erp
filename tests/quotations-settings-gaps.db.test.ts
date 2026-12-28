@@ -134,6 +134,23 @@ describe.skipIf(skip)("Settings > Quotations: facilities to complete (read only)
     current = null;
   });
 
+  it("the History keeps the old rates as well as the new ones when a facility is saved (Issue #113 retest)", async () => {
+    current = await userFor(db, people.admin);
+    const { saveFacilityAction } = await import("@/lib/actions/quote-settings");
+    const lines = async (name: string) => (await db.select().from(s.activityLog)).map((a) => a.summary).filter((t) => t.includes(`Facility list of ENV: ${name}`) || t.includes(`Facility list of ENV: added ${name}`));
+    expect(await saveFacilityAction({ deptCode: "ENV", name: "Demo hist rig", rate: "600", rateMsme: "500", unitCode: "PER_HOUR", active: true })).toMatchObject({ ok: true });
+    const [f] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.name, "Demo hist rig"));
+    expect(await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo hist rig", rate: "650", rateMsme: "520.50", unitCode: "PER_HOUR", active: true })).toMatchObject({ ok: true });
+    // a save that leaves out the MSME rate shows it as it still is
+    expect(await saveFacilityAction({ id: f.id, deptCode: "ENV", name: "Demo hist rig", rate: "700", active: true })).toMatchObject({ ok: true });
+    const h = await lines("Demo hist rig");
+    expect(h).toHaveLength(3);
+    expect(h[0]).toContain("added Demo hist rig. MSME rate Rs 500.00. OEM rate Rs 600.00.");
+    expect(h[1]).toContain("MSME rate Rs 520.50 (was Rs 500.00). OEM rate Rs 650.00 (was Rs 600.00).");
+    expect(h[2]).toContain("MSME rate Rs 520.50 (was Rs 520.50). OEM rate Rs 700.00 (was Rs 650.00).");
+    current = null;
+  });
+
   it("a save that leaves out the MSME rate or the unit leaves them as they are; sending them empty still empties them (Issue #113 retest)", async () => {
     current = await userFor(db, people.admin);
     const { saveFacilityAction } = await import("@/lib/actions/quote-settings");

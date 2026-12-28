@@ -16,7 +16,8 @@ import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
 import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
-import { isQuoteUnitCode, unitOf } from "@/lib/quotes/units";
+import { facilityHistoryLine } from "@/lib/quotes/facility-history";
+import { isQuoteUnitCode } from "@/lib/quotes/units";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
 import { parseRupeesStrict, parseWholeStrict, strictDecimal } from "@/lib/quotes/strict-number";
 
@@ -148,18 +149,23 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
     const rate = v.rate != null ? v.rate.toFixed(2) : null;
     const rateMsme = v.rateMsme != null ? v.rateMsme.toFixed(2) : null;
     const unitCode = v.unitCode || null;
+    let before: typeof quoteFacilities.$inferSelect | undefined;
+    let now: typeof quoteFacilities.$inferSelect | undefined;
     if (v.id) {
+      [before] = await db.select().from(quoteFacilities).where(eq(quoteFacilities.id, v.id));
       // A box that was not sent is not emptied: only what was sent is written.
-      await db
+      [now] = await db
         .update(quoteFacilities)
         .set({ name: v.name, ratePerHour: rate, isActive: v.active, ...(v.rateMsme !== undefined ? { rateMsme } : {}), ...(v.unitCode !== undefined ? { unitCode } : {}) })
-        .where(eq(quoteFacilities.id, v.id));
+        .where(eq(quoteFacilities.id, v.id))
+        .returning();
     } else {
       const dup = await db.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, v.deptCode), eq(quoteFacilities.name, v.name)));
       if (dup.length) throw new UserFacingError("This facility is already on the list.");
-      await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active });
+      [now] = await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active }).returning();
     }
-    await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}, ${[rateMsme ? `MSME rate Rs ${rateMsme}` : null, rate ? `OEM rate Rs ${rate}` : null].filter(Boolean).join(" and ") || "rates not set yet"} ${unitOf(unitCode).per}.`, entityType: "settings", entityId: null });
+    // The History line says what the rates and the unit are now and what they were (the values after the save, so a box that was left out shows as it is).
+    if (now) await logActivity({ area: "Settings", action: "changed", summary: facilityHistoryLine(now.deptCode, before ?? null, now), entityType: "settings", entityId: null });
     return {};
   }, { module: "quotations" });
 }
