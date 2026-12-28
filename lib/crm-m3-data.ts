@@ -50,6 +50,7 @@ import { activeLists } from "@/db/lab-feasibility-writer";
 import { mayMoveToOutsource } from "@/lib/crm/outsource-access";
 import { feasibilityOfLead } from "@/lib/lab-data";
 import { moduleOn } from "@/lib/module-switches";
+import { getEnquirySummary } from "@/lib/purchase-enquiry-data";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { ownerLevelsOf } from "@/lib/projects/board";
 import { todayInIndia } from "@/lib/tickets";
@@ -384,6 +385,8 @@ async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof m
     at: iso(l.outsourcedAt),
     may,
     reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
+    // Counts only (never a vendor's price): how many vendor enquiries were made and how far the answers are.
+    vendors: l.isOutsourced ? await getEnquirySummary(l.id) : null,
   };
 }
 

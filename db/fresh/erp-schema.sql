@@ -3757,6 +3757,42 @@ CREATE TABLE "pur_dept_margins" (
 	CONSTRAINT "pur_dept_margins_pct_ck" CHECK ("pur_dept_margins"."margin_pct" >= 0 and "pur_dept_margins"."margin_pct" <= 1000)
 );
 
+CREATE TABLE "pur_enquiries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"no" integer NOT NULL,
+	"question" text NOT NULL,
+	"reply_by" date,
+	"status" text DEFAULT 'OPEN' NOT NULL,
+	"closed_note" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_enquiries_status_ck" CHECK ("pur_enquiries"."status" in ('OPEN', 'CLOSED', 'CANCELLED'))
+);
+
+CREATE TABLE "pur_enquiry_vendors" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"enquiry_id" uuid NOT NULL,
+	"vendor_id" uuid NOT NULL,
+	"status" text DEFAULT 'TO_SEND' NOT NULL,
+	"sent_at" timestamp with time zone,
+	"sent_by" uuid,
+	"feasible" text,
+	"price_paise" bigint,
+	"lead_days" integer,
+	"valid_till" date,
+	"remark" text DEFAULT '' NOT NULL,
+	"reply_file_id" uuid,
+	"replied_at" timestamp with time zone,
+	"replied_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_enquiry_vendors_status_ck" CHECK ("pur_enquiry_vendors"."status" in ('TO_SEND', 'SENT', 'REPLIED')),
+	CONSTRAINT "pur_enquiry_vendors_feasible_ck" CHECK ("pur_enquiry_vendors"."feasible" is null or "pur_enquiry_vendors"."feasible" in ('YES', 'PARTLY', 'NO')),
+	CONSTRAINT "pur_enquiry_vendors_price_ck" CHECK ("pur_enquiry_vendors"."price_paise" is null or "pur_enquiry_vendors"."price_paise" > 0),
+	CONSTRAINT "pur_enquiry_vendors_days_ck" CHECK ("pur_enquiry_vendors"."lead_days" is null or "pur_enquiry_vendors"."lead_days" between 0 and 3650)
+);
+
 CREATE TABLE "pur_grn_lines" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"grn_id" uuid NOT NULL,
@@ -4714,6 +4750,13 @@ ALTER TABLE "att_leave_requests" ADD CONSTRAINT "att_leave_requests_leave_type_i
 ALTER TABLE "att_time_logs" ADD CONSTRAINT "att_time_logs_project_id_att_time_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."att_time_projects"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "att_user_profiles" ADD CONSTRAINT "att_user_profiles_shift_id_att_shifts_id_fk" FOREIGN KEY ("shift_id") REFERENCES "public"."att_shifts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_dept_margins" ADD CONSTRAINT "pur_dept_margins_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_enquiries" ADD CONSTRAINT "pur_enquiries_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_enquiries" ADD CONSTRAINT "pur_enquiries_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_enquiry_id_pur_enquiries_id_fk" FOREIGN KEY ("enquiry_id") REFERENCES "public"."pur_enquiries"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_sent_by_app_users_id_fk" FOREIGN KEY ("sent_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_reply_file_id_files_id_fk" FOREIGN KEY ("reply_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_replied_by_app_users_id_fk" FOREIGN KEY ("replied_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_grn_id_pur_grns_id_fk" FOREIGN KEY ("grn_id") REFERENCES "public"."pur_grns"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_order_line_id_pur_order_lines_id_fk" FOREIGN KEY ("order_line_id") REFERENCES "public"."pur_order_lines"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_grn_lines" ADD CONSTRAINT "pur_grn_lines_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE set null ON UPDATE no action;
@@ -5067,6 +5110,10 @@ CREATE INDEX "att_wfh_status_idx" ON "att_wfh_requests" USING btree ("status","a
 CREATE INDEX "att_wfh_date_idx" ON "att_wfh_requests" USING btree ("date");
 CREATE UNIQUE INDEX "att_wishes_once_uq" ON "att_wishes" USING btree ("from_user_id","to_user_id","event_type","event_date");
 CREATE INDEX "att_wishes_to_idx" ON "att_wishes" USING btree ("to_user_id","event_date");
+CREATE UNIQUE INDEX "pur_enquiries_lead_no_uq" ON "pur_enquiries" USING btree ("lead_id","no");
+CREATE INDEX "pur_enquiries_status_idx" ON "pur_enquiries" USING btree ("status");
+CREATE UNIQUE INDEX "pur_enquiry_vendors_enquiry_vendor_uq" ON "pur_enquiry_vendors" USING btree ("enquiry_id","vendor_id");
+CREATE INDEX "pur_enquiry_vendors_vendor_idx" ON "pur_enquiry_vendors" USING btree ("vendor_id");
 CREATE UNIQUE INDEX "pur_grn_lines_no_uq" ON "pur_grn_lines" USING btree ("grn_id","line_no");
 CREATE UNIQUE INDEX "pur_grns_no_uq" ON "pur_grns" USING btree ("grn_no");
 CREATE INDEX "pur_grns_order_idx" ON "pur_grns" USING btree ("order_id");

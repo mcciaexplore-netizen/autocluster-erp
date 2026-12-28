@@ -518,7 +518,11 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
             {o.detail ? <span className="text-muted-foreground"> ({o.detail})</span> : null}
             {o.at ? <span className="text-muted-foreground">, on {stamp(o.at)}</span> : null}. The enquiry is still open.
           </p>
-          <p className="text-muted-foreground">The Purchase team asks the vendors if they can do it and records their answers.</p>
+          <p className="text-muted-foreground">
+            {o.vendors && o.vendors.enquiries
+              ? `Purchase has asked ${o.vendors.asked} vendor${o.vendors.asked === 1 ? "" : "s"}: ${o.vendors.answered} answered, ${o.vendors.canDo} can do it (fully or in part).`
+              : "The Purchase team asks the vendors if they can do it and records their answers."}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             {can("purchase.view") ? (
               <Link href={`/purchase/enquiries/${leadId}`} className="font-medium text-primary underline-offset-4 hover:underline">

@@ -159,7 +159,7 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
         {f.isOutsourced ? (
           <div className="mt-2">
             <Notice>
-              <strong>Vendor feasibility:</strong> for an outsourced job the vendor&apos;s answer is recorded here once the Purchase module is built. Until then, write the vendor&apos;s answer in the capability details below.
+              <strong>Vendor feasibility:</strong> for an outsourced job the vendors&apos; answers are kept by Purchase (Purchase &gt; Vendor enquiries), once the enquiry is moved to Outsource. You can also write what a vendor said in the capability details below.
             </Notice>
           </div>
         ) : null}

@@ -90,3 +90,4 @@
 2026-12-quotation-line-rate-kind.sql
 2026-12-admin-rates.sql
 2026-12-crm-outsource-and-loss-kinds.sql
+2026-12-purchase-vendor-enquiries.sql
