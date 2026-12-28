@@ -209,7 +209,7 @@ export function WitnessCharges({ data }: { data: QuoteSettingsData }) {
         <div className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Labelled label="Witness charge (% of the basic amount)" hint="Leave empty if there is no witness charge yet: it cannot be added to a quotation then.">
-              <Input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value.replace(/[^0-9.]/g, ""))} maxLength={6} aria-label="Witness charge percentage" />
+              <Input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} maxLength={8} aria-invalid={!!problem} aria-label="Witness charge percentage" />
             </Labelled>
             <Labelled label="Taken on">
               <select className={selectCls} value={base} onChange={(e) => setBase(e.target.value)} aria-label="Witness charge is taken on">

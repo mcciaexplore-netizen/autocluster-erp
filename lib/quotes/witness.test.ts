@@ -99,7 +99,7 @@ describe("the words and the saved values", () => {
     expect(witnessPctProblem(" 12.5 ")).toBeNull();
     expect(witnessPctProblem("0")).toMatch(/above 0/);
     expect(witnessPctProblem("101")).toMatch(/up to 100/);
-    expect(witnessPctProblem("abc")).toMatch(/number/);
+    expect(witnessPctProblem("abc")).toMatch(/digits with up to two decimals/);
     expect(witnessPctProblem("1.234")).toMatch(/two decimals/);
   });
 });

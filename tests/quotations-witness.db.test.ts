@@ -284,6 +284,13 @@ describe.skipIf(skip)("Quotations: the witness charge (Issue #112)", () => {
         { pct: "0", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
         { pct: "150", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
         { pct: "abc", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        // Typed text is read strictly on the server too (Issue #112, retest): Number() used to let these through as 16, 10 and 5.
+        { pct: "0x10", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        { pct: "1e1", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        { pct: "+5", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        { pct: "-5", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        { pct: "5%", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
+        { pct: "1.234", base: "AFTER_DISCOUNT", reason: "A proper reason here" },
         { pct: "15", base: "SOMETIMES", reason: "A proper reason here" },
         { pct: "12.5", base: "BEFORE_DISCOUNT", reason: "Same as now, so nothing changes" },
       ];

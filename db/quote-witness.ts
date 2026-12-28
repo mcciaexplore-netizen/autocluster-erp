@@ -5,6 +5,7 @@
 import { desc, eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { cleanReason, withReason } from "@/lib/reason";
+import { parsePercentStrict } from "@/lib/quotes/strict-number";
 import { isWitnessBase, pctText, witnessPctProblem, WITNESS_BASE_LABEL, type WitnessBase } from "@/lib/quotes/witness";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
@@ -43,7 +44,7 @@ export async function saveWitnessSettings(db: DB, input: { pct: string; base: st
   if (!isWitnessBase(input.base)) throw new UserFacingError("Please choose what the witness charge is taken on.");
   const why = cleanReason(input.reason);
   if (!why.ok) throw new UserFacingError(why.message);
-  const to: WitnessSettings = { pct: pctText0 === "" ? null : Number(pctText0), base: input.base };
+  const to: WitnessSettings = { pct: pctText0 === "" ? null : parsePercentStrict(pctText0), base: input.base };
   return db.transaction(async (tx) => {
     const from = await readWitnessSettings(tx);
     if (from.pct === to.pct && from.base === to.base) throw new UserFacingError("Nothing was changed. The witness charge is already set like this.");

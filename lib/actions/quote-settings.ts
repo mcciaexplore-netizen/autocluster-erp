@@ -18,19 +18,26 @@ import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
 import { isQuoteUnitCode, unitOf } from "@/lib/quotes/units";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
+import { parseRupeesStrict, parseWholeStrict, strictDecimal } from "@/lib/quotes/strict-number";
 
 const optNum = (max: number, what: string) =>
   z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v)))
-    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max), { message: `${what} must be a number from 0 to ${max}, or empty.` });
+    .transform((v) => (v === "" ? null : (strictDecimal(v, 2) ?? Number.NaN))) // typed text is read strictly: no "1e1", "0x10", signs or letters
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max), { message: `${what} must be digits with up to two decimals, from 0 to ${max}, or empty.` });
 const optInt = (max: number, what: string) =>
   z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v)))
+    .transform((v) => (v === "" ? null : (parseWholeStrict(v, 6) ?? Number.NaN)))
     .refine((v) => v === null || (Number.isInteger(v) && v >= 0 && v <= max), { message: `${what} must be a whole number from 0 to ${max}, or empty.` });
+
+/** A typed rate in rupees (digits, commas allowed, up to two decimals kept) as a number; NaN when it is not one, so the check below refuses it. */
+const rupeesNumber = (x: string): number => {
+  const paise = parseRupeesStrict(x);
+  return paise == null ? Number.NaN : paise / 100;
+};
 
 const general = z.object({
   numberPattern: z.string().trim(),
@@ -126,9 +133,9 @@ const facility = z.object({
   id: uuid.nullish(),
   deptCode: z.string().min(1).max(10),
   name: z.string().trim().min(2, { message: "Please write the facility name." }).max(200),
-  rate: z.string().trim().transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
+  rate: z.string().trim().transform((x) => (x === "" ? null : rupeesNumber(x))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
   /** The MSME rate (Issue #113); `rate` above is the OEM rate (OEM, Tier 1 and Tier 2 customers). */
-  rateMsme: z.string().trim().optional().default("").transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
+  rateMsme: z.string().trim().optional().default("").transform((x) => (x === "" ? null : rupeesNumber(x))).refine((x) => x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
   /** The unit both rates are per (Issue #114); empty is per hour. */
   unitCode: z.string().trim().optional().default("").refine((x) => x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
   active: z.boolean(),

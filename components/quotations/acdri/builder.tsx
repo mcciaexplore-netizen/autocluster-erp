@@ -18,6 +18,7 @@ import { formatINR } from "@/lib/pricing";
 import { RATE_KIND_LABEL, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
+import { parsePercentStrict, percentProblem, strictDecimal } from "@/lib/quotes/strict-number";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
 import { witnessRowLabel, type WitnessTerms } from "@/lib/quotes/witness";
 import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
@@ -128,15 +129,18 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const authFor = (l: FormLine): Authorised | null => (l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, listRateOf(l.facility)) : null);
   const parsed = lines.map((l) => {
     const u = unitOfLine(l);
-    const typed = Number(l.hours) > 0 ? Number(l.hours) : 0;
-    const samples = Number(l.samples) > 0 ? Number(l.samples) : 0;
+    // Typed quantities are read strictly (digits, up to three decimals): "0x10" or "1e1" count as nothing typed, so the line asks for them again.
+    const typed = strictDecimal(l.hours, 3) ?? 0;
+    const samples = strictDecimal(l.samples, 3) ?? 0;
     return { ratePaise: rupeesToPaise(l.rate) ?? 0, hours: u.twoBoxes ? hoursTimesSamples(typed, samples) : typed, typed, samples };
   });
   const kindUsed = data.rateKind.kind;
   const sourceText = (a: Authorised) => sourceTextOf(a, kindUsed);
   const values = Object.fromEntries(data.discountKinds.map((k) => [k.key, k.pct]));
   const tickedPct = combinedTickedPct(ticked, values, data.maxDiscountPct);
-  const specialPct = Number(special) > 0 ? Number(special) : null;
+  const specialRead = parsePercentStrict(special);
+  const specialProblem = percentProblem(special, "The special discount");
+  const specialPct = specialRead != null && specialRead > 0 ? specialRead : null;
   const taxRate = data.defaults.taxRate != null ? Number(data.defaults.taxRate) : null;
   const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate, witness ? witnessTerms : null);
   // CGST + SGST or IGST by the customer's state (Issue #100). When the state is not known the quotation cannot be saved, and this says why.
@@ -227,6 +231,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const save = () =>
     start(async () => {
       if (!deptCode) return void toast.error("Please choose the department.");
+      if (specialProblem) return void toast.error(specialProblem);
       if (mode === "new") {
         let reason: string | undefined;
         if (quoteDate < data.today) {
@@ -521,8 +526,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         {data.maxDiscountPct != null ? <p className="mt-2 text-sm text-muted-foreground">The ticked discounts together are never more than {data.maxDiscountPct}%.</p> : null}
         <div className="mt-4 max-w-sm">
           <Labelled label="Special discount (%)" hint="Not a tick box. It always needs approval: the head of the department asks, then the AGM and the MD answer (My approvals).">
-            <Input inputMode="decimal" value={special} onChange={(e) => setSpecial(e.target.value.replace(/[^0-9.]/g, ""))} />
+            <Input inputMode="decimal" value={special} onChange={(e) => setSpecial(e.target.value)} maxLength={8} aria-invalid={!!specialProblem} />
           </Labelled>
+          {specialProblem ? <p role="alert" className="mt-1 text-sm text-red-700">{specialProblem}</p> : null}
         </div>
       </Panel>
 

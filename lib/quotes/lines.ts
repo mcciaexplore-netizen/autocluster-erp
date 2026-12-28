@@ -1,3 +1,4 @@
+import { parseRupeesStrict } from "./strict-number";
 import { unitOf } from "./units";
 import { witnessChargePaise, type WitnessTerms } from "./witness";
 
@@ -53,11 +54,11 @@ export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours
   return { subtotalPaise, tickedPct, specialPct: specialPct ?? 0, discountPaise, witnessPaise, taxablePaise, taxPaise, totalPaise: taxablePaise + taxPaise };
 }
 
-/** Rupees typed by a person ("1,250.50") to paise; null when it is not a number. */
+/** Rupees typed by a person ("1,250.50") to paise; null when it is not a number. Typed text is read strictly: "0x10", "1e3", "-5" and letters give null. */
 export function rupeesToPaise(v: string | number | null | undefined): number | null {
   if (v == null || v === "") return null;
-  const n = typeof v === "number" ? v : Number(String(v).replace(/[,\s₹]/g, ""));
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? Math.round(v * 100) : null;
+  return parseRupeesStrict(v);
 }
 
 export const paiseToRupees = (p: number): string => (p / 100).toFixed(2);

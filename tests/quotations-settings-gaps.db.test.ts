@@ -133,4 +133,20 @@ describe.skipIf(skip)("Settings > Quotations: facilities to complete (read only)
     expect(names(g.noUnit)).toEqual(["Demo gap B", "Demo gap F"]);
     current = null;
   });
+
+  it("a facility's typed rates are read strictly: hex, exponent, signs and letters are refused and nothing is saved (Issue #112, retest)", async () => {
+    current = await userFor(db, people.admin);
+    const { saveFacilityAction } = await import("@/lib/actions/quote-settings");
+    const [a] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.name, "Demo gap A"));
+    const before = JSON.stringify(await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id)));
+    const attempt = (rate: string, rateMsme = "11") => saveFacilityAction({ id: a.id, deptCode: "ENV", name: "Demo gap A", rate, rateMsme, unitCode: "PER_SAMPLE", active: true });
+    for (const bad of ["0x10", "1e3", "-5", "12abc", "1.2.3"]) expect((await attempt(bad)).ok, `rate ${bad}`).toBe(false);
+    for (const bad of ["0x10", "1e3", "-5", "12abc"]) expect((await attempt("70", bad)).ok, `MSME rate ${bad}`).toBe(false);
+    expect(JSON.stringify(await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id)))).toBe(before);
+    expect((await attempt("1,250.50", "11")).ok).toBe(true); // a normal typed rate still works
+    const [after] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id));
+    expect(Number(after.ratePerHour)).toBe(1250.5);
+    await attempt("70", "11");
+    current = null;
+  });
 });

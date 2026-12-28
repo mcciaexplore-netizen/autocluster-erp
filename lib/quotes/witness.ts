@@ -3,7 +3,7 @@
  * percentage of the basic amount. The percentage and what it is taken on are Settings > Quotations values (only an Admin changes them); nothing about
  * them is written here. All money is paise (whole numbers). Plain functions: safe in the browser, the server and the tests.
  */
-import { percentToBasisPoints, shareOfPaise } from "./strict-number";
+import { parsePercentStrict, percentToBasisPoints, shareOfPaise } from "./strict-number";
 
 export const WITNESS_BASES = ["AFTER_DISCOUNT", "BEFORE_DISCOUNT"] as const;
 export type WitnessBase = (typeof WITNESS_BASES)[number];
@@ -25,14 +25,17 @@ export interface WitnessTerms {
 /** The percentage as a person reads it: 10, 12.5 (no trailing zeros). */
 export const pctText = (n: number): string => String(Math.round(n * 100) / 100);
 
-/** What is wrong with a percentage typed in Settings, in plain words; empty text is allowed (no witness charge can be added until one is set). */
+const PCT_RULE = "The witness charge must be digits with up to two decimals, above 0 and up to 100 (for example 10 or 12.5), or empty. No letters, signs or spaces.";
+
+/**
+ * What is wrong with a percentage typed in Settings, in plain words; empty text is allowed (no witness charge can be added until one is set).
+ * It is read with the one strict parser (lib/quotes/strict-number.ts): "0x10", "1e1", "+5", "-5" and "5%" are refused, here and on the server.
+ */
 export function witnessPctProblem(v: string): string | null {
-  const t = v.trim();
+  const t = (v ?? "").trim();
   if (t === "") return null;
-  const n = Number(t);
-  if (!Number.isFinite(n) || n <= 0 || n > 100) return "The witness charge must be a number above 0 and up to 100, or empty.";
-  if (Math.round(n * 100) / 100 !== n) return "The witness charge can have at most two decimals.";
-  return null;
+  const n = parsePercentStrict(t);
+  return n == null || n <= 0 ? PCT_RULE : null;
 }
 
 /**
