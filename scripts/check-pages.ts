@@ -102,6 +102,8 @@ async function main() {
     "/lab/job-cards/[id]": (await one(sql`select id from lab_job_cards limit 1`)) ?? NONE,
     "/lab/reports/[id]": (await one(sql`select id from lab_reports limit 1`)) ?? NONE,
     "/lab/sheets/[id]": (await one(sql`select id from lab_sheets limit 1`)) ?? NONE,
+    "/admin/tenants/[id]": (await one(sql`select id from adm_tenants limit 1`)) ?? NONE,
+    "/admin/tenants/[id]/edit": (await one(sql`select id from adm_tenants limit 1`)) ?? NONE,
     "/maintenance/amcs/[id]": (await one(sql`select id from mnt_amcs limit 1`)) ?? NONE,
     "/maintenance/amcs/[id]/edit": (await one(sql`select id from mnt_amcs limit 1`)) ?? NONE,
     "/maintenance/machines/[id]": (await one(sql`select id from mnt_equipment limit 1`)) ?? NONE,

@@ -126,8 +126,8 @@ describe.skipIf(skip)("Admin: foundation (database)", () => {
       await as(who);
       return getAdminHome();
     };
-    for (const who of [adminRole, level10, adminHod, adminAssistant]) expect((await flags(who)).canManage, who).toBe(true);
-    for (const who of [finance, agm, md]) expect((await flags(who)).canManage, who).toBe(false);
+    for (const who of [adminRole, level10, adminHod, adminAssistant]) expect((await flags(who)).can.manage, who).toBe(true);
+    for (const who of [finance, agm, md]) expect((await flags(who)).can.manage, who).toBe(false);
   });
 
   it("only the Admin role sets the reminders up; both must be whole days, the second closer than the first, and a change is reported once", async () => {
@@ -152,13 +152,37 @@ describe.skipIf(skip)("Admin: foundation (database)", () => {
     const row = await getAdmSettings(db);
     expect([row.expiryReminderFirstDays, row.expiryReminderSecondDays]).toEqual([60, 30]);
     expect((await saveAdminSettingsAction({ expiryReminderFirstDays: 90, expiryReminderSecondDays: 45 })).ok).toBe(true);
-    expect(await getAdminSettingsPage()).toEqual({ expiryReminderFirstDays: 90, expiryReminderSecondDays: 45 });
+    expect(await getAdminSettingsPage()).toEqual({ expiryReminderFirstDays: 90, expiryReminderSecondDays: 45, annualEscalationPct: "" });
     // The same save again says nothing new, so the history does not repeat itself.
     expect((await saveAdminSettingsAction({ expiryReminderFirstDays: 90, expiryReminderSecondDays: 45 })).ok).toBe(true);
     const log = reported.filter((e) => e.entityType === "adm_settings");
     expect(log).toHaveLength(1);
     expect(log[0].summary).toMatch(/90 and 45 days.*were 60 and 30/);
     expect((await saveAdminSettingsAction({ expiryReminderFirstDays: 60, expiryReminderSecondDays: 30 })).ok).toBe(true);
+  });
+
+  it("the yearly rise in rent is set in the same place: a percentage from 0 to 100, left out keeps it, empty clears it, and a change is reported", async () => {
+    const { saveAdminSettingsAction } = await import("@/lib/actions/admin-settings");
+    const { getAdminSettingsPage } = await import("@/lib/admin-module-data");
+    const days = { expiryReminderFirstDays: 60, expiryReminderSecondDays: 30 };
+    for (const who of [level10, finance, md, adminHod]) {
+      await as(who);
+      expect(await saveAdminSettingsAction({ ...days, annualEscalationPct: 5 }), who).toMatchObject({ ok: false });
+    }
+    await as(adminRole);
+    for (const bad of [-1, 101, 7.123, "7"]) expect(await saveAdminSettingsAction({ ...days, annualEscalationPct: bad }), String(bad)).toMatchObject({ ok: false });
+    expect((await getAdminSettingsPage()).annualEscalationPct).toBe("");
+    const before = reported.filter((e) => e.entityType === "adm_settings").length;
+    expect((await saveAdminSettingsAction({ ...days, annualEscalationPct: 7.5 })).ok).toBe(true);
+    expect((await getAdminSettingsPage()).annualEscalationPct).toBe("7.5");
+    expect((await saveAdminSettingsAction(days)).ok).toBe(true); // left out: unchanged
+    expect((await getAdminSettingsPage()).annualEscalationPct).toBe("7.5");
+    expect((await saveAdminSettingsAction({ ...days, annualEscalationPct: 7.5 })).ok).toBe(true); // the same again: nothing new reported
+    const lines = reported.filter((e) => e.entityType === "adm_settings").slice(before);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].summary).toBe("The yearly rise in rent is now 7.5% (was not set).");
+    expect((await saveAdminSettingsAction({ ...days, annualEscalationPct: null })).ok).toBe(true);
+    expect((await getAdminSettingsPage()).annualEscalationPct).toBe("");
   });
 
   it("switched off, the page, the settings and the save are all refused, and it works again when switched on", async () => {

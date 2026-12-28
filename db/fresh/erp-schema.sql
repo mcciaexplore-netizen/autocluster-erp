@@ -4135,13 +4135,99 @@ CREATE TABLE "dash_settings" (
 	CONSTRAINT "dash_settings_fy_month_check" CHECK ("dash_settings"."fy_start_month" between 1 and 12)
 );
 
+CREATE TABLE "adm_agreement_periods" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agreement_id" uuid NOT NULL,
+	"from_date" date NOT NULL,
+	"to_date" date NOT NULL,
+	"monthly_rent_paise" bigint NOT NULL,
+	"reason" text DEFAULT '' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_agreement_periods_range_check" CHECK ("adm_agreement_periods"."to_date" >= "adm_agreement_periods"."from_date"),
+	CONSTRAINT "adm_agreement_periods_rent_check" CHECK ("adm_agreement_periods"."monthly_rent_paise" > 0)
+);
+
+CREATE TABLE "adm_agreements" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"space_id" uuid NOT NULL,
+	"agreement_no" text DEFAULT '' NOT NULL,
+	"starts_on" date NOT NULL,
+	"ends_on" date NOT NULL,
+	"area_sq_ft" numeric(10, 2),
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"ended_on" date,
+	"end_reason" text,
+	"file_id" uuid,
+	"notes" text DEFAULT '' NOT NULL,
+	"reminder_first_at" timestamp with time zone,
+	"reminder_second_at" timestamp with time zone,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_agreements_range_check" CHECK ("adm_agreements"."ends_on" >= "adm_agreements"."starts_on"),
+	CONSTRAINT "adm_agreements_status_check" CHECK ("adm_agreements"."status" in ('ACTIVE', 'ENDED'))
+);
+
+CREATE TABLE "adm_history" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"entity_kind" text NOT NULL,
+	"entity_id" uuid NOT NULL,
+	"action" text NOT NULL,
+	"detail" text DEFAULT '' NOT NULL,
+	"reason" text,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "adm_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"expiry_reminder_first_days" integer DEFAULT 60 NOT NULL,
 	"expiry_reminder_second_days" integer DEFAULT 30 NOT NULL,
+	"annual_escalation_pct" numeric(5, 2),
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "adm_settings_one_row" CHECK ("adm_settings"."id" = 1),
+	CONSTRAINT "adm_settings_escalation_check" CHECK ("adm_settings"."annual_escalation_pct" is null or ("adm_settings"."annual_escalation_pct" >= 0 and "adm_settings"."annual_escalation_pct" <= 100)),
 	CONSTRAINT "adm_settings_reminder_days_check" CHECK ("adm_settings"."expiry_reminder_first_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" < "adm_settings"."expiry_reminder_first_days")
+);
+
+CREATE TABLE "adm_spaces" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"area_sq_ft" numeric(10, 2),
+	"location" text DEFAULT '' NOT NULL,
+	"notes" text DEFAULT '' NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "adm_tenant_notes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"note" text NOT NULL,
+	"by_user_id" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "adm_tenants" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"contact_name" text DEFAULT '' NOT NULL,
+	"phone" text DEFAULT '' NOT NULL,
+	"email" text DEFAULT '' NOT NULL,
+	"pan" text DEFAULT '' NOT NULL,
+	"gstin" text DEFAULT '' NOT NULL,
+	"address" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_tenants_status_check" CHECK ("adm_tenants"."status" in ('ACTIVE', 'ENDED'))
 );
 
 ALTER TABLE "activity_log" ADD CONSTRAINT "activity_log_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
@@ -4638,6 +4724,17 @@ ALTER TABLE "pur_vendor_services" ADD CONSTRAINT "pur_vendor_services_category_i
 ALTER TABLE "dash_figures" ADD CONSTRAINT "dash_figures_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "dash_figures" ADD CONSTRAINT "dash_figures_set_by_fkey" FOREIGN KEY ("set_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "dash_history" ADD CONSTRAINT "dash_history_by_user_id_fkey" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_agreement_periods" ADD CONSTRAINT "adm_agreement_periods_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "adm_agreement_periods" ADD CONSTRAINT "adm_agreement_periods_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_agreements" ADD CONSTRAINT "adm_agreements_tenant_id_adm_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."adm_tenants"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "adm_agreements" ADD CONSTRAINT "adm_agreements_space_id_adm_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."adm_spaces"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "adm_agreements" ADD CONSTRAINT "adm_agreements_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_agreements" ADD CONSTRAINT "adm_agreements_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_history" ADD CONSTRAINT "adm_history_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_spaces" ADD CONSTRAINT "adm_spaces_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_tenant_notes" ADD CONSTRAINT "adm_tenant_notes_tenant_id_adm_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."adm_tenants"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "adm_tenant_notes" ADD CONSTRAINT "adm_tenant_notes_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_tenants" ADD CONSTRAINT "adm_tenants_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 CREATE INDEX "activity_log_created_idx" ON "activity_log" USING btree ("created_at");
 CREATE INDEX "activity_log_user_idx" ON "activity_log" USING btree ("user_id","created_at");
 CREATE INDEX "activity_log_entity_idx" ON "activity_log" USING btree ("entity_type","entity_id");
@@ -4938,3 +5035,11 @@ CREATE UNIQUE INDEX "pur_vendor_services_vendor_label_uq" ON "pur_vendor_service
 CREATE UNIQUE INDEX "dash_figures_uq" ON "dash_figures" USING btree ("kind",coalesce("dept_code", ''),"period_kind","period_start");
 CREATE INDEX "dash_figures_period_idx" ON "dash_figures" USING btree ("kind","period_start");
 CREATE INDEX "dash_history_figure_idx" ON "dash_history" USING btree ("figure_id");
+CREATE INDEX "adm_agreement_periods_agreement_idx" ON "adm_agreement_periods" USING btree ("agreement_id","from_date");
+CREATE INDEX "adm_agreements_tenant_idx" ON "adm_agreements" USING btree ("tenant_id");
+CREATE INDEX "adm_agreements_space_idx" ON "adm_agreements" USING btree ("space_id");
+CREATE INDEX "adm_agreements_ends_idx" ON "adm_agreements" USING btree ("ends_on");
+CREATE INDEX "adm_history_entity_idx" ON "adm_history" USING btree ("entity_kind","entity_id");
+CREATE UNIQUE INDEX "adm_spaces_name_key" ON "adm_spaces" USING btree ("name");
+CREATE INDEX "adm_tenant_notes_tenant_idx" ON "adm_tenant_notes" USING btree ("tenant_id","created_at");
+CREATE INDEX "adm_tenants_status_idx" ON "adm_tenants" USING btree ("status");

@@ -86,3 +86,4 @@
 2026-12-user-keep-out-of-hr.sql
 2026-12-admin-module.sql
 2026-12-admin-permissions.sql
+2026-12-admin-tenants.sql

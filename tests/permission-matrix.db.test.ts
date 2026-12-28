@@ -222,6 +222,9 @@ const NEEDS: Record<string, Need[]> = {
   saveAmcAction: p("maintenance.amc"), cancelAmcAction: p("maintenance.amc"), addAmcVisitAction: p("maintenance.amc"),
   // Admin (Module 10): Settings > Admin
   saveAdminSettingsAction: p("admin.settings"),
+  // Admin (Module 10): spaces, tenants and agreements (also limited to the Admin department inside the action)
+  saveSpaceAction: p("admin.manage"), saveTenantAction: p("admin.manage"), setTenantStatusAction: p("admin.manage"), addTenantNoteAction: p("admin.manage"),
+  addAgreementAction: p("admin.manage"), updateAgreementAction: p("admin.manage"), endAgreementAction: p("admin.manage"),
   // Management dashboard (Module 11): Settings > Dashboard
   saveDashboardSettingsAction: p("dashboard.settings"),
   saveFigureAction: p("dashboard.targets"), removeFigureAction: p("dashboard.targets"),

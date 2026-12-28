@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Briefcase } from "lucide-react";
-import { EmptyState } from "@/components/common/empty-state";
+import { AdminHome } from "@/components/admin/home";
 import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAdminHome } from "@/lib/admin-module-data";
@@ -23,6 +22,5 @@ export default function Route() {
 }
 
 async function Body() {
-  await getAdminHome();
-  return <EmptyState icon={Briefcase} title="Nothing to show yet" description="Tenants, agreements, bills and requests appear here once they are added." />;
+  return <AdminHome data={await getAdminHome()} />;
 }

@@ -1,5 +1,6 @@
-import { check, integer, pgTable, smallint, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, index, integer, numeric, pgTable, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appUsers, files } from "./schema";
 
 /**
  * ERPOne Module 10, part 1: Admin. Every table here is prefixed adm_. This file starts with the module's settings; the tenants, spaces, agreements,
@@ -15,10 +16,13 @@ export const admSettings = pgTable(
     expiryReminderFirstDays: integer("expiry_reminder_first_days").notNull().default(60),
     /** The second, closer reminder: always fewer days before the end than the first. */
     expiryReminderSecondDays: integer("expiry_reminder_second_days").notNull().default(30),
+    /** The yearly rise in rent, in percent: empty until Admin fills it in (stage A2 uses it for the revised periods). */
+    annualEscalationPct: numeric("annual_escalation_pct", { precision: 5, scale: 2 }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("adm_settings_one_row", sql`${t.id} = 1`),
+    check("adm_settings_escalation_check", sql`${t.annualEscalationPct} is null or (${t.annualEscalationPct} >= 0 and ${t.annualEscalationPct} <= 100)`),
     check(
       "adm_settings_reminder_days_check",
       sql`${t.expiryReminderFirstDays} between 1 and 365 and ${t.expiryReminderSecondDays} between 1 and 365 and ${t.expiryReminderSecondDays} < ${t.expiryReminderFirstDays}`,
@@ -26,4 +30,141 @@ export const admSettings = pgTable(
   ],
 );
 
+/** A rentable space (a shop, a hall, an office room): the Admin department's own list. Never deleted: a space that is no longer let is made inactive. */
+export const admSpaces = pgTable(
+  "adm_spaces",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    areaSqFt: numeric("area_sq_ft", { precision: 10, scale: 2 }),
+    location: text("location").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("adm_spaces_name_key").on(t.name)],
+);
+
+/** Someone who rents a space: the company's details, typed. Never deleted: a tenant who left is marked Ended, with every agreement and note kept. */
+export const admTenants = pgTable(
+  "adm_tenants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    contactName: text("contact_name").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    email: text("email").notNull().default(""),
+    pan: text("pan").notNull().default(""),
+    gstin: text("gstin").notNull().default(""),
+    address: text("address").notNull().default(""),
+    /** ACTIVE or ENDED. */
+    status: text("status").notNull().default("ACTIVE"),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("adm_tenants_status_check", sql`${t.status} in ('ACTIVE', 'ENDED')`), index("adm_tenants_status_idx").on(t.status)],
+);
+
+/** One agreement: a tenant has a space for a stretch of time. Every rent period of it is kept in adm_agreement_periods. */
+export const admAgreements = pgTable(
+  "adm_agreements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => admTenants.id, { onDelete: "restrict" }),
+    spaceId: uuid("space_id")
+      .notNull()
+      .references(() => admSpaces.id, { onDelete: "restrict" }),
+    agreementNo: text("agreement_no").notNull().default(""),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    areaSqFt: numeric("area_sq_ft", { precision: 10, scale: 2 }),
+    /** ACTIVE, or ENDED when it was ended before its date (with a reason). A past end date alone does not change the status. */
+    status: text("status").notNull().default("ACTIVE"),
+    endedOn: date("ended_on"),
+    endReason: text("end_reason"),
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    /** When the first and the second "about to end" reminder went out (the job sends each once). */
+    reminderFirstAt: timestamp("reminder_first_at", { withTimezone: true }),
+    reminderSecondAt: timestamp("reminder_second_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_agreements_range_check", sql`${t.endsOn} >= ${t.startsOn}`),
+    check("adm_agreements_status_check", sql`${t.status} in ('ACTIVE', 'ENDED')`),
+    index("adm_agreements_tenant_idx").on(t.tenantId),
+    index("adm_agreements_space_idx").on(t.spaceId),
+    index("adm_agreements_ends_idx").on(t.endsOn),
+  ],
+);
+
+/** The rent of an agreement for a stretch of its time, in whole paise a month. A revised rate is a new row, never an overwrite. */
+export const admAgreementPeriods = pgTable(
+  "adm_agreement_periods",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => admAgreements.id, { onDelete: "cascade" }),
+    fromDate: date("from_date").notNull(),
+    toDate: date("to_date").notNull(),
+    monthlyRentPaise: bigint("monthly_rent_paise", { mode: "number" }).notNull(),
+    reason: text("reason").notNull().default(""),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_agreement_periods_range_check", sql`${t.toDate} >= ${t.fromDate}`),
+    check("adm_agreement_periods_rent_check", sql`${t.monthlyRentPaise} > 0`),
+    index("adm_agreement_periods_agreement_idx").on(t.agreementId, t.fromDate),
+  ],
+);
+
+/** What Admin noted about a tenant (the feedback on their stay), with the date and who wrote it. */
+export const admTenantNotes = pgTable(
+  "adm_tenant_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => admTenants.id, { onDelete: "cascade" }),
+    note: text("note").notNull(),
+    byUserId: uuid("by_user_id").references(() => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("adm_tenant_notes_tenant_idx").on(t.tenantId, t.createdAt)],
+);
+
+/** What was done to a space, a tenant or an agreement, by whom and when (the History panels read this). */
+export const admHistory = pgTable(
+  "adm_history",
+  {
+    id: serial("id").primaryKey(),
+    /** space, tenant, agreement or settings. */
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    action: text("action").notNull(),
+    detail: text("detail").notNull().default(""),
+    reason: text("reason"),
+    byUserId: uuid("by_user_id").references(() => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("adm_history_entity_idx").on(t.entityKind, t.entityId)],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
+export type AdmSpace = typeof admSpaces.$inferSelect;
+export type AdmTenant = typeof admTenants.$inferSelect;
+export type AdmAgreement = typeof admAgreements.$inferSelect;
+export type AdmAgreementPeriod = typeof admAgreementPeriods.$inferSelect;
+export type AdmTenantNote = typeof admTenantNotes.$inferSelect;
+export type AdmHistoryRow = typeof admHistory.$inferSelect;
