@@ -162,6 +162,39 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       expect((await row(mm.id)).rateKind).toBe("MSME");
     });
 
+    it("the enquiry's deciding types come first; types that only look like MSME or OEM, and other types, never block or decide (Issue #113 retest)", async () => {
+      const { rateKindForQuotation } = await import("@/db/quote-rate-kind");
+      const typeOf = async (name: string) => {
+        await db.insert(s.crmCustomerTypes).values({ name }).onConflictDoNothing();
+        return typeId(name);
+      };
+      const setEnquiryTypes = async (leadId: string, names: string[]) => {
+        await db.delete(s.leadCustomerTypes).where(eq(s.leadCustomerTypes.leadId, leadId));
+        if (names.length) await db.insert(s.leadCustomerTypes).values(await Promise.all(names.map(async (n) => ({ leadId, typeId: await typeOf(n) }))));
+      };
+      // An enquiry that carries only "MCCIA member" used to hide the company's MSME and block the quotation: now the company's MSME decides.
+      const lead = await leadFor(co.msme);
+      await setEnquiryTypes(lead.id, ["MCCIA member"]);
+      expect(await rateKindForQuotation(db, co.msme.id, lead.id, co.msme.name)).toMatchObject({ kind: "MSME", problem: "" });
+      const q = await createAcdriQuotation(db, sheetFor(lead.id, co.msme, [line("Demo hour chamber", 11_100)]), quoter);
+      expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ authorisedRatePaise: 11_100, rateSource: "LIST" });
+      expect((await row(q.id)).rateKind).toBe("MSME");
+      // The enquiry's own OEM comes first, against the company's MSME.
+      await setEnquiryTypes(lead.id, ["OEM", "MNC"]);
+      expect(await rateKindForQuotation(db, co.msme.id, lead.id, co.msme.name)).toMatchObject({ kind: "OEM", problem: "" });
+      // MSME and OEM both on the enquiry: refused, nothing guessed. Both on the company, enquiry silent: refused too.
+      await setEnquiryTypes(lead.id, ["MSME", "OEM"]);
+      expect((await rateKindForQuotation(db, co.msme.id, lead.id, co.msme.name)).problem).toContain("both an MSME and an OEM / Tier customer");
+      await setEnquiryTypes(lead.id, ["Startup"]);
+      expect((await rateKindForQuotation(db, co.both.id, lead.id, co.both.name)).problem).toContain("both an MSME and an OEM / Tier customer");
+      // Look-alike names are other types: a company that only has them gets no rate kind; next to a real one they change nothing.
+      const base = { addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27" };
+      const lookalike = await createCompany(db, { name: "Demo Lookalike Works", ...base, typeIds: await Promise.all(["Non-OEM", "Supplier to OEM", "Non-MSME"].map(typeOf)) });
+      expect(await rateKindForQuotation(db, lookalike.id, null, lookalike.name)).toMatchObject({ kind: null });
+      const withReal = await createCompany(db, { name: "Demo Lookalike Msme Works", ...base, typeIds: await Promise.all(["MSME", "Non-OEM"].map(typeOf)) });
+      expect(await rateKindForQuotation(db, withReal.id, null, withReal.name)).toMatchObject({ kind: "MSME", problem: "" });
+    });
+
     it("a company TAGGED Tier 1, Tier 2 or OEM (a tag, as in ACDRI's CRM, not a type) gets the OEM rate; the quotation and the sheet say so (Issue #113 retest)", async () => {
       const base = { addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27" };
       const tagId = async (name: string) => (await db.select().from(s.crmCustomerTags).where(eq(s.crmCustomerTags.name, name)))[0].id;

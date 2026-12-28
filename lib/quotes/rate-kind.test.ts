@@ -1,5 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { hasAnyListRate, isMsmeName, isOemName, listRateFor, missingKindRateProblem, rateKindOf } from "./rate-kind";
+import { hasAnyListRate, isMsmeName, isOemName, listRateFor, missingKindRateProblem, rateKindFor, rateKindOf } from "./rate-kind";
+
+describe("the enquiry's types come first, then the company's; other types never block or decide (Issue #113 retest)", () => {
+  const f = (enquiryTypes: string[], companyTypes: string[], tags: string[] = []) => rateKindFor({ enquiryTypes, companyTypes, tags }, "Demo Co");
+
+  it("an enquiry that carries only other types (MCCIA member, MNC, Startup, PSU) does not hide the company's MSME or OEM", () => {
+    for (const other of [["MCCIA member"], ["MNC"], ["Startup", "PSU"], ["MCCIA member", "MNC"]]) {
+      expect(f(other, ["MSME"]), other.join()).toMatchObject({ kind: "MSME", problem: "" });
+      expect(f(other, ["OEM"]), other.join()).toMatchObject({ kind: "OEM", problem: "" });
+      expect(f(other, [], ["Tier 1"]), other.join()).toMatchObject({ kind: "OEM", problem: "" }); // the company's tag, as before
+    }
+  });
+
+  it("the enquiry's deciding type comes first and decides alone, even against the company's", () => {
+    expect(f(["OEM"], ["MSME"])).toMatchObject({ kind: "OEM", problem: "", types: ["OEM"] });
+    expect(f(["MSME"], ["OEM"], ["Tier 1"])).toMatchObject({ kind: "MSME", problem: "" }); // the company's OEM and Tier 1 are not asked
+    expect(f(["MSME", "MCCIA member"], ["OEM"])).toMatchObject({ kind: "MSME", problem: "" });
+    expect(f(["Tier 2", "MNC"], ["MSME"]).kind).toBe("OEM");
+  });
+
+  it("MSME together with OEM / Tier on the side that decides is still refused, in the plain sentence", () => {
+    expect(f(["MSME", "OEM"], ["MSME"])).toMatchObject({ kind: null });
+    expect(f(["MSME", "Tier 1"], []).problem).toContain("both an MSME and an OEM / Tier customer");
+    // the enquiry has nothing that decides: the company's own two decide, and clash
+    expect(f(["MCCIA member"], ["MSME", "OEM"]).problem).toContain("both an MSME and an OEM / Tier customer");
+    expect(f([], ["MSME"], ["Tier 2"]).problem).toContain("both an MSME and an OEM / Tier customer");
+  });
+
+  it("nothing deciding on either side is not guessed; look-alike names do not decide", () => {
+    expect(f([], [])).toMatchObject({ kind: null });
+    expect(f([], []).problem).toContain("has no customer type");
+    expect(f(["MCCIA member"], ["MNC"]).problem).toContain("(MCCIA member, MNC) does not say MSME, OEM, Tier 1 or Tier 2");
+    expect(f(["Non-OEM"], ["Supplier to OEM", "Non-MSME"]).kind).toBeNull();
+    // a look-alike on the enquiry does not hide the company's real one
+    expect(f(["Non-OEM"], ["MSME"])).toMatchObject({ kind: "MSME", problem: "" });
+  });
+});
 
 describe("which list rate a customer gets (Issue #113)", () => {
   it("an MSME customer gets the MSME rate; OEM, Tier 1 and Tier 2 customers the OEM rate (the whole name; capitals and spaces at the ends do not matter)", () => {

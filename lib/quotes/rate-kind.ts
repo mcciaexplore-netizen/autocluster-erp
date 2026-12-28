@@ -50,6 +50,21 @@ export function rateKindOf(typeNames: readonly string[], who: string, tagNames: 
   return { kind: null, problem: `The customer type of ${who} (${types.join(", ")}) does not say MSME, OEM, Tier 1 or Tier 2, so the list rate cannot be chosen. ${set}`, types, tags: [] };
 }
 
+/**
+ * Which list rate a quotation gets, from the enquiry's and the company's customer types (Issue #113). Only the types named MSME, OEM, Tier 1 and
+ * Tier 2 decide; every other type (MCCIA member, MNC, Startup, PSU ...) is read past: it neither decides nor blocks.
+ *   1. The enquiry's own types that decide come FIRST and decide alone: a company that is OEM on its page but MSME on this enquiry gets the MSME rate.
+ *   2. When the enquiry has none that decides, the company's types (and its customer tags, as before) decide.
+ *   3. Both an MSME and an OEM / Tier on the side that decides: refused with the plain sentence (which rate such a company gets is not guessed).
+ * Nothing deciding on either side: the sentence says what to set, as before.
+ */
+export function rateKindFor(s: { enquiryTypes: readonly string[]; companyTypes: readonly string[]; tags?: readonly string[] }, who: string): RateKindResult {
+  const enquiry = clean(s.enquiryTypes);
+  const deciding = enquiry.filter((t) => isMsmeName(t) || isOemName(t));
+  if (deciding.length) return rateKindOf(deciding, who);
+  return rateKindOf(clean([...enquiry, ...s.companyTypes]), who, s.tags ?? []);
+}
+
 /** The facility's list rate for this kind, in paise; null when it has none for that kind (staff then type the rate). */
 export function listRateFor(kind: ListRateKind | null, f: { rateMsmePaise: number | null; rateOemPaise: number | null }): number | null {
   if (!kind) return null;
