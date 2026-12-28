@@ -140,8 +140,11 @@ describe.skipIf(skip)("Settings > Quotations: facilities to complete (read only)
     const [a] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.name, "Demo gap A"));
     const before = JSON.stringify(await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id)));
     const attempt = (rate: string, rateMsme = "11") => saveFacilityAction({ id: a.id, deptCode: "ENV", name: "Demo gap A", rate, rateMsme, unitCode: "PER_SAMPLE", active: true });
-    for (const bad of ["0x10", "1e3", "-5", "12abc", "1.2.3"]) expect((await attempt(bad)).ok, `rate ${bad}`).toBe(false);
-    for (const bad of ["0x10", "1e3", "-5", "12abc"]) expect((await attempt("70", bad)).ok, `MSME rate ${bad}`).toBe(false);
+    // the OEM rate and the MSME rate (lib/actions/quote-settings.ts, the two facility rate fields) go through the same strict reader
+    for (const bad of ["0x10", "0X1F", "1e1", "1e3", "1E2", "+5", "-5", "12abc", "abc", "1.2.3", "0b11", "\u0663"]) {
+      expect((await attempt(bad)).ok, `rate ${bad}`).toBe(false);
+      expect((await attempt("70", bad)).ok, `MSME rate ${bad}`).toBe(false);
+    }
     expect(JSON.stringify(await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id)))).toBe(before);
     expect((await attempt("1,250.50", "11")).ok).toBe(true); // a normal typed rate still works
     const [after] = await db.select().from(s.quoteFacilities).where(eq(s.quoteFacilities.id, a.id));
