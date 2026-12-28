@@ -10,7 +10,7 @@ import { todayInIndia } from "../lib/tickets";
 import { admLog, checkAdmFiles, needReason, nameOf, told, uuidLike } from "./admin-common";
 import type { DB } from "./client";
 import { UserFacingError } from "./quote-writer";
-import { admAgreementPeriods, admAgreements, admSpaces, admTenantNotes, admTenants } from "./schema-admin";
+import { admAgreementPeriods, admAgreements, admElectricityTerms, admRateRequests, admSpaces, admTenantNotes, admTenants } from "./schema-admin";
 
 /** The most one month's rent may be: 1 crore rupees, in paise. */
 export const MAX_RENT_PAISE = 1_000_000_000;
@@ -266,9 +266,12 @@ export async function endAgreement(db: DB, userId: string, agreementId: string, 
     if (cur.status === "ENDED") throw new UserFacingError("This agreement has already been ended.");
     if (endedOn < cur.startsOn) throw new UserFacingError("The agreement cannot end before it starts.");
     if (endedOn > cur.endsOn) throw new UserFacingError("Choose a day on or before the agreement's end date.");
+    const [waiting] = await tx.select({ id: admRateRequests.id }).from(admRateRequests).where(and(eq(admRateRequests.agreementId, cur.id), eq(admRateRequests.status, "WAITING"))).limit(1);
+    if (waiting) throw new UserFacingError("A change of this agreement's rent or electricity is waiting for approval. Wait for the answer, or withdraw it, then end the agreement.");
     await tx.update(admAgreements).set({ status: "ENDED", endedOn, endReason: why, updatedAt: new Date() }).where(eq(admAgreements.id, cur.id));
-    // The rent periods after that day no longer apply: the last one is cut at the day it ended (nothing is deleted from History).
+    // The rent periods (and electricity terms) after that day no longer apply: the last one is cut at the day it ended (nothing is deleted from History).
     await tx.update(admAgreementPeriods).set({ toDate: endedOn }).where(and(eq(admAgreementPeriods.agreementId, cur.id), sql`${admAgreementPeriods.toDate} > ${endedOn}`, sql`${admAgreementPeriods.fromDate} <= ${endedOn}`));
+    await tx.update(admElectricityTerms).set({ toDate: endedOn }).where(and(eq(admElectricityTerms.agreementId, cur.id), sql`${admElectricityTerms.toDate} > ${endedOn}`, sql`${admElectricityTerms.fromDate} <= ${endedOn}`));
     await admLog(tx, { kind: "agreement", id: cur.id }, "ended", `Ended the agreement on ${endedOn} (it was to run to ${cur.endsOn}).`, userId, why);
     await admLog(tx, { kind: "tenant", id: cur.tenantId }, "agreement ended", `An agreement ended on ${endedOn}.`, userId, why);
   });

@@ -88,3 +88,4 @@
 2026-12-admin-permissions.sql
 2026-12-admin-tenants.sql
 2026-12-quotation-line-rate-kind.sql
+2026-12-admin-rates.sql

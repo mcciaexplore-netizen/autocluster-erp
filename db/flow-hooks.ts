@@ -17,6 +17,7 @@
  *   purchase_order   a purchase order (row 14): approved = the order may be sent to the vendor; its request is then Converted
  *   purchase_order_amendment  a change to an approved order (row 15): approved = the change is applied and the old version kept
  *   purchase_vendor_contract  a fixed-rate contract with a vendor (row 17): approved = orders to that vendor need no new quotation or PCS
+ *   adm_rate_change  a change to an Admin tenant's rent or electricity rate (row 21): approved = the new rent period or electricity term starts on its day
  */
 import { eq } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
@@ -27,6 +28,7 @@ import { applyApprovedPlanChange, planRequestEnded } from "./project-plan-writer
 import { applyReportApproved, REPORT_SUBJECT, reportBeforeFinal, reportRequestEnded } from "./lab-report-writer";
 import { applyInvoiceCancel, DOC_CANCEL_SUBJECT, invoiceCancelBeforeFinal, invoiceCancelRefused } from "./invoicing-doc-writer";
 import { applySalesOrderCancel, salesOrderCancelRefused, SO_CANCEL_SUBJECT, soCancelBeforeFinal } from "./invoicing-so-writer";
+import { applyRateApproved, RATE_SUBJECT, rateBeforeFinal, rateEnded } from "./admin-rate-writer";
 import { registerFlowHook } from "./flow-writer";
 import { CONTRACT_SUBJECT, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, ORDER_SUBJECT, PCS_SUBJECT, REQUEST_SUBJECT, VENDOR_SUBJECT } from "./purchase-common";
 import { applyContractApproved, contractEnded } from "./purchase-contract-writer";
@@ -171,4 +173,12 @@ registerFlowHook(GRN_REVERSAL_SUBJECT, {
   onApproved: async (tx, r) => applyReversalApproved(tx, r),
   onRejected: async (tx, r) => reversalEnded(tx, r, "rejected"),
   onCancelled: async (tx, r) => reversalEnded(tx, r, "withdrawn"),
+});
+
+// A change to an Admin tenant's rent or electricity (row 21): the new rent period or electricity term starts only when the MD's final approval is given.
+registerFlowHook(RATE_SUBJECT, {
+  beforeFinalApproval: async (tx, r) => rateBeforeFinal(tx, r),
+  onApproved: async (tx, r) => applyRateApproved(tx, r),
+  onRejected: async (tx, r) => rateEnded(tx, r, "rejected"),
+  onCancelled: async (tx, r) => rateEnded(tx, r, "withdrawn"),
 });

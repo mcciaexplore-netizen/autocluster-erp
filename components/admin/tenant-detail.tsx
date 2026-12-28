@@ -15,6 +15,7 @@ import type { AgreementRow, FileRef, TenantDetailView } from "@/lib/admin/views"
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { rupees } from "@/lib/admin/format";
+import { AgreementRates } from "./agreement-rates";
 import { AgreementTag, Fact, Section } from "./ui";
 
 const fileLink = "inline-flex items-center gap-1.5 font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
@@ -202,7 +203,8 @@ function NoteDialog({ tenantId, onOpenChange }: { tenantId: string; onOpenChange
   );
 }
 
-function AgreementCard({ a, manage, onEdit, onEnd }: { a: AgreementRow; manage: boolean; onEdit: () => void; onEnd: () => void }) {
+function AgreementCard({ a, data, onEdit, onEnd }: { a: AgreementRow; data: TenantDetailView; onEdit: () => void; onEnd: () => void }) {
+  const manage = data.can.manage;
   return (
     <li className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -236,6 +238,7 @@ function AgreementCard({ a, manage, onEdit, onEnd }: { a: AgreementRow; manage: 
           ))}
         </ul>
       </div>
+      <AgreementRates a={a} can={data.can} today={data.today} yearlyRisePct={data.yearlyRisePct} />
       {a.file ? (
         <a href={`/api/files/${a.file.id}`} target="_blank" rel="noopener" className={fileLink}>
           <ExternalLink className="size-4 shrink-0" aria-hidden /> {a.file.name}
@@ -332,7 +335,7 @@ export function TenantDetail({ data }: { data: TenantDetailView }) {
         {data.agreements.length ? (
           <ul className="flex flex-col divide-y rounded-xl border">
             {data.agreements.map((a) => (
-              <AgreementCard key={a.id} a={a} manage={data.can.manage} onEdit={() => setEditing(a)} onEnd={() => setEnding(a)} />
+              <AgreementCard key={a.id} a={a} data={data} onEdit={() => setEditing(a)} onEnd={() => setEnding(a)} />
             ))}
           </ul>
         ) : (

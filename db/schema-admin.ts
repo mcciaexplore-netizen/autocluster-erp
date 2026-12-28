@@ -1,6 +1,6 @@
 import { bigint, boolean, check, date, index, integer, numeric, pgTable, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { appUsers, files } from "./schema";
+import { appUsers, files, flowRequests } from "./schema";
 
 /**
  * ERPOne Module 10, part 1: Admin. Every table here is prefixed adm_. This file starts with the module's settings; the tenants, spaces, agreements,
@@ -161,6 +161,94 @@ export const admHistory = pgTable(
   (t) => [index("adm_history_entity_idx").on(t.entityKind, t.entityId)],
 );
 
+/**
+ * The electricity arrangement of an agreement for a stretch of its time: a fixed amount a month, or the units read on the tenant's meter times a price per
+ * unit. Like a rent period it is kept, never overwritten: a change (asked for and approved, stage A2) cuts the last term and starts a new one.
+ */
+export const admElectricityTerms = pgTable(
+  "adm_electricity_terms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => admAgreements.id, { onDelete: "cascade" }),
+    fromDate: date("from_date").notNull(),
+    toDate: date("to_date").notNull(),
+    /** FIXED (a fixed amount a month) or METER (units read times the price per unit). */
+    mode: text("mode").notNull(),
+    fixedMonthlyPaise: bigint("fixed_monthly_paise", { mode: "number" }),
+    /** The price of one unit, in paise with two decimals (a rate of 9.375 rupees is 937.50). */
+    unitRatePaise: numeric("unit_rate_paise", { precision: 14, scale: 2 }),
+    reason: text("reason").notNull().default(""),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_electricity_terms_range_check", sql`${t.toDate} >= ${t.fromDate}`),
+    check(
+      "adm_electricity_terms_mode_check",
+      sql`(${t.mode} = 'FIXED' and ${t.fixedMonthlyPaise} is not null and ${t.fixedMonthlyPaise} > 0 and ${t.unitRatePaise} is null) or (${t.mode} = 'METER' and ${t.unitRatePaise} is not null and ${t.unitRatePaise} > 0 and ${t.fixedMonthlyPaise} is null)`,
+    ),
+    index("adm_electricity_terms_agreement_idx").on(t.agreementId, t.fromDate),
+  ],
+);
+
+/** What a tenant's meter showed on a day. The units used are the difference from the reading before; a wrong reading is corrected (with a reason in History), never deleted. */
+export const admMeterReadings = pgTable(
+  "adm_meter_readings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => admAgreements.id, { onDelete: "restrict" }),
+    readOn: date("read_on").notNull(),
+    reading: numeric("reading", { precision: 14, scale: 2 }).notNull(),
+    note: text("note").notNull().default(""),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("adm_meter_readings_reading_check", sql`${t.reading} >= 0`), uniqueIndex("adm_meter_readings_day_key").on(t.agreementId, t.readOn)],
+);
+
+/**
+ * A request to change a rent or an electricity rate. It goes through the approval table's row 21 (asked by Admin, first approved by the HR and Admin
+ * head, then by the MD); only when it is approved does it become a new rent period or electricity term. The narration says why.
+ */
+export const admRateRequests = pgTable(
+  "adm_rate_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => admAgreements.id, { onDelete: "restrict" }),
+    /** RENT or ELECTRICITY. */
+    kind: text("kind").notNull(),
+    effectiveFrom: date("effective_from").notNull(),
+    newRentPaise: bigint("new_rent_paise", { mode: "number" }),
+    newMode: text("new_mode"),
+    newFixedMonthlyPaise: bigint("new_fixed_monthly_paise", { mode: "number" }),
+    newUnitRatePaise: numeric("new_unit_rate_paise", { precision: 14, scale: 2 }),
+    narration: text("narration").notNull(),
+    /** WAITING, APPROVED, REJECTED or CANCELLED (withdrawn). */
+    status: text("status").notNull().default("WAITING"),
+    flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),
+    requestedBy: uuid("requested_by").references(() => appUsers.id, { onDelete: "set null" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    check("adm_rate_requests_status_check", sql`${t.status} in ('WAITING', 'APPROVED', 'REJECTED', 'CANCELLED')`),
+    check(
+      "adm_rate_requests_kind_check",
+      sql`(${t.kind} = 'RENT' and ${t.newRentPaise} is not null and ${t.newRentPaise} > 0 and ${t.newMode} is null and ${t.newFixedMonthlyPaise} is null and ${t.newUnitRatePaise} is null) or (${t.kind} = 'ELECTRICITY' and ${t.newRentPaise} is null and ((${t.newMode} = 'FIXED' and ${t.newFixedMonthlyPaise} is not null and ${t.newFixedMonthlyPaise} > 0 and ${t.newUnitRatePaise} is null) or (${t.newMode} = 'METER' and ${t.newUnitRatePaise} is not null and ${t.newUnitRatePaise} > 0 and ${t.newFixedMonthlyPaise} is null)))`,
+    ),
+    index("adm_rate_requests_agreement_idx").on(t.agreementId, t.status),
+    index("adm_rate_requests_flow_idx").on(t.flowRequestId),
+  ],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
 export type AdmSpace = typeof admSpaces.$inferSelect;
 export type AdmTenant = typeof admTenants.$inferSelect;
@@ -168,3 +256,6 @@ export type AdmAgreement = typeof admAgreements.$inferSelect;
 export type AdmAgreementPeriod = typeof admAgreementPeriods.$inferSelect;
 export type AdmTenantNote = typeof admTenantNotes.$inferSelect;
 export type AdmHistoryRow = typeof admHistory.$inferSelect;
+export type AdmElectricityTerm = typeof admElectricityTerms.$inferSelect;
+export type AdmMeterReading = typeof admMeterReadings.$inferSelect;
+export type AdmRateRequest = typeof admRateRequests.$inferSelect;

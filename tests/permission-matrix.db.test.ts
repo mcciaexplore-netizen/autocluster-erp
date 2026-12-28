@@ -225,6 +225,9 @@ const NEEDS: Record<string, Need[]> = {
   // Admin (Module 10): spaces, tenants and agreements (also limited to the Admin department inside the action)
   saveSpaceAction: p("admin.manage"), saveTenantAction: p("admin.manage"), setTenantStatusAction: p("admin.manage"), addTenantNoteAction: p("admin.manage"),
   addAgreementAction: p("admin.manage"), updateAgreementAction: p("admin.manage"), endAgreementAction: p("admin.manage"),
+  // Admin (Module 10, A2): asking for a rent or electricity change needs admin.rates; the first electricity set-up and the meter readings need admin.manage
+  askRentChangeAction: p("admin.rates"), askElectricityChangeAction: p("admin.rates"), withdrawRateChangeAction: p("admin.rates"),
+  setupElectricityAction: p("admin.manage"), addMeterReadingAction: p("admin.manage"), correctMeterReadingAction: p("admin.manage"),
   // Management dashboard (Module 11): Settings > Dashboard
   saveDashboardSettingsAction: p("dashboard.settings"),
   saveFigureAction: p("dashboard.targets"), removeFigureAction: p("dashboard.targets"),

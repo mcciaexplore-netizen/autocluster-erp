@@ -33,12 +33,13 @@ export function AdminHome({ data }: { data: AdminHomeView }) {
     );
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Count label="Active tenants" value={c.tenants} />
         <Count label="Agreements running" value={c.runningAgreements} />
         <Count label="Agreements needing a look" value={c.endingSoon} />
         <Count label="Spaces" value={c.spaces} />
         <Count label="Spaces free today" value={c.freeSpaces} />
+        <Count label="Rent or electricity changes waiting for approval" value={c.ratesWaiting} />
       </div>
       <Section title="Agreements needing a look" hint="About to end, or past their end date and not ended. The soonest first.">
         {data.attention.length ? (

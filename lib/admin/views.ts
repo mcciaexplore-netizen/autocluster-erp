@@ -1,5 +1,6 @@
 /** What the Admin pages show (Module 10, part 1): plain data, no database types. Dates are yyyy-mm-dd, money is whole paise, times are ISO text. */
 import type { BlobEnv } from "@/lib/files";
+import type { ReadingLine } from "./electricity";
 import type { AgreementState } from "./rules";
 
 export interface FileRef {
@@ -13,6 +14,36 @@ export interface PeriodRow {
   toDate: string;
   monthlyRentPaise: number;
   reason: string;
+}
+
+/** One stretch of an agreement's electricity arrangement, in plain words ("₹9.50 a unit, by the meter"). */
+export interface TermRow {
+  id: string;
+  fromDate: string;
+  toDate: string;
+  mode: "FIXED" | "METER";
+  text: string;
+  reason: string;
+}
+
+/** A request to change a rent or an electricity rate, and where it stands. */
+export interface RateRequestRow {
+  id: string;
+  kind: "RENT" | "ELECTRICITY";
+  effectiveFrom: string;
+  /** What is asked, in plain words. */
+  summary: string;
+  narration: string;
+  status: string;
+  by: string;
+  at: string;
+  decidedAt: string | null;
+  /** "First approval" or "Final approval" while it waits. */
+  waitingFor: string | null;
+  /** What the approver or the person who withdrew it wrote. */
+  decisionReason: string | null;
+  /** Asked by the signed-in person (only they can withdraw it). */
+  mine: boolean;
 }
 
 export interface AgreementRow {
@@ -34,6 +65,13 @@ export interface AgreementRow {
   periods: PeriodRow[];
   file: FileRef | null;
   notes: string;
+  /** The electricity arrangement in force today (or the last one), in plain words; null when none is set up. */
+  electricityNow: string | null;
+  /** The detail page only (empty on the lists): every electricity term, the requests, and the meter readings with their units and cost. */
+  terms: TermRow[];
+  requests: RateRequestRow[];
+  readings: ReadingLine[];
+  hasMeter: boolean;
 }
 
 export interface HistoryLine {
@@ -46,7 +84,7 @@ export interface HistoryLine {
 
 export interface AdminHomeView {
   can: { manage: boolean; settings: boolean };
-  counts: { tenants: number; runningAgreements: number; endingSoon: number; spaces: number; freeSpaces: number };
+  counts: { tenants: number; runningAgreements: number; endingSoon: number; spaces: number; freeSpaces: number; ratesWaiting: number };
   /** Agreements that end within the first reminder's days, or are past their date and not ended, soonest first. */
   attention: AgreementRow[];
   today: string;
@@ -78,7 +116,7 @@ export interface TenantView {
 }
 
 export interface TenantDetailView {
-  can: { manage: boolean };
+  can: { manage: boolean; rates: boolean };
   tenant: TenantView;
   agreements: AgreementRow[];
   notes: { id: string; note: string; by: string; at: string }[];
@@ -87,6 +125,8 @@ export interface TenantDetailView {
   spaces: { id: string; name: string; areaSqFt: string | null }[];
   uploadEnv: BlobEnv;
   today: string;
+  /** The yearly rise in rent from Settings > Admin, in percent ("7.5"), or null when not decided; offered as a suggestion when a new rent is asked for. */
+  yearlyRisePct: string | null;
 }
 
 export interface SpaceRow {
