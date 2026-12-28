@@ -116,6 +116,17 @@ export function coverFields(format: ReportFormat, choices: FieldChoices): CoverK
   return ORDER[format].filter((k) => isFieldOn(k, format, choices));
 }
 
+/**
+ * The fields the on-screen FORM shows, in order. These are the cover rows, and for the consolidated layout also the date: it is not a numbered row
+ * of the printed sheet (it is printed at the top right of the title) but it has to be filled in before the report goes for review (Issue #116), so
+ * the form has a box for it, right after the report number.
+ */
+export function formFields(fields: readonly CoverKey[]): CoverKey[] {
+  if (fields.includes("reportDate")) return [...fields];
+  const at = fields.indexOf("reportNo");
+  return [...fields.slice(0, at + 1), "reportDate", ...fields.slice(at + 1)];
+}
+
 /** What is saved from a department's choices: only known fields that can be switched, only true or false. */
 export function cleanFieldChoices(input: unknown): FieldChoices {
   const out: FieldChoices = {};

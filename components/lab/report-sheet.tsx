@@ -10,7 +10,7 @@ import { readReportSheetAction } from "@/lib/actions/lab-report";
 import { calibrationState } from "@/lib/lab/calibration";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList, replacesText, reportPageCount, supersededText } from "@/lib/lab/report";
-import { coverLabel, signBlocks } from "@/lib/lab/report-format";
+import { coverLabel, formFields, signBlocks } from "@/lib/lab/report-format";
 import type { OtherAnnex, PhotoItem, ReportContent, ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import type { BlobEnv } from "@/lib/files";
@@ -80,8 +80,10 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
         {data.supersededOn ? <p className="text-sm font-semibold text-red-700">Superseded. {supersededText(data.supersededOn, formatDate)}</p> : null}
       </SheetHead>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {data.layout.fields.map((k, i) => {
-          const label = `${i + 1}. ${coverLabel(k, format)}`;
+        {formFields(data.layout.fields).map((k) => {
+          // The rows are numbered as the printed sheet numbers them; the consolidated form's date box is not one of them.
+          const at = data.layout.fields.indexOf(k);
+          const label = at >= 0 ? `${at + 1}. ${coverLabel(k, format)}` : coverLabel(k, format);
           switch (k) {
             case "reportNo":
               return (
@@ -91,7 +93,7 @@ export function ReportSheet({ data, c, setC, readOnly, uploadEnv, testDate, stat
               );
             case "reportDate":
               return (
-                <Field key={k} label={label}>
+                <Field key={k} label={label} hint={at >= 0 ? undefined : "Printed at the top right of the title. It is needed before the report goes for review."}>
                   <Input type="date" value={c.reportDate ?? ""} disabled={readOnly} onChange={(e) => set("reportDate", e.target.value || null)} />
                 </Field>
               );

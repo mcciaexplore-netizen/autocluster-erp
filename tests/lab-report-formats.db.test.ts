@@ -37,7 +37,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList } from "@/lib/lab/report";
-import { choosableFields, coverFields } from "@/lib/lab/report-format";
+import { choosableFields, coverFields, formFields } from "@/lib/lab/report-format";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { clearWipeLeftovers, testDb } from "./helpers";
@@ -426,6 +426,26 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       await expect(sendReportForReview(db, rb.id, exec)).rejects.toThrow(/the test conclusion/);
       await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: { conclusion: false } });
       await expect(sendReportForReview(db, rb.id, exec)).resolves.toBeTruthy();
+    });
+
+    it("a NEW consolidated report from a job card can be sent for review after filling in only what the form shows, and the date is one of those boxes (Issue #116)", async () => {
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const j = await jobWithSheet("Review, form only", null);
+      const { id } = await createReport(db, j.cardId, exec, j.sheetId);
+      const [fresh] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      expect(fresh.content.reportDate).toBeNull(); // a new report starts without a date, as it always did
+      const layout = await getReportLayout(db, "ENV");
+      expect(layout.fields).not.toContain("reportDate"); // the printed sheet has no date row: it is printed at the top right of the title
+      const onForm = formFields(layout.fields);
+      expect(onForm).toContain("reportDate");
+      // Not ready yet: the form's own boxes are what is missing.
+      await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the report date/);
+      // Fill in only the boxes the form shows (made-up values), nothing else.
+      const FILL: Record<string, unknown> = { reportDate: today, customerName: "Demo Customer", testName: "Salt spray", testRequested: "Salt spray", conclusion: "The samples passed." };
+      const own = Object.fromEntries(Object.entries(FILL).filter(([k]) => onForm.includes(k as never) && !(fresh.content as unknown as Record<string, unknown>)[k]));
+      expect(own).toHaveProperty("reportDate");
+      await saveReport(db, id, { ...fresh.content, ...own }, exec); // the form saves the whole report: what it was seeded with, plus what was typed
+      await expect(sendReportForReview(db, id, exec)).resolves.toBeTruthy();
     });
 
     it("each test's machines are checked against that test's day", async () => {

@@ -9,6 +9,7 @@ import {
   COVER_KEYS,
   DEFAULT_FORMAT,
   dotDate,
+  formFields,
   isFieldOn,
   isFixedField,
   annexureHeading,
@@ -24,6 +25,7 @@ import {
   SIGN_MIDDLE,
   signBlocks,
   testBoxGrid,
+  type CoverKey,
 } from "./report-format";
 import { emptyReportContent, emptyReportTest, normaliseReportContent, type OtherAnnex, type ReportContent } from "./types";
 
@@ -87,6 +89,34 @@ describe("the two layouts of a test report (Issue #52)", () => {
     expect(on.indexOf("testRequested")).toBe(on.indexOf("envCondition") + 1);
     expect(isFieldOn("testRequested", "CONSOLIDATED", {})).toBe(false);
     expect(isFieldOn("testRequested", "SAMPLE_WISE", {})).toBe(true);
+  });
+
+  it("the consolidated FORM has a date box right after the report number, though the printed rows have none; the sample-wise form is as it was (Issue #116)", () => {
+    const printed = coverFields("CONSOLIDATED", {});
+    expect(printed).not.toContain("reportDate");
+    const form = formFields(printed);
+    expect(form.indexOf("reportDate")).toBe(form.indexOf("reportNo") + 1);
+    expect(form.filter((k) => k !== "reportDate")).toEqual(printed); // nothing else moves: the printed rows keep their order and numbers
+    expect(formFields(coverFields("SAMPLE_WISE", {}))).toEqual(coverFields("SAMPLE_WISE", {})); // its date is already a row
+    expect(formFields(coverFields("SAMPLE_WISE", {})).filter((k) => k === "reportDate")).toHaveLength(1);
+  });
+
+  it("everything 'send for review' asks for is on the form, for both layouts and whichever optional fields a department switches on or off (Issue #116)", () => {
+    // The words missingForReview uses, and the field each one is about.
+    const FIELD_OF: Record<string, CoverKey> = { "the report date": "reportDate", "the customer name": "customerName", "the test requested": "testRequested", "the test name": "testName", "the test conclusion": "conclusion" };
+    for (const format of REPORT_FORMATS) {
+      const optional = choosableFields(format);
+      for (let mask = 0; mask < 1 << Math.min(optional.length, 8); mask++) {
+        const choices = Object.fromEntries(optional.slice(0, 8).map((k, i) => [k, !!(mask & (1 << i))]));
+        const onForm = formFields(coverFields(format, choices));
+        // A new report has none of them filled in, so everything that can be asked for is asked for.
+        const asked = missingForReview(content(), format, choices);
+        for (const what of asked) {
+          expect(FIELD_OF[what], `${what} is not a known question`).toBeTruthy();
+          expect(onForm, `${format}: ${what} is asked for but the form has no box for it`).toContain(FIELD_OF[what]);
+        }
+      }
+    }
   });
 
   it("the number, date, customer and page count cannot be switched off, and unknown keys are never kept", () => {
