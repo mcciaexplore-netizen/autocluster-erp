@@ -32,6 +32,14 @@ const content = (over: Partial<QuoteContent> = {}): QuoteContent => ({
 
 const signs = [{ label: "Created by", name: "A Person", signature: null }];
 
+describe("the unit word under a quantity (Issue #117)", () => {
+  it("reads singular for a quantity of 1 on the sheet, and plural for the others", () => {
+    const line = (hours: number, unitCode: string) => ({ testDetails: "T", facility: "F", ratePaise: 1_000, hours, unitCode, authorisedRatePaise: null, rateSource: "TYPED" });
+    const s = buildSheet({ content: content({ lines: [line(1, "FULL_CHAMBER"), line(2, "FULL_CHAMBER"), line(1, "PER_HOUR"), line(8, "PER_HOUR")] }), quoteNo: "Q/1", revLabel: "", org, signs, discountLabels: {} });
+    expect(s.lines.slice(0, 4).map((l) => [l.hours, l.qtyUnit])).toEqual([[1, "chamber"], [2, "chambers"], [1, "hour"], [8, "hours"]]);
+  });
+});
+
 describe("the quotation sheet model (what the screen, the print page and the PDF all draw)", () => {
   const sheet = buildSheet({ content: content(), quoteNo: "ACDRI/ENV/1226/111", revLabel: "R1", org, signs, discountLabels: { MCCIA: "MCCIA member" } });
 

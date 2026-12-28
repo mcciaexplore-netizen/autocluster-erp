@@ -9,6 +9,17 @@ describe("terms and conditions", () => {
     expect(t).toBe("12 days | Tax at 18% extra | Payment terms: 30 days from the invoice date | the Institute");
   });
 
+  it("does not print 'Payment terms:' twice when the wording already says it in front of the placeholder (Issue #117)", () => {
+    expect(fillTerms("4) Payment terms: {payment_terms}.", fill)).toBe("4) Payment terms: 30 days from the invoice date.");
+    expect(fillTerms("4) Payment terms: {payment_terms}.", { ...fill, paymentTerm: "" })).toBe("4) Payment terms: to be confirmed.");
+    expect(fillTerms("4) payment terms : {payment_terms}", fill)).toBe("4) payment terms : 30 days from the invoice date");
+    // Without the words in the wording they are still added, as before, also when the placeholder is used twice.
+    expect(fillTerms("2) {tax}. {payment_terms}.", fill)).toBe("2) Tax at 18% extra. Payment terms: 30 days from the invoice date.");
+    expect(fillTerms("{payment_terms} / Payment terms: {payment_terms}", fill)).toBe("Payment terms: 30 days from the invoice date / Payment terms: 30 days from the invoice date");
+    // A term with a dollar sign is put in as written.
+    expect(fillTerms("{payment_terms}", { ...fill, paymentTerm: "50% advance, balance $& later" })).toBe("Payment terms: 50% advance, balance $& later");
+  });
+
   it("never picks a payment term: none chosen reads 'to be confirmed'", () => {
     expect(fillTerms("{payment_terms}", { ...fill, paymentTerm: "" })).toBe("Payment terms: to be confirmed");
   });

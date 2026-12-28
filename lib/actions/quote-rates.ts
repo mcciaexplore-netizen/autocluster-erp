@@ -10,10 +10,11 @@ import { z } from "zod";
 import { db } from "@/db";
 import { mayAsk, raiseFlow } from "@/db/flow-writer";
 import { UserFacingError } from "@/db/quote-writer";
-import { crmCompanies, quoteRateContracts, quoteRates } from "@/db/schema";
+import { crmCompanies, quoteFacilities, quoteRateContracts, quoteRates } from "@/db/schema";
 import { reportActivity } from "@/lib/auth/actor";
 import { runAction, uuid, day } from "@/lib/actions/run-action";
 import { cleanReason, withReason } from "@/lib/reason";
+import { unitOf } from "@/lib/quotes/units";
 
 const rateSchema = z.object({
   companyId: uuid,
@@ -26,6 +27,15 @@ const rateSchema = z.object({
 });
 
 const paise = (p: number) => (p / 100).toFixed(2);
+
+/** "per hour", "per sample" ...: what the facility's rate is per (Issue #114), from the facility list; "per hour" for a facility that is not on it or has no unit. */
+async function perOf(deptCode: string | null | undefined, facility: string): Promise<string> {
+  const rows = await db.select({ name: quoteFacilities.name, dept: quoteFacilities.deptCode, unit: quoteFacilities.unitCode }).from(quoteFacilities);
+  const same = rows.filter((f) => f.name.trim().toLowerCase() === facility.trim().toLowerCase());
+  const own = deptCode ? same.filter((f) => f.dept === deptCode) : same;
+  const f = (own.length ? own : same).find((x) => x.unit);
+  return unitOf(f?.unit).per;
+}
 
 async function company(id: string) {
   const [c] = await db.select({ name: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, id));
@@ -43,7 +53,7 @@ export async function addCardRateAction(input: z.input<typeof rateSchema>) {
     period(v);
     const name = await company(v.companyId);
     const [r] = await db.insert(quoteRates).values({ companyId: v.companyId, kind: "CARD", deptCode: v.deptCode || null, facility: v.facility, ratePerHour: paise(v.ratePaise), validFrom: v.validFrom, validTo: v.validTo || null, note: v.note || null, status: "ACTIVE", createdBy: me.id }).returning();
-    await reportActivity(db, { area: "Quotations", action: "rate card", summary: `Rate card of ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} per hour from ${v.validFrom}.`, entityType: "crm_company", entityId: v.companyId });
+    await reportActivity(db, { area: "Quotations", action: "rate card", summary: `Rate card of ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} ${await perOf(v.deptCode, v.facility)} from ${v.validFrom}.`, entityType: "crm_company", entityId: v.companyId });
     return { id: r.id };
   });
 }
@@ -57,7 +67,7 @@ export async function updateCardRateAction(id: string, input: z.input<typeof rat
     const [old] = await db.select().from(quoteRates).where(and(eq(quoteRates.id, uuid.parse(id)), eq(quoteRates.kind, "CARD")));
     if (!old) throw new UserFacingError("This rate could not be found.");
     await db.update(quoteRates).set({ deptCode: v.deptCode || null, facility: v.facility, ratePerHour: paise(v.ratePaise), validFrom: v.validFrom, validTo: v.validTo || null, note: v.note || null }).where(eq(quoteRates.id, old.id));
-    await reportActivity(db, { area: "Quotations", action: "rate card", summary: withReason(`Changed the rate card line for ${v.facility}: Rs ${old.ratePerHour} to Rs ${paise(v.ratePaise)} per hour.`, why.reason), entityType: "crm_company", entityId: old.companyId });
+    await reportActivity(db, { area: "Quotations", action: "rate card", summary: withReason(`Changed the rate card line for ${v.facility}: Rs ${old.ratePerHour} to Rs ${paise(v.ratePaise)} ${await perOf(v.deptCode, v.facility)}.`, why.reason), entityType: "crm_company", entityId: old.companyId });
     return {};
   });
 }
@@ -88,7 +98,7 @@ export async function addSpecialRateAction(input: z.input<typeof rateSchema>, re
     if (!why.ok) throw new UserFacingError(why.message);
     const [r] = await db.insert(quoteRates).values({ companyId: v.companyId, kind: "SPECIAL", deptCode: v.deptCode || null, facility: v.facility, ratePerHour: paise(v.ratePaise), validFrom: v.validFrom, validTo: v.validTo || null, note: v.note || null, status: "WAITING", createdBy: me.id }).returning();
     try {
-      const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: `Special rate for ${name}`, link: "/quotations/rates", deptCode: v.deptCode || null, summary: `Special rate for ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} per hour from ${v.validFrom}`, reason: why.reason, requestedBy: me.id });
+      const req = await raiseFlow(db, { ruleKey: "quote_special_rate", subjectKind: "quote_special", subjectId: r.id, subjectLabel: `Special rate for ${name}`, link: "/quotations/rates", deptCode: v.deptCode || null, summary: `Special rate for ${name}: ${v.facility} at Rs ${paise(v.ratePaise)} ${await perOf(v.deptCode, v.facility)} from ${v.validFrom}`, reason: why.reason, requestedBy: me.id });
       await db.update(quoteRates).set({ requestId: req.id }).where(eq(quoteRates.id, r.id));
       return { id: r.id, requestId: req.id };
     } catch (e) {

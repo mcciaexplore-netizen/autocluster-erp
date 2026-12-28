@@ -113,7 +113,7 @@ interface Built {
   content: QuoteContent;
   totals: Totals;
   /** Lines whose rate differs from the authorised one (row 1). */
-  deviations: { facility: string; ratePaise: number; authorisedPaise: number }[];
+  deviations: { facility: string; ratePaise: number; authorisedPaise: number; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
   specialPct: number | null;
   /** CGST + SGST or IGST (Issue #100), as saved with the content. */
   tax: TaxSplit;
@@ -163,7 +163,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput): Promise<Built>
     if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
     if (auth?.source === "LIST") listRateUsed = true;
     const dev = isDeviation(l.ratePaise, auth);
-    if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise });
+    if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise, per: unit.per });
     lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource: dev || !auth ? "TYPED" : auth.source });
   }
 
@@ -405,7 +405,7 @@ const moneyText = (p: number) => `Rs ${(p / 100).toLocaleString("en-IN", { minim
 /** What the HOD, AGM and MD are asked to approve, in plain words. */
 function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "specialPct">): string {
   const parts: string[] = [];
-  if (b.deviations.length) parts.push(`${b.deviations.length} rate${b.deviations.length === 1 ? "" : "s"} differ${b.deviations.length === 1 ? "s" : ""} from the authorised rate (${b.deviations.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise)} per hour`).join("; ")})`);
+  if (b.deviations.length) parts.push(`${b.deviations.length} rate${b.deviations.length === 1 ? "" : "s"} differ${b.deviations.length === 1 ? "s" : ""} from the authorised rate (${b.deviations.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise)} ${d.per}`).join("; ")})`);
   if (b.specialPct != null) parts.push(`a special discount of ${b.specialPct}%`);
   return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
 }
@@ -519,7 +519,7 @@ async function rateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pic
 async function deviationsOf(tx: Tx | DB, id: string): Promise<Pick<Built, "deviations" | "specialPct">> {
   const c = await contentOfQuotation(tx, id);
   return {
-    deviations: c.lines.filter((l) => l.authorisedRatePaise != null && l.ratePaise !== l.authorisedRatePaise).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise as number })),
+    deviations: c.lines.filter((l) => l.authorisedRatePaise != null && l.ratePaise !== l.authorisedRatePaise).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise as number, per: unitOf(l.unitCode).per })),
     specialPct: c.specialDiscountPct,
   };
 }

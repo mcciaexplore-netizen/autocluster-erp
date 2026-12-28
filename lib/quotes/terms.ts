@@ -21,11 +21,13 @@ export interface TermsFill {
 export function fillTerms(template: string, f: TermsFill): string {
   const lead = f.leadTimeDays != null && f.leadTimeDays > 0 ? `${f.leadTimeDays} day${f.leadTimeDays === 1 ? "" : "s"}` : "to be confirmed";
   const tax = f.taxRate && Number(f.taxRate) > 0 ? `Tax at ${Number(f.taxRate)}% extra` : "Tax as applicable";
-  const pay = f.paymentTerm.trim() ? `Payment terms: ${f.paymentTerm.trim()}` : "Payment terms: to be confirmed";
+  const term = f.paymentTerm.trim() || "to be confirmed";
   return (template.trim() || DEFAULT_TERMS_TEMPLATE)
     .replace(/\{lead_time\}/g, lead)
     .replace(/\{tax\}/g, tax)
-    .replace(/\{payment_terms\}/g, pay)
+    // The wording may already say "Payment terms:" in front of the placeholder (Issue #117): then only the term is put in, so the words are not printed twice.
+    .replace(/(payment\s+terms?\s*:\s*)\{payment_terms\}/gi, (_all, label: string) => `${label}${term}`)
+    .replace(/\{payment_terms\}/g, () => `Payment terms: ${term}`)
     .replace(/\{cheque_payee\}/g, f.chequePayee.trim() || "the institute");
 }
 

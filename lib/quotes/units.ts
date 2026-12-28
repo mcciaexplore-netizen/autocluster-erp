@@ -60,12 +60,16 @@ export function columnHeaders(codes: readonly (string | null | undefined)[]): { 
   return { rate: "Rate", qty: "Quantity", mixed: true };
 }
 
-/** "8 hours", "1 day" (a plain count keeps its plural word only when it is not one). */
-export function quantityText(code: string | null | undefined, qty: number): string {
+/** The unit's word for a quantity: "hours", but "hour" for one (a word with no plural, such as cc or kg, is always the same). */
+export function qtyWordFor(code: string | null | undefined, qty: number): string {
   const u = unitOf(code);
   const one: Partial<Record<QuoteUnitCode, string>> = { PER_HOUR: "hour", PER_SAMPLE: "sample", PER_HOUR_3_SAMPLES: "hour", PER_DAY: "day", PER_MONTH: "month", FULL_CHAMBER: "chamber" };
-  const word = qty === 1 && one[u.code] ? one[u.code] : u.qtyWord;
-  return `${qty} ${word}`;
+  return qty === 1 && one[u.code] ? (one[u.code] as string) : u.qtyWord;
+}
+
+/** "8 hours", "1 day" (a plain count keeps its plural word only when it is not one). */
+export function quantityText(code: string | null | undefined, qty: number): string {
+  return `${qty} ${qtyWordFor(code, qty)}`;
 }
 
 /** A quantity made of hours and samples: the product, rounded to 3 decimals as every quantity is. */

@@ -8,7 +8,7 @@ import { lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
 import { RATE_KIND_LABEL } from "./rate-kind";
 import { taxLines, type TaxLine } from "./tax";
-import { columnHeaders, unitOf } from "./units";
+import { columnHeaders, qtyWordFor, unitOf } from "./units";
 
 export interface SheetOrg {
   isoLine: string;
@@ -86,7 +86,7 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     hours: l.hours,
     valuePaise: lineValuePaise(l),
     rateUnit: unitOf(l.unitCode).per,
-    qtyUnit: unitOf(l.unitCode).qtyWord,
+    qtyUnit: qtyWordFor(l.unitCode, l.hours),
     rateTag: l.rateSource === "SPECIAL" ? "special rate" : l.rateSource === "CARD" ? "customer rate card" : "",
   }));
   const heads = columnHeaders(c.lines.map((l) => l.unitCode));

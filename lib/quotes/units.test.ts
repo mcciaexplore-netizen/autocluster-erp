@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { billableQuantity, quantityInWords, UNIT_LABELS, UNIT_SHORT } from "@/lib/pricing";
-import { columnHeaders, DEFAULT_QUOTE_UNIT, hoursTimesSamples, isQuoteUnitCode, QUOTE_UNIT_CODES, QUOTE_UNITS, quantityText, unitOf } from "./units";
+import { columnHeaders, DEFAULT_QUOTE_UNIT, hoursTimesSamples, isQuoteUnitCode, QUOTE_UNIT_CODES, QUOTE_UNITS, quantityText, qtyWordFor, unitOf } from "./units";
 
 describe("the unit of each quotation line (Issues #111 and #114)", () => {
   it("has the Rate Card's four units and the five added with #111, each with its words", () => {
@@ -38,6 +38,22 @@ describe("the unit of each quotation line (Issues #111 and #114)", () => {
     expect(quantityText("PER_KG", 1)).toBe("1 kg");
     expect(quantityText("PER_SAMPLE", 12)).toBe("12 samples");
     expect(quantityText(null, 2)).toBe("2 hours");
+  });
+
+  it("the unit word under a quantity is singular for one and plural otherwise, for every unit that has a plural (Issue #117)", () => {
+    expect(qtyWordFor("FULL_CHAMBER", 1)).toBe("chamber");
+    expect(qtyWordFor("FULL_CHAMBER", 2)).toBe("chambers");
+    expect(qtyWordFor("PER_HOUR", 1)).toBe("hour");
+    expect(qtyWordFor("PER_HOUR_3_SAMPLES", 1)).toBe("hour");
+    expect(qtyWordFor("PER_SAMPLE", 1)).toBe("sample");
+    expect(qtyWordFor("PER_MONTH", 1)).toBe("month");
+    expect(qtyWordFor("PER_DAY", 0.5)).toBe("days"); // only exactly one is singular
+    expect(qtyWordFor(null, 1)).toBe("hour");
+    // Units whose word has no plural never change; the longer wording of hours x samples stays as it is.
+    expect(qtyWordFor("PER_CC", 1)).toBe("cc");
+    expect(qtyWordFor("PER_KG", 1)).toBe("kg");
+    expect(qtyWordFor("PER_HOUR_SAMPLES", 1)).toBe("hours x samples");
+    for (const code of QUOTE_UNIT_CODES) expect(`1 ${qtyWordFor(code, 1)}`, code).toBe(quantityText(code, 1));
   });
 
   it("hours x samples is the product, rounded to 3 decimals", () => {

@@ -4,7 +4,7 @@
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_rates npx vitest run --project db tests/quotations-rates-units.db.test.ts
  * Every name, rate and company here is made up.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -12,9 +12,10 @@ import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
 import { createLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
-import { contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import { askQuotationApproval, contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { setActivityHook, type WriterActivity } from "@/lib/auth/actor";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { QUOTE_UNIT_CODES, QUOTE_UNITS } from "@/lib/quotes/units";
@@ -274,6 +275,46 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
     });
   });
 
+  describe("#117: the rate texts say what the facility's rate is per", () => {
+    it("the rate card History, the special rate request and the quotation's approval request use the facility's own unit, not 'per hour' by habit", async () => {
+      const reported: WriterActivity[] = [];
+      const { addCardRateAction, updateCardRateAction, addSpecialRateAction } = await import("@/lib/actions/quote-rates");
+      setActivityHook(async (_c, e) => void reported.push(e)); // after the actions are loaded: it replaces the app's own hook
+      // The AGM and MD are the next steps of the request: the table needs them to raise one.
+      await saveLeaders(db, { AGM: [await person(db, "Agm Tester")], MD: [await person(db, "Md Tester")] });
+      current = await userFor(db, hod);
+      try {
+        const card = await addCardRateAction({ companyId: co.tier1.id, deptCode: "ENV", facility: "Demo sample bench", ratePaise: 9_000, validFrom: today });
+        expect(card, JSON.stringify(card)).toMatchObject({ ok: true });
+        expect(reported.at(-1)!.summary).toContain("Demo sample bench at Rs 90.00 per sample from");
+        if (card.ok) {
+          expect(await updateCardRateAction(card.data.id, { companyId: co.tier1.id, deptCode: "ENV", facility: "Demo sample bench", ratePaise: 9_500, validFrom: today }, "Rate corrected by the head")).toMatchObject({ ok: true });
+          expect(reported.at(-1)!.summary).toContain("Rs 90.00 to Rs 95.00 per sample.");
+        }
+        // A facility with no unit set is per hour, as everywhere else.
+        await addCardRateAction({ companyId: co.tier1.id, deptCode: "ENV", facility: "Demo hour chamber", ratePaise: 12_000, validFrom: today });
+        expect(reported.at(-1)!.summary).toContain("Rs 120.00 per hour from");
+        // The request the AGM and MD read.
+        const special = await addSpecialRateAction({ companyId: co.oem.id, deptCode: "ENV", facility: "Demo cc resin", ratePaise: 250, validFrom: today }, "Large order from the customer");
+        expect(special, JSON.stringify(special)).toMatchObject({ ok: true });
+        const [req] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.subjectKind, "quote_special")).orderBy(desc(s.flowRequests.requestedAt)).limit(1);
+        expect(req.summary).toContain("Demo cc resin at Rs 2.50 per cc from");
+        expect(req.summary).not.toContain("per hour");
+        // A quotation line whose rate differs from the authorised one: the approval request says per sample for a per-sample facility.
+        const lead = await leadFor(co.oem);
+        const made = await createAcdriQuotation(db, sheetFor(lead.id, co.oem, [line("Demo sample bench", 9_999, 3)]), quoter);
+        const asked = await askQuotationApproval(db, made.id, hod, "The customer buys every month");
+        const [quoteReq] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, asked.id));
+        expect(quoteReq.summary).toContain("Demo sample bench: Rs 99.99 instead of Rs 160.00 per sample");
+        expect(quoteReq.summary).not.toContain("per hour");
+      } finally {
+        current = null;
+        setActivityHook(async () => {});
+        await saveLeaders(db, { AGM: [], MD: [] });
+      }
+    });
+  });
+
   describe("#114 and #111: every line shows its own unit", () => {
     it("a quotation of one unit heads its columns with that unit; per hour reads exactly as it always did", async () => {
       const h = await sheetOf((await make(co.msme, [line("Demo hour chamber", 11_100, 3)])).id);
@@ -304,8 +345,8 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       expect(sheet.lines.slice(0, 6).map((l) => [l.rateUnit, l.qtyUnit])).toEqual([
         ["per day", "days"],
         ["per kg", "kg"],
-        ["per month", "months"],
-        ["per full chamber", "chambers"],
+        ["per month", "month"], // a quantity of 1 reads singular (Issue #117)
+        ["per full chamber", "chamber"],
         ["per sample", "samples"],
         ["per hour (up to 3 samples)", "hours"],
       ]);
