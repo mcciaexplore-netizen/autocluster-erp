@@ -12,6 +12,16 @@ export const OVERRIDE_HINT = "Only someone who may go past the limit (invoicing.
 /** The reason is asked for in the same words everywhere. */
 export const OVERRIDE_REASON_HELP = "Why go past it? This is kept on the document and in History.";
 
+/**
+ * A WARNING (never a block): the sales order total is not the PO amount the customer sent. Both are in paise. Null when no PO amount is recorded
+ * or the two are equal. The order may well be right (part of a PO, or the PO may include something else), so a person only reads and decides.
+ */
+export function poAmountDifference(x: { totalPaise: number; poAmountPaise: number | null | undefined }): string | null {
+  if (x.poAmountPaise == null || !(x.poAmountPaise > 0) || x.totalPaise === x.poAmountPaise) return null;
+  const diff = x.totalPaise - x.poAmountPaise;
+  return `The order total (${formatINR(x.totalPaise)}) is ${formatINR(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the PO amount (${formatINR(x.poAmountPaise)}). Please check the lines against the PO. You can still save and confirm.`;
+}
+
 /** The problem with raising an invoice of `thisPaise` on a PO, or null when it fits in what is left. */
 export function poBalanceProblem(x: { poNumber: string; poAmountPaise: number; raisedPaise: number; thisPaise: number }): string | null {
   const left = x.poAmountPaise - x.raisedPaise;

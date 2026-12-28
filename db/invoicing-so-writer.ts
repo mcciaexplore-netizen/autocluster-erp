@@ -29,6 +29,8 @@ import { UserFacingError } from "./quote-writer";
 import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
 
 export const SO_ENTITY = "sales_order";
+/** The witness charge of a quotation (Issue #112) is its own line on the order, and so on the proforma and the tax invoice made from it. */
+export const WITNESS_LINE = "Witness charges";
 export const SO_CANCEL_SUBJECT = "sales_order_cancel";
 
 export interface SalesOrderForm {
@@ -177,6 +179,13 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
       gstPct: String(await gstFor(code, !!ofFacility)),
       dueOn: today,
     });
+  }
+  // The witness charge (Issue #112) is part of the quotation's taxable value, so it must be part of the order: its own line, the sheet's one SAC and the
+  // same tax as the quotation, and no discount (the charge is already worked out on the amount the quotation says). Without it an order made from
+  // a quotation of 12,980 came to 11,800.
+  const witnessPaise = toPaise(q.witnessCharge ?? "0");
+  if (witnessPaise > 0) {
+    lines.push({ description: WITNESS_LINE, hsnSac: sac, uom: "Nos", qty: "1", unitPrice: toRupeeString(witnessPaise), discountPct: "0", gstPct: String(await gstFor(sac, false)), dueOn: today });
   }
   return {
     form: {

@@ -17,7 +17,9 @@ import { formatDate } from "@/lib/format";
 import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
 import type { SalesOrderPageData } from "@/lib/invoicing-docs-data";
-import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
+import { DOC_LIMIT, parseRupees, type RawLine } from "@/lib/invoicing/docs";
+import { toPaise } from "@/lib/invoicing/calc";
+import { poAmountDifference } from "@/lib/invoicing/po-balance";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, PhoneLines, StatusTag, TotalsBox, rs } from "./doc-parts";
@@ -55,6 +57,12 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
     </Labelled>
   );
 
+  // A warning, never a block (Issue #112): the order total against the PO amount the customer sent, where one is recorded. While editing it follows the boxes.
+  const poDiff = poAmountDifference(
+    editing
+      ? { totalPaise: preview.totals.grandPaise, poAmountPaise: po.amount.trim() ? parseRupees(po.amount) : null }
+      : { totalPaise: toPaise(so.grandTotal), poAmountPaise: so.poAmount ? toPaise(so.poAmount) : null },
+  );
   const heading = so.number ? `Sales order ${so.number}` : "Sales order (draft)";
   const pdf = `/invoicing/sales-orders/${so.id}/pdf`;
 
@@ -98,6 +106,7 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
       </div>
 
       {data.notice && so.status === "DRAFT" ? <Notice>{data.notice}</Notice> : null}
+      {poDiff && so.status !== "CANCELLED" ? <Notice>{poDiff}</Notice> : null}
       {d.cancelRequest ? (
         <Notice tone="info">
           A request to cancel this order is waiting for approval.{" "}
