@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { QuoteContent } from "@/db/schema";
 import { buildSheet, type SheetOrg } from "@/lib/quotes/sheet";
@@ -47,7 +48,33 @@ const texts = async (c: QuoteContent) => {
 };
 const has = (t: string, words: string) => new RegExp(`(^| )${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`).test(t);
 
+/** Every font's ToUnicode map in the file, as text. A glyph that stands for two letters is written `<0074 0074>` (a joined "tt"). */
+async function toUnicodeMaps(pdf: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(pdf);
+  let out = "";
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    try {
+      const text = Buffer.from(decodePDFRawStream(obj).decode()).toString("latin1");
+      if (text.includes("beginbfchar") || text.includes("beginbfrange")) out += text + "\n";
+    } catch {
+      /* not a stream we can read: not a font map */
+    }
+  }
+  return out;
+}
+
 describe("ACDRI's quotation PDF", () => {
+  it("draws 'attention' with two separate t's, never the font's joined tt (it read as 'Kind atention')", async () => {
+    const sheet = buildSheet({ content: base([line({})]), quoteNo: "DEMO/ENV/1226/001", revLabel: "", org, signs: [], discountLabels: {} });
+    const pdf = new Uint8Array(await renderToBuffer(AcdriQuotationPdf({ sheet })));
+    const text = (await readPdf(pdf)).runs.map((r) => r.text.trim()).join(" ");
+    expect(text).toContain("Kind attention");
+    const maps = await toUnicodeMaps(pdf);
+    expect(maps).toContain("<0074>"); // the single t is there
+    expect(maps).not.toContain("<0074 0074>"); // the joined tt is not
+  });
+
   it("a quotation of one unit heads its columns with it; per hour (and an older quotation with no unit) reads as it always did", async () => {
     const hours = await texts(base([line({}), line({ unitCode: "PER_HOUR" })]));
     expect(has(hours, "Rate per hour")).toBe(true);

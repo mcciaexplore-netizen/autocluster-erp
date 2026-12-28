@@ -34,7 +34,8 @@ const MUTED = "#64748B";
 const LINE = "#E2E8F0";
 
 const s = StyleSheet.create({
-  page: { fontFamily: "Outfit", fontSize: 9, color: "#0F172A", paddingTop: 36, paddingBottom: 54, paddingHorizontal: 40, lineHeight: 1.35 },
+  // fontFeatureSettings: Outfit joins "tt" into one glyph with a single crossbar, which reads as "atention" ("Kind attention") (Issue #112).
+  page: { fontFamily: "Outfit", fontFeatureSettings: { liga: false }, fontSize: 9, color: "#0F172A", paddingTop: 36, paddingBottom: 54, paddingHorizontal: 40, lineHeight: 1.35 },
   header: { flexDirection: "row", justifyContent: "space-between", borderBottomWidth: 2, borderBottomColor: NAVY, paddingBottom: 10 },
   logo: { width: 40, height: 40, borderRadius: 6, backgroundColor: NAVY, color: "#fff", fontFamily: "DM Serif Display", fontSize: 16, textAlign: "center", paddingTop: 10 },
   orgName: { fontSize: 12, fontWeight: 600, color: NAVY },
