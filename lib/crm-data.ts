@@ -376,7 +376,7 @@ export async function getLeadFormOptions() {
   ]);
   return {
     ...pickers,
-    stages: stages.map((s) => ({ id: s.id, name: s.name, color: s.color, type: s.type, asks: cleanAsks(s.asks) })),
+    stages: stages.map((s) => ({ id: s.id, name: s.name, color: s.color, type: s.type, key: s.key, asks: cleanAsks(s.asks) })),
     customerTypes: (await db.select({ id: crmCustomerTypes.id, name: crmCustomerTypes.name }).from(crmCustomerTypes).where(eq(crmCustomerTypes.isActive, true)).orderBy(asc(crmCustomerTypes.sortOrder), asc(crmCustomerTypes.name))),
     departments: depts.map((d) => ({ code: d.code, name: d.name })),
     services: svcs,

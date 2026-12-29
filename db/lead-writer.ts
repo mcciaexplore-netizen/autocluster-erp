@@ -15,6 +15,8 @@ import { companyKey } from "@/lib/crm/company-key";
 import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, isConfirmationKind } from "@/lib/crm/stage-asks";
 import { BLOCKING_ASKS, cleanAsks, type StageAsk } from "@/lib/crm/stage-asks";
 import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM } from "@/lib/crm/companies";
+import { START_ASKS, startWithOfStage } from "@/lib/crm/start-with";
+import { decidesRate, NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
 import { MOBILE_REGEX } from "@/lib/india";
 import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
 import { tooLongMessage } from "@/lib/plain-limits";
@@ -93,6 +95,10 @@ export interface LeadInput {
   strict?: boolean;
   /** Quick add by staff: a mobile AND an email (nothing else is asked). The website and imports leave this off and stay flexible. */
   requireContact?: boolean;
+  /** A new enquiry made by staff (the form, quick add): one of the customer types must choose the list rate (MSME, OEM, Tier 1 or Tier 2). */
+  requireCustomerType?: boolean;
+  /** A new enquiry made by staff: starting at Test Request Form or Feasibility Check passes over Contacted, so its questions are answered here. */
+  start?: Pick<MoveOpts, "gst" | "pending">;
 }
 
 export interface LeadItemInput {
@@ -200,9 +206,10 @@ async function cleanInput(tx: Tx, input: LeadInput, before?: { phone: string | n
   const membership = input.isMcciaMember ? clean(input.mcciaMembershipId) : null;
   const customerTypeIds = input.customerTypeIds ? [...new Set(input.customerTypeIds)] : null;
   if (customerTypeIds?.length) {
-    const found = await tx.select({ id: crmCustomerTypes.id }).from(crmCustomerTypes).where(inArray(crmCustomerTypes.id, customerTypeIds));
+    const found = await tx.select({ id: crmCustomerTypes.id, name: crmCustomerTypes.name }).from(crmCustomerTypes).where(inArray(crmCustomerTypes.id, customerTypeIds));
     if (found.length !== customerTypeIds.length) throw new UserFacingError("One of the customer types could not be found.");
-  }
+    if (input.requireCustomerType && !found.some((t) => decidesRate(t.name))) throw new UserFacingError(NEED_CUSTOMER_TYPE);
+  } else if (input.requireCustomerType) throw new UserFacingError(NEED_CUSTOMER_TYPE);
   const enquiryDate = input.enquiryDate || null;
   if (enquiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(enquiryDate)) throw new UserFacingError("The enquiry date doesn't look right.");
   if (enquiryDate && enquiryDate > todayInIndia()) throw new UserFacingError("The enquiry date can't be in the future.");
@@ -395,13 +402,21 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
       .update(leads)
       .set({ companyId: party.companyId, contactId: party.contactId, ...(party.seniorContactId !== undefined ? { seniorContactId: party.seniorContactId } : {}) })
       .where(eq(leads.id, lead.id));
+    // Starting past Contacted: its questions, checked and recorded as a move into that stage would.
+    const patch: Partial<typeof leads.$inferInsert> = {};
+    const asked =
+      input.start && startWithOfStage(stage.key) !== "NORMAL"
+        ? await applyAsks(tx, { ...lead, companyId: party.companyId, contactId: party.contactId }, { ...stage, asks: [...START_ASKS, ...stage.asks] }, input.start, patch)
+        : [];
+    if (Object.keys(patch).length) await tx.update(leads).set(patch).where(eq(leads.id, lead.id));
     if (items) await writeItems(tx, lead.id, items);
     if (customerTypeIds && !opts.untrusted) await writeCustomerTypes(tx, lead.id, party.companyId, customerTypeIds);
     else if (customerTypeIds) await tx.insert(leadCustomerTypes).values(customerTypeIds.map((typeId) => ({ leadId: lead.id, typeId })));
     await tagCompanyByHistory(tx, party.companyId);
     await tx.insert(leadEvents).values({ leadId: lead.id, type: "CREATED", message: opts.createdMessage ?? `Enquiry created in ${stage.name}`, createdBy: opts.createdBy ?? (await actorName()), createdAt });
     await reportActivity(tx, { area: "CRM", action: "created", summary: opts.createdMessage ?? `Enquiry created in ${stage.name}`, entityType: "lead", entityId: lead.id });
-    return { ...lead, companyId: party.companyId, contactId: party.contactId };
+    for (const [t, m] of asked) await logLeadEvent(tx, lead.id, t, m);
+    return { ...lead, ...patch, companyId: party.companyId, contactId: party.contactId };
   });
 }
 

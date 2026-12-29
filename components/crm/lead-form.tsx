@@ -23,6 +23,8 @@ import type { CompanyMatch, EarlierEnquiry } from "@/lib/crm-m3-data";
 import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM } from "@/lib/crm/companies";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { formatDate } from "@/lib/format";
+import { START_STAGE_KEY, startWithOfStage, type StartWith } from "@/lib/crm/start-with";
+import { BOTH_CUSTOMER_TYPES, decidesRate, isMsmeName, isOemName, NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
 import { todayInIndia } from "@/lib/tickets";
 import type { LeadItemValues } from "@/lib/validation/lead";
 import type { LeadFormOptions } from "@/lib/crm-data";
@@ -109,7 +111,14 @@ export function LeadForm({
   // ---- stages offered: never straight to Lost (that needs a reason) ----------------------
   const currentStage = options.stages.find((s) => s.id === initial.stageId);
   // A stage that asks questions (GST details, how the customer confirmed) is chosen from the enquiry's own page, where the questions are asked.
-  const stageChoices = options.stages.filter((s) => (s.type !== "LOST" || s.id === initial.stageId) && (!s.asks?.some((a) => a !== "nda") || s.id === initial.stageId));
+  // A new enquiry starts at Test Request Form or Feasibility Check through "Start with", which asks what those need.
+  const stageChoices = options.stages.filter((s) => (s.type !== "LOST" || s.id === initial.stageId) && (!s.asks?.some((a) => a !== "nda") || s.id === initial.stageId) && (mode === "edit" || startWithOfStage(s.key) === "NORMAL"));
+  // Only the steps this board has, and not one that also asks how the customer confirmed (that is asked on the enquiry's page).
+  const starts = (["TRF", "FEASIBILITY"] as const).flatMap((k) => {
+    const s = options.stages.find((x) => x.key === START_STAGE_KEY[k] && !x.asks?.includes("confirmation"));
+    return s ? [{ value: k as StartWith, label: s.name }] : [];
+  });
+  const startWith = mode === "create" ? (w.startWith ?? "NORMAL") : "NORMAL";
 
   // ---- duplicate check (never blocks saving) ---------------------------------------------
   const [dups, setDups] = useState<Duplicates | null>(null);
@@ -145,6 +154,7 @@ export function LeadForm({
   const items = (w.items ?? []) as LeadItemValues[];
   const setItems = (next: LeadItemValues[]) => setValue("items", next, dirty);
   const typeIds = (w.customerTypeIds ?? []) as string[];
+  const typeNames = options.customerTypes.filter((t) => typeIds.includes(t.id)).map((t) => t.name);
   const sourceIsOther = isOtherName(options.sources.find((s) => s.id === w.sourceId)?.name);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -204,6 +214,10 @@ export function LeadForm({
     setSearch("");
     setValue("companyId", m.id, dirty);
     setValue("companyName", m.name, dirty);
+    if (m.gstRegistered != null) {
+      setValue("gstRegistered", m.gstRegistered ? "yes" : "no", dirty);
+      setValue("gstin", m.gstin ?? "", dirty);
+    }
     if (m.city) setValue("city", m.city, dirty);
     if (m.customerId && options.customers.some((c) => c.id === m.customerId)) linkCustomer(m.customerId);
     setValue("customerTypeIds", [...new Set([...typeIds, ...m.typeIds])].filter((id) => options.customerTypes.some((t) => t.id === id)), dirty);
@@ -217,6 +231,9 @@ export function LeadForm({
   // Typing a different company name means it is no longer the picked one.
   const detachCompany = () => {
     setPicked(null);
+    // The GST details filled in were the other company's.
+    setValue("gstRegistered", "", dirty);
+    setValue("gstin", "", dirty);
     setValue("companyId", "", dirty);
     setValue("contactId", "", dirty);
     setValue("seniorContactId", "", dirty);
@@ -272,6 +289,8 @@ export function LeadForm({
           const problem =
             mode === "create" && !v.items.length
               ? "Please add at least one item, and choose its department."
+              : mode === "create" && !options.customerTypes.some((t) => v.customerTypeIds.includes(t.id) && decidesRate(t.name))
+              ? NEED_CUSTOMER_TYPE
               : v.items.some((i) => !i.deptCode)
                 ? "Every item needs a department. Please choose one, or remove the item."
                 : mode === "create" && !normalizeMobile(v.phone)
@@ -295,8 +314,8 @@ export function LeadForm({
             const r = await createLeadAction(v, emailMessageId ?? null, backdateReason);
             if (!r.ok) return void toast.error(r.message);
             form.reset(v);
-            toast.success(`Enquiry ${r.data.leadNo} added`);
-            const won = options.stages.find((s) => s.id === v.stageId)?.type === "WON";
+            toast.success(`Enquiry ${r.data.leadNo} added`, r.data.trfMessage ? { description: r.data.trfMessage } : undefined);
+            const won = v.startWith === "NORMAL" && options.stages.find((s) => s.id === v.stageId)?.type === "WON";
             void finish(r.data, won && !linked, v.companyName);
           } else {
             // Every edit needs a reason. Nothing changed: nothing to save, nothing to explain.
@@ -375,6 +394,67 @@ export function LeadForm({
               {(p) => <Input {...p} {...register("sourceOtherReason")} maxLength={300} />}
             </Field>
           ) : null}
+          {mode === "create" && starts.length ? (
+            <div className={cn("flex flex-col gap-3", span)}>
+              <div>
+                <span className="text-base font-medium">Start with</span>
+                <p className="text-sm text-muted-foreground">Where this enquiry begins on the board.</p>
+              </div>
+              <div role="group" aria-label="Start with" className="flex flex-wrap gap-2">
+                {[{ value: "NORMAL" as StartWith, label: "Normal" }, ...starts].map((s) => (
+                  <button
+                    key={s.value}
+                    type="button"
+                    aria-pressed={startWith === s.value}
+                    onClick={() => setValue("startWith", s.value, dirty)}
+                    className={cn("inline-flex min-h-11 items-center justify-center rounded-xl border px-4 py-2 text-left font-medium", startWith === s.value ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary/40")}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              {startWith !== "NORMAL" ? (
+                <div className="flex flex-col gap-4 rounded-xl border p-3">
+                  <p className="text-sm text-muted-foreground">This passes over Contacted, so its two questions are asked here.</p>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-base font-medium">
+                      GST details <span className="text-destructive">*</span>
+                    </span>
+                    <div role="group" aria-label="Registered under GST?" className="flex flex-wrap gap-2">
+                      {(["yes", "no"] as const).map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          aria-pressed={w.gstRegistered === v}
+                          onClick={() => {
+                            setValue("gstRegistered", v, dirty);
+                            if (v === "no") setValue("gstin", "", dirty);
+                          }}
+                          className={cn("inline-flex h-11 min-w-28 items-center justify-center rounded-xl border px-4 font-medium", w.gstRegistered === v ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary/40")}
+                        >
+                          {v === "yes" ? "GST registered" : "Not registered"}
+                        </button>
+                      ))}
+                    </div>
+                    {e.gstRegistered ? (
+                      <p role="alert" className="text-sm font-medium text-destructive">
+                        {e.gstRegistered.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  {w.gstRegistered === "yes" ? (
+                    <Field label="GST number" required error={e.gstin?.message} helper="15 characters, e.g. 27AABCU9603R1ZM">
+                      {(p) => <Input {...p} {...register("gstin", { setValueAs: (v: string) => v.toUpperCase() })} className="uppercase" maxLength={15} autoCapitalize="characters" />}
+                    </Field>
+                  ) : null}
+                  <Field label="Pending project details" required error={e.pendingDetails?.message} helper="What is still needed from the customer, e.g. drawings, sample quantity, test standard. Or “Nothing pending”.">
+                    {(p) => <Textarea {...p} rows={3} {...register("pendingDetails")} maxLength={2000} />}
+                  </Field>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {startWith === "NORMAL" ? (
           <Field label="Stage" required error={e.stageId?.message} helper={currentStage?.type === "LOST" ? "To reopen it, choose an open stage." : "A stage that asks questions is chosen from the enquiry's page."}>
             {(p) => (
               <Controller
@@ -397,10 +477,12 @@ export function LeadForm({
               />
             )}
           </Field>
+          ) : null}
           <div className="flex flex-col gap-2">
             <span className="text-base font-medium">
-              Customer type <span className="font-normal text-muted-foreground">(optional)</span>
+              Customer type {mode === "create" ? <span className="text-destructive">*</span> : <span className="font-normal text-muted-foreground">(optional)</span>}
             </span>
+            <p className="text-sm text-muted-foreground">MSME, OEM, Tier 1 or Tier 2 chooses the quotation&apos;s list rate. Add any others that apply.</p>
             <div role="group" aria-label="Customer type" className="flex flex-wrap gap-2">
               {options.customerTypes.map((t) => {
                 const on = typeIds.includes(t.id);
@@ -417,6 +499,16 @@ export function LeadForm({
                 );
               })}
             </div>
+            {mode === "create" && formState.submitCount > 0 && !typeNames.some(decidesRate) ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {NEED_CUSTOMER_TYPE}
+              </p>
+            ) : null}
+            {typeNames.some(isMsmeName) && typeNames.some(isOemName) ? (
+              <p role="status" className="text-sm text-amber-800">
+                {BOTH_CUSTOMER_TYPES}
+              </p>
+            ) : null}
           </div>
 
           <div className={cn("flex flex-col gap-3", span)}>

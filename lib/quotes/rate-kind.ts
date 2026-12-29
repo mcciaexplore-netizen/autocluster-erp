@@ -28,6 +28,14 @@ const nameOf = (s: string) => s.trim().toLowerCase();
 export const isMsmeName = (s: string): boolean => nameOf(s) === "msme";
 export const isOemName = (s: string): boolean => ["oem", "tier 1", "tier 2"].includes(nameOf(s));
 
+/** A name that chooses the list rate: MSME, OEM, Tier 1 or Tier 2. */
+export const decidesRate = (s: string): boolean => isMsmeName(s) || isOemName(s);
+
+/** A new enquiry must carry at least one customer type that chooses the list rate; any others may be added. */
+export const NEED_CUSTOMER_TYPE = "Please choose the customer type: MSME, OEM, Tier 1 or Tier 2. You can add others too.";
+/** Said while both are chosen (never blocks the enquiry): a quotation refuses such a customer, because the list rate is not guessed. */
+export const BOTH_CUSTOMER_TYPES = "Both MSME and OEM / Tier are chosen. The enquiry can be saved, but a quotation can't pick its list rate until only one of them is left.";
+
 const clean = (names: readonly string[]) => [...new Set(names.map((t) => t.trim()).filter(Boolean))];
 
 /**
@@ -60,7 +68,7 @@ export function rateKindOf(typeNames: readonly string[], who: string, tagNames: 
  */
 export function rateKindFor(s: { enquiryTypes: readonly string[]; companyTypes: readonly string[]; tags?: readonly string[] }, who: string): RateKindResult {
   const enquiry = clean(s.enquiryTypes);
-  const deciding = enquiry.filter((t) => isMsmeName(t) || isOemName(t));
+  const deciding = enquiry.filter(decidesRate);
   if (deciding.length) return rateKindOf(deciding, who);
   return rateKindOf(clean([...enquiry, ...s.companyTypes]), who, s.tags ?? []);
 }

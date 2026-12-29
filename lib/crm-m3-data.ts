@@ -53,6 +53,7 @@ import { moduleOn } from "@/lib/module-switches";
 import { getEnquirySummary } from "@/lib/purchase-enquiry-data";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { ownerLevelsOf } from "@/lib/projects/board";
+import { decidesRate, isOemName } from "@/lib/quotes/rate-kind";
 import { todayInIndia } from "@/lib/tickets";
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -342,10 +343,20 @@ export async function searchCompanies(q: string) {
   const rows = await db.select().from(crmCompanies).where(and(isNull(crmCompanies.deletedAt), ilike(crmCompanies.name, `%${t}%`))).orderBy(asc(crmCompanies.name)).limit(8);
   const ids = rows.map((r) => r.id);
   if (!ids.length) return [];
-  const [contacts, types] = await Promise.all([
+  const [contacts, types, tags, typeList] = await Promise.all([
     db.select().from(crmContacts).where(and(inArray(crmContacts.companyId, ids), isNull(crmContacts.deletedAt))).orderBy(desc(crmContacts.isPrimary), asc(crmContacts.sortOrder)),
     db.select({ companyId: crmCompanyTypes.companyId, typeId: crmCompanyTypes.typeId }).from(crmCompanyTypes).where(inArray(crmCompanyTypes.companyId, ids)),
+    db.select({ companyId: crmCompanyTags.companyId, name: crmCustomerTags.name }).from(crmCompanyTags).innerJoin(crmCustomerTags, eq(crmCustomerTags.id, crmCompanyTags.tagId)).where(inArray(crmCompanyTags.companyId, ids)),
+    db.select({ id: crmCustomerTypes.id, name: crmCustomerTypes.name }).from(crmCustomerTypes),
   ]);
+  // A company tagged OEM, Tier 1 or Tier 2 (tags count for the list rate, Issue #113) and with no such type is offered the type of that name.
+  const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const typeIdsOf = (companyId: string) => {
+    const own = types.filter((t) => t.companyId === companyId).map((t) => t.typeId);
+    if (typeList.some((t) => own.includes(t.id) && decidesRate(t.name))) return own;
+    const fromTags = tags.filter((t) => t.companyId === companyId && isOemName(t.name)).flatMap((t) => typeList.filter((x) => sameName(x.name, t.name)).map((x) => x.id));
+    return [...new Set([...own, ...fromTags])];
+  };
   const cids = contacts.map((c) => c.id);
   const [phones, emails] = cids.length
     ? await Promise.all([db.select().from(crmContactPhones).where(inArray(crmContactPhones.contactId, cids)).orderBy(asc(crmContactPhones.sortOrder)), db.select().from(crmContactEmails).where(inArray(crmContactEmails.contactId, cids)).orderBy(asc(crmContactEmails.sortOrder))])
@@ -355,7 +366,9 @@ export async function searchCompanies(q: string) {
     name: c.name,
     city: c.city,
     customerId: c.customerId,
-    typeIds: types.filter((t) => t.companyId === c.id).map((t) => t.typeId),
+    typeIds: typeIdsOf(c.id),
+    gstRegistered: c.gstRegistered,
+    gstin: c.gstin,
     contacts: contacts
       .filter((p) => p.companyId === c.id)
       .map((p) => ({

@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadLeadDetail } from "@/lib/actions/crm";
 import type { LeadDetail, LeadFormOptions } from "@/lib/crm-data";
+import { startWithOfStage } from "@/lib/crm/start-with";
 import { todayInIndia } from "@/lib/tickets";
 import { EMPTY_LEAD_FORM, type LeadFormValues, type LeadItemValues } from "@/lib/validation/lead";
 import { LeadDetailView } from "./lead-detail";
@@ -55,12 +56,20 @@ export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
     isMcciaMember: l.isMcciaMember == null ? "" : l.isMcciaMember ? "yes" : "no",
     mcciaMembershipId: l.mcciaMembershipId ?? "",
     notes: l.notes ?? "",
+    // "Start with" is for new enquiries only
+    startWith: "NORMAL",
+    gstRegistered: "",
+    gstin: "",
+    pendingDetails: "",
   };
 }
 
 /** New-enquiry values: first open stage, plus anything typed in quick add. */
 export function newFormValues(options: LeadFormOptions, draft?: Partial<LeadFormValues>): LeadFormValues {
   const first = options.stages.find((s) => s.type === "OPEN");
+  // Opened from the column of Test Request Form or Feasibility Check: that is a "Start with", not a plain stage.
+  const startWith = startWithOfStage(options.stages.find((s) => s.id === draft?.stageId)?.key);
+  if (startWith !== "NORMAL") draft = { ...draft, stageId: first?.id ?? "", startWith };
   return { ...EMPTY_LEAD_FORM, stageId: first?.id ?? "", enquiryDate: todayInIndia(), items: [{ deptCode: "", serviceId: null, description: "", quantity: "" }], ...draft };
 }
 

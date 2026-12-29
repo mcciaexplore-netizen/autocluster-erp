@@ -152,7 +152,7 @@ export type NdaStatus = keyof typeof NDA_STATUSES;
 
 // ---- Starting lists (added by the app the first time, then Settings > CRM edits them) ---------------------------------------
 
-export const DEFAULT_CUSTOMER_TYPES = ["MSME", "MCCIA member", "OEM"];
+export const DEFAULT_CUSTOMER_TYPES = ["MSME", "MCCIA member", "OEM", "Tier 1", "Tier 2"];
 export const DEFAULT_CUSTOMER_TAGS = ["New Customer", "Repeat Customer", "OEM", "Tier 1", "Tier 2", "Tier 3", "MNC", "PSU", "Government Company"];
 /** ACDRI's two payment terms so far; the forms differ, so it is a Settings list (used by Quotations). */
 export const DEFAULT_PAYMENT_TERMS = ["100% advance before testing", "30 days from the invoice date"];

@@ -92,7 +92,7 @@ describe("MSME and MCCIA certificates", () => {
 
 describe("the lists ACDRI named", () => {
   it("customer types, tags, payment terms and the two new sources", () => {
-    expect(DEFAULT_CUSTOMER_TYPES).toEqual(["MSME", "MCCIA member", "OEM"]);
+    expect(DEFAULT_CUSTOMER_TYPES).toEqual(["MSME", "MCCIA member", "OEM", "Tier 1", "Tier 2"]);
     for (const t of ["New Customer", "Repeat Customer", "OEM", "Tier 1", "Tier 2", "Tier 3", "MNC", "PSU", "Government Company"]) expect(DEFAULT_CUSTOMER_TAGS).toContain(t);
     expect(DEFAULT_PAYMENT_TERMS).toEqual(["100% advance before testing", "30 days from the invoice date"]);
     expect(NEW_SOURCES).toEqual(["Startup", "ACDRI Incubatee"]);

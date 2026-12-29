@@ -2,7 +2,9 @@ import { z } from "zod";
 import "@/lib/plain-limits"; // a text that is too long is said in plain words
 import { NEED_EMAIL, NEED_MOBILE } from "@/lib/crm/companies";
 import { emailProblem, mobileProblem, normalizeMobile } from "@/lib/crm/contact";
+import { GST_NEEDED, PENDING_NEEDED, START_WITH } from "@/lib/crm/start-with";
 import { parseRupees } from "@/lib/money-input";
+import { gstinProblem } from "@/lib/validation/customer";
 
 /** One item of an enquiry: the department (needed), one of its services, what is wanted and how many. */
 export const leadItemSchema = z.object({
@@ -49,12 +51,23 @@ export const leadFormSchema = z
     sourceOtherReason: z.string().trim().max(300, { message: "Please keep the reason under 300 characters." }).default(""),
     items: z.array(leadItemSchema).max(20, { message: "Please keep to 20 items in one enquiry." }).default([]),
     customerTypeIds: z.array(z.string()).max(10).default([]),
+    // ---- "Start with" (new enquiries only): starting past Contacted answers its two questions here
+    startWith: z.enum(START_WITH).default("NORMAL"),
+    gstRegistered: z.enum(["", "yes", "no"]).default(""),
+    gstin: z.string().trim().max(20).default(""),
+    pendingDetails: z.string().trim().max(2000, { message: "Please keep the pending details under 2,000 characters." }).default(""),
   })
   .superRefine((v, ctx) => {
     // Neither given: say what is missing on each box, the mobile number AND the email address (both are marked * on the form), not "one of them".
     if (!normalizeMobile(v.phone) && !v.email.trim()) {
       ctx.addIssue({ code: "custom", path: ["phone"], message: NEED_MOBILE });
       ctx.addIssue({ code: "custom", path: ["email"], message: NEED_EMAIL });
+    }
+    if (v.startWith !== "NORMAL") {
+      if (!v.gstRegistered) ctx.addIssue({ code: "custom", path: ["gstRegistered"], message: GST_NEEDED });
+      const gst = v.gstRegistered === "yes" ? gstinProblem(v.gstin.toUpperCase()) : null;
+      if (gst) ctx.addIssue({ code: "custom", path: ["gstin"], message: gst });
+      if (v.pendingDetails.length < 3) ctx.addIssue({ code: "custom", path: ["pendingDetails"], message: PENDING_NEEDED });
     }
     if (v.existingCustomer && !v.customerId) ctx.addIssue({ code: "custom", path: ["customerId"], message: "Please choose the customer, or turn off “Existing customer”." });
   });
@@ -90,6 +103,10 @@ export const EMPTY_LEAD_FORM: LeadFormValues = {
   sourceOtherReason: "",
   items: [],
   customerTypeIds: [],
+  startWith: "NORMAL",
+  gstRegistered: "",
+  gstin: "",
+  pendingDetails: "",
 };
 
 /** Form values -> the writer's input. The items decide the departments and services (a lab-by-lab list of what is wanted). */

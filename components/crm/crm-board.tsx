@@ -37,6 +37,8 @@ import { cn } from "@/lib/utils";
 import { CrmToolbar } from "./crm-toolbar";
 import { LeadCard, type LeadCardHandlers } from "./lead-card";
 import { QuickAdd } from "./quick-add";
+import { startWithOfStage } from "@/lib/crm/start-with";
+import { decidesRate } from "@/lib/quotes/rate-kind";
 import { useCrmFilters } from "./use-crm-filters";
 
 export function CrmBoard({ stages, leads, options: pickers, canManage }: { stages: BoardStage[]; leads: BoardLead[]; options: LeadFormOptions; canManage: boolean }) {
@@ -112,6 +114,8 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
   // If the chosen stage was deleted (by anyone), fall back to the first open stage.
   const tab = stages.some((s) => s.id === tabPick) ? tabPick : firstOpen.id;
   const startQuickAdd = (stageId: string) => {
+    // These two steps ask questions that only the full form has ("Start with").
+    if (startWithOfStage(pickers.stages.find((s) => s.id === stageId)?.key) !== "NORMAL") return openNew({ stageId });
     patchFold(stageId, { folded: false });
     setTab(stageId);
     setQuickAdd(stageId);
@@ -167,6 +171,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
       <QuickAdd
         stageId={s.id}
         sources={pickers.sources}
+        customerTypes={pickers.customerTypes.filter((t) => decidesRate(t.name))}
         onCancel={() => setQuickAdd(null)}
         onFullForm={(dr) => {
           setQuickAdd(null);
@@ -178,6 +183,7 @@ export function CrmBoard({ stages, leads, options: pickers, canManage }: { stage
             sourceId: dr.sourceId,
             phone: dr.mobile,
             email: dr.email,
+            customerTypeIds: dr.customerTypeId ? [dr.customerTypeId] : [],
           });
         }}
         onDone={() => {

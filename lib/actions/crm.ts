@@ -3,7 +3,7 @@
 import { logActivity } from "@/lib/activity";
 import { cleanReason, withReason } from "@/lib/reason";
 import { and, eq, inArray } from "drizzle-orm";
-import { appUsers, crmActivities, crmLeadEmails, files, leadFiles, leads } from "@/db/schema";
+import { appUsers, crmActivities, crmLeadEmails, crmStages, files, leadFiles, leads } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -13,6 +13,7 @@ import { cancelActivity, markActivityDone, planActivity } from "@/db/activity-wr
 import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { earlierEnquiriesOf, findInboxEmail } from "@/lib/crm-m3-data";
 import type { StageAsk } from "@/lib/crm/stage-asks";
+import { START_STAGE_KEY } from "@/lib/crm/start-with";
 import { addStage, deleteStage, moveStage, renameStage, reorderStages, setStageColor, setStageFolded, setStageProbability } from "@/db/stage-writer";
 import { todayInIndia } from "@/lib/tickets";
 import {
@@ -72,6 +73,7 @@ const quickAdd = z.object({
   contactName: z.string().max(200),
   mobile: z.string().max(40),
   email: z.string().max(200),
+  customerTypeId: z.string().max(100).default(""),
 });
 export type QuickAddInput = z.input<typeof quickAdd>;
 
@@ -106,6 +108,10 @@ export async function quickAddLeadAction(input: QuickAddInput) {
       phone: contact.phone,
       email: contact.email,
       requireContact: true,
+      customerTypeIds: v.customerTypeId ? [id.parse(v.customerTypeId)] : [],
+      requireCustomerType: true,
+      // Test Request Form and Feasibility Check need the full form's questions, so a quick add there is refused (the board opens the full form).
+      start: {},
       assignedTo: scope ? scope.memberId : null,
     });
     return { id: lead.id, leadNo: lead.leadNo };
@@ -201,14 +207,22 @@ export async function createLeadAction(values: LeadFormValues, emailMessageId?: 
     input.expectedValuePaise = null;
     input.assignedTo = null;
     assertNewLeadInScope(await editScope(), input.deptCodes ?? [], input.assignedTo);
-    const lead = await createLead(db, input);
+    if (v.startWith !== "NORMAL") {
+      const [stage] = await db.select({ id: crmStages.id }).from(crmStages).where(eq(crmStages.key, START_STAGE_KEY[v.startWith]));
+      if (!stage) throw new UserFacingError("The board has no such step any more. Please choose Normal under “Start with”.");
+      input.stageId = stage.id;
+    }
+    const start = v.startWith === "NORMAL" ? {} : { gst: { registered: v.gstRegistered === "yes", gstin: v.gstRegistered === "yes" ? v.gstin : null }, pending: v.pendingDetails };
+    const lead = await createLead(db, { ...input, requireCustomerType: true, start });
     if (why?.ok) await logActivity({ area: "CRM", action: "backdated", summary: withReason(`Enquiry dated ${v.enquiryDate}, before the day it was entered.`, why.reason), entityType: "lead", entityId: lead.id, data: { reason: why.reason } });
     // An enquiry made from an Outlook email keeps the email: it is re-read from the inbox here, never taken from the browser.
     if (emailMessageId) {
       const email = await findInboxEmail(z.string().max(500).parse(emailMessageId));
       if (email) await attachEmailToLead(db, lead.id, email);
     }
-    return { id: lead.id, leadNo: lead.leadNo };
+    // Starting at Test Request Form is an arrival there: the form is made once, as after a move.
+    const { trfMessage } = await afterMoveForQuotes(db, lead.id, lead.stageId, (await signedInUser())?.id ?? null);
+    return { id: lead.id, leadNo: lead.leadNo, trfMessage };
   });
 }
 
