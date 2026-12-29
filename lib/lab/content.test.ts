@@ -38,6 +38,10 @@ describe("what a test report holds is tidied and checked before it is saved", ()
     expect(() => cleanReportContent({ reportDate: "10/12/2026" })).toThrow(/choose a date for the report/);
     expect(() => cleanReportContent({ annex1: { date: "tomorrow" } })).toThrow(/Annexure 1/);
     expect(cleanReportContent({ reportDate: "2026-12-10" }).reportDate).toBe("2026-12-10");
+    // A day that is not on the calendar is refused, not stored as another day (Issue #116).
+    for (const bad of ["2026-02-30", "2026-02-29", "2026-13-01", "2026-04-31", "2026-00-10"]) expect(() => cleanReportContent({ reportDate: bad }), bad).toThrow(/choose a date for the report/);
+    expect(cleanReportContent({ reportDate: "2028-02-29" }).reportDate).toBe("2028-02-29");
+    expect(() => cleanReportContent({ annex1: { date: "2026-02-30" } })).toThrow(/choose a date/);
     expect(cleanReportContent({ reportDate: "" }).reportDate).toBeNull();
   });
 

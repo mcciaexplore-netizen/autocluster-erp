@@ -37,7 +37,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { LIMIT } from "@/lib/lab/limits";
 import { annexureList } from "@/lib/lab/report";
-import { choosableFields, coverFields } from "@/lib/lab/report-format";
+import { choosableFields, coverFields, formFields } from "@/lib/lab/report-format";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { clearWipeLeftovers, testDb } from "./helpers";
@@ -428,6 +428,30 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       await expect(sendReportForReview(db, rb.id, exec)).resolves.toBeTruthy();
     });
 
+    it("a NEW consolidated report from a job card can be sent for review after filling in only what the form shows, and the date is one of those boxes (Issue #116)", async () => {
+      await saveDeptReport(db, "ENV", { email: "", format: "CONSOLIDATED", fields: {} });
+      const j = await jobWithSheet("Review, form only", null);
+      const { id } = await createReport(db, j.cardId, exec, j.sheetId);
+      const [fresh] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
+      expect(fresh.content.reportDate).toBe(today); // a new report is dated today (Pratik, 29 Dec 2026)
+      const layout = await getReportLayout(db, "ENV");
+      expect(layout.fields).not.toContain("reportDate"); // the printed sheet has no date row: it is printed at the top right of the title
+      const onForm = formFields(layout.fields);
+      expect(onForm).toContain("reportDate");
+      // Not ready yet: the form's own boxes are what is missing. The date is filled in, and is only asked for when somebody empties it.
+      await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the test conclusion/);
+      await expect(sendReportForReview(db, id, exec)).rejects.not.toThrow(/the report date/);
+      await expect(saveReport(db, id, { ...fresh.content, reportDate: "2026-02-30" }, exec)).rejects.toThrow(/choose a date for the report/);
+      await saveReport(db, id, { ...fresh.content, reportDate: null }, exec);
+      await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the report date/);
+      // Fill in only the boxes the form shows (made-up values), nothing else.
+      const FILL: Record<string, unknown> = { reportDate: addDays(today, -1), customerName: "Demo Customer", testName: "Salt spray", testRequested: "Salt spray", conclusion: "The samples passed." };
+      const own = Object.fromEntries(Object.entries(FILL).filter(([k]) => onForm.includes(k as never) && (k === "reportDate" || !(fresh.content as unknown as Record<string, unknown>)[k])));
+      expect(own).toHaveProperty("reportDate"); // the date can be changed
+      await saveReport(db, id, { ...fresh.content, ...own }, exec); // the form saves the whole report: what it was seeded with, plus what was typed
+      await expect(sendReportForReview(db, id, exec)).resolves.toBeTruthy();
+    });
+
     it("each test's machines are checked against that test's day", async () => {
       const j = await jobWithSheet("Calibration of tests", null);
       const { id } = await createReport(db, j.cardId, exec, j.sheetId);
@@ -563,7 +587,7 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect(x.text).not.toContain("End of Report");
     });
 
-    it("the PDF route (the Print button uses it too) gives the ACDRI-layout PDF to a person who may view Lab work once the report is issued, and refuses a draft, a person without the right and a signed-out visit", async () => {
+    it("the PDF route (Preview, Print and PDF all use it) gives the ACDRI-layout PDF to a person who may view Lab work, with a 'Not issued' mark on a draft, and refuses a person without the right and a signed-out visit", async () => {
       const { GET } = await import("@/app/(app)/lab/reports/[id]/pdf/route");
       const call = (id: string, qs = "") => GET(new Request(`http://erp.test/lab/reports/${id}/pdf${qs}`), { params: Promise.resolve({ id }) } as never);
       const x = await issued("SAMPLE_WISE");
@@ -577,7 +601,14 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
         expect(ok.headers.get("Content-Disposition")).toMatch(/^inline;/); // opens in the browser, so Print can hand it to the print dialog
         expect(Buffer.from(await ok.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
         expect((await call(x.r.id, "?version=0")).status).toBe(200); // the amendment being viewed
-        expect((await call(draft.id)).status).toBe(409); // not issued: no PDF, so no Print either
+        // Not issued: the same PDF, drawn from what is saved, with a "Not issued" mark across the page (Preview, Print and PDF alike).
+        const notIssued = await call(draft.id);
+        expect(notIssued.status).toBe(200);
+        expect(notIssued.headers.get("Content-Disposition")).toMatch(/-DRAFT\.pdf"$/);
+        const { readPdf } = await import("@/lib/pdf/pdf-read");
+        const drawn = await readPdf(new Uint8Array(await notIssued.arrayBuffer()));
+        expect(drawn.runs.filter((x) => x.text.trim() === "Not issued").length).toBe(drawn.pages);
+        expect((await call(draft.id, "?preview=1")).status).toBe(200);
         current = { ...userAs("Level 6: Execution Team"), grants: buildGrants([{ scopeOwnDepartments: false, permissions: [] }], { allDepartments: true, departments: [] }) };
         expect((await call(x.r.id)).status).toBe(403); // no right to see Lab work: the same refusal for Print and for PDF
       } finally {
@@ -586,11 +617,12 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       expect((await call(x.r.id)).status).toBe(401); // signed out
     });
 
-    it("the PDF route still asks permission before it reads a record, refuses a report that is not issued, and no longer draws page numbers by hand", () => {
+    it("the PDF route still asks permission before it reads a record, marks a report that is not issued instead of refusing it, and no longer draws page numbers by hand", () => {
       const route = readFileSync("app/(app)/lab/reports/[id]/pdf/route.tsx", "utf8");
       expect(route.indexOf('routeAllow("lab.view")')).toBeGreaterThan(-1);
       expect(route.indexOf('routeAllow("lab.view")')).toBeLessThan(route.indexOf("getReportPage("));
-      expect(route).toMatch(/if \(!r\.can\.pdf\) return new Response\([^)]*409/);
+      expect(route).not.toMatch(/status: 409/); // a draft is no longer refused ...
+      expect(route).toMatch(/r\.notIssued/); // ... its file says so
       expect(route).not.toMatch(/stampPageNumbers/);
     });
   });

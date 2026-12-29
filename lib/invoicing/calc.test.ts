@@ -19,13 +19,21 @@ describe("a line", () => {
     expect(l).toMatchObject({ cgstPaise: 0, sgstPaise: 0, igstPaise: 18000, taxPaise: 18000 });
   });
 
-  it("splits an odd paisa so that CGST + SGST is always exactly the tax", () => {
-    // 1.05 x 18% = 0.189 -> 0.19, which does not halve evenly into paise
-    const l = calcLine({ qty: 1, unitPricePaise: 105, discountPct: 0, gstPct: 18 }, "CGST_SGST");
-    expect(l.taxPaise).toBe(19);
-    expect(l.cgstPaise + l.sgstPaise).toBe(19);
-    expect(l.cgstPaise).toBe(9);
-    expect(l.sgstPaise).toBe(10);
+  it("CGST and SGST are equal, each 9% of the taxable value rounded, and the tax is the two together", () => {
+    // 1.05 x 9% = 0.0945 -> 0.09 each, so the tax is 0.18 (18% worked out once would be 0.19, which does not halve)
+    expect(calcLine({ qty: 1, unitPricePaise: 105, discountPct: 0, gstPct: 18 }, "CGST_SGST")).toMatchObject({ cgstPaise: 9, sgstPaise: 9, taxPaise: 18, totalPaise: 123 });
+    // half a paisa goes up: 1.50 x 9% = 0.135 -> 0.14 each
+    expect(calcLine({ qty: 1, unitPricePaise: 150, discountPct: 0, gstPct: 18 }, "CGST_SGST")).toMatchObject({ cgstPaise: 14, sgstPaise: 14, taxPaise: 28 });
+    // another state is not halved: 18% worked out once
+    expect(calcLine({ qty: 1, unitPricePaise: 105, discountPct: 0, gstPct: 18 }, "IGST")).toMatchObject({ igstPaise: 19, taxPaise: 19 });
+    for (const gstPct of [5, 12, 12.5, 18, 28]) {
+      for (let p = 1; p <= 400; p++) {
+        const l = calcLine({ qty: 1, unitPricePaise: p, discountPct: 0, gstPct }, "CGST_SGST");
+        expect(l.cgstPaise, `${p} at ${gstPct}%`).toBe(l.sgstPaise);
+        expect(l.cgstPaise, `${p} at ${gstPct}%`).toBe(Math.floor((p * gstPct * 10 + 1000) / 2000)); // half the rate, half up, in whole numbers
+        expect(l.taxPaise).toBe(l.cgstPaise * 2);
+      }
+    }
   });
 
   it("rounds half a paisa up, and has no tax at 0%", () => {

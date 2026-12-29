@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 type RoleOption = { id: number; name: string; description: string };
 type Dept = { code: string; name: string; isActive?: boolean };
 type ListOption = { id: string; name: string; isActive: boolean };
-export type UserFormValues = { name: string; canSignIn: boolean; email: string; mobile: string; roleIds: number[]; allDepartments: boolean; deptCodes: string[]; maxMachines: string; branchId?: string; designationId?: string };
+export type UserFormValues = { name: string; canSignIn: boolean; email: string; mobile: string; roleIds: number[]; allDepartments: boolean; deptCodes: string[]; maxMachines: string; branchId?: string; designationId?: string; keepOutOfHr?: boolean };
 
 /** Shown once after saving or resetting: the temporary password, with Copy. It is never shown again. */
 export function TempPasswordDialog({ name, password, onClose }: { name: string; password: string | null; onClose: () => void }) {
@@ -85,7 +85,7 @@ export function UserForm({
 
   const save = () =>
     start(async () => {
-      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? Number(v.maxMachines) : null, branchId: v.branchId || null, designationId: v.designationId || null });
+      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? Number(v.maxMachines) : null, branchId: v.branchId || null, designationId: v.designationId || null, keepOutOfHr: !!v.keepOutOfHr });
       if (!r.ok) return void toast.error(r.message);
       toast.success(id ? "Saved." : `${v.name.trim()} was added.`);
       if (r.data.tempPassword) setTemp({ password: r.data.tempPassword, then: id ? null : `/settings/users/${r.data.id}` });
@@ -233,6 +233,15 @@ export function UserForm({
             )}
           </Field>
         </div>
+        <label className="mt-4 flex items-start gap-3 rounded-xl border p-4">
+          <Switch checked={!!v.keepOutOfHr} onCheckedChange={(on) => set("keepOutOfHr", on)} className="mt-0.5" />
+          <span>
+            <span className="block font-medium">Not an employee (keep out of HR)</span>
+            <span className="block text-sm text-muted-foreground">
+              For a system sign-in, such as the Admin account, that is not a member of staff. They keep signing in with the same roles, but HR and Attendance no longer list them. An employee record HR already has is removed if it has no history; otherwise it is archived with its history (payroll, leave, attendance, documents, approvals), which is never deleted. Switching this off brings the record back.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section className="rounded-2xl border bg-card p-4 sm:p-6">

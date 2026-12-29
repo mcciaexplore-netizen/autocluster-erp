@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combinedTickedPct, lineProblem, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "./lines";
+import { combinedTickedPct, halvesMode, lineProblem, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "./lines";
 
 describe("the money on the quotation sheet", () => {
   it("value = rate per hour x hours, in paise, with half hours and rounding", () => {
@@ -19,6 +19,15 @@ describe("the money on the quotation sheet", () => {
   it("no tax rate set means no tax line (the sheet says tax as applicable)", () => {
     expect(sheetTotals([{ ratePaise: 100, hours: 1 }], 0, null, null).taxPaise).toBe(0);
     expect(sheetTotals([{ ratePaise: 100, hours: 1 }], 0, null, 0).taxPaise).toBe(0);
+    expect(sheetTotals([{ ratePaise: 100, hours: 1 }], 0, null, 0, null, "CGST_SGST").taxPaise).toBe(0);
+  });
+
+  it("in the home state the tax is two equal halves; a quotation saved before that keeps its figures", () => {
+    const one = [{ ratePaise: 105, hours: 1 }];
+    expect(sheetTotals(one, 0, null, 18, null, "CGST_SGST")).toMatchObject({ taxablePaise: 105, taxPaise: 18, totalPaise: 123 });
+    expect(sheetTotals(one, 0, null, 18, null, "IGST")).toMatchObject({ taxPaise: 19, totalPaise: 124 });
+    expect(sheetTotals(one, 0, null, 18, null, halvesMode({ taxMode: "CGST_SGST" }))).toMatchObject({ taxPaise: 19, totalPaise: 124 });
+    expect(sheetTotals(one, 0, null, 18, null, halvesMode({ taxMode: "CGST_SGST", equalHalves: true }))).toMatchObject({ taxPaise: 18, totalPaise: 123 });
   });
 
   it("the discount can never be more than 100%", () => {

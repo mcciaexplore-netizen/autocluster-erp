@@ -9,10 +9,14 @@ import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction } from "@/lib/actions/quote-settings";
+import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction, saveWitnessSettingsAction } from "@/lib/actions/quote-settings";
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
+import { formatINR } from "@/lib/pricing";
+import type { FacilityGap } from "@/lib/quotes/facility-gaps";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
+import { DEFAULT_QUOTE_UNIT, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
+import { isWitnessBase, WITNESS_BASE_LABEL, WITNESS_BASES, witnessPctProblem } from "@/lib/quotes/witness";
 import type { BlobEnv } from "@/lib/files";
 import type { QuoteSettingsData } from "@/lib/quotes-data";
 
@@ -23,6 +27,8 @@ export function QuoteSettingsForm({ data, uploadEnv }: { data: QuoteSettingsData
   return (
     <div className="flex flex-col gap-8">
       <General data={data} />
+      <WitnessCharges data={data} />
+      <FacilitiesToComplete data={data} />
       <Facilities data={data} />
       <Departments data={data} />
       <Signoffs data={data} uploadEnv={uploadEnv} />
@@ -172,22 +178,139 @@ function General({ data }: { data: QuoteSettingsData }) {
   );
 }
 
+/**
+ * The witness charge (Issue #112): the percentage of the basic amount ACDRI adds when a test is witnessed, and what it is taken on. Only a person who
+ * holds quotes.witness (the Admin role) changes it, and every change needs a one-line reason, which is kept in the History. Everyone else sees the
+ * values and no way to change them.
+ */
+export function WitnessCharges({ data }: { data: QuoteSettingsData }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const w = data.witness;
+  const [pct, setPct] = useState(w.pct);
+  const [base, setBase] = useState<string>(w.base);
+  const [reason, setReason] = useState("");
+  const problem = witnessPctProblem(pct);
+  const changed = pct.trim() !== w.pct || base !== w.base;
+  const save = () =>
+    start(async () => {
+      const r = await saveWitnessSettingsAction({ pct, base, reason });
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Saved. The change and your reason are in the History.");
+      setReason("");
+      router.refresh();
+    });
+  return (
+    <Panel title="Witness charges">
+      <p className="mb-3 text-sm text-muted-foreground">
+        When a test is witnessed, a quotation can add this charge as its own line, with the same tax and SAC code as the other lines. A saved quotation keeps the percentage it was saved with, even if this changes later.
+      </p>
+      {w.canChange ? (
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Labelled label="Witness charge (% of the basic amount)" hint="Leave empty if there is no witness charge yet: it cannot be added to a quotation then.">
+              <Input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} maxLength={8} aria-invalid={!!problem} aria-label="Witness charge percentage" />
+            </Labelled>
+            <Labelled label="Taken on">
+              <select className={selectCls} value={base} onChange={(e) => setBase(e.target.value)} aria-label="Witness charge is taken on">
+                {WITNESS_BASES.map((b) => (
+                  <option key={b} value={b}>
+                    {WITNESS_BASE_LABEL[b]}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+          </div>
+          {problem ? <p role="alert" className="text-sm text-red-700">{problem}</p> : null}
+          <Labelled label="Why are you changing it? *" hint="One line. It is kept in the History with the old and the new value.">
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="Reason for the change" />
+          </Labelled>
+          <div>
+            <Button type="button" onClick={save} disabled={pending || !!problem || !changed || reason.trim().length < 5 || !isWitnessBase(base)}>
+              <Save className="size-4" aria-hidden />
+              <span>Save witness charge</span>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+          <dt>Witness charge</dt>
+          <dd className="text-right">{w.pct === "" ? "not set" : `${w.pct}% of the basic amount`}</dd>
+          <dt>Taken on</dt>
+          <dd className="text-right">{WITNESS_BASE_LABEL[isWitnessBase(w.base) ? w.base : "AFTER_DISCOUNT"]}</dd>
+        </dl>
+      )}
+      {!w.canChange ? <p className="mt-3 text-sm text-muted-foreground">Only an Admin changes these. You can see them here.</p> : null}
+    </Panel>
+  );
+}
+
+/**
+ * Read only: the facilities in use that still have no MSME rate, and the ones that still have no unit, with the Rate Card line as a suggestion
+ * where exactly one line has the same department and name. Nothing on this list saves or changes anything: the boxes are in the list below.
+ */
+export function FacilitiesToComplete({ data }: { data: QuoteSettingsData }) {
+  const { noMsme, noUnit } = data.gaps;
+  const group = (title: string, rows: QuoteSettingsData["gaps"]["noMsme"], empty: string) => (
+    <section aria-label={title}>
+      <h3 className="font-semibold">
+        {title}: <span data-testid={`count-${title}`}>{rows.length}</span>
+      </h3>
+      {rows.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-2">
+          {rows.map((f: FacilityGap & { deptName: string }) => (
+            <li key={f.id} className="rounded-lg border p-3 text-sm">
+              <span className="font-medium">{f.name}</span> <span className="text-muted-foreground">({f.deptName})</span>
+              {f.suggestion ? (
+                <p className="mt-1 text-muted-foreground">
+                  Rate Card suggestion (one line has this department and name): MSME rate {formatINR(f.suggestion.rateMsmePaise)}, {unitOf(f.suggestion.unitCode).per}. Its OEM rate there is {formatINR(f.suggestion.rateOemPaise)}
+                  {f.ownOemPaise != null ? `; this facility's OEM rate is ${formatINR(f.ownOemPaise)}` : "; this facility has no OEM rate"}.
+                </p>
+              ) : (
+                <p className="mt-1 text-muted-foreground">No single Rate Card line has this department and name, so there is no suggestion.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+  return (
+    <Panel title="Facilities to complete">
+      <p className="mb-4 text-sm text-muted-foreground">
+        Only facilities marked In use are counted. A facility with no MSME rate cannot give an MSME customer a list rate, and one with no unit is read as per hour. This list only shows; to fill a facility in, use its boxes in the list below.
+      </p>
+      <div className="flex flex-col gap-6">
+        {group("Facilities with no MSME rate", noMsme, "None. Every facility in use has an MSME rate.")}
+        {group("Facilities with no unit", noUnit, "None. Every facility in use has a unit.")}
+      </div>
+    </Panel>
+  );
+}
+
 function Facilities({ data }: { data: QuoteSettingsData }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [drafts, setDrafts] = useState<Record<string, { rate: string; active: boolean; name: string }>>({});
-  const [adds, setAdds] = useState<Record<string, { name: string; rate: string }>>({});
-  const save = (deptCode: string, f: { id?: string; name: string; rate: string; active: boolean }, done?: () => void) =>
+  type Draft = { rate: string; rateMsme: string; unitCode: string; active: boolean; name: string };
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  type Add = { name: string; rate: string; rateMsme: string; unitCode: string };
+  const [adds, setAdds] = useState<Record<string, Add>>({});
+  const setAdd = (code: string, patch: Partial<Add>) => setAdds((o) => ({ ...o, [code]: { ...(o[code] ?? { name: "", rate: "", rateMsme: "", unitCode: "" }), ...patch } }));
+  const save = (deptCode: string, f: { id?: string; name: string; rate: string; rateMsme: string; unitCode: string; active: boolean }, done?: () => void) =>
     start(async () => {
-      const r = await saveFacilityAction({ id: f.id ?? null, deptCode, name: f.name, rate: f.rate, active: f.active });
+      const r = await saveFacilityAction({ id: f.id ?? null, deptCode, name: f.name, rate: f.rate, rateMsme: f.rateMsme, unitCode: f.unitCode, active: f.active });
       if (!r.ok) return void toast.error(r.message);
       toast.success("Facility saved.");
       done?.();
       router.refresh();
     });
   return (
-    <Panel title="Facilities and rate per hour">
-      <p className="mb-4 text-sm text-muted-foreground">The list each department chooses from on a quotation. Leave the rate empty until ACDRI gives it: staff then type the rate by hand.</p>
+    <Panel title="Facilities and rate per unit">
+      <p className="mb-4 text-sm text-muted-foreground">
+        The list each department chooses from on a quotation. Each facility has two rates, one for MSME customers and one for OEM, Tier 1 and Tier 2 customers, both for the unit chosen on its line (per hour, per sample, per cc and so on). Leave a rate empty until ACDRI gives it: staff then type the rate by hand.
+      </p>
       <div className="flex flex-col gap-5">
         {data.depts.map((d) => (
           <section key={d.code} className="rounded-xl border p-4">
@@ -197,12 +320,22 @@ function Facilities({ data }: { data: QuoteSettingsData }) {
             {d.facilities.length === 0 ? <p className="mb-2 text-sm text-muted-foreground">No facility yet.</p> : null}
             <ul className="flex flex-col gap-2">
               {d.facilities.map((f) => {
-                const cur = drafts[f.id] ?? { rate: f.rate, active: f.active, name: f.name };
-                const dirty = cur.rate !== f.rate || cur.active !== f.active || cur.name !== f.name;
+                const cur: Draft = drafts[f.id] ?? { rate: f.rate, rateMsme: f.rateMsme, unitCode: f.unitCode, active: f.active, name: f.name };
+                const dirty = cur.rate !== f.rate || cur.rateMsme !== f.rateMsme || cur.unitCode !== f.unitCode || cur.active !== f.active || cur.name !== f.name;
+                const per = unitOf(cur.unitCode).per;
                 return (
-                  <li key={f.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_auto_auto]">
+                  <li key={f.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_1.3fr_auto_auto]">
                     <Input aria-label={`Facility name, ${f.name}`} value={cur.name} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, name: e.target.value } }))} maxLength={200} />
-                    <Input aria-label={`Rate per hour, ${f.name}`} inputMode="decimal" placeholder="Rate per hour (Rs)" value={cur.rate} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rate: e.target.value } }))} />
+                    <Input aria-label={`MSME rate ${per}, ${f.name}`} inputMode="decimal" placeholder={`MSME rate ${per} (Rs)`} value={cur.rateMsme} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rateMsme: e.target.value } }))} />
+                    <Input aria-label={`OEM rate ${per}, ${f.name}`} inputMode="decimal" placeholder={`OEM rate ${per} (Rs)`} value={cur.rate} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, rate: e.target.value } }))} />
+                    <select aria-label={`Unit of the rates, ${f.name}`} className={selectCls} value={cur.unitCode} onChange={(e) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, unitCode: e.target.value } }))}>
+                      <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per} (not set)</option>
+                      {QUOTE_UNIT_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {QUOTE_UNITS[c].per}
+                        </option>
+                      ))}
+                    </select>
                     <label className="flex h-11 items-center gap-2">
                       <Checkbox checked={cur.active} onCheckedChange={(c) => setDrafts((o) => ({ ...o, [f.id]: { ...cur, active: !!c } }))} aria-label={`In use, ${f.name}`} />
                       <span className="text-sm">In use</span>
@@ -214,10 +347,19 @@ function Facilities({ data }: { data: QuoteSettingsData }) {
                 );
               })}
             </ul>
-            <div className="mt-3 grid items-end gap-2 sm:grid-cols-[2fr_1fr_auto]">
-              <Input aria-label={`New facility in ${d.name}`} placeholder="New facility" value={adds[d.code]?.name ?? ""} onChange={(e) => setAdds((o) => ({ ...o, [d.code]: { name: e.target.value, rate: o[d.code]?.rate ?? "" } }))} maxLength={200} />
-              <Input aria-label={`Rate per hour of the new facility in ${d.name}`} inputMode="decimal" placeholder="Rate per hour (Rs), optional" value={adds[d.code]?.rate ?? ""} onChange={(e) => setAdds((o) => ({ ...o, [d.code]: { name: o[d.code]?.name ?? "", rate: e.target.value } }))} />
-              <Button type="button" variant="outline" size="sm" disabled={pending || (adds[d.code]?.name ?? "").trim().length < 2} onClick={() => save(d.code, { name: adds[d.code]?.name ?? "", rate: adds[d.code]?.rate ?? "", active: true }, () => setAdds((o) => ({ ...o, [d.code]: { name: "", rate: "" } })))}>
+            <div className="mt-3 grid items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_1.3fr_auto]">
+              <Input aria-label={`New facility in ${d.name}`} placeholder="New facility" value={adds[d.code]?.name ?? ""} onChange={(e) => setAdd(d.code, { name: e.target.value })} maxLength={200} />
+              <Input aria-label={`MSME rate of the new facility in ${d.name}`} inputMode="decimal" placeholder="MSME rate (Rs), optional" value={adds[d.code]?.rateMsme ?? ""} onChange={(e) => setAdd(d.code, { rateMsme: e.target.value })} />
+              <Input aria-label={`OEM rate of the new facility in ${d.name}`} inputMode="decimal" placeholder="OEM rate (Rs), optional" value={adds[d.code]?.rate ?? ""} onChange={(e) => setAdd(d.code, { rate: e.target.value })} />
+              <select aria-label={`Unit of the new facility in ${d.name}`} className={selectCls} value={adds[d.code]?.unitCode ?? ""} onChange={(e) => setAdd(d.code, { unitCode: e.target.value })}>
+                <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per} (not set)</option>
+                {QUOTE_UNIT_CODES.map((c) => (
+                  <option key={c} value={c}>
+                    {QUOTE_UNITS[c].per}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" disabled={pending || (adds[d.code]?.name ?? "").trim().length < 2} onClick={() => save(d.code, { name: adds[d.code]?.name ?? "", rate: adds[d.code]?.rate ?? "", rateMsme: adds[d.code]?.rateMsme ?? "", unitCode: adds[d.code]?.unitCode ?? "", active: true }, () => setAdds((o) => ({ ...o, [d.code]: { name: "", rate: "", rateMsme: "", unitCode: "" } })))}>
                 <Plus aria-hidden /> Add
               </Button>
             </div>

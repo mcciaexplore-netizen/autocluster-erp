@@ -9,26 +9,36 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
+import { saveWitnessSettings } from "@/db/quote-witness";
 import { UserFacingError } from "@/db/quote-writer";
 import { files, quoteDeptSettings, quoteDiscountKinds, quoteFacilities, quoteSignoffs, settings } from "@/db/schema";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
 import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
+import { facilityHistoryLine } from "@/lib/quotes/facility-history";
+import { isQuoteUnitCode } from "@/lib/quotes/units";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
+import { parseRupeesStrict, parseWholeStrict, strictDecimal } from "@/lib/quotes/strict-number";
 
 const optNum = (max: number, what: string) =>
   z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v)))
-    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max), { message: `${what} must be a number from 0 to ${max}, or empty.` });
+    .transform((v) => (v === "" ? null : (strictDecimal(v, 2) ?? Number.NaN))) // typed text is read strictly: no "1e1", "0x10", signs or letters
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max), { message: `${what} must be digits with up to two decimals, from 0 to ${max}, or empty.` });
 const optInt = (max: number, what: string) =>
   z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v)))
+    .transform((v) => (v === "" ? null : (parseWholeStrict(v, 6) ?? Number.NaN)))
     .refine((v) => v === null || (Number.isInteger(v) && v >= 0 && v <= max), { message: `${what} must be a whole number from 0 to ${max}, or empty.` });
+
+/** A typed rate in rupees (digits, commas allowed, up to two decimals kept) as a number; NaN when it is not one, so the check below refuses it. */
+const rupeesNumber = (x: string): number => {
+  const paise = parseRupeesStrict(x);
+  return paise == null ? Number.NaN : paise / 100;
+};
 
 const general = z.object({
   numberPattern: z.string().trim(),
@@ -93,6 +103,19 @@ export async function saveQuoteSettingsAction(input: z.input<typeof general>) {
   }, { module: "quotations" });
 }
 
+const witnessInput = z.object({ pct: z.string().max(10), base: z.string().max(20), reason: z.string().max(600) });
+
+/**
+ * The witness charge (Issue #112): its percentage and what it is taken on. Its own permission (quotes.witness, the Admin role only), apart from
+ * the other settings; a reason is always kept in the History with what it was and what it is now. Anyone else is refused and nothing is written.
+ */
+export async function saveWitnessSettingsAction(input: z.input<typeof witnessInput>) {
+  return runAction("quotes.witness", async () => {
+    await saveWitnessSettings(db, witnessInput.parse(input));
+    return {};
+  }, { module: "quotations" });
+}
+
 const dept = z.object({ deptCode: z.string().min(1).max(10), terms: z.string().max(6000), trfIntro: z.string().max(1000), trfExtraQuestions: z.string().max(3000) });
 
 export async function saveDeptQuoteSettingsAction(input: z.input<typeof dept>) {
@@ -111,7 +134,12 @@ const facility = z.object({
   id: uuid.nullish(),
   deptCode: z.string().min(1).max(10),
   name: z.string().trim().min(2, { message: "Please write the facility name." }).max(200),
-  rate: z.string().trim().transform((x) => (x === "" ? null : Number(x.replace(/,/g, "")))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
+  rate: z.string().trim().transform((x) => (x === "" ? null : rupeesNumber(x))).refine((x) => x === null || (Number.isFinite(x) && x >= 0), { message: "The rate must be a number, or empty until ACDRI gives it." }),
+  /** The MSME rate (Issue #113); `rate` above is the OEM rate (OEM, Tier 1 and Tier 2 customers). */
+  /** Left out (not sent at all) = leave what is stored as it is; sent empty = empty it. */
+  rateMsme: z.string().trim().optional().transform((x) => (x === undefined ? undefined : x === "" ? null : rupeesNumber(x))).refine((x) => x === undefined || x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
+  /** The unit both rates are per (Issue #114); empty is per hour. Left out (not sent at all) = leave what is stored as it is. */
+  unitCode: z.string().trim().optional().refine((x) => x === undefined || x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
   active: z.boolean(),
 });
 
@@ -119,14 +147,25 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
   return runAction("settings.edit", async () => {
     const v = facility.parse(input);
     const rate = v.rate != null ? v.rate.toFixed(2) : null;
+    const rateMsme = v.rateMsme != null ? v.rateMsme.toFixed(2) : null;
+    const unitCode = v.unitCode || null;
+    let before: typeof quoteFacilities.$inferSelect | undefined;
+    let now: typeof quoteFacilities.$inferSelect | undefined;
     if (v.id) {
-      await db.update(quoteFacilities).set({ name: v.name, ratePerHour: rate, isActive: v.active }).where(eq(quoteFacilities.id, v.id));
+      [before] = await db.select().from(quoteFacilities).where(eq(quoteFacilities.id, v.id));
+      // A box that was not sent is not emptied: only what was sent is written.
+      [now] = await db
+        .update(quoteFacilities)
+        .set({ name: v.name, ratePerHour: rate, isActive: v.active, ...(v.rateMsme !== undefined ? { rateMsme } : {}), ...(v.unitCode !== undefined ? { unitCode } : {}) })
+        .where(eq(quoteFacilities.id, v.id))
+        .returning();
     } else {
       const dup = await db.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, v.deptCode), eq(quoteFacilities.name, v.name)));
       if (dup.length) throw new UserFacingError("This facility is already on the list.");
-      await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, isActive: v.active });
+      [now] = await db.insert(quoteFacilities).values({ deptCode: v.deptCode, name: v.name, ratePerHour: rate, rateMsme, unitCode, isActive: v.active }).returning();
     }
-    await logActivity({ area: "Settings", action: "changed", summary: `Facility list of ${v.deptCode}: ${v.name}${rate ? ` at Rs ${rate} per hour` : " (rate not set yet)"}.`, entityType: "settings", entityId: null });
+    // The History line says what the rates and the unit are now and what they were (the values after the save, so a box that was left out shows as it is).
+    if (now) await logActivity({ area: "Settings", action: "changed", summary: facilityHistoryLine(now.deptCode, before ?? null, now), entityType: "settings", entityId: null });
     return {};
   }, { module: "quotations" });
 }

@@ -239,7 +239,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     await saveReport(db, reportId, c, rohan);
   };
   const review = async (reportId: string, dept: string, upTo: "first" | "final") => {
-    const { requestId } = await sendReportForReview(db, reportId, rohan);
+    const { requestId } = await sendReportForReview(db, reportId, rohan, assistant(dept)); // Reviewed By: the department's Assistant Manager, never the tester (Issue #106)
     await decideFlow(db, requestId, assistant(dept)!, "APPROVE", "Checked the readings against the data sheet.");
     if (upTo === "final") await decideFlow(db, requestId, head(dept)!, "APPROVE", "Authorised.");
     return requestId;
@@ -267,7 +267,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     await issueReport(db, repA.id, head("ENV")!); // only the head of the department issues (Issue #96)
     const repB = await createReport(db, c1, rohan, sh1);
     await fill(repB.id, "Salt spray test", "ASTM B117");
-    await sendReportForReview(db, repB.id, rohan);
+    await sendReportForReview(db, repB.id, rohan, assistant("ENV"));
     await createReport(db, c1, rohan, sh1);
   });
 
@@ -288,7 +288,7 @@ export async function loadLabDemo(db: DB, log: (m: string) => void, run?: DemoRu
     const sh3 = generalTpl ? await sheet(c3, j3, generalTpl.id, "Thermal shock test", shock?.id, "approved") : null;
     const rep3 = await createReport(db, c3, rohan, sh3);
     await fill(rep3.id, "Thermal shock test", "IEC 60068-2-14", { conclusion: "The control box worked normally after 50 cycles." });
-    const { requestId: req3 } = await sendReportForReview(db, rep3.id, rohan);
+    const { requestId: req3 } = await sendReportForReview(db, rep3.id, rohan, assistant("ENV"));
     await decideFlow(db, req3, assistant("ENV")!, "APPROVE", "Checked.");
     await recordCalibrationReason(db, rep3.id, head("ENV")!, "The chamber's own recorder was checked against a reference thermometer on the test day; the formal calibration visit is booked.");
     await decideFlow(db, req3, head("ENV")!, "APPROVE", "Authorised.");

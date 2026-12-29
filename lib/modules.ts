@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard" | "admin";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -27,6 +27,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "invoicing", label: "Invoicing", description: "Sales orders from accepted quotations, proforma and tax invoices with GST, e-invoice details, credit and debit notes, payments received, dues and reminders, and the invoice outbox. Money in; Payment Desk is money out.", permissions: ["invoicing."] },
   { key: "maintenance", label: "Maintenance", description: "The equipment register, calibration with certificates and due dates, maintenance and breakdown requests, downtime, preventive schedules and AMC contracts.", permissions: ["maintenance."] },
   { key: "dashboard", label: "Management dashboard", description: "One page of cards for management: enquiries, quotations, projects, lab work, invoicing, purchase and stock, maintenance and approvals, by day, week, month, quarter, half-year, year or any dates. It only reads what the other modules already hold.", permissions: ["dashboard."] },
+  { key: "admin", label: "Admin", description: "The Admin department's own records: tenants, spaces and agreements with every rent period kept, rent and electricity, space-wise expenses, housekeeping and security bills, and Admin maintenance requests.", permissions: ["admin."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },

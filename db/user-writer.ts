@@ -116,6 +116,8 @@ export interface UserFormInput {
   /** Shared lists (Settings > Lists): their branch and designation (null = none; left out = unchanged). */
   branchId?: string | null;
   designationId?: string | null;
+  /** "Not an employee": HR Studio's employee list leaves this person out (left out = unchanged). */
+  keepOutOfHr?: boolean;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -168,7 +170,7 @@ export async function saveUser(db: DB, auth: Auth, id: string | null, v: UserFor
     }
     const [u] = await db
       .insert(appUsers)
-      .values({ teamMemberId: tm.id, authUserId, fullName: name, email, mobile, canSignIn: v.canSignIn, mustChangePassword: v.canSignIn, allDepartments: v.allDepartments, maxMachines: v.maxMachines ?? null, branchId: v.branchId ?? null, designationId: v.designationId ?? null })
+      .values({ teamMemberId: tm.id, authUserId, fullName: name, email, mobile, canSignIn: v.canSignIn, mustChangePassword: v.canSignIn, allDepartments: v.allDepartments, maxMachines: v.maxMachines ?? null, branchId: v.branchId ?? null, designationId: v.designationId ?? null, keepOutOfHr: v.keepOutOfHr ?? false })
       .returning();
     await setUserRoles(db, u.id, roleIds);
     await setDepartments(db, u.id, v.allDepartments, v.deptCodes);
@@ -209,9 +211,11 @@ export async function saveUser(db: DB, auth: Auth, id: string | null, v: UserFor
   const designationId = v.designationId === undefined ? before.designationId : v.designationId;
   if (branchId !== before.branchId) changes.push("branch");
   if (designationId !== before.designationId) changes.push("designation");
+  const keepOutOfHr = v.keepOutOfHr === undefined ? before.keepOutOfHr : v.keepOutOfHr;
+  if (keepOutOfHr !== before.keepOutOfHr) changes.push(keepOutOfHr ? "kept out of HR's employee list" : "back in HR's employee list");
   await db
     .update(appUsers)
-    .set({ fullName: name, email, mobile, canSignIn: v.canSignIn, authUserId, mustChangePassword: tempPassword ? true : before.mustChangePassword, allDepartments: v.allDepartments, maxMachines, branchId, designationId, updatedAt: new Date() })
+    .set({ fullName: name, email, mobile, canSignIn: v.canSignIn, authUserId, mustChangePassword: tempPassword ? true : before.mustChangePassword, allDepartments: v.allDepartments, maxMachines, branchId, designationId, keepOutOfHr, updatedAt: new Date() })
     .where(eq(appUsers.id, id));
   await db.update(teamMembers).set({ name, email, phone: mobile }).where(eq(teamMembers.id, before.teamMemberId));
   if ([...beforeRoles].sort().join() !== [...roleIds].sort().join()) {

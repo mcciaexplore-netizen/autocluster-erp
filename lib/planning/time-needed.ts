@@ -1,6 +1,8 @@
 /** "Time needed" suggestions for a job (brief section 5.2 / 5.4). Pure and unit-tested. */
 
-export type UnitTypeName = "PER_CC" | "PER_HOUR" | "PER_SAMPLE" | "PER_HOUR_3_SAMPLES";
+import type { UnitType } from "@/lib/pricing";
+
+export type UnitTypeName = UnitType;
 
 /** Per-hour services take the ticket's billable hours; they don't need time settings. */
 export const isPerHour = (u: UnitTypeName | null | undefined) => u === "PER_HOUR" || u === "PER_HOUR_3_SAMPLES";

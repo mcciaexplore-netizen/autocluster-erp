@@ -21,6 +21,8 @@ import type {
 } from "../../types";
 import { PersonAvatar } from "../PersonAvatar";
 import { AnimatedCounter } from "../AnimatedCounter";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { topWithOther } from "@/lib/dashboard/chart-data";
 interface DashboardViewProps {
   canClock: boolean;
   staff: boolean;
@@ -320,6 +322,20 @@ export default function DashboardView({
                 : "personal employee profile"}
             </span>
           </div>
+          {staff && employees.length > 0 && (
+            <div className="department-chart">
+              <BreakdownChart
+                title="People in each department"
+                unit="people"
+                rows={topWithOther(
+                  departments.map(([label, value]) => ({ label, value })),
+                  7,
+                  (n) => `${n} other departments`,
+                )}
+                kind="donut"
+              />
+            </div>
+          )}
           <div className="department-bars">
             {departments.map(([name, count], index) => (
               <div className="department-bar" key={name}>

@@ -16,6 +16,9 @@ import { applyAcdriStages, mapStages, type StageMove } from "../db/crm-stage-set
 import { ACDRI_CRM_STAGES, ACDRI_PROJECT_STAGES, GENERIC_STAGE_MAPPING } from "../lib/crm/acdri-stages";
 import { createLead } from "../db/lead-writer";
 import * as s from "../db/schema";
+import { DEMO_ENQUIRY_RATE_TYPES } from "./demo-crm";
+import { DEMO_WEBSITE_RATE_TYPES } from "./demo-website-enquiries";
+import { ensureDemoRateType, hasDemoRateType, type DemoRateType } from "./demo-customer-types";
 import { addDays, todayInIndia } from "../lib/tickets";
 
 interface DemoCompany {
@@ -26,6 +29,8 @@ interface DemoCompany {
   address: string;
   gstin?: string;
   types: string[];
+  /** The one price type of the customer (Issue #113): MSME or OEM (a Tier 1 or Tier 2 customer is OEM). */
+  rateType: DemoRateType;
   tags: string[];
   contacts: { name: string; designation: string; accounts?: boolean; senior?: boolean; mobile: string; email: string; office?: string }[];
   /** Days from today: negative = already expired. */
@@ -36,7 +41,7 @@ interface DemoCompany {
 const COMPANIES: DemoCompany[] = [
   {
     name: "Demo Auto Lights Pvt Ltd", city: "Bhosari", stateCode: "27", pincode: "411026", address: "Plot 41, MIDC Bhosari", gstin: "27AABCL4471R1ZP",
-    types: ["MCCIA member"], tags: ["Tier 1", "MNC"],
+    types: ["OEM", "MCCIA member"], rateType: "OEM", tags: ["Tier 1", "MNC"],
     contacts: [
       { name: "Sunil Rao", designation: "QA Manager", mobile: "9000100007", email: "sunil.rao@demolights.example" },
       { name: "Geeta Phadke", designation: "Accounts Officer", accounts: true, mobile: "9000100015", email: "accounts@demolights.example", office: "02000010001" },
@@ -47,7 +52,7 @@ const COMPANIES: DemoCompany[] = [
   },
   {
     name: "Demo Precision Moulds Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411019", address: "Gat 214, Moshi Road", gstin: "27AAECP3380K1ZB",
-    types: ["MSME", "MCCIA member"], tags: ["Tier 2"],
+    types: ["MSME", "MCCIA member"], rateType: "MSME", tags: ["Tier 2"],
     contacts: [
       { name: "Farhan Shaikh", designation: "Director", senior: true, mobile: "9000100013", email: "farhan@punemoulds.example" },
       { name: "Anita Kolte", designation: "Accountant", accounts: true, mobile: "9000100017", email: "accounts@punemoulds.example" },
@@ -56,7 +61,7 @@ const COMPANIES: DemoCompany[] = [
   },
   {
     name: "Demo Auto Components Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411057", address: "B-12, Hinjewadi Phase 2", gstin: "27AAJCS8841M1ZC",
-    types: ["MSME", "OEM"], tags: ["OEM", "Tier 1"],
+    types: ["OEM"], rateType: "OEM", tags: ["OEM", "Tier 1"],
     contacts: [
       { name: "Rohan Kulkarni", designation: "Purchase Head", mobile: "9000100012", email: "rohan@demoauto.example" },
       { name: "Pallavi Sathe", designation: "Finance Executive", accounts: true, mobile: "9000100011", email: "finance@demoauto.example" },
@@ -65,14 +70,14 @@ const COMPANIES: DemoCompany[] = [
   },
   {
     name: "Demo Tooling Works Pvt Ltd", city: "Pune", stateCode: "27", pincode: "411013", address: "Survey 77, Hadapsar Industrial Estate",
-    types: ["MCCIA member"], tags: ["Tier 2"],
+    types: ["OEM", "MCCIA member"], rateType: "OEM", tags: ["Tier 2"],
     contacts: [{ name: "Neha Patil", designation: "Purchase Manager", mobile: "9000100011", email: "neha@demotooling.example" }],
     cert: { kind: "MCCIA", number: "MCCIA/M/03120", expiresIn: 190 },
     nda: "shared",
   },
   {
     name: "Mulashi Biotech Instruments LLP", city: "Pune", stateCode: "27", pincode: "411033", address: "Incubation Centre, Pimpri",
-    types: [], tags: ["New Customer"],
+    types: ["MSME"], rateType: "MSME", tags: ["New Customer"],
     contacts: [{ name: "Tanvi Gokhale", designation: "Founder", mobile: "9000100018", email: "tanvi@mulashibio.example", senior: true }],
   },
 ];
@@ -105,6 +110,10 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void, run?: DemoR
       if (typeIds.length) await db.insert(s.crmCompanyTypes).values(typeIds.map((typeId) => ({ companyId: company!.id, typeId }))).onConflictDoNothing();
       if (tagIds.length) await db.insert(s.crmCompanyTags).values(tagIds.map((tagId) => ({ companyId: company!.id, tagId }))).onConflictDoNothing();
     });
+    // A demo company made before the price type was added gets it here (the one price type, nothing else changed).
+    await kit.piece(`${key}:price-type`, `${d.rateType} price type of ${d.name}`, async () => !company || (await hasDemoRateType(db, company.id, d.rateType)), async () => {
+      await ensureDemoRateType(db, company!.id, d.rateType);
+    }, [key]);
     if (company) {
       idOf[d.name] = company.id;
       nameOf[d.name] = company.name;
@@ -138,6 +147,16 @@ export async function loadCrm3Demo(db: DB, log: (m: string) => void, run?: DemoR
         await recordNda(db, { companyId: company!.id, kind: "ACDRI", status: "SHARED", sharedOn: addDays(today, -4), note: "Shared by email" });
       }, [key]);
     }
+  }
+
+  // The companies of the CRM demo's and the website demo's enquiries (not made here) carry their one price type too, so a demo quotation can pick a list rate (Issue #113).
+  const here = new Set(COMPANIES.map((c) => c.name.toLowerCase()));
+  for (const [name, rateType] of Object.entries({ ...DEMO_WEBSITE_RATE_TYPES, ...DEMO_ENQUIRY_RATE_TYPES })) {
+    if (here.has(name.toLowerCase())) continue;
+    const [co] = await db.select({ id: s.crmCompanies.id }).from(s.crmCompanies).where(and(eq(s.crmCompanies.name, name), isNull(s.crmCompanies.deletedAt)));
+    await kit.piece(`crm:company:${name}:price-type`, `${rateType} price type of ${name}`, async () => !co || (await hasDemoRateType(db, co.id, rateType)), async () => {
+      await ensureDemoRateType(db, co!.id, rateType);
+    });
   }
 
   // ACDRI's 27 steps are added when any is missing (adding them also records a change line, so a second run leaves it alone).

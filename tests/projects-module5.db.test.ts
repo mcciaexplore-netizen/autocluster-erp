@@ -12,11 +12,12 @@
  *   changes are special issues (row 7) and are applied when approved;
  * - Settings > Projects: columns, which column each step sits in, machine fields, vendors.
  */
+import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
-import { applyAcdriStages, deleteProjectStage } from "@/db/crm-stage-setup";
+import { applyAcdriStages, deleteProjectStage, updateProjectStage } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
 import { decideFlow, cancelFlow, mayAsk } from "@/db/flow-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -229,6 +230,69 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect(done).toMatchObject({ status: "DONE", doneBy: mat });
       expect(done.doneAt).not.toBeNull();
       await expect(markStepDone(db, main.projectId, step.id, mat)).rejects.toThrow(/already done/);
+    });
+
+    it("the Invoice step has two owner levels, Level 3 and Level 11: both mark it done and move it back, Level 1 does not (issue #107)", async () => {
+      const own = (await confirmedProject("Owner levels of the Invoice step")).project.id; // a project of its own, so the other tests' counts stay as they are
+      const step = await projectStage("invoice");
+      expect(step).toMatchObject({ ownerLevel: 3, ownerLevels: [3, 11], ownerUserId: null });
+      await expect(markStepDone(db, own, step.id, support)).rejects.toThrow(/belongs to someone else/);
+      await expect(markStepDone(db, own, step.id, hod)).rejects.toThrow(/belongs to someone else/);
+      await markStepDone(db, own, step.id, finance, "Invoice raised");
+      expect(await stepStatus(own, "invoice")).toBe("DONE");
+      await expect(moveStepBack(db, own, step.id, support, "Not mine to move")).rejects.toThrow(/belongs to someone else/);
+      await moveStepBack(db, own, step.id, erp, "The amount was wrong");
+      expect(await stepStatus(own, "invoice")).not.toBe("DONE");
+      await markStepDone(db, own, step.id, erp, "Invoice raised again");
+      expect((await db.select().from(s.projectSteps).where(and(eq(s.projectSteps.projectId, own), eq(s.projectSteps.stageId, step.id))))[0]).toMatchObject({ status: "DONE", doneBy: erp });
+      await moveStepBack(db, own, step.id, finance, "Put back for the next check");
+      expect(await stepStatus(own, "invoice")).not.toBe("DONE");
+    });
+
+    it("Settings > CRM > Project steps: an owner can be several levels, each checked; the first stays in owner_level (issue #107)", async () => {
+      const step = await projectStage("report_to_customer");
+      expect(step.ownerLevel).toBe(1);
+      await updateProjectStage(db, step.id, { ownerLevels: [7, 1, 7] });
+      expect(await projectStage("report_to_customer")).toMatchObject({ ownerLevel: 1, ownerLevels: [1, 7], ownerUserId: null });
+      await expect(updateProjectStage(db, step.id, { ownerLevels: [3, 99] })).rejects.toThrow(/authority levels/);
+      expect((await projectStage("report_to_customer")).ownerLevels).toEqual([1, 7]); // nothing was half-saved
+      // Level 7 now owns the step too, as Level 1 does; Level 9 does not.
+      const own = (await confirmedProject("Owner levels set in Settings")).project.id;
+      await expect(markStepDone(db, own, step.id, purchase)).rejects.toThrow(/belongs to someone else/);
+      await markStepDone(db, own, step.id, mat, "Sent by Material Planning");
+      expect(await stepStatus(own, "report_to_customer")).toBe("DONE");
+      // The older single-level patch still works, and clears the list down to that one level.
+      await updateProjectStage(db, step.id, { ownerLevel: 11 });
+      expect(await projectStage("report_to_customer")).toMatchObject({ ownerLevel: 11, ownerLevels: [11] });
+      await updateProjectStage(db, step.id, { ownerLevels: [] });
+      expect(await projectStage("report_to_customer")).toMatchObject({ ownerLevel: null, ownerLevels: [] });
+      await updateProjectStage(db, step.id, { ownerLevels: [1] });
+      expect(await projectStage("report_to_customer")).toMatchObject({ ownerLevel: 1, ownerLevels: [1] });
+    });
+
+    it("the SQL for live gives Invoice Level 3 and Level 11 only while it is still exactly Level 3, and running it twice changes nothing more (issue #107)", async () => {
+      const text = readFileSync("db/manual/2026-12-invoice-step-levels-3-and-11.sql", "utf8");
+      const levels = async () => (await projectStage("invoice")).ownerLevels;
+      const set = (v: Partial<typeof s.projectStages.$inferInsert>) => db.update(s.projectStages).set(v).where(eq(s.projectStages.key, "invoice"));
+      // Live today: exactly Level 3, no list.
+      await set({ ownerLevel: 3, ownerLevels: [], ownerUserId: null });
+      await pool.query(text);
+      expect(await levels()).toEqual([3, 11]);
+      await pool.query(text);
+      expect(await levels()).toEqual([3, 11]);
+      // Staff gave it other owners, a named person, or a list of their own: nothing is touched.
+      await set({ ownerLevel: 5, ownerLevels: [], ownerUserId: null });
+      await pool.query(text);
+      expect(await levels()).toEqual([]);
+      await set({ ownerLevel: 3, ownerLevels: [], ownerUserId: hod });
+      await pool.query(text);
+      expect(await levels()).toEqual([]);
+      await set({ ownerLevel: 3, ownerLevels: [3], ownerUserId: null });
+      await pool.query(text);
+      expect(await levels()).toEqual([3]);
+      await set({ ownerLevel: 3, ownerLevels: [3, 11], ownerUserId: null });
+      // The row of every other step is never touched.
+      expect((await projectStage("planning")).ownerLevels).toEqual([4]);
     });
 
     it("the head of a department works on the steps of the projects of their own department only", async () => {

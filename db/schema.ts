@@ -46,7 +46,7 @@ import {
 } from "../lib/crm/website-emails";
 
 export const categoryEnum = pgEnum("company_category", ["OEM", "TIER1", "TIER2", "MSME"]);
-export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]);
+export const unitTypeEnum = pgEnum("unit_type", ["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES", "PER_DAY", "PER_KG", "PER_MONTH", "FULL_CHAMBER", "PER_HOUR_SAMPLES"]);
 export const customerStatusEnum = pgEnum("customer_status", ["DRAFT", "ACTIVE"]);
 export const quotationStatusEnum = pgEnum("quotation_status", ["DRAFT", "SENT", "ACCEPTED", "REJECTED"]);
 export const ticketStageEnum = pgEnum("ticket_stage", ["WAITING_PO", "BILLING", "PAYMENT", "PAID", "CANCELLED"]);
@@ -258,6 +258,8 @@ export const quotations = pgTable(
     leadTimeDays: integer("lead_time_days"),
     /** Empty = "tax as applicable" on the sheet (Settings > Quotations). */
     taxRate: numeric("tax_rate", { precision: 5, scale: 2 }),
+    /** ACDRI quotations (Issue #113): the facility list's rate the quotation was made at, "MSME" or "OEM" (by the customer's type), or empty (an older quotation, or no list rate used). */
+    rateKind: text("rate_kind"),
     taxTotal: money("tax_total").notNull().default(sql`0`),
     refEmailSubject: text("ref_email_subject"),
     refEmailDate: date("ref_email_date"),
@@ -271,6 +273,10 @@ export const quotations = pgTable(
     discountKinds: text("discount_kinds").array().notNull().default(sql`'{}'::text[]`),
     /** A special discount (never a tick box): needs the MD through the approval flow. */
     specialDiscountPct: numeric("special_discount_pct", { precision: 5, scale: 2 }),
+    /** Issue #112: the witness charge the quotation was saved with (the percentage and what it was taken on), and its amount. Empty percentage = no witness charge. */
+    witnessPct: numeric("witness_pct", { precision: 5, scale: 2 }),
+    witnessBase: text("witness_base"),
+    witnessCharge: money("witness_charge").notNull().default(sql`0`),
     /** "" for the first issue, then R1, R2... */
     revLabel: text("rev_label").notNull().default(""),
     revisionNo: integer("revision_no").notNull().default(0),
@@ -321,10 +327,14 @@ export const quotationItems = pgTable(
     isCustomItem: boolean("is_custom_item").notNull().default(false),
     amount: money("amount").notNull(),
     notes: text("notes"),
-    /** ACDRI layout: the facility used, with the rate per hour in finalRate and the number of hours in hours. */
+    /** ACDRI layout: the facility used, with the rate per unit in finalRate and the quantity in billableQty (and in hours when the unit is an hour). */
     facility: text("facility"),
+    /** ACDRI layout (Issue #114): the unit the line is charged in (a code of lib/quotes/units.ts); empty on a line saved before units, which was per hour. */
+    unitCode: text("unit_code"),
     /** Where the rate came from: TYPED, LIST, CARD, SPECIAL or CONTRACT. */
     rateSource: text("rate_source"),
+    /** Issue #113 (retest): "MSME" or "OEM" on a line priced at the facility's list rate of that kind; empty on every other line and on a line saved before this column. */
+    rateKind: text("rate_kind"),
     /** The authorised rate at the time (card or list), so a deviation can be seen later. */
     authorisedRate: money("authorised_rate"),
   },
@@ -375,6 +385,10 @@ export const settings = pgTable("settings", {
   quoteLeadTimeDays: integer("quote_lead_time_days"),
   /** Empty = no limit on the combined discount. */
   quoteMaxDiscountPct: numeric("quote_max_discount_pct", { precision: 5, scale: 2 }),
+  /** The witness charge (Issue #112): a percentage of the basic amount. Empty = no witness charge can be added. Only an Admin changes it (quotes.witness). */
+  quoteWitnessPct: numeric("quote_witness_pct", { precision: 5, scale: 2 }).default("10"),
+  /** What the witness percentage is taken on: AFTER_DISCOUNT (the amount after discounts) or BEFORE_DISCOUNT (the basic amount). */
+  quoteWitnessBase: text("quote_witness_base").notNull().default("AFTER_DISCOUNT"),
   quoteDefaultTerms: text("quote_default_terms").notNull().default(""),
   /** Empty = no reminder. */
   trfReminderDays: integer("trf_reminder_days"),
@@ -509,6 +523,8 @@ export type TicketSnapshot = {
   gstPct: string;
   /** Share of the quotation's round off (only ever on the last ticket). */
   roundOff: string;
+  /** Issue #112: the quotation's witness charge, included in this ticket's taxable value (only ever on the last ticket). Left out = none. */
+  witness?: string;
 };
 
 /** Running ticket number per financial year. Never goes backwards, so numbers are never reused. */
@@ -708,12 +724,18 @@ export const crmSources = pgTable("crm_sources", {
   isActive: boolean("is_active").notNull().default(true),
 });
 
-export const crmLostReasons = pgTable("crm_lost_reasons", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  sortOrder: integer("sort_order").notNull().default(0),
-  isActive: boolean("is_active").notNull().default(true),
-});
+export const crmLostReasons = pgTable(
+  "crm_lost_reasons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    /** NOT_FEASIBLE, NOT_CONVERTED or OTHER (Settings > CRM). A reason added before the kinds existed is OTHER until an admin chooses. */
+    kind: text("kind").notNull().default("OTHER"),
+  },
+  (t) => [check("crm_lost_reasons_kind_check", sql`${t.kind} in ('NOT_FEASIBLE', 'NOT_CONVERTED', 'OTHER')`)],
+);
 
 export const crmTags = pgTable("crm_tags", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -804,6 +826,11 @@ export const leads = pgTable(
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     /** An outsourced (OS) job adds the vendor steps on the Project board. */
     isOutsourced: boolean("is_outsourced").notNull().default(false),
+    /** Why the enquiry was moved to Outsource before it had a project ("Not feasible in-house"), the detail the person chose or wrote, when and by whom. */
+    outsourcedReason: text("outsourced_reason"),
+    outsourcedDetail: text("outsourced_detail"),
+    outsourcedAt: timestamp("outsourced_at", { withTimezone: true }),
+    outsourcedBy: uuid("outsourced_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     /** Set once a won enquiry has become a project: its place on the Project board. */
     projectStageId: uuid("project_stage_id").references((): AnyPgColumn => projectStages.id, { onDelete: "set null" }),
     projectStartedAt: timestamp("project_started_at", { withTimezone: true }),
@@ -1433,6 +1460,8 @@ export const appUsers = pgTable("app_users", {
   /** Shared lists: the person's branch and designation (Settings > Lists), used by Payment Desk, HR Studio and Approvals. */
   branchId: uuid("branch_id").references(() => branches.id),
   designationId: uuid("designation_id").references(() => designations.id),
+  /** An account that is not a member of staff (for example the system Admin sign-in): HR Studio's sync stops creating or changing an employee record for it, and the HR overview leaves it out. Nothing is ever deleted. */
+  keepOutOfHr: boolean("keep_out_of_hr").notNull().default(false),
   /** This person's own "Machines one person can run at once" (empty = the Settings > Planning number). */
   maxMachines: integer("max_machines"),
   pinHash: text("pin_hash"),
@@ -2339,7 +2368,10 @@ export const projectStages = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
     /** "ALL" (every project) or "OUTSOURCED" (only outsourced jobs have this step). */
     path: text("path").notNull().default("ALL"),
+    /** The first owner level (kept readable for older readers): always the first of `ownerLevels` when that has any. */
     ownerLevel: smallint("owner_level"),
+    /** Every authority level that owns this step (Issue #107: Invoice is for Level 3 and Level 11). Empty = use `ownerLevel` alone. */
+    ownerLevels: smallint("owner_levels").array().notNull().default(sql`'{}'::smallint[]`),
     ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     /** The board column this step sits in (project_columns.key). Null = not chosen yet (the app's default); empty = on purpose no column. */
     boardColumn: text("board_column"),
@@ -2431,7 +2463,12 @@ export const quoteFacilities = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     deptCode: text("dept_code").notNull(),
     name: text("name").notNull(),
+    /** The OEM rate (OEM, Tier 1 and Tier 2 customers), per the facility's unit. Named for the hour it began with (Issue #113 added the MSME rate beside it). */
     ratePerHour: money("rate_per_hour"),
+    /** The MSME rate (Issue #113); empty until filled. */
+    rateMsme: money("rate_msme"),
+    /** The unit both rates are per (Issue #114): a code of lib/quotes/units.ts; empty means per hour. */
+    unitCode: text("unit_code"),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     /** Optional machine ID and calibration due date (Settings > Projects); empty until ACDRI gives them. */
@@ -2487,6 +2524,8 @@ export type QuoteContent = {
    * (undefined) on a quotation saved before the split existed, which keeps its single tax row.
    */
   taxMode?: "CGST_SGST" | "IGST" | null;
+  /** CGST and SGST were worked out as two equal halves (29 Dec 2026). Left out on what was saved before, which keeps its figures to the paisa. */
+  equalHalves?: boolean;
   company: CompanySnapshot;
   contactId: string | null;
   kindAttention: string;
@@ -2494,11 +2533,23 @@ export type QuoteContent = {
   contactEmail: string;
   refEmailSubject: string;
   refEmailDate: string | null;
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string }[];
+  /**
+   * `hours` is the line's quantity in its own unit (the name is from when every line was per hour). `unitCode` (Issue #114) is that unit, a
+   * code of lib/quotes/units.ts; empty on a line saved before units, which was per hour. `samples` is the second number of an
+   * hours-times-samples line (then `hours` is the product).
+   */
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null; /** Issue #113: the list rate this line used ("MSME" or "OEM"); empty on a line with another rate and on a line saved before it. */ rateKind?: "MSME" | "OEM" | null }[];
+  /** Issue #113: which of the facility list's two rates the list-rate lines were made at, "MSME" or "OEM"; empty when none, or when the lines differ (each line then says). The older way of saying it, kept for quotations saved before the lines said. */
+  rateKind?: "MSME" | "OEM" | null;
   discountKinds: string[];
   /** Combined percentage of the ticked discounts, as it was when saved. */
   discountPct: number;
   specialDiscountPct: number | null;
+  /**
+   * Issue #112: the witness charge, with the percentage and what it is taken on as they were when saved (a later change in Settings never moves a
+   * saved quotation). Left out or null = no witness charge on this quotation. The amount is worked out from these (lib/quotes/witness.ts).
+   */
+  witness?: { pct: number; base: "AFTER_DISCOUNT" | "BEFORE_DISCOUNT" } | null;
   paymentTermId: string | null;
   paymentTermsText: string;
   terms: string;
@@ -3216,6 +3267,9 @@ export const labFeasibility = pgTable(
     isOutsourced: boolean("is_outsourced").notNull().default(false),
     /** A value of the feasibility_decision list; empty until decided. */
     decision: text("decision").notNull().default(""),
+    /** When the decision is "not feasible": a value of the feasibility_reason list, or "Other" (then reasonNote says why). */
+    reason: text("reason").notNull().default(""),
+    reasonNote: text("reason_note").notNull().default(""),
     /** DRAFT, CHECKED or APPROVED. */
     status: text("status").notNull().default("DRAFT"),
     amendNo: integer("amend_no").notNull().default(0),

@@ -159,6 +159,12 @@ export async function getInsights(f: InsightFilters) {
     ...Object.fromEntries(seriesKeys.map((k) => [k, Number(spend.rows.find((r) => r.month === month && r.dept === k)?.value ?? 0)])),
   })) as ({ month: string } & Record<string, number>)[];
   const spendTotal = spend.rows.reduce((a, r) => a + Number(r.value), 0);
+  // The donut: every spend row falls in exactly one department (a department that no longer exists joins "Other jobs"), so the shares add up to the total.
+  const deptNames = new Map(depts.map((d) => [d.code, `${d.code}: ${d.name}`]));
+  const keyOf = (k: string) => (deptNames.has(k) || k === "INTERNAL" ? k : "OTHER");
+  const byDeptMap = new Map<string, number>();
+  for (const r of spend.rows) byDeptMap.set(keyOf(r.dept), (byDeptMap.get(keyOf(r.dept)) ?? 0) + Number(r.value));
+  const spendByDept = [...byDeptMap.entries()].map(([key, paise]) => ({ key, name: deptNames.get(key) ?? (key === "INTERNAL" ? "Internal use" : "Other jobs"), paise }));
 
   // ---- 2. kept after materials, by service ----
   const services = jobs.rows.map((r) => {
@@ -250,7 +256,7 @@ export async function getInsights(f: InsightFilters) {
     alertPct,
     shareAlertPct,
     useDays,
-    spend: { months, series: seriesKeys.map((k) => ({ key: k, name: seriesNames[k] ?? k })), rows: spendByMonth, totalPaise: spendTotal },
+    spend: { months, series: seriesKeys.map((k) => ({ key: k, name: seriesNames[k] ?? k })), rows: spendByMonth, byDept: spendByDept, totalPaise: spendTotal },
     // "Kept after materials" uses sale prices (revenue): only for people who may see them.
     services: sale ? { ranked, leftOut: leftOut.map((s) => s.name), hidden: false } : { ranked: [] as typeof ranked, leftOut: [] as string[], hidden: true },
     topItems,

@@ -43,8 +43,7 @@ import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
 import { isInvoicingStepKey } from "@/lib/invoicing/steps";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { moduleOn } from "@/lib/module-switches";
-import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
-import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, peopleOfStep, stepsFor, type StageLike } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, ownerLabel, peopleOfStep, stepsFor } from "@/lib/projects/board";
 import { daysLate, returnedByItem } from "@/lib/projects/challan";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
@@ -55,15 +54,6 @@ import { todayInIndia } from "@/lib/tickets";
 
 const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
-
-/** The label for who owns a step: the named person, or the level, or "anyone who works on steps". */
-export function ownerLabel(s: Pick<StageLike, "ownerLevel" | "ownerUserId">, names: ReadonlyMap<string, string>): string {
-  const lvl = s.ownerLevel != null ? AUTHORITY_LEVELS.find((l) => l.no === s.ownerLevel) : null;
-  const who = s.ownerUserId ? names.get(s.ownerUserId) ?? null : null;
-  if (who && lvl) return `${who} (${lvl.name})`;
-  if (who) return who;
-  return lvl ? `Level ${lvl.no}: ${lvl.name}` : "Anyone who works on steps";
-}
 
 const userNames = async () => new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
 

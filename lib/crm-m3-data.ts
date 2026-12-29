@@ -26,6 +26,7 @@ import {
   crmNdas,
   crmPaymentTerms,
   crmStages,
+  leadDepartments,
   departments,
   files,
   leadCustomerTypes,
@@ -45,9 +46,14 @@ import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
+import { activeLists } from "@/db/lab-feasibility-writer";
+import { mayMoveToOutsource } from "@/lib/crm/outsource-access";
 import { feasibilityOfLead } from "@/lib/lab-data";
 import { moduleOn } from "@/lib/module-switches";
+import { getEnquirySummary } from "@/lib/purchase-enquiry-data";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
+import { ownerLevelsOf } from "@/lib/projects/board";
+import { decidesRate, isOemName } from "@/lib/quotes/rate-kind";
 import { todayInIndia } from "@/lib/tickets";
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -337,10 +343,20 @@ export async function searchCompanies(q: string) {
   const rows = await db.select().from(crmCompanies).where(and(isNull(crmCompanies.deletedAt), ilike(crmCompanies.name, `%${t}%`))).orderBy(asc(crmCompanies.name)).limit(8);
   const ids = rows.map((r) => r.id);
   if (!ids.length) return [];
-  const [contacts, types] = await Promise.all([
+  const [contacts, types, tags, typeList] = await Promise.all([
     db.select().from(crmContacts).where(and(inArray(crmContacts.companyId, ids), isNull(crmContacts.deletedAt))).orderBy(desc(crmContacts.isPrimary), asc(crmContacts.sortOrder)),
     db.select({ companyId: crmCompanyTypes.companyId, typeId: crmCompanyTypes.typeId }).from(crmCompanyTypes).where(inArray(crmCompanyTypes.companyId, ids)),
+    db.select({ companyId: crmCompanyTags.companyId, name: crmCustomerTags.name }).from(crmCompanyTags).innerJoin(crmCustomerTags, eq(crmCustomerTags.id, crmCompanyTags.tagId)).where(inArray(crmCompanyTags.companyId, ids)),
+    db.select({ id: crmCustomerTypes.id, name: crmCustomerTypes.name }).from(crmCustomerTypes),
   ]);
+  // A company tagged OEM, Tier 1 or Tier 2 (tags count for the list rate, Issue #113) and with no such type is offered the type of that name.
+  const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const typeIdsOf = (companyId: string) => {
+    const own = types.filter((t) => t.companyId === companyId).map((t) => t.typeId);
+    if (typeList.some((t) => own.includes(t.id) && decidesRate(t.name))) return own;
+    const fromTags = tags.filter((t) => t.companyId === companyId && isOemName(t.name)).flatMap((t) => typeList.filter((x) => sameName(x.name, t.name)).map((x) => x.id));
+    return [...new Set([...own, ...fromTags])];
+  };
   const cids = contacts.map((c) => c.id);
   const [phones, emails] = cids.length
     ? await Promise.all([db.select().from(crmContactPhones).where(inArray(crmContactPhones.contactId, cids)).orderBy(asc(crmContactPhones.sortOrder)), db.select().from(crmContactEmails).where(inArray(crmContactEmails.contactId, cids)).orderBy(asc(crmContactEmails.sortOrder))])
@@ -350,7 +366,9 @@ export async function searchCompanies(q: string) {
     name: c.name,
     city: c.city,
     customerId: c.customerId,
-    typeIds: types.filter((t) => t.companyId === c.id).map((t) => t.typeId),
+    typeIds: typeIdsOf(c.id),
+    gstRegistered: c.gstRegistered,
+    gstin: c.gstin,
     contacts: contacts
       .filter((p) => p.companyId === c.id)
       .map((p) => ({
@@ -369,6 +387,22 @@ export type CompanyMatch = Awaited<ReturnType<typeof searchCompanies>>[number];
 // ---- Extra facts about an enquiry (Module 3) -----------------------------------------------------------------------------------
 
 /** What Module 3 adds to an enquiry's page: items, types, files, emails, NDAs, GST, confirmation and project. Internal. */
+async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof mayMoveToOutsource>[0]) {
+  const [stage] = await db.select({ type: crmStages.type }).from(crmStages).where(eq(crmStages.id, l.stageId));
+  const depts = (await db.select({ code: leadDepartments.deptCode }).from(leadDepartments).where(eq(leadDepartments.leadId, l.id))).map((d) => d.code);
+  const may = stage?.type === "OPEN" && mayMoveToOutsource(me, depts);
+  return {
+    on: l.isOutsourced,
+    reason: l.outsourcedReason,
+    detail: l.outsourcedDetail,
+    at: iso(l.outsourcedAt),
+    may,
+    reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
+    // Counts only (never a vendor's price): how many vendor enquiries were made and how far the answers are.
+    vendors: l.isOutsourced ? await getEnquirySummary(l.id) : null,
+  };
+}
+
 export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, me: Parameters<typeof mayOpenCompanyDocuments>[1]) {
   const docsOk = l.companyId ? await mayOpenCompanyDocuments(db, me, [l.companyId]) : false;
   const [items, types, attached, emails, project, company, ndas, stageRow, certs, set] = await Promise.all([
@@ -414,6 +448,8 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
     projectLink: projectLink ?? null,
+    /** Not feasible in-house: the Outsource flag, who may move the enquiry there (or back) and the reasons offered. Null when the enquiry has a project (the project carries the flag then). */
+    outsource: projectLink ? null : await outsourceOf(l, me),
     /** Lab work (Module 6): the feasibility form of this enquiry; null when the module is off or the person may not see it. */
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? { feasibility: await feasibilityOfLead(leadId), mayOpen: can(me, "lab.feasibility") } : null,
     stageAsks: cleanAsks(stageRow[0]?.asks),
@@ -495,7 +531,7 @@ export async function getCrmSetup() {
   return {
     canStages: can(me, "crm.stages"),
     stages: stages.map((s) => ({ id: s.id, name: s.name, type: s.type, key: s.key, ownerLevel: s.ownerLevel, ownerUserId: s.ownerUserId, asks: cleanAsks(s.asks), count: counts[s.id] ?? 0 })),
-    project: project.map((p) => ({ id: p.id, key: p.key, name: p.name, color: p.color, path: p.path as "ALL" | "OUTSOURCED", ownerLevel: p.ownerLevel, ownerUserId: p.ownerUserId, count: projectCounts[p.id] ?? 0 })),
+    project: project.map((p) => ({ id: p.id, key: p.key, name: p.name, color: p.color, path: p.path as "ALL" | "OUTSOURCED", ownerLevel: p.ownerLevel, ownerLevels: ownerLevelsOf(p), ownerUserId: p.ownerUserId, count: projectCounts[p.id] ?? 0 })),
     people,
     levels: AUTHORITY_LEVELS.map((l) => ({ no: l.no, name: l.name, holders: holders[l.no] ?? 0 })),
     certificateAlertDays: set[0]?.days ?? 30,

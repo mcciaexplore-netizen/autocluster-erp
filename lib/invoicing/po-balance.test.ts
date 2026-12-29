@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { poBalanceNote, poBalanceProblem, poOrdersNote, poOrdersProblem } from "./po-balance";
+import { poAmountDifference, poBalanceNote, poBalanceProblem, poOrdersNote, poOrdersProblem } from "./po-balance";
 
 describe("the PO limits", () => {
   const po = { poNumber: "P1", poAmountPaise: 1_000_000 };
@@ -44,3 +44,26 @@ describe("the PO balance History keeps", () => {
   });
 });
 
+
+describe("the warning when the order total is not the PO amount (Issue #112)", () => {
+  it("says nothing when they agree, or when no PO amount is recorded", () => {
+    expect(poAmountDifference({ totalPaise: 1_298_000, poAmountPaise: 1_298_000 })).toBeNull();
+    expect(poAmountDifference({ totalPaise: 1_298_000, poAmountPaise: null })).toBeNull();
+    expect(poAmountDifference({ totalPaise: 1_298_000, poAmountPaise: undefined })).toBeNull();
+    expect(poAmountDifference({ totalPaise: 1_298_000, poAmountPaise: 0 })).toBeNull();
+  });
+  it("warns, in plain words, when the order is less than the PO (the witness charge left off: 11,800 against 12,980)", () => {
+    const m = poAmountDifference({ totalPaise: 1_180_000, poAmountPaise: 1_298_000 })!;
+    expect(m).toContain("The order total (₹11,800.00) is ₹1,180.00 less than the PO amount (₹12,980.00).");
+    expect(m).toContain("You can still save and confirm.");
+  });
+  it("warns when the order is more than the PO, and a single paisa counts", () => {
+    expect(poAmountDifference({ totalPaise: 1_298_001, poAmountPaise: 1_298_000 })).toContain("₹0.01 more than the PO amount");
+    expect(poAmountDifference({ totalPaise: 1_400_000, poAmountPaise: 1_298_000 })).toContain("₹1,020.00 more than the PO amount");
+  });
+  it("is only a warning: it never reads as a refusal", () => {
+    const m = poAmountDifference({ totalPaise: 1_000, poAmountPaise: 2_000 })!;
+    expect(m).not.toMatch(/cannot|can't|not allowed|refus/i);
+    expect(m).not.toMatch(/-\d/);
+  });
+});

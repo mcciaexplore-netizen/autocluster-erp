@@ -23,8 +23,17 @@ import {
 import { lineProblems, priceLine, type DraftLine } from "@/lib/quote-calc";
 import { cn } from "@/lib/utils";
 
-type Qty = { ccPerPart: string; parts: string; hours: string; samples: string };
-const EMPTY_QTY: Qty = { ccPerPart: "", parts: "", hours: "", samples: "" };
+type Qty = { ccPerPart: string; parts: string; hours: string; samples: string; count: string };
+const EMPTY_QTY: Qty = { ccPerPart: "", parts: "", hours: "", samples: "", count: "" };
+/** The units that are one plain count (Issue #111), with the words for their box. */
+const COUNT_UNITS = {
+  PER_DAY: { label: "Number of days", helper: "e.g. 3", error: "Enter the number of days." },
+  PER_KG: { label: "Quantity in kg", helper: "e.g. 2.5", error: "Enter the quantity in kg." },
+  PER_MONTH: { label: "Number of months", helper: "e.g. 2", error: "Enter the number of months." },
+  FULL_CHAMBER: { label: "Number of chambers", helper: "e.g. 1", error: "Enter the number of chambers." },
+} as const;
+type CountUnit = keyof typeof COUNT_UNITS;
+const isCountUnit = (u: string | null | undefined): u is CountUnit => !!u && u in COUNT_UNITS;
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
 const int = (s: string) => (s.trim() === "" ? null : Math.floor(Number(s)));
@@ -70,6 +79,7 @@ function PanelBody({ departments, services, priceType, preferredDepts, editing, 
           parts: editing.parts?.toString() ?? "",
           hours: editing.hours?.toString() ?? "",
           samples: editing.samples?.toString() ?? "",
+          count: editing.quantity?.toString() ?? "",
         }
       : EMPTY_QTY,
   );
@@ -100,8 +110,9 @@ function PanelBody({ departments, services, priceType, preferredDepts, editing, 
         unitLabel: svc.unitLabel,
         ccPerPart: svc.unitType === "PER_CC" ? num(qty.ccPerPart) : null,
         parts: svc.unitType === "PER_CC" ? int(qty.parts) : null,
-        hours: svc.unitType === "PER_HOUR" || svc.unitType === "PER_HOUR_3_SAMPLES" ? num(qty.hours) : null,
-        samples: svc.unitType === "PER_SAMPLE" || svc.unitType === "PER_HOUR_3_SAMPLES" ? int(qty.samples) : null,
+        hours: svc.unitType === "PER_HOUR" || svc.unitType === "PER_HOUR_3_SAMPLES" || svc.unitType === "PER_HOUR_SAMPLES" ? num(qty.hours) : null,
+        samples: svc.unitType === "PER_SAMPLE" || svc.unitType === "PER_HOUR_3_SAMPLES" || svc.unitType === "PER_HOUR_SAMPLES" ? int(qty.samples) : null,
+        quantity: isCountUnit(svc.unitType) ? num(qty.count) : null,
         customRatePaise: editing?.serviceId === svc.id ? editing.customRatePaise : null,
         locked: editing?.serviceId === svc.id ? editing.locked : null,
         notes: notes.trim() || null,
@@ -254,6 +265,27 @@ function PanelBody({ departments, services, priceType, preferredDepts, editing, 
                     <Input {...p} {...numberProps} step={1} inputMode="numeric" value={qty.samples} onChange={setQ("samples")} autoFocus />
                   )}
                 </Field>
+              ) : null}
+              {isCountUnit(svc.unitType) ? (
+                <Field label={COUNT_UNITS[svc.unitType].label} required helper={COUNT_UNITS[svc.unitType].helper} error={err(!(Number(qty.count) > 0), COUNT_UNITS[svc.unitType].error)}>
+                  {(p) => <Input {...p} {...numberProps} step="any" value={qty.count} onChange={setQ("count")} autoFocus />}
+                </Field>
+              ) : null}
+              {svc.unitType === "PER_HOUR_SAMPLES" ? (
+                <>
+                  <Field label="Hours" required helper="e.g. 2.5" error={err(!(Number(qty.hours) > 0), "Enter the hours.")}>
+                    {(p) => <Input {...p} {...numberProps} step="any" value={qty.hours} onChange={setQ("hours")} autoFocus />}
+                  </Field>
+                  <Field label="Number of samples" required helper="e.g. 4" error={err(!(Number(qty.samples) > 0), "Enter the number of samples.")}>
+                    {(p) => <Input {...p} {...numberProps} step={1} inputMode="numeric" value={qty.samples} onChange={setQ("samples")} />}
+                  </Field>
+                  {Number(qty.hours) > 0 && Number(qty.samples) > 0 ? (
+                    <p className="flex gap-2 text-sm text-muted-foreground sm:col-span-2">
+                      <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      {qty.hours} hours x {qty.samples} {Number(qty.samples) === 1 ? "sample" : "samples"} = {Number(qty.hours) * Number(qty.samples)} hours x samples.
+                    </p>
+                  ) : null}
+                </>
               ) : null}
               {svc.unitType === "PER_HOUR_3_SAMPLES" ? (
                 <>

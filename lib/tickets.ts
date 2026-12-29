@@ -60,12 +60,20 @@ export interface QuoteForSplit {
   sgstPaise: number;
   igstPaise: number;
   grandTotalPaise: number;
+  /**
+   * The quotation's taxable value as saved: the services after the discounts, plus the witness charge. When it is given (above zero) every
+   * ticket's taxable value follows it. ACDRI's sheet saves each line BEFORE the discount (the discount belongs to the whole quotation), so
+   * without this the tickets were pre-discount and the difference ended up in "round off". Left out = the older way (a line's amount is its taxable value).
+   */
+  taxablePaise?: number;
+  /** The witness charge as saved (Issue #112): part of taxablePaise. It goes on the LAST ticket, and the billing export shows it as its own line. */
+  witnessPaise?: number;
 }
 
 export interface LineForSplit {
   billableQty: number;
   listRatePaise: number;
-  /** Taxable amount of the line (after any member discount), as saved. */
+  /** The amount of the line as saved: after any discount on the line itself; on ACDRI's sheet before the quotation's discount. */
   amountPaise: number;
 }
 
@@ -78,23 +86,53 @@ export interface TicketValue {
   igstPaise: number;
   roundOffPaise: number;
   totalPaise: number;
+  /** Of taxablePaise (and of listPaise), the witness charge: only ever on the last ticket, and only when the quotation has one. */
+  witnessPaise?: number;
 }
 
-function pctOf(paise: number, pct: number): number {
+export function pctOf(paise: number, pct: number): number {
   return new Decimal(paise).times(pct).dividedBy(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+}
+
+/**
+ * `total` shared out over `weights` in proportion, half up, the last share taking what is left, so the shares add up to `total` exactly.
+ * Null when that cannot be done (no weight, or a share would be negative).
+ */
+function shareOut(total: number, weights: readonly number[]): number[] | null {
+  const w = weights.reduce((s, x) => s + x, 0);
+  if (!(w > 0) || total < 0) return null;
+  const out: number[] = [];
+  let given = 0;
+  for (let i = 0; i < weights.length - 1; i++) {
+    const part = new Decimal(total).times(weights[i]).dividedBy(w).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+    out.push(part);
+    given += part;
+  }
+  out.push(total - given);
+  return out.every((x) => x >= 0) ? out : null;
 }
 
 /**
  * One value per quotation line. Each line gets its own GST, worked out the same way as
  * the quotation. Any rounding difference (GST paise and the quotation's round off) goes on
  * the LAST ticket, so the tickets always add up exactly to the quotation.
+ *
+ * With `taxablePaise` (Issue #112) the taxable values follow the quotation: the services' share is what is left after the discounts
+ * (shared out over the lines in proportion to their amounts, the last line taking the remainder), the GST is worked out on that, and the witness
+ * charge sits on the last ticket (its `witnessPaise` says how much) instead of being lost into "round off".
  */
 export function splitQuotation(q: QuoteForSplit, lines: LineForSplit[]): TicketValue[] {
   if (!lines.length) return [];
   const half = new Decimal(q.gstPct).dividedBy(2).toNumber();
-  const values: TicketValue[] = lines.map((l) => {
-    const listPaise = lineAmount(l.billableQty, l.listRatePaise);
-    const taxablePaise = l.amountPaise;
+  const witness = Math.max(0, q.witnessPaise ?? 0);
+  const servicesTaxable = (q.taxablePaise ?? 0) - witness; // what the services come to after the discounts
+  const shared = q.taxablePaise != null && servicesTaxable > 0 ? shareOut(servicesTaxable, lines.map((l) => l.amountPaise)) : null;
+  const values: TicketValue[] = lines.map((l, i) => {
+    const exactList = lineAmount(l.billableQty, l.listRatePaise);
+    // On ACDRI's sheet a line is saved at its value before the quotation's discount. Quantity x rate worked out in exact decimals can differ from what the sheet
+    // saved by a paisa of rounding; the saved value is the one the quotation's subtotal and discount are made of, so it wins when they are that close.
+    const listPaise = shared && Math.abs(exactList - l.amountPaise) <= 1 ? l.amountPaise : exactList;
+    const taxablePaise = shared ? shared[i] : l.amountPaise;
     const cgstPaise = q.intraState ? pctOf(taxablePaise, half) : 0;
     const sgstPaise = q.intraState ? pctOf(taxablePaise, half) : 0;
     const igstPaise = q.intraState ? 0 : pctOf(taxablePaise, q.gstPct);
@@ -111,7 +149,13 @@ export function splitQuotation(q: QuoteForSplit, lines: LineForSplit[]): TicketV
   });
   const last = values[values.length - 1];
   const others = values.slice(0, -1);
-  const sum = (k: keyof TicketValue) => others.reduce((s, v) => s + v[k], 0);
+  if (shared && witness > 0) {
+    // the witness charge is part of the last ticket: list and taxable value both carry it, the discount does not
+    last.listPaise += witness;
+    last.taxablePaise += witness;
+    last.witnessPaise = witness;
+  }
+  const sum = (k: "cgstPaise" | "sgstPaise" | "igstPaise" | "totalPaise") => others.reduce((s, v) => s + v[k], 0);
   last.cgstPaise = q.cgstPaise - sum("cgstPaise");
   last.sgstPaise = q.sgstPaise - sum("sgstPaise");
   last.igstPaise = q.igstPaise - sum("igstPaise");

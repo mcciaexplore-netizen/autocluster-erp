@@ -82,10 +82,7 @@ const giveLevel = async (userId: string, level: number) => {
   await db.insert(s.userRoles).values({ userId, roleId: r.id });
 };
 const stageByKey = async (key: string) => (await db.select().from(s.crmStages).where(eq(s.crmStages.key, key)))[0];
-/**
- * ACDRI's stage list no longer has a Test Request Form stage of its own (the form is a step inside Contacted, issue #23), so this makes one the
- * way a database that already had it, or an admin who kept it, would have it: a stage keyed "test_request_form" still makes the form on arrival.
- */
+/** ACDRI's Test Request Form stage (a stage of its own after "NDA, if required", issue #99); made here only if the database somehow lacks it. */
 async function trfStage() {
   const found = await stageByKey("test_request_form");
   if (found) return found;
@@ -158,7 +155,9 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     termA = terms[0].id;
     termB = terms[1].id;
 
-    company = await createCompany(db, { name: "Quote Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM" });
+    // The customer has a type (OEM): a facility with list rates needs it to tell which rate applies (Issue #113).
+    const [oemType] = await db.select().from(s.crmCustomerTypes).where(eq(s.crmCustomerTypes.name, "OEM"));
+    company = await createCompany(db, { name: "Quote Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [oemType.id] });
     lead = await createLead(db, { title: "Salt spray test of 12 housings", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
   }, 240_000);
   afterAll(() => pool.end());
@@ -525,6 +524,8 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     });
 
     it("S1: a supplementary quotation is kept beside the quotation and does not change it", async () => {
+      // The rig is not on the department's list: the customer's rate card gives its rate, so nothing needs approval (Issue #113).
+      await db.insert(s.quoteRates).values({ companyId: company.id, kind: "CARD", deptCode: "ENV", facility: "Vibration rig", ratePerHour: "500.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
       const before = await quote(id);
       const r = await reviseAcdriQuotation(db, id, sheet({ lines: [...line(40_000, 6), { testDetails: "Vibration test, 2 hours", facility: "Vibration rig", ratePaise: 50_000, hours: 2 }], paymentTermId: termA }), neha, { kind: "SUPPLEMENTARY", reason: "Customer sent a revised PO for extra work" });
       expect(r).toMatchObject({ label: "S1", applied: true });
@@ -648,17 +649,27 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       expect((await buildTrf(db, trfLead.id, neha, { again: true })).id).toBeTruthy();
     });
 
-    it("moving an enquiry into Contacted builds the form once; moving into it again says nothing and makes no second form; the button still makes it again (issue #23)", async () => {
+    it("moving an enquiry into Contacted builds no form; moving into the Test Request Form stage builds it once; moving into it again makes no second form; the button still makes it again (issue #99)", async () => {
       const contacted = await stageByKey("contacted");
+      const trfStep = await stageByKey("test_request_form");
       expect(contacted, "ACDRI's Contacted stage").toBeTruthy();
+      expect(trfStep, "ACDRI's Test Request Form stage").toBeTruthy();
       const lead = await createLead(db, { title: "Salt spray test, contacted", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
-      const first = await afterMoveForQuotes(db, lead.id, contacted.id, neha);
+      // Contacted no longer builds the form.
+      expect(await afterMoveForQuotes(db, lead.id, contacted.id, neha)).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
+      expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(0);
+      expect(await db.select().from(s.trfOutbox).where(eq(s.trfOutbox.leadId, lead.id))).toHaveLength(0);
+      // The Test Request Form stage does, once.
+      const first = await afterMoveForQuotes(db, lead.id, trfStep.id, neha);
       expect(first).toMatchObject({ trfBuilt: true, quoteStage: false });
       expect(first.trfMessage).toMatch(/outbox/);
       expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(1);
-      const again = await afterMoveForQuotes(db, lead.id, contacted.id, neha);
-      expect(again).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
+      const again = await afterMoveForQuotes(db, lead.id, trfStep.id, neha);
+      expect(again).toMatchObject({ trfBuilt: false, quoteStage: false });
+      expect(again.trfMessage).toMatch(/already made/);
       expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(1);
+      // Going back to Contacted and on again changes nothing either.
+      expect(await afterMoveForQuotes(db, lead.id, contacted.id, neha)).toEqual({ quoteStage: false, trfBuilt: false, trfMessage: null });
       expect((await buildTrf(db, lead.id, neha, { again: true })).id).toBeTruthy(); // "Make it again"
       expect(await db.select().from(s.trfForms).where(eq(s.trfForms.leadId, lead.id))).toHaveLength(2);
       // The "Make the form now" button works before any move, once.

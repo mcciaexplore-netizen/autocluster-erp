@@ -57,7 +57,7 @@ export const crmCard: DashboardCard = {
         { label: "Lost", value: String(counts.lost), href: "/crm/list" },
         ...(newCompanies === null ? [] : [{ label: "New companies", value: String(newCompanies), href: "/crm/companies" }]),
       ],
-      breakdown: { title: "Open enquiries by step, as of now", unit: "open enquiries", rows: stages.map((s) => ({ label: s.name, value: s.n, href: "/crm" })) },
+      breakdown: { title: "Open enquiries by step, as of now", unit: "open enquiries", chart: "bars", rows: stages.map((s) => ({ label: s.name, value: s.n, href: "/crm" })) },
       empty: open === 0 && counts.cameIn === 0 ? "No enquiries yet." : undefined,
       notes: depts ? ["You see the enquiries of your own departments and those assigned to you."] : undefined,
     };

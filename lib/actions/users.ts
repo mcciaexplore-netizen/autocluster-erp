@@ -53,6 +53,7 @@ const userSchema = z.object({
   maxMachines: z.number().nullable().optional(),
   branchId: z.string().uuid().nullable().optional(),
   designationId: z.string().uuid().nullable().optional(),
+  keepOutOfHr: z.boolean().optional(),
 });
 
 /** Add or change a person. A temporary password, when one was made, is returned once and never stored. */

@@ -14,7 +14,7 @@ type Result<T> = { ok: true; data: T } | { ok: false; message: string };
 
 const listKey = z.enum(["sources", "lostReasons", "tags", "team", "customerTypes", "customerTags", "paymentTerms", "invCategories", "invUnits", "invPurposes", "invReasons"]);
 const id = z.string().uuid();
-const item = z.object({ name: z.string().max(200), phone: z.string().max(30).nullish(), email: z.string().max(200).nullish() });
+const item = z.object({ name: z.string().max(200), phone: z.string().max(30).nullish(), email: z.string().max(200).nullish(), kind: z.string().max(20).nullish() });
 
 /** The module a list belongs to: the stock lists are Inventory's, every other list is the CRM's. A switched-off module refuses its lists. */
 const moduleOfList = (key: unknown): ModuleKey => (typeof key === "string" && key.startsWith("inv") ? "inventory" : "crm"); // never throws: it runs before the permission check

@@ -110,6 +110,26 @@ export function onTimeTable(jobs: DoneJob[], months: string[]) {
   };
 }
 
+/** The Monday (an India date) of the week a date is in. */
+export function weekStartOf(date: string): string {
+  const t = Date.parse(`${date}T00:00:00Z`);
+  const back = (new Date(t).getUTCDay() + 6) % 7;
+  return new Date(t - back * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** % of jobs done by their promised date for each week (Monday-first) a job was done in, oldest first; a week with no job done is not there. */
+export function onTimeByWeek(jobs: Pick<DoneJob, "promised" | "done">[]): { week: string; done: number; onTime: number; pct: number }[] {
+  const weeks = new Map<string, { done: number; onTime: number }>();
+  for (const j of jobs) {
+    const w = weekStartOf(j.done);
+    const c = weeks.get(w) ?? { done: 0, onTime: 0 };
+    c.done += 1;
+    c.onTime += j.done <= j.promised ? 1 : 0;
+    weeks.set(w, c);
+  }
+  return [...weeks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([week, c]) => ({ week, ...c, pct: (c.onTime / c.done) * 100 }));
+}
+
 /** Days between two India dates (b - a). */
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 

@@ -24,10 +24,13 @@ import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColu
 import { takeDocNumber } from "./invoicing-numbers";
 import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
+import { unitOf } from "@/lib/quotes/units";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
 
 export const SO_ENTITY = "sales_order";
+/** The witness charge of a quotation (Issue #112) is its own line on the order, and so on the proforma and the tax invoice made from it. */
+export const WITNESS_LINE = "Witness charges";
 export const SO_CANCEL_SUBJECT = "sales_order_cancel";
 
 export interface SalesOrderForm {
@@ -137,8 +140,8 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   if (!q.companyId || !q.deptCode) throw new UserFacingError("This quotation has no company or department. Please check the quotation first.");
   const [company] = await db.select().from(crmCompanies).where(eq(crmCompanies.id, q.companyId));
   if (!company) throw new UserFacingError("The company of this quotation could not be found.");
-  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string }>(
-    sql`select description, facility, hours, billable_qty, final_rate from quotation_items where quotation_id = ${quotationId} order by sort_order`,
+  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string; unit_code: string | null }>(
+    sql`select description, facility, hours, billable_qty, final_rate, unit_code from quotation_items where quotation_id = ${quotationId} order by sort_order`,
   );
   if (!items.rows.length) throw new UserFacingError("This quotation has no lines.");
   const home = await loadHome(db);
@@ -169,13 +172,20 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
     lines.push({
       description: [it.description, it.facility?.trim()].filter(Boolean).join(" — "),
       hsnSac: code,
-      uom: "Hours",
+      uom: unitOf(it.unit_code).uom, // the line's own unit (Issue #114); a line saved before units was per hour
       qty: String(it.hours ?? it.billable_qty),
       unitPrice: it.final_rate,
       discountPct: String(tickedAndSpecial),
       gstPct: String(await gstFor(code, !!ofFacility)),
       dueOn: today,
     });
+  }
+  // The witness charge (Issue #112) is part of the quotation's taxable value, so it must be part of the order: its own line, the sheet's one SAC and the
+  // same tax as the quotation, and no discount (the charge is already worked out on the amount the quotation says). Without it an order made from
+  // a quotation of 12,980 came to 11,800.
+  const witnessPaise = toPaise(q.witnessCharge ?? "0");
+  if (witnessPaise > 0) {
+    lines.push({ description: WITNESS_LINE, hsnSac: sac, uom: "Nos", qty: "1", unitPrice: toRupeeString(witnessPaise), discountPct: "0", gstPct: String(await gstFor(sac, false)), dueOn: today });
   }
   return {
     form: {

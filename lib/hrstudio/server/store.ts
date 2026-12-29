@@ -17,6 +17,8 @@ export interface Actor {
 }
 export type Kind =
   | "employees"
+  /** ERPOne (Issue #90): the record, with its history, of a person marked "Not an employee" in Settings > Users. In no HR list or endpoint. */
+  | "archivedEmployees"
   | "leaves"
   | "attendance"
   | "documents"
@@ -172,6 +174,17 @@ export class Store {
     const row = await this.db
       .prepare("SELECT * FROM records WHERE org_id=? AND kind=? AND id=?")
       .get(orgId, kind, id);
+    if (!row && kind === "employees") {
+      // ERPOne (Issue #90): an old leave request or payslip can still name a person who was taken out of HR. Said in plain words.
+      const archived = await this.db
+        .prepare("SELECT 1 FROM records WHERE org_id=? AND kind='archivedEmployees' AND id=?")
+        .get(orgId, id);
+      if (archived)
+        throw new HttpError(
+          409,
+          "This person is marked “Not an employee” in the ERP, so their HR record is archived. Their history is kept. An Admin can bring them back in Settings > Users.",
+        );
+    }
     if (!row) throw new HttpError(404, "Record not found.");
     return {
       ...JSON.parse(String(row.data)),

@@ -1,16 +1,17 @@
 /**
  * Vitest global setup for database tests.
  * Builds a fresh LOCAL test database (acdri_test) from the current schema.
- * It never touches the database in .env.local.
+ * It never touches the database in .env.local. It also refuses, before connecting, any database whose name does not contain "test" (Issue #119).
  */
 import { execSync } from "node:child_process";
 import { Client } from "pg";
+import { assertTestDatabase } from "./db-guard";
 
 export const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
 
 export default async function setup() {
+  assertTestDatabase(TEST_DB_URL); // refuses a name without "test" or a database that is not on this computer, before anything connects or is dropped
   const u = new URL(TEST_DB_URL);
-  if (!["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("Database tests only run against a local test database.");
   const admin = new Client({ connectionString: `${u.protocol}//${u.username}${u.password ? ":" + u.password : ""}@${u.host}/postgres` });
   try {
     await admin.connect();

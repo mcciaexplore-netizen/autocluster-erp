@@ -41,6 +41,8 @@ import * as s from "@/db/schema";
 import { setActorResolver } from "@/lib/auth/actor";
 import { financialYearOf } from "@/lib/invoicing/number";
 import { addDays, todayInIndia } from "@/lib/tickets";
+import { paiseToRupees, sheetTotals } from "@/lib/quotes/lines";
+import type { WitnessTerms } from "@/lib/quotes/witness";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb } from "./helpers";
 
@@ -318,6 +320,107 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const [ok] = await db.insert(s.files).values({ kind: "CRM", blobPath: "local/po-ok", fileName: "po.pdf", size: 10, mime: "application/pdf" } as never).returning({ id: s.files.id });
       await saveSalesOrderDraft(db, id, { ...f, po: { ...f.po, fileId: ok.id } }, rita.id);
       expect((await getSo(id)).poFileId).toBe(ok.id);
+    });
+  });
+
+  describe("a quotation with a witness charge (Issue #112)", () => {
+    /**
+     * An accepted quotation saved the way the builder saves it: one line of 10 hours at 1,000.00 (10,000.00), the ticked and special discounts, the witness charge
+     * and the tax all worked out by sheetTotals, the same function the quotation uses.
+     */
+    async function witnessedQuotation(o: { ticked?: number; special?: number; witness: WitnessTerms | null; poAmount?: string | null }) {
+      const ticked = o.ticked ?? 0;
+      const special = o.special ?? 0;
+      const t = sheetTotals([{ ratePaise: 100_000, hours: 10 }], ticked, special, 18, o.witness);
+      const q = await acceptedQuotation(company, {
+        memberDiscountPct: String(ticked),
+        specialDiscountPct: String(special),
+        subtotal: paiseToRupees(t.subtotalPaise),
+        discountTotal: paiseToRupees(t.discountPaise),
+        taxableValue: paiseToRupees(t.taxablePaise),
+        cgst: paiseToRupees(t.taxPaise / 2),
+        sgst: paiseToRupees(t.taxPaise / 2),
+        taxTotal: paiseToRupees(t.taxPaise),
+        grandTotal: paiseToRupees(t.totalPaise),
+        witnessPct: o.witness ? String(o.witness.pct) : null,
+        witnessBase: o.witness ? o.witness.base : null,
+        witnessCharge: paiseToRupees(t.witnessPaise),
+      });
+      await db.delete(s.quotationItems).where(eq(s.quotationItems.quotationId, q.id));
+      await db.insert(s.quotationItems).values({ quotationId: q.id, sortOrder: 0, description: "Salt spray test, 96 hours", unitLabel: "per hour", hours: "10", billableQty: "10", listRate: "1000.00", finalRate: "1000.00", amount: "10000.00", facility: "Salt spray chamber" });
+      return { q, t };
+    }
+    const after: WitnessTerms = { pct: 10, base: "AFTER_DISCOUNT" };
+    const before: WitnessTerms = { pct: 10, base: "BEFORE_DISCOUNT" };
+
+    it("no discount: lines 10,000.00 and a 10% witness charge of 1,000.00 make an order of 12,980.00, not 11,800.00", async () => {
+      const { q, t } = await witnessedQuotation({ witness: after });
+      expect(t).toMatchObject({ witnessPaise: 100_000, taxablePaise: 1_100_000, taxPaise: 198_000, totalPaise: 1_298_000 });
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      const lines = await soLines(id);
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toMatchObject({ lineNo: 1, description: "Salt spray test, 96 hours — Salt spray chamber", taxable: "10000.00", tax: "1800.00" });
+      // its own line, the quotation's SAC and tax, no discount
+      expect(lines[1]).toMatchObject({ lineNo: 2, description: "Witness charges", hsnSac: "998346", uom: "Nos", qty: "1.000", unitPrice: "1000.00", discountPct: "0.00", gstPct: "18.00", taxable: "1000.00", tax: "180.00", total: "1180.00" });
+      expect(await getSo(id)).toMatchObject({ subtotal: "11000.00", discountTotal: "0.00", taxableTotal: "11000.00", cgst: "990.00", sgst: "990.00", grandTotal: "12980.00" });
+    });
+
+    it("the order, the quotation and the waiting-for-a-sales-order list all show the same total", async () => {
+      const { q } = await witnessedQuotation({ witness: after });
+      const waiting = (await waitingQuotations(db, 500)).find((w) => w.id === q.id)!;
+      expect(waiting.grandTotal).toBe("12980.00");
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      const so = await getSo(id);
+      expect(so.grandTotal).toBe(waiting.grandTotal);
+      expect(so.taxableTotal).toBe(q.taxableValue);
+      expect(so.grandTotal).toBe(q.grandTotal);
+    });
+
+    it("with discounts: the witness line is taken on the amount the quotation says, and the total still matches the quotation", async () => {
+      // 5% + 5% off 10,000.00 = 9,000.00; 10% of that = 900.00 (after discounts) -> taxable 9,900.00, tax 1,782.00, total 11,682.00
+      const a = await witnessedQuotation({ ticked: 5, special: 5, witness: after });
+      expect(a.t).toMatchObject({ discountPaise: 100_000, witnessPaise: 90_000, taxablePaise: 990_000, totalPaise: 1_168_200 });
+      const soA = await startSalesOrder(db, a.q.id, rita.id);
+      expect(await getSo(soA.id)).toMatchObject({ subtotal: "10900.00", discountTotal: "1000.00", taxableTotal: "9900.00", grandTotal: "11682.00" });
+      expect((await soLines(soA.id))[1]).toMatchObject({ description: "Witness charges", unitPrice: "900.00", discountPct: "0.00", taxable: "900.00", tax: "162.00" });
+      // before discounts: 10% of 10,000.00 = 1,000.00 -> taxable 10,000.00, tax 1,800.00, total 11,800.00
+      const b = await witnessedQuotation({ ticked: 5, special: 5, witness: before });
+      expect(b.t).toMatchObject({ witnessPaise: 100_000, taxablePaise: 1_000_000, totalPaise: 1_180_000 });
+      const soB = await startSalesOrder(db, b.q.id, rita.id);
+      expect(await getSo(soB.id)).toMatchObject({ taxableTotal: "10000.00", grandTotal: "11800.00" });
+    });
+
+    it("a quotation without a witness charge makes the same order as before: no extra line", async () => {
+      const { q, t } = await witnessedQuotation({ ticked: 5, special: 5, witness: null });
+      expect(t.witnessPaise).toBe(0);
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      expect(await soLines(id)).toHaveLength(1);
+      expect(await getSo(id)).toMatchObject({ taxableTotal: "9000.00", grandTotal: "10620.00" });
+    });
+
+    it("the proforma and the tax invoice made from the order carry the witness line and the same total", async () => {
+      const { q } = await witnessedQuotation({ witness: after });
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      await confirmSalesOrder(db, id, rita.id);
+      for (const kind of ["PROFORMA", "TAX"] as const) {
+        const doc = await startInvoiceDraft(db, id, kind, rita.id);
+        const lines = await docLines(doc.id);
+        expect(lines.map((l) => l.description)).toEqual(["Salt spray test, 96 hours — Salt spray chamber", "Witness charges"]);
+        expect(lines[1]).toMatchObject({ hsnSac: "998346", unitPrice: "1000.00", gstPct: "18.00", taxable: "1000.00", tax: "180.00" });
+        expect(await getDoc(doc.id)).toMatchObject({ taxableTotal: "11000.00", cgst: "990.00", sgst: "990.00", grandTotal: "12980.00" });
+        await discardInvoiceDraft(db, doc.id, rita.id);
+      }
+    });
+
+    it("an order that already exists is not touched when the quotation is read again", async () => {
+      const { q } = await witnessedQuotation({ witness: after });
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      const was = await soLines(id);
+      // a draft order made before the fix has no witness line: saving it as it is changes nothing, and nothing adds the line afterwards
+      await db.delete(s.salesOrderLines).where(eq(s.salesOrderLines.id, was[1].id));
+      const f = await soFormOf(id);
+      await saveSalesOrderDraft(db, id, f, rita.id);
+      expect((await soLines(id)).map((l) => l.description)).toEqual([was[0].description]);
     });
   });
 

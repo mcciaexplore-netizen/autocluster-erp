@@ -57,19 +57,22 @@ const activeSql = () => sql`u.deactivated_at is null and u.can_sign_in and (not 
 /** Holds the module: "attendance.use", "attendance.admin" or "users.manage" (ERP Admin) in any of their roles. */
 const memberSql = () => sql`exists (select 1 from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id and rp.permission in ('attendance.use', 'attendance.admin', 'users.manage'))`;
 
+/** Not marked "Not an employee" in Settings > Users (Issue #90): a system sign-in is in no list, report, picker or reminder here. It keeps its permissions. */
+const isEmployeeSql = () => sql`not u.keep_out_of_hr`;
+
 /** For SQL that must know who is still active: `... not in (${activeUsersSql()})` (the ids of active ERP users, as `select u.id ...`). */
 export const activeUsersSql = () => sql`select u.id from app_users u where ${activeSql()}`;
 
 type MemberRow = { id: string; name: string; email: string; designation: string | null; manager_id: string | null };
 const toMember = (r: MemberRow): Member => ({ id: r.id, name: r.name, email: r.email, designation: r.designation, managerId: r.manager_id, teamId: null, teamName: null });
 
-/** Everyone Attendance covers: active ERP users who hold the module or are HR, by name. Cached per request (every page that shows people uses it). */
+/** Everyone Attendance covers: active ERP users who hold the module or are HR, by name, without those marked "Not an employee". Cached per request (every page that shows people uses it). */
 export const listMembers = cache(async (): Promise<Member[]> => {
   const res = await db.execute(sql`
     select u.id, u.full_name as name, coalesce(u.email, '') as email, p.designation, p.reporting_manager_id as manager_id
     from app_users u
     left join att_user_profiles p on p.user_id = u.id
-    where ${activeSql()} and ${memberSql()}
+    where ${activeSql()} and ${memberSql()} and ${isEmployeeSql()}
     order by u.full_name`);
   return rowsOf<MemberRow>(res).map(toMember);
 });
@@ -124,7 +127,7 @@ export async function searchHubUsers(q: string): Promise<Person[]> {
   const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const res = await db.execute(sql`
     select u.id, u.full_name as name, coalesce(u.email, '') as email from app_users u
-    where ${activeSql()} and ${memberSql()} and (u.full_name ilike ${like} or u.email ilike ${like})
+    where ${activeSql()} and ${memberSql()} and ${isEmployeeSql()} and (u.full_name ilike ${like} or u.email ilike ${like})
     order by u.full_name limit 15`);
   return rowsOf<Person>(res);
 }

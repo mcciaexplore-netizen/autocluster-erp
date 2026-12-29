@@ -29,7 +29,7 @@ const lineSchema = z.object({
   serviceId: z.number().int().nullable(),
   deptCode: z.string().nullable(),
   description: z.string().trim().min(1).max(300),
-  unitType: z.enum(["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES"]).nullable(),
+  unitType: z.enum(["PER_CC", "PER_HOUR", "PER_SAMPLE", "PER_HOUR_3_SAMPLES", "PER_DAY", "PER_KG", "PER_MONTH", "FULL_CHAMBER", "PER_HOUR_SAMPLES"]).nullable(),
   unitLabel: z.string().trim().max(60),
   ccPerPart: num,
   parts: z.number().int().nonnegative().max(1_000_000, TOO_BIG).nullable().optional(),

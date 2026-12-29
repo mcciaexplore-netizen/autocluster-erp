@@ -472,6 +472,76 @@ export const purOrderAmendments = pgTable(
   ],
 );
 
+// ---- Vendor enquiries (CRM workflow, outsource case step 4; no approval row: nothing is bought) -------------------------------------------------
+
+/** Purchase asks several vendors at once whether they can do the work of an Outsource enquiry. Several of these may be made for one enquiry (V1, V2, ...). */
+export const purEnquiries = pgTable(
+  "pur_enquiries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "restrict" }),
+    /** 1, 2, ... within the enquiry; shown as <enquiry number>/V<no>. */
+    no: integer("no").notNull(),
+    question: text("question").notNull(),
+    replyBy: date("reply_by"),
+    /** OPEN, CLOSED or CANCELLED; the note says why it ended. Never deleted. */
+    status: text("status").notNull().default("OPEN"),
+    closedNote: text("closed_note"),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("pur_enquiries_lead_no_uq").on(t.leadId, t.no),
+    index("pur_enquiries_status_idx").on(t.status),
+    check("pur_enquiries_status_ck", sql`${t.status} in ('OPEN', 'CLOSED', 'CANCELLED')`),
+  ],
+);
+
+/** The design files (STEP, IGES, STL, drawings) that go to every vendor of an enquiry. */
+export const purEnquiryFiles = pgTable(
+  "pur_enquiry_files",
+  {
+    enquiryId: uuid("enquiry_id").notNull().references(() => purEnquiries.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+    addedBy: uuid("added_by").references(() => appUsers.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.enquiryId, t.fileId] }), index("pur_enquiry_files_file_idx").on(t.fileId)],
+);
+
+/** One vendor asked, and what they answered. The answer is not a PCS: the PCS (approval row 13) is still what a quotation uses. */
+export const purEnquiryVendors = pgTable(
+  "pur_enquiry_vendors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enquiryId: uuid("enquiry_id").notNull().references(() => purEnquiries.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    /** TO_SEND (waiting in the outbox; email is not connected), SENT or REPLIED. */
+    status: text("status").notNull().default("TO_SEND"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    sentBy: uuid("sent_by").references(() => appUsers.id, { onDelete: "set null" }),
+    /** YES, PARTLY or NO; empty until the vendor answers. */
+    feasible: text("feasible"),
+    /** The vendor's price if they gave one, whole paise. */
+    pricePaise: bigint("price_paise", { mode: "number" }),
+    leadDays: integer("lead_days"),
+    validTill: date("valid_till"),
+    remark: text("remark").notNull().default(""),
+    replyFileId: uuid("reply_file_id").references(() => files.id, { onDelete: "set null" }),
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    repliedBy: uuid("replied_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pur_enquiry_vendors_enquiry_vendor_uq").on(t.enquiryId, t.vendorId),
+    index("pur_enquiry_vendors_vendor_idx").on(t.vendorId),
+    check("pur_enquiry_vendors_status_ck", sql`${t.status} in ('TO_SEND', 'SENT', 'REPLIED')`),
+    check("pur_enquiry_vendors_feasible_ck", sql`${t.feasible} is null or ${t.feasible} in ('YES', 'PARTLY', 'NO')`),
+    check("pur_enquiry_vendors_price_ck", sql`${t.pricePaise} is null or ${t.pricePaise} > 0`),
+    check("pur_enquiry_vendors_days_ck", sql`${t.leadDays} is null or ${t.leadDays} between 0 and 3650`),
+  ],
+);
+
 /** Email to the vendor is not connected yet: an order's email waits here with a preview and a download. */
 export const purOutbox = pgTable(
   "pur_outbox",

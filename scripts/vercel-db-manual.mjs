@@ -8,6 +8,10 @@
 // that isn't a Vercel build or that says APP_ENV=live. On AWS, database changes still happen by hand, only when Pratik
 // says "put X live".
 //
+// WHICH BUILDS: Vercel Production, and Preview builds of the branch `preview` only. Vercel builds every pushed branch, and they all share one
+// Preview database, so any other branch (or a build with no branch name) is skipped: it logs that and the build carries on. A branch's files
+// reach the shared database when the branch is on `preview`. Until then its deployment runs against a database without them.
+//
 // What it does, in db/manual/ORDER.txt order: each file not yet listed in the table db_manual_applied is run once, then
 // listed there (file name, when, which commit and branch, Preview or Production). Files are additive and never edited
 // once applied: a change to an applied file goes in a new file. A file that fails stops the build, so that deployment is never
@@ -27,6 +31,10 @@ if (env.VERCEL !== "1" || !env.VERCEL_ENV) {
 if (env.APP_ENV === "live") {
   console.error("db/manual: APP_ENV=live. This step never touches the real ERP's database.");
   process.exit(1);
+}
+if (env.VERCEL_ENV !== "production" && env.VERCEL_GIT_COMMIT_REF !== "preview") {
+  console.log(`db/manual skipped on branch ${env.VERCEL_GIT_COMMIT_REF || "(no name)"}`);
+  process.exit(0);
 }
 const url = env.DATABASE_URL_UNPOOLED || env.DATABASE_URL;
 if (!url) {

@@ -10,42 +10,22 @@ import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-c
 import { recordDelivery } from "@/db/project-delivery-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
-
-const qty = z.number().finite();
-const inwardInput = z.object({
-  projectId: uuid,
-  receivedOn: day,
-  receivedBy: uuid.nullable(),
-  note: z.string().max(1000),
-  items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20), returnable: z.boolean(), note: z.string().max(300).optional() })).max(100),
-});
+import { parseChallanIn, parseChallanOut, parseInward } from "@/lib/projects/material-schemas";
 
 export async function recordInwardAction(input: unknown) {
-  return runAction("projects.material", async (me) => recordInward(db, inwardInput.parse(input), me.id));
+  return runAction("projects.material", async (me) => recordInward(db, parseInward(input), me.id));
 }
 
 export async function cancelInwardAction(entryId: string, reason: string) {
   return runAction("projects.material", async (me) => cancelInward(db, uuid.parse(entryId), me.id, reason));
 }
 
-const challanOutInput = z.object({
-  projectId: uuid,
-  vendorId: uuid,
-  challanDate: day,
-  purpose: z.string().max(300),
-  expectedReturnOn: day.nullable(),
-  note: z.string().max(1000),
-  items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20) })).max(100),
-});
-
 export async function createChallanOutAction(input: unknown) {
-  return runAction("projects.material", async (me) => createChallanOut(db, challanOutInput.parse(input), me.id));
+  return runAction("projects.material", async (me) => createChallanOut(db, parseChallanOut(input), me.id));
 }
 
-const challanInInput = z.object({ outChallanId: uuid, challanDate: day, note: z.string().max(1000), items: z.array(z.object({ outItemId: uuid, quantity: qty })).max(100) });
-
 export async function createChallanInAction(input: unknown) {
-  return runAction("projects.material", async (me) => createChallanIn(db, challanInInput.parse(input), me.id));
+  return runAction("projects.material", async (me) => createChallanIn(db, parseChallanIn(input), me.id));
 }
 
 export async function cancelChallanAction(challanId: string, reason: string) {

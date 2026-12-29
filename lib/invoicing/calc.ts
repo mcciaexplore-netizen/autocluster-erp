@@ -5,10 +5,10 @@
  * The quoted rate is the price WITHOUT tax; the tax is added on top. For each line:
  *   gross   = quantity x rate
  *   taxable = gross less the discount (the discounts of the quotation, as one percentage)
- *   tax     = taxable x the line's GST rate, to the paisa
- * Same state (the institute's state and the place of supply): the tax is split in two halves, CGST and SGST (CGST gets the lower half when
- * the paise do not divide, so CGST + SGST is always exactly the tax). Another state: all of it is IGST. The rounding choice in Settings >
- * Invoicing is applied once, to the grand total, and the difference is shown as "Round off".
+ *   tax     = by the line's GST rate, to the paisa (`gstOn`)
+ * Same state (the institute's state and the place of supply): CGST and SGST are equal, each half the GST rate of the taxable value (9% each
+ * at 18%), rounded, and the tax is the two together (Pratik, 29 Dec 2026). Another state: all of it is IGST. The rounding choice in
+ * Settings > Invoicing is applied once, to the grand total, and the difference is shown as "Round off".
  */
 import Decimal from "decimal.js";
 import { numberToIndianWords } from "@/lib/pricing";
@@ -51,14 +51,25 @@ export interface CalcTotals {
 
 const half = (d: Decimal) => d.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
 
+/**
+ * The GST on a taxable value. Same state: CGST and SGST are always equal, each half the rate of the taxable value rounded half up to the
+ * paisa, and the tax is the two halves together (so it can be a paisa away from the full rate worked out once). Another state: IGST at the
+ * full rate, rounded half up. The one rule for sales orders, invoices and quotations.
+ */
+export function gstOn(taxablePaise: number, gstPct: number, mode: TaxMode): { taxPaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number } {
+  if (mode === "IGST") {
+    const igstPaise = half(new Decimal(taxablePaise).times(gstPct).dividedBy(100));
+    return { taxPaise: igstPaise, cgstPaise: 0, sgstPaise: 0, igstPaise };
+  }
+  const each = half(new Decimal(taxablePaise).times(gstPct).dividedBy(200));
+  return { taxPaise: each * 2, cgstPaise: each, sgstPaise: each, igstPaise: 0 };
+}
+
 export function calcLine(l: CalcLineInput, mode: TaxMode): CalcLine {
   const grossD = new Decimal(l.qty || 0).times(l.unitPricePaise);
   const grossPaise = half(grossD);
   const taxablePaise = half(grossD.times(new Decimal(100).minus(l.discountPct)).dividedBy(100));
-  const taxPaise = half(new Decimal(taxablePaise).times(l.gstPct).dividedBy(100));
-  const cgstPaise = mode === "CGST_SGST" ? Math.floor(taxPaise / 2) : 0;
-  const sgstPaise = mode === "CGST_SGST" ? taxPaise - cgstPaise : 0;
-  const igstPaise = mode === "IGST" ? taxPaise : 0;
+  const { taxPaise, cgstPaise, sgstPaise, igstPaise } = gstOn(taxablePaise, l.gstPct, mode);
   return { grossPaise, discountPaise: grossPaise - taxablePaise, taxablePaise, taxPaise, cgstPaise, sgstPaise, igstPaise, totalPaise: taxablePaise + taxPaise };
 }
 

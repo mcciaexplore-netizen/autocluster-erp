@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { BreakdownChart, CompareChart } from "./card-charts";
 import type { BreakdownRow, CardBody, Compare, Stat, Tone } from "@/lib/dashboard/types";
 import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
@@ -140,9 +141,17 @@ export function CardContents({ body }: { body: CardBody }) {
           ))}
         </dl>
       ) : null}
-      {body.breakdown && hasRows ? <Breakdown {...body.breakdown} /> : null}
+      {body.breakdown && hasRows ? (
+        <>
+          {body.breakdown.chart ? <BreakdownChart title={body.breakdown.title} unit={body.breakdown.unit} rows={body.breakdown.rows} fmt={body.breakdown.fmt} kind={body.breakdown.chart} /> : null}
+          <Breakdown {...body.breakdown} />
+        </>
+      ) : null}
       {compares.map((c) => (
-        <CompareList key={c.title} {...c} />
+        <div key={c.title} className="flex flex-col gap-4">
+          <CompareChart compare={c} />
+          <CompareList {...c} />
+        </div>
       ))}
       {nothing ? <p className="text-sm text-muted-foreground">{body.empty ?? "No data yet."}</p> : null}
       {body.notes?.length ? (

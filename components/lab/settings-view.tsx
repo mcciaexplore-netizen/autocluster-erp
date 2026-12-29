@@ -3,6 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileDropzone } from "@/components/common/file-dropzone";
+import { useAskReason } from "@/components/common/reason-dialog";
 import { FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
@@ -39,7 +40,11 @@ const TABS = [
   ["templates", "Data sheet templates"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
-const LIST_TITLE: Record<string, string> = { capability_available: "Capability available (feasibility form)", feasibility_decision: "Overall feasibility decision" };
+const LIST_TITLE: Record<string, string> = {
+  capability_available: "Capability available (feasibility form)",
+  feasibility_decision: "Overall feasibility decision",
+  feasibility_reason: "Why a job is not feasible (Other is always offered, so this list may stay empty)",
+};
 
 /** Settings > Lab work: report numbers and retention, document-control details, dropdown lists, sign-off lines, the test list and the data sheet templates. */
 export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; uploadEnv: BlobEnv }) {
@@ -74,6 +79,16 @@ export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; up
 function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; people: LabSettingsData["people"] }) {
   const { pending, run } = useAct();
   const [alt, setAlt] = useState(row.alternateId ?? "");
+  const [reasonDialog, askReason] = useAskReason();
+  // The signatory may issue reports in the institute's name, so every change says why (one line, kept in History).
+  const save = async () => {
+    const reason = await askReason({
+      title: alt ? `Name the alternate authorised signatory of ${row.name}` : `Remove the alternate authorised signatory of ${row.name}`,
+      description: alt ? "This person may issue the department's test reports besides its head. Write why, in one line." : "Only the head will issue the department's test reports. Write why, in one line.",
+      confirmLabel: "Save",
+    });
+    if (reason) run(() => saveAlternateSignatoryAction(row.code, alt || null, reason), "Saved.");
+  };
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <span className="w-44 font-medium wrap-anywhere">{row.name}</span>
@@ -86,9 +101,10 @@ function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; p
           </option>
         ))}
       </select>
-      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={() => run(() => saveAlternateSignatoryAction(row.code, alt || null), "Saved.")}>
+      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={save}>
         Save
       </Button>
+      {reasonDialog}
     </li>
   );
 }

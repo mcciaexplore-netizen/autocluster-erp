@@ -6,14 +6,18 @@
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_m11b npx vitest run --project db tests/dashboard-cards.db.test.ts
  */
 import { eq, sql } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setUpDemoUsers } from "@/db/demo-users";
 import { ensureFoundation } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { CardContents } from "@/components/dashboard/card-view";
 import { createAuth } from "@/lib/auth/better-auth";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { ALL_CARDS } from "@/lib/dashboard/cards";
+import { breakdownChart } from "@/lib/dashboard/chart-data";
 import { runCard } from "@/lib/dashboard/run";
 import { dashboardDepartments, visibleCards } from "@/lib/dashboard/scope";
 import type { CardBody, CardContext, DashboardCard } from "@/lib/dashboard/types";
@@ -214,6 +218,44 @@ describe.skipIf(skip)("the Management dashboard: count cards (database)", () => 
     const hod = await load("invoicing", "Suresh Nair", { range: year });
     expect(text(hod, /Owed to ACDRI now/)).toBe(rs(await owedSql("and d.dept_code in ('RPL','ENV')")));
     expect(hod.notes?.join(" ")).toMatch(/your own departments/);
+  });
+
+  it("charts: each is drawn from the card's own rows, so its total is the number beside it; a card without money draws no rupee", async () => {
+    const draw = (b: CardBody) => renderToStaticMarkup(createElement(CardContents, { body: b }));
+    const year = rangeFor("year", TODAY);
+    // Lab: a donut of the reports not yet issued; its total is the figure above it.
+    const lab = await load("lab", "Board Member", { range: year });
+    expect(lab.breakdown?.chart).toBe("donut");
+    const donut = breakdownChart(rows(lab), "donut");
+    expect(donut.total).toBeGreaterThan(0);
+    expect(donut.total).toBe(stat(lab, /not yet issued/));
+    expect(donut.rows.reduce((n, r) => n + r.value, 0)).toBe(donut.total);
+    expect(donut.rows.every((r) => r.value > 0)).toBe(true);
+    const labOut = draw(lab);
+    expect(labOut).toContain('data-chart="donut"');
+    expect(labOut).toContain(`${donut.total} reports in all`);
+    expect(labOut).toMatch(new RegExp(`tabular-nums[^>]*>${donut.total}</span>`));
+    expect(labOut).not.toContain("₹");
+    // CRM and Projects: bars, one for each step or column, adding up to the plain counts.
+    const crm = await load("crm", "Board Member");
+    expect(crm.breakdown?.chart).toBe("bars");
+    const openEnquiries = await num(sql`select count(*) as n from leads l join crm_stages s on s.id = l.stage_id where l.deleted_at is null and s.type = 'OPEN'`);
+    expect(breakdownChart(rows(crm), "bars").total).toBe(openEnquiries);
+    expect(breakdownChart(rows(crm), "bars").rows).toHaveLength(rows(crm).length);
+    expect(draw(crm)).toContain(`${openEnquiries} open enquiries in all`);
+    expect(draw(crm)).not.toContain("₹");
+    const projects = await load("projects", "Board Member");
+    expect(projects.breakdown?.chart).toBe("bars");
+    expect(breakdownChart(rows(projects), "bars").total).toBe(stat(projects, /Live jobs/));
+    // Invoicing: bars of the money owed, by how late; the total is the figure "Owed to ACDRI now".
+    const inv = await load("invoicing", "Vikram Shah", { range: year });
+    expect(inv.breakdown?.chart).toBe("bars");
+    const owedTotal = breakdownChart(rows(inv), "bars").total;
+    expect(text(inv, /Owed to ACDRI now/)).toBe(rs(Math.round(owedTotal * 100) / 100));
+    expect(draw(inv)).toContain("₹");
+    // Nobody who may not see money gets the money card, and so no money chart.
+    const exec = await as("Rohan Deshpande");
+    expect(visibleCards(exec, ALL_CARDS).map((c) => c.key)).not.toContain("invoicing");
   });
 
   it("Maintenance: the card agrees with the Maintenance home page, and shows no amount", async () => {

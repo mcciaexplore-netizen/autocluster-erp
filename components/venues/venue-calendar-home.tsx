@@ -10,6 +10,7 @@ import { stepDate, TIMELINE_VIEWS, TIMELINE_VIEW_LABEL, type TimelineView } from
 import type { VenueTimeline } from "@/lib/venues-data";
 import { useParamPatch } from "./booking-bits";
 import { FULL_VIEW_CLASS, FullViewButton, useFullView } from "./use-full-view";
+import { PhoneMonth } from "./phone-month";
 import { HallBoxes } from "./venue-hall-boxes";
 import { VenueTimelineView } from "./venue-timeline";
 
@@ -97,6 +98,8 @@ export function VenueCalendarHome({ timeline, layout, full24 }: { timeline: Venu
           </div>
         </div>
       </div>
+
+      <PhoneMonth data={timeline} onOpenBooking={(id) => set({ booking: id }, true)} />
 
       {boxes ? <HallBoxes data={timeline} full24={full24} onOpenBooking={(id) => set({ booking: id }, true)} /> : <VenueTimelineView data={timeline} onOpenBooking={(id) => set({ booking: id }, true)} />}
     </div>

@@ -34,7 +34,7 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 
 - Never `drizzle-kit push` against a shared database.
 - A branch that changes the database adds a `db/manual/<date>-<name>.sql` file and lists it at the end of `db/manual/ORDER.txt`. The file only adds things and is safe to run twice. Once a file has been applied somewhere, it is never edited: a change goes in a new file.
-- **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). Preview and the test ERP share one test database (below), so whichever build comes first applies a file, and the other skips it.
+- **On Vercel builds only** (Production, and Preview builds of the branch `preview`), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). Preview and the test ERP share one test database (below), so whichever build comes first applies a file, and the other skips it. **Any other branch applies nothing** (the build log says "db/manual skipped on branch X"), so the pages of a branch that need its new tables only work once it is on `preview`.
 - **On AWS** the files are applied by hand, only when Pratik says "put X live" (below).
 
 ### The shared test database (Preview and the test ERP)
@@ -204,6 +204,13 @@ When Pratik says "put X live":
 
    Then apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
+   - **"Not an employee (keep out of HR)" (Issue #90):** `2026-12-user-keep-out-of-hr.sql` **must be in before the new version starts**. The new version reads that column at every sign-in, so without it **nobody can sign in**. The file only adds a column that starts as "no" for everyone, and running it twice changes nothing.
+     1. Snapshot, then the `db/manual` files, this one included.
+     2. Check the column is there: `select count(*) from app_users where keep_out_of_hr;` answers `0`.
+     3. Install the new version, then sign in once.
+     4. In Settings → Users → MCCIA Admin, an Admin switches "Not an employee" on. Open HR and Attendance: MCCIA Admin is in neither list. Sign in as MCCIA Admin: same menu as before.
+
+     Rolling back is under "Rolling back" below.
 4. Install `main`: `sudo /opt/erpone/install-version.sh <the 40-character commit of main>`. It prints the version it replaced as `Was:`. GitHub builds each version of `main` for AWS by itself (Actions → "Docker and S3 check").
    - **Only a commit whose "Docker and S3 check" on `main` passed can go live.** That check builds the image, sets up a fresh empty database with `npm run setup:fresh`, then runs the app against it. Only when it passes does it put the image on AWS (Amazon ECR, Mumbai), so a commit that failed has nothing to install. Check the green tick on the commit before step 1.
 5. Switch on only the modules Pratik names (Settings → Modules). A new module arrives switched off on AWS by itself.
@@ -253,8 +260,16 @@ Later, not now: money owed in the customer history (comes with Invoicing); vendo
 ## Rolling back
 
 - **ERP on AWS:** `sudo /opt/erpone/install-version.sh <the commit printed as "Was:">`. Database changes stay; they only added things, so the older version still works.
+  - **After "Not an employee" was switched on (Issue #90):** leave the `keep_out_of_hr` column in; the older version ignores it, and sign-in works. The older version doesn't know the switch, so within a minute of HR being opened it makes a new, empty HR record for that person. An archived record stays in the database, hidden, with its history. When the newer version is back, the next sync takes the empty record out again. Nothing needs to be done by hand.
+  - **Quotations and their units (Issue #113):** after a rollback, **no quotation made in the newer version is edited or sent until its units are checked.** The older version shows every line as hours, and saving such a draft again drops the unit (per sample, per cc) for good. To list those quotations, read-only: `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v installed="'<when the newer version started, e.g. 2026-12-30 18:00+05:30>'" -f scripts/quotation-units-check.sql`, from the tools image as for the `db/manual` files. Compare each line's unit with its PDF or Settings → Quotations. "unit lost?" = yes means the older version has already saved it again.
 - **Database (only for real damage):** restore the snapshot taken in step 2, as a new database (`AWS-SETUP.md` Part 4). Ask first: it loses everything entered since.
 - **Test ERP on Vercel:** Vercel → project `erpone` → Deployments → the previous Production deployment → "Promote to Production".
+
+## Training notes
+
+Points to tell staff when they are trained.
+
+- **Purchase, vendor enquiries:** before a design file goes to a vendor, open it and check that neither the file (title block, notes, logo) nor its name shows the customer's name. The ERP leaves the customer's name out of the print copy, but it can't check inside a STEP, IGES or STL file or a drawing.
 
 ## Who does what
 

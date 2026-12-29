@@ -9,7 +9,9 @@ import { STATUS_LABEL } from "./calendar";
 import { tally, type MonthLine } from "./summary";
 import { placeLabel, placeOfPunch } from "./checkin-rules";
 import type { DailyRow } from "./daily";
-import { eachDay, istClock, istDay, monthRange } from "./time";
+import { countDay, presentPerDay, type DayCounts } from "./charts";
+import type { TrendPoint } from "@/lib/dashboard/chart-data";
+import { addDays, eachDay, istClock, istDay, monthRange } from "./time";
 
 /**
  * The CSV reports (rows of cells; the route turns them into a file with toCsv). Days after today are not counted.
@@ -125,6 +127,26 @@ export async function dailyReport(day: string): Promise<DailyRow[]> {
     });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** How many days the Daily Report's line goes back (the chosen day and the 13 before it). */
+export const DAILY_LINE_DAYS = 14;
+
+/**
+ * The Daily Report's two charts, for everyone in the organisation (the page is for Attendance admins): how the chosen day counted, and the
+ * people present on each of the last 14 days up to it. Both read the same day views, so the last point of the line is the donut's Present.
+ */
+export async function dailyCharts(day: string): Promise<{ counts: DayCounts; trend: TrendPoint[] }> {
+  const members = await listMembers();
+  const from = addDays(day, 1 - DAILY_LINE_DAYS);
+  const data = await loadDays(
+    members.map((m) => m.id),
+    from,
+    day,
+  );
+  const today = istDay();
+  const days = eachDay(from, day).map((d) => ({ day: d, counts: countDay(members.map((m) => viewOf(data, m.id, d, today))) }));
+  return { counts: days.at(-1)!.counts, trend: presentPerDay(days) };
 }
 
 export const reportFileName = (what: string, a: string, b?: string) => `attendance-${what}-${a}${b && b !== a ? `-to-${b}` : ""}.csv`;

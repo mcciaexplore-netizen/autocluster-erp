@@ -20,6 +20,7 @@ import {
   hoursPerDay,
   monthsBetween,
   monthWindowIn,
+  onTimeByWeek,
   onTimeTable,
   workingDays,
   workingHoursIn,
@@ -451,7 +452,8 @@ export async function getPlanningInsights(filters: PlanningInsightFilters) {
       extraPaise: sale ? extraPaise : null,
       aboutPaise: sale ? aboutPaise(extraPaise) : null,
     },
-    onTime: { ...onTime, late: [...lateDone, ...lateOpen] },
+    // The weekly line counts the very jobs the table counts: those done in the months above.
+    onTime: { ...onTime, weeks: onTimeByWeek(done.filter((j) => months.includes(j.done.slice(0, 7)))), late: [...lateDone, ...lateOpen] },
     blocked: {
       rows: blockedRows,
       byMonth: blockedByMonth,

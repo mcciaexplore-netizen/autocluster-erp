@@ -27,7 +27,7 @@ export default function VenueCalendarPage({ searchParams }: { searchParams: Sp }
 async function Calendar({ searchParams }: { searchParams: Sp }) {
   const sp = await searchParams;
   const layout = one(sp.layout) === "timeline" ? "timeline" : "boxes";
-  // The boxes show one week per hall; the timeline shows the Day, Week, 2 weeks or Month chosen.
-  const timeline = await getVenueTimeline({ hall: one(sp.hall), view: layout === "boxes" ? "week" : one(sp.view), date: one(sp.date) });
+  // The boxes show one week per hall; the timeline shows the Day, Week, 2 weeks or Month chosen; phones also get the month grid.
+  const timeline = await getVenueTimeline({ hall: one(sp.hall), view: layout === "boxes" ? "week" : one(sp.view), date: one(sp.date), grid: true });
   return <VenueCalendarHome timeline={timeline} layout={layout} full24={one(sp.full) === "1"} />;
 }

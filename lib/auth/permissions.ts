@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   "quotes.status": { area: "Quotations", label: "Mark quotations Accepted or Rejected" },
   "quotes.rates": { area: "Quotations", label: "Set customer rate cards, special rates and rate contracts" },
   "quotes.trf": { area: "Quotations", label: "Make, send and record Test Request Forms (and see the outbox)" },
+  "quotes.witness": { area: "Quotations", label: "Change the witness charge: the percentage and what it is taken on (Settings > Quotations)" },
   // Projects
   "projects.view": { area: "Projects", label: "See the Project board, projects, timelines and plans" },
   "projects.edit": { area: "Projects", label: "Open a project, change its promise date, put it on hold, ask to cancel it" },
@@ -81,6 +82,11 @@ export const PERMISSIONS = {
   "dashboard.targets": { area: "Management dashboard", label: "Set the targets and budgets for each department and for ACDRI as a whole" },
   "dashboard.view_spend": { area: "Management dashboard", label: "See Purchase spend (paid through the Payment Desk, totals only), budgets and expenditure targets on the dashboard" },
   "dashboard.settings": { area: "Management dashboard", label: "Set up the dashboard: the month the financial year starts (Settings > Dashboard)" },
+  // Admin (Module 10, part 1): the Admin department's records. A head of department or an Assistant Manager holds these only for their own department, so only the Admin department's heads use them.
+  "admin.view": { area: "Admin", label: "Open Admin: tenants, spaces, agreements, rent and electricity, expenses, bills and maintenance requests", scoped: true },
+  "admin.manage": { area: "Admin", label: "Add and change tenants, spaces and agreements, record meter readings and space-wise expenses", scoped: true },
+  "admin.rates": { area: "Admin", label: "Ask to change a rent or electricity rate (it goes through the approval table: Admin asks, the HR and Admin head approves, then the MD)" },
+  "admin.settings": { area: "Admin", label: "Set up Admin: when agreement-expiry reminders go out and the yearly rent increase (Settings > Admin)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -220,7 +226,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Manager",
     description: "Runs the work: everything except users, roles and settings.",
     scopeOwnDepartments: false,
-    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes."), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("maintenance.").filter((p) => p !== "maintenance.settings"), "dashboard.view", ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
+    permissions: ["actions.on_behalf", ...pick("crm.").filter((p) => p !== "crm.customer_list" && p !== "crm.delete"), "customers.view", "customers.edit", ...pick("quotes.").filter((p) => p !== "quotes.witness"), ...pick("projects."), ...pick("lab.").filter((p) => p !== "lab.settings"), ...pick("maintenance.").filter((p) => p !== "maintenance.settings"), "dashboard.view", ...pick("invoicing.").filter((p) => p !== "invoicing.settings" && p !== "invoicing.override"), ...pick("orders."), ...pick("planning."), ...pick("inventory.").filter((p) => p !== "inventory.use_own_jobs"), ...pick("purchase.").filter((p) => p !== "purchase.settings"), ...pick("ratecard."), ...pick("venues.").filter((p) => p !== "venues.payments.record"), "openings.manage", ...INSIGHTS_ALL, "money.sale_prices", "money.stock_costs", ...MODULE_DOORS, "payadv.authority", "approvals.hr_approve", "approvals.spend_approve", "hr.manage", "events.edit"],
   },
   {
     name: "Sales",
@@ -232,7 +238,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view"],
   },
   {
     name: "Planner",

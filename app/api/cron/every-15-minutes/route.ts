@@ -9,6 +9,7 @@ import { isVercelCron } from "@/lib/cron-auth";
 import { sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
+import { adminEvery15Minutes } from "@/db/admin-jobs";
 import { maintenanceEvery15Minutes } from "@/db/maintenance-jobs";
 import { sendTrfReminders } from "@/db/trf-writer";
 import { sendWebsiteNudges } from "@/lib/crm/website-notify";
@@ -39,5 +40,10 @@ export async function GET(request: Request) {
         console.error("maintenance job", e);
         return "failed: see the server log";
       }) : "skipped: Maintenance is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance }, { headers: { "Cache-Control": "no-store" } });
+  // Admin: from 09:00 India time, the two "agreement about to end" reminders (once each per agreement).
+  const admin = (await moduleOn("admin")) ? await adminEvery15Minutes(db, now).catch((e) => {
+        console.error("admin job", e);
+        return "failed: see the server log";
+      }) : "skipped: Admin is switched off";
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin }, { headers: { "Cache-Control": "no-store" } });
 }

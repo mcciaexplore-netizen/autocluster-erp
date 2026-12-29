@@ -12,7 +12,7 @@
  * Everything it creates in ERP1 is named "ZZH"/"zzh-" and removed when it finishes (and at the start, if an earlier run was interrupted).
  */
 import { randomUUID } from "node:crypto";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as H from "@/db/schema";
 import { buildGrants } from "@/lib/auth/can";
@@ -148,6 +148,34 @@ describe.skipIf(skip)("ERP modules overview in HR Studio", () => {
     const hrCard = hub.cards.find((c) => c.key === "hr")!;
     expect(hrCard.lines.find((l) => l.label === "Employees")?.value).toBe(3);
     expect(hub.cards.map((c) => c.key)).toEqual(expect.arrayContaining(["hr", "attendance", "crm", "planning"]));
+  });
+
+  it("a person marked 'Not an employee (keep out of HR)' is not offered as 'not in HR yet'; switching it off lists them again (Issue #90)", async () => {
+    await freshHr();
+    as(F.admin);
+    const listed = async () => (await Hub.loadHub(current!)).notInHr.filter((p) => p.name.startsWith("ZZH ")).map((p) => p.name);
+    // The Attendance card's four numbers (In office, Remote, On leave, Not in yet), and how many of those places the account is on today.
+    const { todayBoard } = await import("@/lib/attendance/overview");
+    const attendance = async () => (await Hub.loadHub(current!)).cards.find((c: { key: string }) => c.key === "attendance")!.lines.slice(0, 4).map((l: { value: number }) => l.value) as number[];
+    const onBoard = async () => {
+      const b = await todayBoard();
+      return [b.inOffice, b.remote, b.onLeave, b.notIn].reduce((n, list) => n + list.filter((p) => p.id === F.extra.id).length, 0);
+    };
+    const total = (v: number[]) => v.reduce((a, b) => a + b, 0);
+    const counted = await onBoard(); // 1 on a working day, 0 on a weekly off or a holiday
+    const allBefore = total(await attendance());
+    expect(await listed()).toContain("ZZH Extra Person");
+    await db.update(H.appUsers).set({ keepOutOfHr: true }).where(eq(H.appUsers.id, F.extra.id));
+    try {
+      expect(total(await attendance()), "the Attendance numbers leave the account out").toBe(allBefore - counted);
+      const names = await listed();
+      expect(names, "not as a login, and their team member (the other half of the same person) is not listed on its own either").not.toContain("ZZH Extra Person");
+      expect(names, "everyone else is still listed").toContain("ZZH Floor Operator");
+    } finally {
+      await db.update(H.appUsers).set({ keepOutOfHr: false }).where(eq(H.appUsers.id, F.extra.id));
+    }
+    expect(await listed()).toContain("ZZH Extra Person");
+    expect(total(await attendance())).toBe(allBefore);
   });
 
   it("CRM and Planning numbers follow the viewer's own permissions", async () => {

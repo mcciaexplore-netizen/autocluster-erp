@@ -42,7 +42,7 @@ export function OutboxView({ rows, connected }: { rows: OutboxRow[]; connected: 
       ) : (
         <ul className="flex flex-col gap-3">
           {rows.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 wrap-anywhere">
               <div className="min-w-0">
                 <p className="font-medium">{r.subject}</p>
                 <p className="text-sm text-muted-foreground">
@@ -54,7 +54,7 @@ export function OutboxView({ rows, connected }: { rows: OutboxRow[]; connected: 
                 </p>
                 {r.error ? <p className="text-sm text-destructive">{r.error}</p> : null}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Chip status={r.status === "WAITING" ? "WAITING" : r.status} label={r.status === "WAITING" ? "Waiting to be sent" : undefined} />
                 <Button type="button" variant="outline" size="sm" onClick={() => setOpenId(r.id)}>
                   <Eye aria-hidden /> Preview
@@ -76,7 +76,7 @@ export function OutboxView({ rows, connected }: { rows: OutboxRow[]; connected: 
             <DialogDescription>This is what the customer receives, with the Test Request Form attached as a Word file.</DialogDescription>
           </DialogHeader>
           {shown ? (
-            <div className="flex flex-col gap-2 text-base">
+            <div className="flex flex-col gap-2 text-base wrap-anywhere">
               <p>
                 <span className="text-muted-foreground">To: </span>
                 {shown.toEmail || "no email address yet"}
@@ -85,7 +85,7 @@ export function OutboxView({ rows, connected }: { rows: OutboxRow[]; connected: 
                 <span className="text-muted-foreground">Subject: </span>
                 {shown.subject}
               </p>
-              <pre className="whitespace-pre-wrap rounded-lg border bg-secondary/40 p-3 font-sans text-sm">{shown.body}</pre>
+              <pre className="whitespace-pre-wrap rounded-lg border bg-secondary/40 p-3 font-sans text-sm wrap-anywhere">{shown.body}</pre>
             </div>
           ) : null}
           <DialogFooter>

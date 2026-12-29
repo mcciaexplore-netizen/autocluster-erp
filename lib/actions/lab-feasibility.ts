@@ -35,6 +35,8 @@ const form = z.object({
   technicalRequirement: z.string().max(4000),
   isOutsourced: z.boolean(),
   decision: z.string().max(60),
+  reason: z.string().max(60).default(""),
+  reasonNote: z.string().max(500).default(""),
   rows: z.array(row).max(50),
 });
 

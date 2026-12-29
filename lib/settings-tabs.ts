@@ -28,6 +28,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings/maintenance", label: "Maintenance", perm: "maintenance.settings" },
   { href: "/settings/dashboard", label: "Dashboard", perm: "dashboard.settings" },
   { href: "/settings/targets", label: "Targets and budgets", perm: "dashboard.targets" },
+  { href: "/settings/admin", label: "Admin", perm: "admin.settings" },
   { href: "/settings/venues", label: "Venues", perm: "venues.view" },
   { href: "/settings/openings", label: "Job openings", perm: "openings.manage" },
   // One tab per module, holding its set-up screens.

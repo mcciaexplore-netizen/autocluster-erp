@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
  * a hidden frame and the browser's print dialog is opened for that frame. If the browser will not print a frame, the PDF opens in a new
  * tab, where it can be printed from the viewer.
  */
-export function PrintPdfButton({ href, label = "Print" }: { href: string; label?: string }) {
+export function PrintPdfButton({ href, label = "Print", disabled = false, title }: { href: string; label?: string; disabled?: boolean; title?: string }) {
   const [busy, setBusy] = useState(false);
 
   async function print() {
@@ -56,7 +56,7 @@ export function PrintPdfButton({ href, label = "Print" }: { href: string; label?
   }
 
   return (
-    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={print}>
+    <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} title={title} onClick={print}>
       <Printer className="size-4" aria-hidden /> {busy ? "Preparing…" : label}
     </Button>
   );

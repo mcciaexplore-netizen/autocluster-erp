@@ -27,7 +27,9 @@ import * as H from "@/db/schema";
 import * as T from "@/db/schema-attendance";
 import { DEFAULT_SETTINGS } from "@/lib/attendance/settings";
 import { dayKind } from "@/lib/attendance/calendar";
-import { addDays, istDay, istMoment, weekStart } from "@/lib/attendance/time";
+import { dayRows, dayTotal, hoursPerDay, myDaysRows } from "@/lib/attendance/charts";
+import { tally } from "@/lib/attendance/summary";
+import { addDays, istDay, istMoment, monthRange, weekStart } from "@/lib/attendance/time";
 import { startClockAt } from "./fixed-clock";
 import { testDb } from "./helpers";
 
@@ -527,6 +529,18 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("people: his requests now go to Manju", (await LV.approverIdFor(F.ben.id)) === F.mgr.id);
     const [prof] = await db.select().from(T.userProfiles).where(eq(T.userProfiles.userId, F.ben.id));
     check("ERP: people saves the designation, employment type and dates on the profile", prof.designation === "Analyst" && prof.employmentType === "consultant" && prof.dateOfJoining === "2024-03-01" && prof.reportingManagerId === F.mgr.id, prof);
+    // Issue #90: a person marked "Not an employee" is in no Attendance list, report, picker or reminder, and keeps their permissions.
+    const listedIn = async () => ({
+      members: (await host.listMembers()).some((m) => m.id === F.ben.id),
+      picker: (await host.searchHubUsers(F.ben.fullName)).some((m) => m.id === F.ben.id),
+      report: (await M_.RP.monthlyReport(istDay().slice(0, 7))).some((l) => l.userId === F.ben.id),
+    });
+    check("ERP: an employee is listed", Object.values(await listedIn()).every(Boolean), await listedIn());
+    await db.update(H.appUsers).set({ keepOutOfHr: true }).where(eq(H.appUsers.id, F.ben.id));
+    check("ERP: 'Not an employee' is hidden from Attendance", Object.values(await listedIn()).every((v) => !v), await listedIn());
+    check("ERP: 'Not an employee' stays an active sign-in", (await host.personFacts(F.ben.id))?.active === true);
+    await db.update(H.appUsers).set({ keepOutOfHr: false }).where(eq(H.appUsers.id, F.ben.id));
+    check("ERP: switched off, they are listed again", Object.values(await listedIn()).every(Boolean), await listedIn());
     check("ERP: the member list shows the designation and the manager", (await host.listMembers()).some((m) => m.id === F.ben.id && m.designation === "Analyst" && m.managerId === F.mgr.id));
     await AD.updatePerson(F.HR, F.ben.id, { managerId: F.mgr.id, shiftId: null, employmentType: "consultant", dateOfJoining: "2024-03-01", dateOfBirth: `1990-${today.slice(5)}`, designation: "Analyst" });
     check("people: saving the same manager again logs nothing more", (await db.select().from(H.activityLog).where(and(eq(H.activityLog.userId, F.hr.id), eq(H.activityLog.action, "manager changed")))).length === 1);
@@ -592,6 +606,21 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("report: monthly line for Asha counts the regularized day as present", !!ashaLine && ashaLine.present >= 1, ashaLine);
     const csvs = await Promise.all([RP.leaveBalanceRows(year), RP.leaveHistoryRows(`${year}-01-01`, `${year}-12-31`), RP.timeByProjectRows(addDays(today, -14), today), RP.personMonthRows(F.asha.id, addDays(today, -14), today)]);
     check("report: the other CSVs have a header and rows", csvs.every((r) => r.length >= 2), csvs.map((r) => r.length));
-    expect(checks).toBeGreaterThanOrEqual(105); // 117 today: the clock is fixed on a working day, so the count is the same every run
+
+    // The charts are made from the same days as the figures beside them.
+    const { counts, trend } = await RP.dailyCharts(today);
+    const checkedIn = await RP.dailyReport(today);
+    check("charts: on a working day everyone who checked in counts as present or absent, so the donut and the report agree", counts.present + counts.absent === checkedIn.length && counts.present > 0, { counts, n: checkedIn.length });
+    check("charts: the donut's slices add up to the people counted, and 'Not in yet' appears for today only", dayRows(counts).reduce((n, r) => n + r.value, 0) === dayTotal(counts) && dayRows(counts).some((r) => r.label === "Not in yet") === counts.notInYet > 0, counts);
+    check("charts: the line has at most 14 points, ends on today, and today's point is the donut's Present", trend.length >= 1 && trend.length <= 14 && trend.at(-1)?.value === counts.present, trend);
+    const past = await RP.dailyCharts(addDays(today, -1));
+    check("charts: the line of an earlier day ends on that day, with its own Present", past.trend.length <= 14 && (past.trend.length === 0 || past.trend.at(-1)?.value === past.counts.present || dayTotal(past.counts) === 0), past);
+    const { from: monthFrom, to: monthTo } = monthRange(today.slice(0, 7));
+    const { views } = await M_.DAYS.personDays(F.asha.id, monthFrom, monthTo);
+    const t = tally(views);
+    const mine = myDaysRows(t);
+    check("charts: My summary's donut is the Present, WFH, Leave and Absent figures, nothing more", mine.map((r) => r.value).join() === [t.present, t.wfh, t.leave, t.absent].join(), mine);
+    check("charts: My summary's hours line adds up to the Hours figure", Math.abs(hoursPerDay(views).reduce((n, p) => n + p.value, 0) - t.hours) < 0.011, { line: hoursPerDay(views), hours: t.hours });
+    expect(checks).toBeGreaterThanOrEqual(105); // 123 today: the clock is fixed on a working day, so the count is the same every run
   });
 });

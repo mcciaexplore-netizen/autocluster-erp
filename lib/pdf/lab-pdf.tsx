@@ -1,4 +1,5 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { describeReason } from "@/lib/lab/feasibility-reason";
 import { controlCells, type ControlDetails } from "@/lib/lab/forms";
 import { amendLabel, reworkLabel } from "@/lib/lab/jobcard";
 import { calcValues, equipmentIds, rangeState, rangeText } from "@/lib/lab/sheet";
@@ -157,10 +158,11 @@ export function FeasibilityPdf({ d }: { d: FeasibilityView }) {
         <F n="6" l="Contact number" v={d.contactNumber} w={120} />
         <F n="7" l="Email" v={d.email} w={120} />
         <F n="8" l="Technical requirement" v={d.technicalRequirement} w={120} />
-        {d.isOutsourced ? <Text style={s.note}>Outsourced job. The vendor&apos;s feasibility is recorded with the Purchase module (not built yet).</Text> : null}
+        {d.isOutsourced ? <Text style={s.note}>Outsourced job. The vendors&apos; answers are kept by Purchase (Purchase &gt; Vendor enquiries).</Text> : null}
         <Text style={s.h}>Feasibility</Text>
         <Table cols={cols} rows={d.rows.map((r) => [r.scopeOfWork, r.technicalRequirement, r.capabilityAvailable, r.capabilityDetails, r.capabilitySpecification, r.specialRequirements, r.drawing?.name ?? ""])} />
         <F n="" l="Overall feasibility decision" v={d.decision || "Not decided yet"} w={120} />
+        {d.reason ? <F n="" l="Why it is not feasible" v={describeReason(d.reason, d.reasonNote)} w={120} /> : null}
         <Signs signs={d.signs} preparedBy={d.preparedByName} />
         <Foot control={d.control} org={d.org} office />
       </Page>

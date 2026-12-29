@@ -93,6 +93,40 @@ describe.skipIf(skip)("Users and Roles admin (database)", () => {
     expect(again.changes).toEqual([]);
   });
 
+  it("'Not an employee (keep out of HR)': off for everyone to start with, saved on the person, kept when a save leaves it out, in the changes list, and read by HR's directory (Issue #90)", async () => {
+    const { loadErpDirectory } = await import("@/lib/hrstudio/erp-directory");
+    const r = await saveUser(db, auth, null, { ...base, name: "Demo System Account", email: "system.account@example.com", roleIds: [roles.Admin] }, temp);
+    const flag = async () => (await db.select().from(s.appUsers).where(eq(s.appUsers.id, r.id)))[0].keepOutOfHr;
+    const inDirectory = async () => (await loadErpDirectory()).people.find((p) => p.erpUserId === r.id);
+    expect(await flag()).toBe(false);
+    expect(await inDirectory()).toMatchObject({ email: "system.account@example.com", keepOutOfHr: false });
+    // Everyone else is unchanged by the new column.
+    expect((await db.select().from(s.appUsers).where(eq(s.appUsers.keepOutOfHr, true))).length).toBe(0);
+
+    const { readAccessOfUser } = await import("@/lib/auth/access");
+    const rights = async () => JSON.stringify(await readAccessOfUser(db, r.id).then((a) => ({ ...a, user: { ...a!.user, keepOutOfHr: null, updatedAt: null } })));
+    const before = await rights();
+    const on = await saveUser(db, auth, r.id, { ...base, name: "Demo System Account", email: "system.account@example.com", roleIds: [roles.Admin], keepOutOfHr: true }, temp);
+    // They sign in with the same password and have the same roles, permissions and departments as before.
+    expect((await signIn("system.account@example.com", r.tempPassword!)).token).toBeTruthy();
+    expect(await rights()).toBe(before);
+    expect(on.changes).toEqual(["kept out of HR's employee list"]);
+    expect(await flag()).toBe(true);
+    expect(await inDirectory()).toMatchObject({ keepOutOfHr: true });
+    // Another person is not touched.
+    expect((await db.select().from(s.appUsers).where(eq(s.appUsers.keepOutOfHr, true))).map((u) => u.id)).toEqual([r.id]);
+    // A save that does not mention it (an older form, a script) leaves it as it is.
+    const same = await saveUser(db, auth, r.id, { ...base, name: "Demo System Account", email: "system.account@example.com", roleIds: [roles.Admin] }, temp);
+    expect(same.changes).toEqual([]);
+    expect(await flag()).toBe(true);
+    const off = await saveUser(db, auth, r.id, { ...base, name: "Demo System Account", email: "system.account@example.com", roleIds: [roles.Admin], keepOutOfHr: false }, temp);
+    expect(off.changes).toEqual(["back in HR's employee list"]);
+    expect(await flag()).toBe(false);
+    // A new person can be added already kept out.
+    const fresh = await saveUser(db, auth, null, { ...base, name: "Demo Service Login", email: "service.login@example.com", roleIds: [roles.Admin], keepOutOfHr: true }, temp);
+    expect((await db.select().from(s.appUsers).where(eq(s.appUsers.id, fresh.id)))[0].keepOutOfHr).toBe(true);
+  });
+
   it("a reset gives a new temporary password, signs them out and asks them to change it", async () => {
     const [u] = await db.select().from(s.appUsers).where(eq(s.appUsers.email, "kiran@example.com"));
     await db.update(s.appUsers).set({ mustChangePassword: false }).where(eq(s.appUsers.id, u.id));

@@ -862,6 +862,10 @@ describe.skipIf(skip)("Payment Desk authority flow and dashboards (database)", (
       expect(page.metrics.find((m) => m.tab === "waiting_authority")).toMatchObject({ count: 3, sum: 357 });
       expect(page.metrics.find((m) => m.tab === "awaiting_finance")).toMatchObject({ count: 1, sum: 40 });
       expect(page.intervals).toHaveLength(3);
+      // The month line: this organisation's four requests, this month; the other organisation's request is not on it.
+      expect(page.perMonth).toHaveLength(12);
+      expect(page.perMonth.reduce((n, p) => n + p.value, 0)).toBe(4);
+      expect(page.perMonth.at(-1)?.value).toBe(4);
       const queue = await getApprovalsPage({ tab: "pending" });
       if (queue.tab === "executive") throw new Error("pending is not the executive tab");
       expect(queue.table.rows.map((x) => x.amount)).toEqual(["7.00"]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CheckCircle2, FileText, Plus, Settings2, Trash2, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, FileText, Plus, Settings2, Trash2, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -8,8 +8,10 @@ import { useConfirm } from "@/components/common/confirm";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { Field, FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   addProjectStageAction,
@@ -55,7 +57,7 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
   const addAcdri = async () => {
     const ok = await confirm({
       title: "Add ACDRI's stages?",
-      description: "ACDRI's 27 steps are added: 13 stages on the enquiry board (the NDA and the Test Request Form are steps inside Contacted) and the rest on the Projects board. Nothing is deleted and no enquiry is moved. Pressing this again adds nothing twice. To replace New, Contacted and Negotiation, use the mapping below.",
+      description: "ACDRI's 27 steps are added: 15 stages on the enquiry board (Contacted, then \"NDA, if required\" and \"Test Request Form\" as stages of their own) and the rest on the Projects board. Nothing is deleted and no enquiry is moved. A stage you added yourself with exactly ACDRI's name is kept as it is and becomes ACDRI's stage. Pressing this again adds nothing twice. To replace New, Contacted and Negotiation, use the mapping below.",
       confirmLabel: "Add the stages",
     });
     if (!ok) return;
@@ -63,7 +65,9 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
       const r = await applyAcdriStagesAction();
       if (!r.ok) return void toast.error(r.message);
       const d = r.data;
-      toast.success(`Added ${d.crmAdded} enquiry stage${d.crmAdded === 1 ? "" : "s"} and ${d.projectAdded} project step${d.projectAdded === 1 ? "" : "s"}`);
+      const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      const extra = [d.adopted ? `${plural(d.adopted, "stage you added", "stages you added")} kept as ACDRI's` : "", d.asksFixed ? `what is asked changed at ${plural(d.asksFixed, "stage", "stages")}` : ""].filter(Boolean);
+      toast.success(`Added ${plural(d.crmAdded, "enquiry stage", "enquiry stages")} and ${plural(d.projectAdded, "project step", "project steps")}${extra.length ? `; ${extra.join("; ")}` : ""}`);
       refresh();
     });
   };
@@ -75,7 +79,7 @@ export function CrmSetupSection({ setup, uploadEnv }: { setup: Setup; uploadEnv:
         {/* Stages */}
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-semibold">CRM board: enquiry stages (steps 1 to 14; steps 2 and 3 are inside Contacted)</h3>
+            <h3 className="text-lg font-semibold">CRM board: enquiry stages (steps 1 to 14, and Contacted)</h3>
             {setup.canStages ? (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={pending} onClick={() => addAcdri()}>
@@ -145,6 +149,57 @@ function OwnerSelect({ label, value, setup, disabled, onChange }: { label: strin
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * Who owns a project step: one level or several (Issue #107: Invoice is for Level 3 and Level 11), and optionally one named person.
+ * Anyone holding any ticked level, or the named person, may mark the step done.
+ */
+function ProjectOwnerPicker({ stage, setup, disabled, onChange }: { stage: ProjectStage; setup: Setup; disabled: boolean; onChange: (v: { levels: number[]; userId: string | null }) => void }) {
+  const levels = stage.ownerLevels;
+  const person = stage.ownerUserId ? setup.people.find((p) => p.id === stage.ownerUserId)?.name ?? "A named person" : null;
+  const summary = [...(levels.length ? [levels.map((n) => `Level ${n}`).join(", ")] : []), ...(person ? [person] : [])].join(" and ") || "No owner set";
+  const toggle = (no: number, on: boolean) => onChange({ levels: on ? [...levels, no] : levels.filter((n) => n !== no), userId: stage.ownerUserId });
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" disabled={disabled} aria-label={`Owner of ${stage.name}: ${summary}`} className="h-10 w-full justify-between gap-2 font-normal sm:w-64">
+          <span className="min-w-0 truncate">{summary}</span>
+          <ChevronDown aria-hidden className="size-4 shrink-0 opacity-60" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-h-96 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto">
+        <p className="mb-2 text-sm text-muted-foreground">Anyone who holds any ticked level can mark this step done.</p>
+        <ul className="flex flex-col">
+          {setup.levels.map((l) => (
+            <li key={l.no}>
+              <label className="flex min-h-10 items-center gap-3 text-sm wrap-anywhere">
+                <Checkbox checked={levels.includes(l.no)} disabled={disabled} onCheckedChange={(c) => toggle(l.no, c === true)} aria-label={`Level ${l.no}: ${l.name}`} />
+                <span className="min-w-0">
+                  Level {l.no}: {l.name}
+                  {l.holders ? "" : " (nobody yet)"}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 mb-1 text-sm font-medium">Or one named person as well</p>
+        <Select value={stage.ownerUserId ?? "none"} disabled={disabled} onValueChange={(v) => onChange({ levels, userId: v === "none" ? null : v })}>
+          <SelectTrigger aria-label={`Named person for ${stage.name}`} className="h-10 w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No named person</SelectItem>
+            {setup.people.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -314,7 +369,7 @@ function ProjectSteps({ setup, disabled, act, confirm }: { setup: Setup; disable
                 ))}
               </SelectContent>
             </Select>
-            <OwnerSelect label={`Owner of ${p.name}`} value={ownerValue(p)} setup={setup} disabled={disabled} onChange={(v) => act(() => updateProjectStageAction(p.id, { ownerLevel: v.level, ownerUserId: v.userId }), "Owner saved")} />
+            <ProjectOwnerPicker stage={p} setup={setup} disabled={disabled} onChange={(v) => act(() => updateProjectStageAction(p.id, { ownerLevels: v.levels, ownerUserId: v.userId }), "Owner saved")} />
             <div className="flex items-center gap-1">
               <span className="w-16 text-xs text-muted-foreground">{p.count} project{p.count === 1 ? "" : "s"}</span>
               <Button size="icon-sm" variant="ghost" disabled={disabled || i === 0} aria-label={`Move ${p.name} up`} onClick={() => act(() => moveProjectStageAction(p.id, -1))}>

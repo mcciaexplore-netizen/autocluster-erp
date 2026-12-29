@@ -3,6 +3,7 @@
  * and Inventory (categories, units, internal use purposes, adjustment reasons).
  * Items in use are hidden instead of deleted, so old enquiries keep their values.
  */
+import { isLossKind } from "../lib/crm/loss-kinds";
 import { ensureAppUsersForTeam } from "./user-writer";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
@@ -48,13 +49,20 @@ export const CRM_LISTS = {
 } as const;
 export type CrmListKey = keyof typeof CRM_LISTS;
 
-export type ListItemInput = { name: string; phone?: string | null; email?: string | null };
+export type ListItemInput = { name: string; phone?: string | null; email?: string | null; kind?: string | null };
 
 function cleanName(name: string, label: string) {
   const n = name.trim().replace(/\s+/g, " ");
   if (!n) throw new UserFacingError(`Please enter a name for the ${label}.`);
   if (n.length > 60) throw new UserFacingError("Please keep the name under 60 characters.");
   return n;
+}
+
+/** A lost reason's kind (not feasible, not converted, other). Only that list has one; a missing kind leaves it as it is (a new reason starts as other). */
+function kindExtras(key: CrmListKey, input: ListItemInput) {
+  if (key !== "lostReasons" || input.kind == null) return {};
+  if (!isLossKind(input.kind)) throw new UserFacingError("Please choose the kind of loss from the list.");
+  return { kind: input.kind };
 }
 
 function teamExtras(key: CrmListKey, input: ListItemInput) {
@@ -79,7 +87,7 @@ export async function addListItem(db: DB, key: CrmListKey, input: ListItemInput)
   const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${table.sortOrder}), 0)` }).from(table);
   const [row] = await db
     .insert(table)
-    .values({ name, sortOrder: Number(max) + 1, ...teamExtras(key, input) })
+    .values({ name, sortOrder: Number(max) + 1, ...teamExtras(key, input), ...kindExtras(key, input) })
     .returning({ id: table.id });
   // A new team member is also a (name only) user.
   if (key === "team") await ensureAppUsersForTeam(db);
@@ -90,7 +98,7 @@ export async function updateListItem(db: DB, key: CrmListKey, id: string, input:
   const { table, label } = CRM_LISTS[key];
   const name = cleanName(input.name, label);
   if (await nameTaken(db, key, name, id)) throw new UserFacingError(`"${name}" is already in the list.`);
-  const r = await db.update(table).set({ name, ...teamExtras(key, input) }).where(eq(table.id, id)).returning({ id: table.id });
+  const r = await db.update(table).set({ name, ...teamExtras(key, input), ...kindExtras(key, input) }).where(eq(table.id, id)).returning({ id: table.id });
   if (!r.length) throw new UserFacingError("This item could not be found. Please refresh the page.");
   if (key === "team") await db.update(appUsers).set({ fullName: name, updatedAt: new Date() }).where(eq(appUsers.teamMemberId, id));
 }

@@ -566,7 +566,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const enquiriesAfter = await db.select({ id: s.leads.id, stageId: s.leads.stageId }).from(s.leads);
       expect(enquiriesAfter.sort((a, b) => a.id.localeCompare(b.id))).toEqual(enquiriesBefore.sort((a, b) => a.id.localeCompare(b.id)));
       const again = await applyAcdriStages(db);
-      expect(again).toEqual({ crmAdded: 0, projectAdded: 0 });
+      expect(again).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 0 });
       const keys = (await db.select({ key: s.crmStages.key }).from(s.crmStages)).map((x) => x.key).filter(Boolean);
       for (const st of ACDRI_CRM_STAGES) expect(keys, st.key).toContain(st.key);
       const project = await projectStagesInOrder(db);
@@ -576,17 +576,25 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       expect(all.at(-1)?.type).not.toBe("OPEN");
     });
 
-    it("Contacted is its own stage right after Enquiry Generation, and moving into it asks for GST and what is pending, then offers the NDA (issue #23)", async () => {
+    /** Puts back any enquiry that a test left in these stages, so the stage can be deleted. */
+    const emptyStages = async (...keys: string[]) => {
+      const rows = await db.select({ id: s.crmStages.id }).from(s.crmStages).where(inArray(s.crmStages.key, keys));
+      if (rows.length) await db.update(s.leads).set({ stageId: (await stageByKey("enquiry_generation")).id }).where(inArray(s.leads.stageId, rows.map((r) => r.id)));
+    };
+
+    it("Contacted, \"NDA, if required\" and \"Test Request Form\" are three stages after Enquiry Generation; Contacted asks GST and what is pending, the NDA stage offers the NDA (issues #23, #99)", async () => {
       await applyAcdriStages(db);
       const keyed = (await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).filter((x) => x.key && ACDRI_CRM_STAGES.some((d) => d.key === x.key));
       expect(keyed.map((x) => x.key)).toEqual(ACDRI_CRM_STAGES.map((d) => d.key));
-      expect(keyed.slice(0, 3).map((x) => x.key)).toEqual(["enquiry_generation", "contacted", "feasibility"]);
-      // The NDA and the Test Request Form are steps inside Contacted, not stages of their own.
-      const all = await db.select({ key: s.crmStages.key, name: s.crmStages.name }).from(s.crmStages);
-      expect(all.map((x) => x.key)).not.toContain("nda");
-      expect(all.map((x) => x.name)).not.toContain("NDA, if required");
+      expect(keyed).toHaveLength(15);
+      expect(keyed.slice(0, 5).map((x) => x.key)).toEqual(["enquiry_generation", "contacted", "nda", "test_request_form", "feasibility"]);
+      // The NDA and the Test Request Form are stages of their own, with ACDRI's names.
+      expect((await stageByKey("nda")).name).toBe("NDA, if required");
+      expect((await stageByKey("test_request_form")).name).toBe("Test Request Form");
+      expect(await stageByKey("nda")).toMatchObject({ asks: ["nda"], ownerLevel: 1, probability: 10, color: "grey" });
+      expect(await stageByKey("test_request_form")).toMatchObject({ asks: [], ownerLevel: 1, probability: 15, color: "grey" });
       const contacted = await stageByKey("contacted");
-      expect(contacted).toMatchObject({ name: expect.stringMatching(/^Contacted/), asks: ["gst", "pending", "nda"], ownerLevel: 1 });
+      expect(contacted).toMatchObject({ name: expect.stringMatching(/^Contacted/), asks: ["gst", "pending"], ownerLevel: 1 });
       const lead = await createLead(db, { ...base, companyName: "Contacted Check Works", contactName: "Test Person", phone: "9000000003", email: "test.person@contacted.example", title: "Contacted check" });
       let caught: unknown;
       try {
@@ -599,6 +607,73 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const moved = await moveLead(db, lead.id, contacted.id, { gst: { registered: false }, pending: "Drawings" });
       expect(moved.changed).toBe(true);
       expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].stageId).toBe(contacted.id);
+      // Moving on to the NDA stage asks nothing that blocks (the NDA is only offered), and to the Test Request Form stage nothing at all.
+      const nda = await stageByKey("nda");
+      expect((await moveLead(db, lead.id, nda.id)).changed).toBe(true);
+      expect((await moveLead(db, lead.id, (await stageByKey("test_request_form")).id)).changed).toBe(true);
+      await emptyStages("nda", "test_request_form");
+    });
+
+    it("on a database that already went through the mapping, Add ACDRI's stages places \"NDA, if required\" and \"Test Request Form\" right after Contacted, sets Contacted to GST + pending, and moves nothing else (issue #99)", async () => {
+      await applyAcdriStages(db);
+      await emptyStages("nda", "test_request_form");
+      await db.delete(s.crmStages).where(inArray(s.crmStages.key, ["nda", "test_request_form"]));
+      // The list as live has it after the mapping: Contacted still asks the old three.
+      await db.update(s.crmStages).set({ asks: ["gst", "pending", "nda"] }).where(eq(s.crmStages.key, "contacted"));
+      const snapshot = async () => (await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).filter((x) => x.key !== "nda" && x.key !== "test_request_form");
+      const before = await snapshot();
+      const r = await applyAcdriStages(db);
+      expect(r).toEqual({ crmAdded: 2, projectAdded: 0, adopted: 0, asksFixed: 1 });
+      const all = await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder);
+      const keys = all.map((x) => x.key).filter(Boolean);
+      expect(keys.slice(0, 5)).toEqual(["enquiry_generation", "contacted", "nda", "test_request_form", "feasibility"]);
+      expect(all.at(-1)?.type).toBe("LOST");
+      expect(all.at(-2)?.type).toBe("WON");
+      expect((await stageByKey("contacted")).asks).toEqual(["gst", "pending"]);
+      expect((await stageByKey("nda")).asks).toEqual(["nda"]);
+      // Nothing else was renamed, recoloured, given another owner or moved relative to the others.
+      const after = (await snapshot()).map((x) => ({ id: x.id, name: x.name, color: x.color, ownerLevel: x.ownerLevel, probability: x.probability }));
+      expect(after).toEqual(before.map((x) => ({ id: x.id, name: x.name, color: x.color, ownerLevel: x.ownerLevel, probability: x.probability })));
+      expect(await applyAcdriStages(db)).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 0 });
+    });
+
+    it("a Contacted or NDA stage that still asks the old three now asks what ACDRI's list says, and a stage staff set differently is left alone (issue #99)", async () => {
+      await applyAcdriStages(db);
+      await db.update(s.crmStages).set({ asks: ["gst", "pending", "nda"] }).where(inArray(s.crmStages.key, ["contacted", "nda"]));
+      expect(await applyAcdriStages(db)).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 2 });
+      expect((await stageByKey("contacted")).asks).toEqual(["gst", "pending"]);
+      expect((await stageByKey("nda")).asks).toEqual(["nda"]);
+      // Staff chose their own: pressing the button again changes nothing.
+      await db.update(s.crmStages).set({ asks: ["gst"] }).where(eq(s.crmStages.key, "contacted"));
+      await db.update(s.crmStages).set({ asks: ["gst", "nda"] }).where(eq(s.crmStages.key, "nda"));
+      expect(await applyAcdriStages(db)).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 0 });
+      expect((await stageByKey("contacted")).asks).toEqual(["gst"]);
+      expect((await stageByKey("nda")).asks).toEqual(["gst", "nda"]);
+      await db.update(s.crmStages).set({ asks: ["gst", "pending"] }).where(eq(s.crmStages.key, "contacted"));
+      await db.update(s.crmStages).set({ asks: ["nda"] }).where(eq(s.crmStages.key, "nda"));
+    });
+
+    it("a stage added by hand with exactly ACDRI's name and no key is adopted, not copied: it gets the key and keeps its name, colour, owner and place (issue #99)", async () => {
+      await applyAcdriStages(db);
+      await emptyStages("nda", "test_request_form");
+      await db.delete(s.crmStages).where(inArray(s.crmStages.key, ["nda", "test_request_form"]));
+      const contacted = await stageByKey("contacted");
+      const [mine] = await db.insert(s.crmStages).values({ name: "NDA, if required", color: "blue", type: "OPEN", probability: 12, ownerLevel: 5, sortOrder: contacted.sortOrder, asks: [] }).returning();
+      const [mine2] = await db.insert(s.crmStages).values({ name: "Test Request Form", color: "amber", type: "OPEN", probability: 17, ownerLevel: 6, sortOrder: contacted.sortOrder, asks: [] }).returning();
+      const total = (await db.select().from(s.crmStages)).length;
+      const r = await applyAcdriStages(db);
+      expect(r).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 2, asksFixed: 0 });
+      expect((await db.select().from(s.crmStages)).length, "no copy was added").toBe(total);
+      const nda = await stageByKey("nda");
+      const trf = await stageByKey("test_request_form");
+      expect(nda).toMatchObject({ id: mine.id, name: "NDA, if required", color: "blue", ownerLevel: 5, probability: 12, asks: ["nda"] });
+      expect(trf).toMatchObject({ id: mine2.id, name: "Test Request Form", color: "amber", ownerLevel: 6, probability: 17, asks: [] });
+      expect((await db.select({ name: s.crmStages.name }).from(s.crmStages)).map((x) => x.name).filter((n) => /^(NDA, if required|Test Request Form)/.test(n)).sort()).toEqual(["NDA, if required", "Test Request Form"]);
+      expect(await applyAcdriStages(db)).toEqual({ crmAdded: 0, projectAdded: 0, adopted: 0, asksFixed: 0 });
+      expect((await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).map((x) => x.key).filter(Boolean).slice(0, 5)).toEqual(["enquiry_generation", "contacted", "nda", "test_request_form", "feasibility"]);
+      // Back to the list the other tests expect.
+      await db.update(s.crmStages).set({ name: "NDA, if required", color: "grey", ownerLevel: 1, probability: 10 }).where(eq(s.crmStages.id, nda.id));
+      await db.update(s.crmStages).set({ color: "grey", ownerLevel: 1, probability: 15 }).where(eq(s.crmStages.id, trf.id));
     });
 
     it("on a database that already has the other ACDRI stages, Add ACDRI's stages puts Contacted right after Enquiry Generation, and the mapping gives it the plain name (issue #23)", async () => {
@@ -610,7 +685,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const [old] = await db.insert(s.crmStages).values({ name: "Contacted", color: "grey", type: "OPEN", probability: 5, sortOrder: 1 }).returning();
       const lead = await createLead(db, { ...base, companyName: "Contacted Old Works", contactName: "Test Person", phone: "9000000004", email: "test.person@oldcontacted.example", title: "Old Contacted", stageId: old.id });
       const added = await applyAcdriStages(db);
-      expect(added).toEqual({ crmAdded: 1, projectAdded: 0 });
+      expect(added).toEqual({ crmAdded: 1, projectAdded: 0, adopted: 0, asksFixed: 0 });
       const order = (await db.select().from(s.crmStages).orderBy(s.crmStages.sortOrder)).filter((x) => x.key).map((x) => x.key);
       expect(order.slice(0, 3)).toEqual(["enquiry_generation", "contacted", expect.anything()]);
       const fresh = await stageByKey("contacted");

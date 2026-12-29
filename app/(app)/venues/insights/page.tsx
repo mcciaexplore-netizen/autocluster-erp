@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/common/page-header";
+import { BreakdownChart } from "@/components/dashboard/card-charts";
+import { TrendChart } from "@/components/dashboard/trend-chart";
 import { InsightsFilters } from "@/components/inventory/insights-filters";
 import { LabelBars } from "@/components/planning/insights-charts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/format";
-import { formatINRShort } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { outcomeRows, receivedLine, rupees } from "@/lib/venues/insight-charts";
 import { getVenueInsights, venueInsightFilters, type VenueInsights } from "@/lib/venue-insights";
 
 /** Reads who is signed in (and stops with forbidden() when they may not see it), so it blocks on the server: no instant-navigation validation. */
@@ -30,7 +32,6 @@ export default function Page({ searchParams }: { searchParams: Sp }) {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
-const rupees = (paise: number) => formatINRShort(Math.round(paise / 100));
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 const SOURCE: Record<string, string> = { WEBSITE: "From the website", STAFF: "Made by staff" };
 
@@ -64,6 +65,9 @@ async function Body({ searchParams }: { searchParams: Sp }) {
                 <Figure label="Received" value={rupees(d.totals.receivedPaise)} />
                 <Figure label="Of which online" value={rupees(d.totals.onlinePaise)} />
                 <Figure label="Refunded" value={rupees(d.totals.refundedPaise)} />
+              </div>
+              <div className="mb-4">
+                <TrendChart title="Money received, per month" unit="received" fmt="rupees" points={receivedLine(d.months, d.from, d.to)} />
               </div>
               <LabelBars
                 label="Money received, per month"
@@ -106,9 +110,12 @@ async function Body({ searchParams }: { searchParams: Sp }) {
 }
 
 function Outcomes({ d }: { d: VenueInsights }) {
+  const chart = outcomeRows(d.sources);
   const head = ["", "Made", "Booked", "Still open", "Declined", "Cancelled", "Lapsed", "Value booked"];
   return (
-    <div className="overflow-x-auto">
+    <div className="flex flex-col gap-4">
+      <BreakdownChart title="How bookings ended" unit="bookings" rows={chart} kind="donut" />
+      <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-sm">
         <thead className="border-b text-muted-foreground">
           <tr>
@@ -133,6 +140,7 @@ function Outcomes({ d }: { d: VenueInsights }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

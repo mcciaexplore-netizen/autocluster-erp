@@ -8,26 +8,30 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { quickAddLeadAction } from "@/lib/actions/crm";
 import { mobileAndEmail } from "@/lib/crm/contact";
+import { NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
 
 /** Odoo-style quick add: a small form at the top of a column. */
-export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobile: string; email: string; sourceId: string };
+export type QuickAddDraft = { title: string; companyName: string; contactName: string; mobile: string; email: string; sourceId: string; customerTypeId: string };
 
 export function QuickAdd({
   stageId,
   sources,
+  customerTypes,
   onDone,
   onCancel,
   onFullForm,
 }: {
   stageId: string;
   sources: { id: string; name: string }[];
+  /** Only the types that choose the list rate (MSME, OEM, Tier 1, Tier 2): the full form adds the others. */
+  customerTypes: { id: string; name: string }[];
   onDone: (lead: { id: string; leadNo: string }) => void;
   onCancel: () => void;
   onFullForm?: (draft: QuickAddDraft) => void;
 }) {
-  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobile: "", email: "", sourceId: "" });
+  const [v, setV] = useState<QuickAddDraft>({ title: "", companyName: "", contactName: "", mobile: "", email: "", sourceId: "", customerTypeId: "" });
   const [pending, start] = useTransition();
-  const set = (k: Exclude<keyof QuickAddDraft, "sourceId">) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
+  const set = (k: Exclude<keyof QuickAddDraft, "sourceId" | "customerTypeId">) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!v.title.trim()) return void toast.error("Please enter the enquiry title.");
@@ -36,6 +40,7 @@ export function QuickAdd({
     const contact = mobileAndEmail(v.mobile, v.email);
     if (contact.problem) return void toast.error(contact.problem);
     if (!v.sourceId) return void toast.error("Please choose where the enquiry came from (the source).");
+    if (!v.customerTypeId) return void toast.error(NEED_CUSTOMER_TYPE);
     start(async () => {
       const r = await quickAddLeadAction({ stageId, ...v });
       if (!r.ok) return void toast.error(r.message);
@@ -58,6 +63,18 @@ export function QuickAdd({
           {sources.map((s) => (
             <SelectItem key={s.id} value={s.id}>
               {s.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={v.customerTypeId} onValueChange={(customerTypeId) => setV({ ...v, customerTypeId })}>
+        <SelectTrigger aria-label="Customer type" className="w-full">
+          <SelectValue placeholder="Customer type *" />
+        </SelectTrigger>
+        <SelectContent>
+          {customerTypes.map((t) => (
+            <SelectItem key={t.id} value={t.id}>
+              {t.name}
             </SelectItem>
           ))}
         </SelectContent>

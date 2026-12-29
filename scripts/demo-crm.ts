@@ -36,6 +36,8 @@ interface DemoLead {
   email?: string;
   city: string;
   category?: "OEM" | "TIER1" | "TIER2" | "MSME";
+  /** The price type of the customer (Issue #113), when the enquiry's `category` does not say it: MSME or OEM. */
+  rateType?: "MSME" | "OEM";
   member?: boolean;
   depts: string[];
   services?: string[];
@@ -69,7 +71,7 @@ const LEADS: DemoLead[] = [
   },
   {
     key: "deccan", stage: "New", source: "MCCIA", priority: 2, title: "UTM and hardness tests for rubber bushes",
-    company: "Deccan Polymers LLP", customer: "Deccan Polymers", contact: "Meera Iyer", phone: "9000100006", city: "Pune",
+    company: "Deccan Polymers LLP", customer: "Deccan Polymers", rateType: "MSME", contact: "Meera Iyer", phone: "9000100006", city: "Pune",
     depts: ["RPL"], services: ["UTM"], value: 25_000, closeIn: 30, who: "Amit Patil", tags: ["Repeat customer"], createdDaysAgo: 4, stageDaysAgo: 4,
     activity: { type: "EMAIL", in: 2, note: "Send test standards and sample size", who: "Amit Patil" },
   },
@@ -83,7 +85,7 @@ const LEADS: DemoLead[] = [
   },
   {
     key: "indus", stage: "Contacted", source: "Referral", priority: 1, title: "5-axis machining of turbine impellers",
-    company: "Indus Forge Tier One Pvt Ltd", customer: "Indus Forge", contact: "Vikram Deshpande", phone: "9000100008", city: "Pune",
+    company: "Indus Forge Tier One Pvt Ltd", customer: "Indus Forge", rateType: "OEM", contact: "Vikram Deshpande", phone: "9000100008", city: "Pune",
     depts: ["PPF"], services: ["5-axis machining"], value: 90_000, closeIn: 20, who: "Rohan Deshpande", createdDaysAgo: 12, stageDaysAgo: 5,
     activity: { type: "MEETING", in: 0, time: "15:00", note: "Review drawings with their tooling team", who: "Rohan Deshpande" },
   },
@@ -94,7 +96,7 @@ const LEADS: DemoLead[] = [
   },
   {
     key: "western", stage: "Negotiation", source: "Email", priority: 2, title: "Thermal shock and UTM tests for mounts",
-    company: "Western Drive Systems Ltd", customer: "Western Drive", contact: "Anil Kapoor", phone: "9000100010", city: "Pune",
+    company: "Western Drive Systems Ltd", customer: "Western Drive", rateType: "OEM", contact: "Anil Kapoor", phone: "9000100010", city: "Pune",
     depts: ["ENV", "RPL"], services: ["Thermal shock chamber", "UTM"], value: 19_000, closeIn: 7, who: "Priya Shah", tags: ["Repeat customer"], createdDaysAgo: 8, stageDaysAgo: 5,
     activity: { type: "FOLLOW_UP", in: -5, note: "Ask if the quotation is approved", who: "Priya Shah" },
     done: { type: "MEETING", daysAgo: 6, outcome: "Agreed the test plan. Quotation to be sent" },
@@ -108,7 +110,7 @@ const LEADS: DemoLead[] = [
   },
   {
     key: "demoAuto", stage: "Won", source: "Phone call", priority: 2, title: "5-axis finishing of mould inserts",
-    company: "Demo Auto Components Pvt Ltd", customer: "Demo Auto Components", contact: "Rohan Kulkarni", phone: "9000100012", city: "Pune",
+    company: "Demo Auto Components Pvt Ltd", customer: "Demo Auto Components", rateType: "OEM", contact: "Rohan Kulkarni", phone: "9000100012", city: "Pune",
     depts: ["PPF"], services: ["5-axis machining"], value: 7_200, who: "Rohan Deshpande", tags: ["Repeat customer"], createdDaysAgo: 75, stageDaysAgo: 3,
   },
   {
@@ -120,7 +122,7 @@ const LEADS: DemoLead[] = [
   },
   {
     key: "orbit", stage: "Lost", source: "Other", priority: 1, title: "High-low chamber test for an ECU housing",
-    company: "Orbit Electronics", contact: "Rahul Nair", email: "rahul@orbitelectronics.example", city: "Talegaon",
+    company: "Orbit Electronics", rateType: "MSME", contact: "Rahul Nair", email: "rahul@orbitelectronics.example", city: "Talegaon",
     depts: ["ENV"], services: ["High-low chamber"], value: 45_000, who: "Rohan Deshpande", createdDaysAgo: 25, stageDaysAgo: 10,
     lostReason: "Price too high", lostNote: "Went with a lab in Chakan at a lower rate.",
   },
@@ -159,6 +161,14 @@ export interface CrmDemoOptions {
   links: boolean;
   log?: (m: string) => void;
 }
+
+/**
+ * The price type (MSME or OEM) of each demo enquiry's company, by company name (Issue #113): the enquiry's `rateType`, else its category
+ * (a Tier 1 or Tier 2 customer is OEM), else MSME. The CRM and quotation demos give the companies this type in the CRM's customer types.
+ */
+export const DEMO_ENQUIRY_RATE_TYPES: Record<string, "MSME" | "OEM"> = Object.fromEntries(
+  LEADS.map((d) => [d.company, d.rateType ?? (d.category && d.category !== "MSME" ? "OEM" : "MSME")] as const),
+);
 
 export async function loadCrmDemo(db: DB | Tx, opts: CrmDemoOptions) {
   const log = opts.log ?? (() => {});

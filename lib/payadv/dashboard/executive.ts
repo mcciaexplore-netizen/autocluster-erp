@@ -7,6 +7,10 @@
  * Requests that wait on an extra approval level (an organisation's own addition) are counted on their own card,
  * so the cards still add up to what is in flight.
  */
+import { lastMonths, monthSeries, type TrendPoint } from "@/lib/dashboard/chart-data";
+import type { BreakdownRow } from "@/lib/dashboard/types";
+import { istCalendarParts } from "@/lib/payadv/date-time";
+
 const HOUR_MS = 60 * 60 * 1000;
 
 /** The Finance steps the original's "In Finance Processing" card adds up. */
@@ -34,6 +38,24 @@ export function buildExecutiveSummaryMetrics(rows: SummaryMetric[], withApproval
   const processing = total("finance_processing", EXECUTIVE_FINANCE_PROCESSING_TABS.map(metric));
   const levels = total(APPROVAL_LEVELS_TAB, rows.filter((row) => /^approval_\d+$/.test(row.tab)));
   return [metric("waiting_authority"), ...(withApprovalLevels ? [levels] : []), metric("awaiting_finance"), processing, metric("sent_back")];
+}
+
+/** The bars of "Requests by stage": one for each card, the very number the card shows. */
+export function stageChartRows(cards: readonly { tab: string; label: string }[], metrics: readonly SummaryMetric[]): BreakdownRow[] {
+  return cards.map((c) => ({ label: c.label, value: metrics.find((m) => m.tab === c.tab)?.count ?? 0 }));
+}
+
+const monthKey = (d: Date) => {
+  const p = istCalendarParts(d);
+  return `${p.year}-${String(p.month).padStart(2, "0")}`;
+};
+
+/** Requests submitted in each of the last `months` months (India's calendar, this month last); a month with none is 0. */
+export function requestsPerMonth(rows: readonly { submittedAt: Date }[], now: Date, months = 12): TrendPoint[] {
+  const wanted = lastMonths(monthKey(now), months);
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(monthKey(r.submittedAt), (counts.get(monthKey(r.submittedAt)) ?? 0) + 1);
+  return monthSeries(counts, wanted);
 }
 
 export type IntervalRow = {
