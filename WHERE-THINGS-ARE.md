@@ -34,7 +34,7 @@ Nothing touches AWS until Pratik says "put X live". Claude watches, plans and re
 
 - Never `drizzle-kit push` against a shared database.
 - A branch that changes the database adds a `db/manual/<date>-<name>.sql` file and lists it at the end of `db/manual/ORDER.txt`. The file only adds things and is safe to run twice. Once a file has been applied somewhere, it is never edited: a change goes in a new file.
-- **On Vercel builds only** (Preview and Production), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). Preview and the test ERP share one test database (below), so whichever build comes first applies a file, and the other skips it.
+- **On Vercel builds only** (Production, and Preview builds of the branch `preview`), the build applies the files that database hasn't had yet, in `ORDER.txt` order, and records each one in the table `db_manual_applied` (`scripts/vercel-db-manual.mjs`). Preview and the test ERP share one test database (below), so whichever build comes first applies a file, and the other skips it. **Any other branch applies nothing** (the build log says "db/manual skipped on branch X"), so the pages of a branch that need its new tables only work once it is on `preview`.
 - **On AWS** the files are applied by hand, only when Pratik says "put X live" (below).
 
 ### The shared test database (Preview and the test ERP)
