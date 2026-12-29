@@ -156,6 +156,8 @@ async function seedContent(tx: Tx, cardId: string, sheetId: string | null, sampl
   const sampleLayout = dept.format === "SAMPLE_WISE";
   return {
     ...emptyReportContent(),
+    // A new report is dated today; the date box stays editable (Issue #116).
+    reportDate: todayInIndia(),
     sampleDescription: sample,
     testRequested: trf.tests.join(", ") || testName,
     preConditioning: trf.preConditioning,

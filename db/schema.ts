@@ -2513,6 +2513,8 @@ export type QuoteContent = {
    * (undefined) on a quotation saved before the split existed, which keeps its single tax row.
    */
   taxMode?: "CGST_SGST" | "IGST" | null;
+  /** CGST and SGST were worked out as two equal halves (29 Dec 2026). Left out on what was saved before, which keeps its figures to the paisa. */
+  equalHalves?: boolean;
   company: CompanySnapshot;
   contactId: string | null;
   kindAttention: string;

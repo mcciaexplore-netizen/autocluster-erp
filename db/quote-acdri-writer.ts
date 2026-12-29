@@ -15,7 +15,7 @@ import { reportActivity } from "../lib/auth/actor";
 import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
 import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, isCounterScope, revisionLabel } from "@/lib/quotes/number";
-import { lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
+import { halvesMode, lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
 import { rateKindForQuotation } from "./quote-rate-kind";
 import { hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { hoursTimesSamples, unitOf } from "@/lib/quotes/units";
@@ -116,7 +116,7 @@ interface Built {
   content: QuoteContent;
   totals: Totals;
   /** Lines whose rate differs from the authorised one (row 1). */
-  deviations: { facility: string; ratePaise: number; authorisedPaise: number; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
+  deviations: { facility: string; ratePaise: number; /** Null: a facility on the list with no list rate, so the typed rate itself is what is approved (Issue #113). */ authorisedPaise: number | null; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
   specialPct: number | null;
   /** CGST + SGST or IGST (Issue #100), as saved with the content. */
   tax: TaxSplit;
@@ -201,6 +201,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
     const dev = isDeviation(l.ratePaise, auth);
     if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise, per: unit.per });
+    // A facility on the list with no list rate, and no special or customer rate: nothing authorises the typed rate, so it goes to approval too.
+    else if (fac && !auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: null, per: unit.per });
     const rateSource = dev || !auth ? "TYPED" : auth.source;
     // The kind belongs only to a line that really was priced at a list rate: a typed-over, special or customer-rate-card line has none.
     const rateKind = rateSource === "LIST" ? kindForLine : null;
@@ -231,8 +233,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     witness = prior?.witness ?? witnessOf(s.quoteWitnessPct, s.quoteWitnessBase);
     if (!witness) throw new UserFacingError("The witness charge is not set up yet. An Admin sets its percentage in Settings > Quotations. Until then, please leave “Witness charges” unticked.");
   }
-  const totals = sheetTotals(lines, tickedPct, special, taxRate, witness);
   const place = customerPlace({ stateCode: company.stateCode, gstin: company.gstin, country: company.country });
+  const totals = sheetTotals(lines, tickedPct, special, taxRate, witness, quoteTaxMode(s.homeStateCode, place));
   const stateProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: s.homeStateCode, place });
   if (stateProblem) throw new UserFacingError(stateProblem);
   const taxMode: QuoteTaxMode | null = totals.taxPaise > 0 ? quoteTaxMode(s.homeStateCode, place) : null;
@@ -260,6 +262,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     leadTimeDays: input.leadTimeDays,
     taxRate: String(taxRate),
     taxMode,
+    equalHalves: true,
     // One kind when every list-rate line used the same; none when no line did, or when they differ (each line then says which).
     rateKind: listKinds.size === 1 ? [...listKinds][0] : null,
     company: snapshot,
@@ -421,6 +424,8 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
     taxRate: q.taxRate,
     // The split is read back from the three amounts saved on the quotation; an older quotation has none and keeps its single tax row.
     taxMode: toPaise(q.igst) > 0 ? "IGST" : toPaise(q.cgst) > 0 ? "CGST_SGST" : undefined,
+    // Two equal amounts give the same figures either way; only a quotation saved before the equal halves can hold an odd paisa, and it keeps it.
+    equalHalves: toPaise(q.cgst) === toPaise(q.sgst),
     company: q.companySnapshot,
     contactId: q.contactId,
     kindAttention: q.kindAttention ?? "",
@@ -468,7 +473,10 @@ function witnessNote(before: WitnessTerms | null, b: Pick<Built, "content" | "to
 /** What the HOD, AGM and MD are asked to approve, in plain words. */
 function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "specialPct">): string {
   const parts: string[] = [];
-  if (b.deviations.length) parts.push(`${b.deviations.length} rate${b.deviations.length === 1 ? "" : "s"} differ${b.deviations.length === 1 ? "s" : ""} from the authorised rate (${b.deviations.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise)} ${d.per}`).join("; ")})`);
+  const differ = b.deviations.filter((d) => d.authorisedPaise != null);
+  const noRate = b.deviations.filter((d) => d.authorisedPaise == null);
+  if (differ.length) parts.push(`${differ.length} rate${differ.length === 1 ? "" : "s"} differ${differ.length === 1 ? "s" : ""} from the authorised rate (${differ.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise as number)} ${d.per}`).join("; ")})`);
+  if (noRate.length) parts.push(`${noRate.length} typed rate${noRate.length === 1 ? "" : "s"} for a facility with no list rate (${noRate.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} ${d.per}`).join("; ")})`);
   if (b.specialPct != null) parts.push(`a special discount of ${b.specialPct}%`);
   return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
 }
@@ -581,8 +589,11 @@ async function rateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pic
 /** What is different on a saved quotation, for the request the head of the department makes later. */
 async function deviationsOf(tx: Tx | DB, id: string): Promise<Pick<Built, "deviations" | "specialPct">> {
   const c = await contentOfQuotation(tx, id);
+  // A line saved with no authorised rate needs approval when its facility is on the department's list (as buildContent decides).
+  const listed = await tx.select({ name: quoteFacilities.name }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, c.deptCode), eq(quoteFacilities.isActive, true)));
+  const needs = (l: QuoteContent["lines"][number]) => (l.authorisedRatePaise != null ? l.ratePaise !== l.authorisedRatePaise : listed.some((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase()));
   return {
-    deviations: c.lines.filter((l) => l.authorisedRatePaise != null && l.ratePaise !== l.authorisedRatePaise).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise as number, per: unitOf(l.unitCode).per })),
+    deviations: c.lines.filter(needs).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise, per: unitOf(l.unitCode).per })),
     specialPct: c.specialDiscountPct,
   };
 }
@@ -701,7 +712,7 @@ async function checkRevisionFile(tx: Tx, fileId: string | null | undefined, what
 
 /**
  * A revision or amendment of a sent quotation, or a supplementary quotation. It needs approval (table rows 2 and 3) only when a rate
- * is below the approved rate or the payment terms change; a special discount always goes to the MD (row 1).
+ * is below the approved rate, a facility with no list rate is added, or the payment terms change; a special discount always goes to the MD (row 1).
  */
 export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheetInput, userId: string, extra: RevisionExtras) {
   const why = cleanReason(extra.reason);
@@ -730,7 +741,9 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       const base = live.length ? Math.min(...live) : l.authorisedRatePaise;
       return base != null && l.ratePaise < base;
     });
-    const needsApproval = rateApproval || belowApproved || termsChanged;
+    // A facility with no list rate that is new to the quotation: nothing has approved its typed rate yet (Issue #113).
+    const noListRate = b.deviations.some((d) => d.authorisedPaise == null && !current.lines.some((x) => sameFacility(x.facility, d.facility)));
+    const needsApproval = rateApproval || belowApproved || noListRate || termsChanged;
     // A special discount is row 1: asked by the head of the department. Rows 2 and 3 stay with the person who revises.
     const askAllowed = rateApproval ? await mayAsk(tx, "quote_special_rate", userId) : true;
 
@@ -752,7 +765,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       return { id, quoteNo: q.quoteNo, label, applied: false, requestId: null as string | null, needsAsk: true };
     }
     if (needsApproval) {
-      const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
+      const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, noListRate ? "a typed rate for a facility with no list rate" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
       const flow = await raiseFlow(tx, {
         ruleKey: rateApproval ? "quote_special_rate" : supplementary ? "quote_supplementary" : "quote_revision",
         subjectKind: "quote_revision",
@@ -785,7 +798,7 @@ export async function applyRevision(tx: Tx, revisionId: string) {
   const [q] = await tx.select().from(quotations).where(eq(quotations.id, rev.quotationId));
   if (!q) return;
   const c = rev.snapshot;
-  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null, c.witness ?? null);
+  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, c.taxRate != null ? Number(c.taxRate) : null, c.witness ?? null, halvesMode(c));
   const split = splitTax(totals.taxPaise, c.taxMode);
   await tx
     .update(quotations)

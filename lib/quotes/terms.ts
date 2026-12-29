@@ -25,8 +25,9 @@ export function fillTerms(template: string, f: TermsFill): string {
   return (template.trim() || DEFAULT_TERMS_TEMPLATE)
     .replace(/\{lead_time\}/g, lead)
     .replace(/\{tax\}/g, tax)
-    // The wording may already say "Payment terms:" in front of the placeholder (Issue #117): then only the term is put in, so the words are not printed twice.
-    .replace(/(payment\s+terms?\s*:\s*)\{payment_terms\}/gi, (_all, label: string) => `${label}${term}`)
+    // The wording may already name the payment terms in front of the placeholder (Issue #117): "Payment terms", "Terms of payment" or "Payment",
+    // with a colon or a dash (the first two also with nothing) after it. Then only the term is put in, so the words are not printed twice.
+    .replace(/(\b(?:(?:payment\s+terms?|terms?\s+of\s+payment)\s*[:\-\u2013\u2014]?|payment\s*[:\-\u2013\u2014])\s*)\{payment_terms\}/gi, (_all, label: string) => `${label}${/[a-z]$/i.test(label) ? " " : ""}${term}`)
     .replace(/\{payment_terms\}/g, () => `Payment terms: ${term}`)
     .replace(/\{cheque_payee\}/g, f.chequePayee.trim() || "the institute");
 }

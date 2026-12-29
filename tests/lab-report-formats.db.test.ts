@@ -433,17 +433,21 @@ describe.skipIf(skip)("Test report layouts (Issue #52, database)", () => {
       const j = await jobWithSheet("Review, form only", null);
       const { id } = await createReport(db, j.cardId, exec, j.sheetId);
       const [fresh] = await db.select().from(s.labReports).where(eq(s.labReports.id, id));
-      expect(fresh.content.reportDate).toBeNull(); // a new report starts without a date, as it always did
+      expect(fresh.content.reportDate).toBe(today); // a new report is dated today (Pratik, 29 Dec 2026)
       const layout = await getReportLayout(db, "ENV");
       expect(layout.fields).not.toContain("reportDate"); // the printed sheet has no date row: it is printed at the top right of the title
       const onForm = formFields(layout.fields);
       expect(onForm).toContain("reportDate");
-      // Not ready yet: the form's own boxes are what is missing.
+      // Not ready yet: the form's own boxes are what is missing. The date is filled in, and is only asked for when somebody empties it.
+      await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the test conclusion/);
+      await expect(sendReportForReview(db, id, exec)).rejects.not.toThrow(/the report date/);
+      await expect(saveReport(db, id, { ...fresh.content, reportDate: "2026-02-30" }, exec)).rejects.toThrow(/choose a date for the report/);
+      await saveReport(db, id, { ...fresh.content, reportDate: null }, exec);
       await expect(sendReportForReview(db, id, exec)).rejects.toThrow(/the report date/);
       // Fill in only the boxes the form shows (made-up values), nothing else.
-      const FILL: Record<string, unknown> = { reportDate: today, customerName: "Demo Customer", testName: "Salt spray", testRequested: "Salt spray", conclusion: "The samples passed." };
-      const own = Object.fromEntries(Object.entries(FILL).filter(([k]) => onForm.includes(k as never) && !(fresh.content as unknown as Record<string, unknown>)[k]));
-      expect(own).toHaveProperty("reportDate");
+      const FILL: Record<string, unknown> = { reportDate: addDays(today, -1), customerName: "Demo Customer", testName: "Salt spray", testRequested: "Salt spray", conclusion: "The samples passed." };
+      const own = Object.fromEntries(Object.entries(FILL).filter(([k]) => onForm.includes(k as never) && (k === "reportDate" || !(fresh.content as unknown as Record<string, unknown>)[k])));
+      expect(own).toHaveProperty("reportDate"); // the date can be changed
       await saveReport(db, id, { ...fresh.content, ...own }, exec); // the form saves the whole report: what it was seeded with, plus what was typed
       await expect(sendReportForReview(db, id, exec)).resolves.toBeTruthy();
     });

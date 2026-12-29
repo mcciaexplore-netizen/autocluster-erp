@@ -127,6 +127,10 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
   await kit.piece("quotes:rate-card:lights", "rate card of Demo Auto Lights (salt spray chamber)", async () => haveRates.some((r) => r.companyId === lights && r.kind === "CARD" && r.facility === "Salt spray chamber"), async () => {
   await db.insert(s.quoteRates).values({ companyId: lights!, kind: "CARD", deptCode: "ENV", facility: "Salt spray chamber", ratePerHour: "450.00", validFrom: addDays(today, -30), validTo: addDays(today, 335), note: "Agreed at the yearly review (demo)", status: "ACTIVE", createdBy: neha });
   });
+  // The second facility of their quotation: a listed facility with no list rate and no card rate would send it to approval (Issue #113).
+  await kit.piece("quotes:rate-card:lights-thermal", "rate card of Demo Auto Lights (thermal shock chamber)", async () => haveRates.some((r) => r.companyId === lights && r.kind === "CARD" && r.facility === "Thermal shock chamber"), async () => {
+  await db.insert(s.quoteRates).values({ companyId: lights!, kind: "CARD", deptCode: "ENV", facility: "Thermal shock chamber", ratePerHour: "900.00", validFrom: addDays(today, -30), validTo: addDays(today, 335), note: "Agreed at the yearly review (demo)", status: "ACTIVE", createdBy: neha });
+  });
   if (westernCompany || (westernLead === null && kit.willHave("crm:lead:" + DEMO_LEAD_WESTERN))) {
     await kit.piece("quotes:rate-card:western", "rate card of Western Drive (thermal shock chamber)", async () => haveRates.some((r) => r.companyId === westernCompany && r.kind === "CARD" && r.facility === "Thermal shock chamber"), async () => {
   await db.insert(s.quoteRates).values({ companyId: westernCompany!, kind: "CARD", deptCode: "ENV", facility: "Thermal shock chamber", ratePerHour: "900.00", validFrom: addDays(today, -60), validTo: null, note: "Rate card (demo)", status: "ACTIVE", createdBy: neha });

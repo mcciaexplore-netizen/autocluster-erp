@@ -554,7 +554,9 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
   describe("the test report: Draft, Reviewed, Authorised, Issued (approval row 9)", () => {
     it("is refused for review until the report date, customer, test name and conclusion are filled in, saying which", async () => {
       const j = await jobWithReport("Review needs the basics");
-      // The customer and the test name come from the job; the report date and the conclusion are for the person to write.
+      // The customer and the test name come from the job and the date starts as today (Issue #116); the conclusion is for the person to write.
+      await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow(/Please fill in the test conclusion before sending the report for review/);
+      await saveReport(db, j.reportId, { ...(await reportRow(j.reportId)).content, reportDate: null }, exec);
       await expect(sendReportForReview(db, j.reportId, exec)).rejects.toThrow(/Please fill in the report date and the test conclusion before sending the report for review/);
       expect((await reportRow(j.reportId)).status).toBe("DRAFT");
       await saveReport(db, j.reportId, contentOf(), exec);

@@ -32,7 +32,7 @@ describe("CGST + SGST or IGST", () => {
     expect(quoteTaxMode("", same)).toBeNull();
   });
 
-  it("CGST + SGST is always exactly the tax, with the odd paisa on SGST", () => {
+  it("a saved tax is split exactly; an odd paisa (only on a quotation saved before the equal halves) stays on SGST", () => {
     for (const tax of [0, 1, 2, 81_000, 18_001, 99_999_999]) {
       const s = splitTax(tax, "CGST_SGST");
       expect(s.cgstPaise + s.sgstPaise, String(tax)).toBe(tax);
