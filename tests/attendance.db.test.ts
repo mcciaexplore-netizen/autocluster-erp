@@ -55,7 +55,7 @@ type Mods = {
   OV: typeof import("@/lib/attendance/overview");
   RP: typeof import("@/lib/attendance/reports");
   PUSH: typeof import("@/lib/attendance/push");
-  INBOX: typeof import("@/lib/attendance/inbox");
+  INBOX: typeof import("@/db/notice-reader");
   DAYS: typeof import("@/lib/attendance/days");
   sendReminders: typeof import("@/lib/attendance/jobs").sendReminders;
 };
@@ -170,7 +170,7 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
       OV: await import("@/lib/attendance/overview"),
       RP: await import("@/lib/attendance/reports"),
       PUSH: await import("@/lib/attendance/push"),
-      INBOX: await import("@/lib/attendance/inbox"),
+      INBOX: await import("@/db/notice-reader"),
       DAYS: await import("@/lib/attendance/days"),
       sendReminders: (await import("@/lib/attendance/jobs")).sendReminders,
     };
@@ -386,11 +386,11 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     await LV.cancelLeave(F.asha.id, leaveId);
     check("cancel: approved leave not started can be cancelled; CL back to 12", (await LV.balancesFor(F.asha.id, year)).find((b) => b.type.id === F.CL.id)?.balance === 12);
     check("history: the manager's history has the decision", (await AP.historyFor({ ...F.M, hr: false })).some((i) => i.id === leaveId));
-    check("ERP: the person's bell list (hr_notifications) holds the same notices, newest first, and is theirs only", (await M_.INBOX.listNotices(F.asha.id)).some((n) => n.title === "Manju approved your leave request") && (await M_.INBOX.listNotices(F.outsider.id)).length === 0);
-    check("ERP: unreadNotices counts them, markNoticesRead clears only the person's own", (await host.unreadNotices(F.asha.id)) >= 1 && (await (async () => {
-      const before = await host.unreadNotices(F.mgr.id);
-      await M_.INBOX.markNoticesRead(F.asha.id);
-      return (await host.unreadNotices(F.asha.id)) === 0 && (await host.unreadNotices(F.mgr.id)) === before;
+    check("ERP: the person's bell list (hr_notifications) holds the same notices, newest first, and is theirs only", (await M_.INBOX.listNotices(db, F.asha.id)).some((n) => n.title === "Manju approved your leave request") && (await M_.INBOX.listNotices(db, F.outsider.id)).length === 0);
+    check("ERP: unreadNotices counts them, markNoticesRead clears only the person's own", (await M_.INBOX.unreadNotices(db, F.asha.id)) >= 1 && (await (async () => {
+      const before = await M_.INBOX.unreadNotices(db, F.mgr.id);
+      await M_.INBOX.markNoticesRead(db, F.asha.id);
+      return (await M_.INBOX.unreadNotices(db, F.asha.id)) === 0 && (await M_.INBOX.unreadNotices(db, F.mgr.id)) === before;
     })()));
   });
 
