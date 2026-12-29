@@ -103,7 +103,13 @@ describe.skipIf(skip)("Users and Roles admin (database)", () => {
     // Everyone else is unchanged by the new column.
     expect((await db.select().from(s.appUsers).where(eq(s.appUsers.keepOutOfHr, true))).length).toBe(0);
 
+    const { readAccessOfUser } = await import("@/lib/auth/access");
+    const rights = async () => JSON.stringify(await readAccessOfUser(db, r.id).then((a) => ({ ...a, user: { ...a!.user, keepOutOfHr: null, updatedAt: null } })));
+    const before = await rights();
     const on = await saveUser(db, auth, r.id, { ...base, name: "Demo System Account", email: "system.account@example.com", roleIds: [roles.Admin], keepOutOfHr: true }, temp);
+    // They sign in with the same password and have the same roles, permissions and departments as before.
+    expect((await signIn("system.account@example.com", r.tempPassword!)).token).toBeTruthy();
+    expect(await rights()).toBe(before);
     expect(on.changes).toEqual(["kept out of HR's employee list"]);
     expect(await flag()).toBe(true);
     expect(await inDirectory()).toMatchObject({ keepOutOfHr: true });

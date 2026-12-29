@@ -238,7 +238,7 @@ export function UserForm({
           <span>
             <span className="block font-medium">Not an employee (keep out of HR)</span>
             <span className="block text-sm text-muted-foreground">
-              For a system sign-in, such as the Admin account, that is not a member of staff. HR Studio stops adding or changing an employee record for this person, the HR overview stops listing them under &ldquo;not in HR yet&rdquo;, and its Attendance numbers leave them out. An employee record HR already has for them is not changed or deleted.
+              For a system sign-in, such as the Admin account, that is not a member of staff. They keep signing in with the same roles, but HR and Attendance no longer list them. An employee record HR already has is removed if it has no history; otherwise it is archived with its history (payroll, leave, attendance, documents, approvals), which is never deleted. Switching this off brings the record back.
             </span>
           </span>
         </label>

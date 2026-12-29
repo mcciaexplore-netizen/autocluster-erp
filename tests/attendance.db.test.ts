@@ -529,6 +529,18 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("people: his requests now go to Manju", (await LV.approverIdFor(F.ben.id)) === F.mgr.id);
     const [prof] = await db.select().from(T.userProfiles).where(eq(T.userProfiles.userId, F.ben.id));
     check("ERP: people saves the designation, employment type and dates on the profile", prof.designation === "Analyst" && prof.employmentType === "consultant" && prof.dateOfJoining === "2024-03-01" && prof.reportingManagerId === F.mgr.id, prof);
+    // Issue #90: a person marked "Not an employee" is in no Attendance list, report, picker or reminder, and keeps their permissions.
+    const listedIn = async () => ({
+      members: (await host.listMembers()).some((m) => m.id === F.ben.id),
+      picker: (await host.searchHubUsers(F.ben.fullName)).some((m) => m.id === F.ben.id),
+      report: (await M_.RP.monthlyReport(istDay().slice(0, 7))).some((l) => l.userId === F.ben.id),
+    });
+    check("ERP: an employee is listed", Object.values(await listedIn()).every(Boolean), await listedIn());
+    await db.update(H.appUsers).set({ keepOutOfHr: true }).where(eq(H.appUsers.id, F.ben.id));
+    check("ERP: 'Not an employee' is hidden from Attendance", Object.values(await listedIn()).every((v) => !v), await listedIn());
+    check("ERP: 'Not an employee' stays an active sign-in", (await host.personFacts(F.ben.id))?.active === true);
+    await db.update(H.appUsers).set({ keepOutOfHr: false }).where(eq(H.appUsers.id, F.ben.id));
+    check("ERP: switched off, they are listed again", Object.values(await listedIn()).every(Boolean), await listedIn());
     check("ERP: the member list shows the designation and the manager", (await host.listMembers()).some((m) => m.id === F.ben.id && m.designation === "Analyst" && m.managerId === F.mgr.id));
     await AD.updatePerson(F.HR, F.ben.id, { managerId: F.mgr.id, shiftId: null, employmentType: "consultant", dateOfJoining: "2024-03-01", dateOfBirth: `1990-${today.slice(5)}`, designation: "Analyst" });
     check("people: saving the same manager again logs nothing more", (await db.select().from(H.activityLog).where(and(eq(H.activityLog.userId, F.hr.id), eq(H.activityLog.action, "manager changed")))).length === 1);

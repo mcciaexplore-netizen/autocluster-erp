@@ -204,6 +204,13 @@ When Pratik says "put X live":
 
    Then apply the database changes X needs: the `db/manual` files that are not yet on AWS, run from the tools image of the same commit.
    - **Always before step 4.** The database files go in first, then the new version starts. For **CRM** this is a must: from Module 3, every enquiry (website ones too) creates a company and a contact, so if the new version starts before `2026-12-crm-module.sql` is applied, **website enquiries fail**.
+   - **"Not an employee (keep out of HR)" (Issue #90):** `2026-12-user-keep-out-of-hr.sql` **must be in before the new version starts**. The new version reads that column at every sign-in, so without it **nobody can sign in**. The file only adds a column that starts as "no" for everyone, and running it twice changes nothing.
+     1. Snapshot, then the `db/manual` files, this one included.
+     2. Check the column is there: `select count(*) from app_users where keep_out_of_hr;` answers `0`.
+     3. Install the new version, then sign in once.
+     4. In Settings → Users → MCCIA Admin, an Admin switches "Not an employee" on. Open HR and Attendance: MCCIA Admin is in neither list. Sign in as MCCIA Admin: same menu as before.
+
+     Rolling back is under "Rolling back" below.
 4. Install `main`: `sudo /opt/erpone/install-version.sh <the 40-character commit of main>`. It prints the version it replaced as `Was:`. GitHub builds each version of `main` for AWS by itself (Actions → "Docker and S3 check").
    - **Only a commit whose "Docker and S3 check" on `main` passed can go live.** That check builds the image, sets up a fresh empty database with `npm run setup:fresh`, then runs the app against it. Only when it passes does it put the image on AWS (Amazon ECR, Mumbai), so a commit that failed has nothing to install. Check the green tick on the commit before step 1.
 5. Switch on only the modules Pratik names (Settings → Modules). A new module arrives switched off on AWS by itself.
@@ -253,6 +260,7 @@ Later, not now: money owed in the customer history (comes with Invoicing); vendo
 ## Rolling back
 
 - **ERP on AWS:** `sudo /opt/erpone/install-version.sh <the commit printed as "Was:">`. Database changes stay; they only added things, so the older version still works.
+  - **After "Not an employee" was switched on (Issue #90):** leave the `keep_out_of_hr` column in; the older version ignores it, and sign-in works. The older version doesn't know the switch, so within a minute of HR being opened it makes a new, empty HR record for that person. An archived record stays in the database, hidden, with its history. When the newer version is back, the next sync takes the empty record out again. Nothing needs to be done by hand.
 - **Database (only for real damage):** restore the snapshot taken in step 2, as a new database (`AWS-SETUP.md` Part 4). Ask first: it loses everything entered since.
 - **Test ERP on Vercel:** Vercel → project `erpone` → Deployments → the previous Production deployment → "Promote to Production".
 
