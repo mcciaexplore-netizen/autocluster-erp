@@ -48,6 +48,7 @@ export function VendorEnquiryPdf({ s: d }: { s: EnquirySheet }) {
         <View style={s.box}>
           <Text>{d.question}</Text>
         </View>
+        {d.fileCount ? <Text style={{ marginTop: 6 }}>Design files sent with this enquiry: {d.fileCount}</Text> : null}
         <Text style={s.label}>Your answer</Text>
         <Text>Can you do the work (fully / in part / no)?</Text>
         <View style={s.line} />

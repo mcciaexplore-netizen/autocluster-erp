@@ -497,6 +497,18 @@ export const purEnquiries = pgTable(
   ],
 );
 
+/** The design files (STEP, IGES, STL, drawings) that go to every vendor of an enquiry. */
+export const purEnquiryFiles = pgTable(
+  "pur_enquiry_files",
+  {
+    enquiryId: uuid("enquiry_id").notNull().references(() => purEnquiries.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").notNull().references(() => files.id, { onDelete: "cascade" }),
+    addedBy: uuid("added_by").references(() => appUsers.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.enquiryId, t.fileId] }), index("pur_enquiry_files_file_idx").on(t.fileId)],
+);
+
 /** One vendor asked, and what they answered. The answer is not a PCS: the PCS (approval row 13) is still what a quotation uses. */
 export const purEnquiryVendors = pgTable(
   "pur_enquiry_vendors",

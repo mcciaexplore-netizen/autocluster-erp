@@ -3771,6 +3771,14 @@ CREATE TABLE "pur_enquiries" (
 	CONSTRAINT "pur_enquiries_status_ck" CHECK ("pur_enquiries"."status" in ('OPEN', 'CLOSED', 'CANCELLED'))
 );
 
+CREATE TABLE "pur_enquiry_files" (
+	"enquiry_id" uuid NOT NULL,
+	"file_id" uuid NOT NULL,
+	"added_by" uuid,
+	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_enquiry_files_enquiry_id_file_id_pk" PRIMARY KEY("enquiry_id","file_id")
+);
+
 CREATE TABLE "pur_enquiry_vendors" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"enquiry_id" uuid NOT NULL,
@@ -4752,6 +4760,9 @@ ALTER TABLE "att_user_profiles" ADD CONSTRAINT "att_user_profiles_shift_id_att_s
 ALTER TABLE "pur_dept_margins" ADD CONSTRAINT "pur_dept_margins_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_enquiries" ADD CONSTRAINT "pur_enquiries_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_enquiries" ADD CONSTRAINT "pur_enquiries_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_enquiry_files" ADD CONSTRAINT "pur_enquiry_files_enquiry_id_pur_enquiries_id_fk" FOREIGN KEY ("enquiry_id") REFERENCES "public"."pur_enquiries"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_enquiry_files" ADD CONSTRAINT "pur_enquiry_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_enquiry_files" ADD CONSTRAINT "pur_enquiry_files_added_by_app_users_id_fk" FOREIGN KEY ("added_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_enquiry_id_pur_enquiries_id_fk" FOREIGN KEY ("enquiry_id") REFERENCES "public"."pur_enquiries"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_enquiry_vendors" ADD CONSTRAINT "pur_enquiry_vendors_sent_by_app_users_id_fk" FOREIGN KEY ("sent_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -5112,6 +5123,7 @@ CREATE UNIQUE INDEX "att_wishes_once_uq" ON "att_wishes" USING btree ("from_user
 CREATE INDEX "att_wishes_to_idx" ON "att_wishes" USING btree ("to_user_id","event_date");
 CREATE UNIQUE INDEX "pur_enquiries_lead_no_uq" ON "pur_enquiries" USING btree ("lead_id","no");
 CREATE INDEX "pur_enquiries_status_idx" ON "pur_enquiries" USING btree ("status");
+CREATE INDEX "pur_enquiry_files_file_idx" ON "pur_enquiry_files" USING btree ("file_id");
 CREATE UNIQUE INDEX "pur_enquiry_vendors_enquiry_vendor_uq" ON "pur_enquiry_vendors" USING btree ("enquiry_id","vendor_id");
 CREATE INDEX "pur_enquiry_vendors_vendor_idx" ON "pur_enquiry_vendors" USING btree ("vendor_id");
 CREATE UNIQUE INDEX "pur_grn_lines_no_uq" ON "pur_grn_lines" USING btree ("grn_id","line_no");

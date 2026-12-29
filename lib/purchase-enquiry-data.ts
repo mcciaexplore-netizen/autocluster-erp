@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { appUsers, crmLeadItems, crmStages, files, leads, vendors } from "@/db/schema";
-import { purEnquiries, purEnquiryVendors } from "@/db/schema-purchase";
+import { purEnquiries, purEnquiryFiles, purEnquiryVendors } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { isUuid } from "@/lib/purchase-data";
@@ -97,6 +97,14 @@ export async function getEnquiryPage(leadId: string): Promise<EnquiryPageView | 
         .where(inArray(purEnquiryVendors.enquiryId, made.map((m) => m.e.id)))
         .orderBy(asc(purEnquiryVendors.createdAt), asc(purEnquiryVendors.id))
     : [];
+  const design = made.length
+    ? await db
+        .select({ enquiryId: purEnquiryFiles.enquiryId, id: files.id, name: files.fileName })
+        .from(purEnquiryFiles)
+        .innerJoin(files, eq(files.id, purEnquiryFiles.fileId))
+        .where(inArray(purEnquiryFiles.enquiryId, made.map((m) => m.e.id)))
+        .orderBy(asc(purEnquiryFiles.addedAt), asc(files.fileName))
+    : [];
   const enquiries: VendorEnquiryView[] = made.map(({ e, by }) => ({
     id: e.id,
     no: e.no,
@@ -107,6 +115,7 @@ export async function getEnquiryPage(leadId: string): Promise<EnquiryPageView | 
     closedNote: e.closedNote,
     createdAt: e.createdAt.toISOString(),
     createdByName: by ?? "Someone",
+    files: design.filter((f) => f.enquiryId === e.id).map(({ id, name }) => ({ id, name })),
     vendors: rows
       .filter((x) => x.r.enquiryId === e.id)
       .map(
@@ -155,7 +164,8 @@ export async function getEnquirySheet(leadId: string, rowId: string): Promise<En
     .innerJoin(vendors, eq(vendors.id, purEnquiryVendors.vendorId))
     .where(and(eq(purEnquiryVendors.id, rowId), eq(purEnquiries.leadId, leadId)));
   if (!r) return null;
-  return { org: await sheetOrg(), ref: enquiryRef(r.leadNo, r.e.no), createdAt: r.e.createdAt.toISOString(), replyBy: r.e.replyBy, question: r.e.question, vendorName: r.vendorName, vendorAddress: r.vendorAddress, vendorEmail: r.vendorEmail };
+  const fileCount = await db.$count(purEnquiryFiles, eq(purEnquiryFiles.enquiryId, r.e.id));
+  return { fileCount, org: await sheetOrg(), ref: enquiryRef(r.leadNo, r.e.no), createdAt: r.e.createdAt.toISOString(), replyBy: r.e.replyBy, question: r.e.question, vendorName: r.vendorName, vendorAddress: r.vendorAddress, vendorEmail: r.vendorEmail };
 }
 
 /** For the CRM enquiry page: how the vendor enquiries stand (counts only, never a price). Empty when none were made. */

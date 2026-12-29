@@ -7,14 +7,14 @@
  */
 import { z } from "zod";
 import { db } from "@/db";
-import { addEnquiryVendors, cancelVendorEnquiry, closeVendorEnquiry, createVendorEnquiry, markSent, recordReply } from "@/db/purchase-enquiry-writer";
+import { addEnquiryFiles, addEnquiryVendors, cancelVendorEnquiry, closeVendorEnquiry, createVendorEnquiry, markSent, recordReply, removeEnquiryFile } from "@/db/purchase-enquiry-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { moduleOffMessage } from "@/lib/auth/guard";
 import { moduleOn } from "@/lib/module-switches";
 import type { ReplyInput } from "@/lib/purchase/enquiries";
 
-const enquiryInput = z.object({ question: z.string().max(6000), replyBy: z.string().max(20).nullable(), vendorIds: z.array(uuid).max(40) });
+const enquiryInput = z.object({ question: z.string().max(6000), replyBy: z.string().max(20).nullable(), vendorIds: z.array(uuid).max(40), fileIds: z.array(uuid).max(40).optional() });
 const replyInput = z.object({
   feasible: z.string().max(20),
   price: z.string().max(40),
@@ -40,6 +40,15 @@ export async function createVendorEnquiryAction(leadId: string, input: z.input<t
 /** Asks more vendors in an enquiry that is still open. */
 export async function addEnquiryVendorsAction(enquiryId: string, vendorIds: string[]) {
   return runAction("purchase.quotes", async (me) => addEnquiryVendors(db, uuid.parse(enquiryId), z.array(uuid).max(40).parse(vendorIds), me.id), { module: "purchase" });
+}
+
+/** Adds uploaded design files to an enquiry that is still open. */
+export async function addEnquiryFilesAction(enquiryId: string, fileIds: string[]) {
+  return runAction("purchase.quotes", async (me) => addEnquiryFiles(db, uuid.parse(enquiryId), z.array(uuid).max(40).parse(fileIds), me.id), { module: "purchase" });
+}
+
+export async function removeEnquiryFileAction(enquiryId: string, fileId: string, reason: string) {
+  return runAction("purchase.quotes", async (me) => removeEnquiryFile(db, uuid.parse(enquiryId), uuid.parse(fileId), me.id, note.parse(reason)), { module: "purchase" });
 }
 
 /** Marks the question as sent (email is not connected, so the person sends the print copy). No vendor ids means every vendor still waiting. */

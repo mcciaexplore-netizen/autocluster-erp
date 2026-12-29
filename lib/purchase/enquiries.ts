@@ -33,15 +33,22 @@ const REMARK_MAX = 1000;
 const MAX_RUPEES = 100_000_000; // Rs 10 crore: a typing slip, not a real quote
 const MAX_DAYS = 3650;
 
+/** Design files that may go with one enquiry. */
+export const MAX_ENQUIRY_FILES = 10;
+export const TOO_MANY_FILES = `Up to ${MAX_ENQUIRY_FILES} design files can go with one enquiry.`;
+
 export interface NewEnquiryInput {
   question: string;
   replyBy: string | null;
   vendorIds: string[];
+  /** Design files already uploaded (STEP, IGES, STL, drawings). */
+  fileIds?: string[];
 }
 export interface CleanEnquiry {
   question: string;
   replyBy: string | null;
   vendorIds: string[];
+  fileIds: string[];
 }
 
 /** The text of the enquiry starts from what the customer asked for (the items of the enquiry), so Purchase edits rather than types. */
@@ -62,7 +69,9 @@ export function cleanEnquiryInput(raw: NewEnquiryInput, today: string): CleanEnq
     if (!/^\d{4}-\d{2}-\d{2}$/.test(replyBy)) throw new Error("Please choose the date you want the answer by.");
     if (replyBy < today) throw new Error("The date you want the answer by cannot be in the past.");
   }
-  return { question, replyBy, vendorIds };
+  const fileIds = [...new Set(raw.fileIds ?? [])];
+  if (fileIds.length > MAX_ENQUIRY_FILES) throw new Error(TOO_MANY_FILES);
+  return { question, replyBy, vendorIds, fileIds };
 }
 
 export interface ReplyInput {

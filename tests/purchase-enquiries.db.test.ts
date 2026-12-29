@@ -12,11 +12,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveBackInHouse, moveToOutsource } from "@/db/crm-outsource-writer";
 import { createLead } from "@/db/lead-writer";
 import { ensureFoundation } from "@/db/org-writer";
-import { addEnquiryVendors, cancelVendorEnquiry, closeVendorEnquiry, createVendorEnquiry, markSent, recordReply, vendorsOfEnquiry } from "@/db/purchase-enquiry-writer";
+import { addEnquiryFiles, addEnquiryVendors, cancelVendorEnquiry, closeVendorEnquiry, createVendorEnquiry, markSent, recordReply, removeEnquiryFile, vendorsOfEnquiry } from "@/db/purchase-enquiry-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
-import { purEnquiries } from "@/db/schema-purchase";
+import { purEnquiries, purEnquiryFiles } from "@/db/schema-purchase";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import type { ReplyInput } from "@/lib/purchase/enquiries";
 import { giveLevel, inDepartment, person, userFor } from "./maintenance-helpers";
@@ -133,6 +133,54 @@ describe.skipIf(skip)("Vendor enquiries (database)", () => {
       expect(await addEnquiryVendors(db, e.id, [vA, vB], desk)).toEqual({ added: 1 });
       expect(await vendorsOfEnquiry(db, e.id)).toHaveLength(2);
       await expect(addEnquiryVendors(db, e.id, [vOff], desk)).rejects.toThrow(/switched off/);
+    });
+  });
+
+  describe("design files", () => {
+    const filesOf = async (id: string) => (await db.select().from(purEnquiryFiles).where(eq(purEnquiryFiles.enquiryId, id))).map((f) => f.fileId).sort();
+    it("go with the question, can be added and removed (with a reason) while it is open, and not after", async () => {
+      const l = await outsourcedLead(hod);
+      const [a, b] = [await file("CRM", "demo-bracket.step"), await file("CRM", "demo-bracket.stl")];
+      const e = await createVendorEnquiry(db, l.id, { ...asking, vendorIds: [vA], fileIds: [a, a] }, desk);
+      expect(await filesOf(e.id)).toEqual([a]);
+      expect(await addEnquiryFiles(db, e.id, [a, b], desk)).toEqual({ added: 1 });
+      await expect(addEnquiryFiles(db, e.id, [a], desk)).rejects.toThrow(/choose a file/);
+      await expect(removeEnquiryFile(db, e.id, a, desk, "")).rejects.toThrow();
+      expect(await removeEnquiryFile(db, e.id, a, desk, "an older version of the drawing")).toEqual({ name: "demo-bracket.step" });
+      await expect(removeEnquiryFile(db, e.id, a, desk, "an older version of the drawing")).rejects.toThrow(/not with the enquiry/);
+      expect(await filesOf(e.id)).toEqual([b]);
+      await closeVendorEnquiry(db, e.id, desk);
+      await expect(addEnquiryFiles(db, e.id, [a], desk)).rejects.toThrow(/closed/);
+      await expect(removeEnquiryFile(db, e.id, b, desk, "no longer needed")).rejects.toThrow(/closed/);
+    });
+
+    it("refuses a file that is not from the upload box, a company's NDA, and more than ten; nothing is half-made", async () => {
+      const l = await outsourcedLead(hod);
+      const nda = await file("CRM", "demo-nda.pdf");
+      const [c] = await db.insert(s.crmCompanies).values({ name: "Demo Nda Works" }).returning();
+      await db.insert(s.crmNdas).values({ companyId: c.id, kind: "CUSTOMER", status: "ATTACHED", fileId: nda });
+      for (const [bad, words] of [[await file("BILL", "demo-bill.pdf"), /could not be found/], ["00000000-0000-4000-8000-000000000009", /could not be found/], [nda, /NDA or certificate/]] as const)
+        await expect(createVendorEnquiry(db, l.id, { ...asking, vendorIds: [vA], fileIds: [bad] }, desk)).rejects.toThrow(words);
+      const many = await Promise.all(Array.from({ length: 11 }, (_, i) => file("CRM", `demo-part-${i}.stl`)));
+      await expect(createVendorEnquiry(db, l.id, { ...asking, vendorIds: [vA], fileIds: many }, desk)).rejects.toThrow(/Up to 10/);
+      expect(await db.select().from(purEnquiries).where(eq(purEnquiries.leadId, l.id))).toHaveLength(0);
+    });
+
+    it("open for whoever sees Purchase and nobody else; the page lists them and the print copy only counts them", async () => {
+      const l = await outsourcedLead(hod);
+      const f = await file("CRM", "demo-housing.iges");
+      const e = await createVendorEnquiry(db, l.id, { ...asking, vendorIds: [vA], fileIds: [f] }, desk);
+      const { mayOpenPurchaseFile } = await import("@/lib/purchase/file-access");
+      const [buyer, worker] = [await userFor(db, desk), await userFor(db, execution)];
+      expect(await mayOpenPurchaseFile(db, buyer, f)).toBe(true);
+      expect(await mayOpenPurchaseFile(db, { ...worker, grants: {} as typeof worker.grants }, f)).toBe(false);
+      current = buyer;
+      const { getEnquiryPage, getEnquirySheet } = await import("@/lib/purchase-enquiry-data");
+      expect((await getEnquiryPage(l.id))?.enquiries[0].files).toEqual([{ id: f, name: "demo-housing.iges" }]);
+      const sheet = await getEnquirySheet(l.id, (await vendorsOfEnquiry(db, e.id))[0].id);
+      expect(sheet?.fileCount).toBe(1);
+      expect(JSON.stringify(sheet)).not.toContain("demo-housing");
+      current = null;
     });
   });
 

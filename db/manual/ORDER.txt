@@ -92,3 +92,4 @@
 2026-12-crm-outsource-and-loss-kinds.sql
 2026-12-purchase-vendor-enquiries.sql
 2026-12-crm-customer-type-tiers.sql
+2026-12-purchase-enquiry-files.sql

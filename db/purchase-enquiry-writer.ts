@@ -14,7 +14,9 @@ import {
   cleanReplyInput,
   enquiryRef,
   FEASIBLE_LABEL,
+  MAX_ENQUIRY_FILES,
   MAX_VENDORS,
+  TOO_MANY_FILES,
   type Feasible,
   type NewEnquiryInput,
   type ReplyInput,
@@ -26,8 +28,8 @@ import { logLeadEvent } from "./lead-writer";
 import { sendNotices } from "./notice-writer";
 import { checkPurchaseFiles, needReason, nameOf, plain, purLog } from "./purchase-common";
 import { UserFacingError } from "./quote-writer";
-import { crmStages, leads, vendors } from "./schema";
-import { purEnquiries, purEnquiryVendors } from "./schema-purchase";
+import { crmStages, files, leads, vendors } from "./schema";
+import { purEnquiries, purEnquiryFiles, purEnquiryVendors } from "./schema-purchase";
 
 /** The kind of record in the Activity log (the History pop-up of an enquiry finds its vendor enquiries by this). */
 export const ENQUIRY_ENTITY = "pur_enquiry";
@@ -71,6 +73,13 @@ async function activeVendors(tx: Tx, ids: string[]) {
   return rows;
 }
 
+/** Keeps uploaded design files with an enquiry (the usual checks: a file from the upload box, never a company's NDA or certificate). */
+async function putFiles(tx: Tx, enquiryId: string, fileIds: string[], userId: string) {
+  if (!fileIds.length) return;
+  await checkPurchaseFiles(tx, fileIds, "One of the design files could not be found. Please upload it again.");
+  await tx.insert(purEnquiryFiles).values(fileIds.map((fileId) => ({ enquiryId, fileId, addedBy: userId })));
+}
+
 /** Makes a vendor enquiry for an enquiry that is flagged Outsource: one question, sent to every chosen vendor. */
 export async function createVendorEnquiry(db: DB, leadId: string, raw: NewEnquiryInput, userId: string): Promise<{ id: string; no: number; ref: string; vendorCount: number }> {
   const v = plain(() => cleanEnquiryInput(raw, todayInIndia()));
@@ -83,10 +92,11 @@ export async function createVendorEnquiry(db: DB, leadId: string, raw: NewEnquir
     const no = (last?.n ?? 0) + 1;
     const [row] = await tx.insert(purEnquiries).values({ leadId, no, question: v.question, replyBy: v.replyBy, createdBy: userId }).returning({ id: purEnquiries.id });
     await tx.insert(purEnquiryVendors).values(picked.map((p) => ({ enquiryId: row.id, vendorId: p.id })));
+    await putFiles(tx, row.id, v.fileIds, userId);
     const ref = enquiryRef(lead.leadNo, no);
     const by = await nameOf(tx, userId);
     const names = picked.map((p) => p.name).join(", ");
-    await purLog(tx, { type: ENQUIRY_ENTITY, id: row.id }, "vendor enquiry made", `${by} asked ${picked.length} vendor${picked.length === 1 ? "" : "s"} (${names}) whether they can do the work of ${lead.leadNo} (${ref}).`);
+    await purLog(tx, { type: ENQUIRY_ENTITY, id: row.id }, "vendor enquiry made", `${by} asked ${picked.length} vendor${picked.length === 1 ? "" : "s"} (${names}) whether they can do the work of ${lead.leadNo} (${ref})${v.fileIds.length ? `, with ${v.fileIds.length} design file${v.fileIds.length === 1 ? "" : "s"}` : ""}.`);
     await logLeadEvent(tx, leadId, "VENDOR_ENQUIRY", `Purchase asked ${picked.length} vendor${picked.length === 1 ? "" : "s"} if they can do the work (${ref}).`, { enquiryId: row.id, no });
     return { id: row.id, no, ref, vendorCount: picked.length };
   });
@@ -109,6 +119,38 @@ export async function addEnquiryVendors(db: DB, enquiryId: string, vendorIds: st
     const lead = await readLead(tx, e.leadId);
     await purLog(tx, { type: ENQUIRY_ENTITY, id: enquiryId }, "vendors added", `${await nameOf(tx, userId)} also asked ${picked.map((p) => p.name).join(", ")} (${enquiryRef(lead.leadNo, e.no)}).`);
     return { added: picked.length };
+  });
+}
+
+/** Adds design files (STEP, IGES, STL, drawings) to an enquiry that is still open. They go to every vendor of it. */
+export async function addEnquiryFiles(db: DB, enquiryId: string, fileIds: string[], userId: string): Promise<{ added: number }> {
+  return db.transaction(async (tx) => {
+    const e = await lockEnquiry(tx, enquiryId);
+    mustBeOpen(e.status);
+    const have = new Set((await tx.select({ id: purEnquiryFiles.fileId }).from(purEnquiryFiles).where(eq(purEnquiryFiles.enquiryId, enquiryId))).map((f) => f.id));
+    const fresh = [...new Set(fileIds ?? [])].filter((id) => !have.has(id));
+    if (!fresh.length) throw new UserFacingError("Please choose a file to add.");
+    if (have.size + fresh.length > MAX_ENQUIRY_FILES) throw new UserFacingError(TOO_MANY_FILES);
+    await putFiles(tx, enquiryId, fresh, userId);
+    const names = (await tx.select({ name: files.fileName }).from(files).where(inArray(files.id, fresh))).map((f) => f.name).join(", ");
+    const lead = await readLead(tx, e.leadId);
+    await purLog(tx, { type: ENQUIRY_ENTITY, id: enquiryId }, "design files added", `${await nameOf(tx, userId)} added ${names} to ${enquiryRef(lead.leadNo, e.no)}.`);
+    return { added: fresh.length };
+  });
+}
+
+/** Takes a design file off an enquiry that is still open, with a reason. The history keeps its name. */
+export async function removeEnquiryFile(db: DB, enquiryId: string, fileId: string, userId: string, reason: string): Promise<{ name: string }> {
+  const why = needReason(reason);
+  return db.transaction(async (tx) => {
+    const e = await lockEnquiry(tx, enquiryId);
+    mustBeOpen(e.status);
+    const gone = await tx.delete(purEnquiryFiles).where(and(eq(purEnquiryFiles.enquiryId, enquiryId), eq(purEnquiryFiles.fileId, fileId))).returning({ id: purEnquiryFiles.fileId });
+    if (!gone.length) throw new UserFacingError("This file is not with the enquiry any more.");
+    const [f] = await tx.select({ name: files.fileName }).from(files).where(eq(files.id, fileId));
+    const lead = await readLead(tx, e.leadId);
+    await purLog(tx, { type: ENQUIRY_ENTITY, id: enquiryId }, "design file removed", `${await nameOf(tx, userId)} removed ${f?.name ?? "a file"} from ${enquiryRef(lead.leadNo, e.no)}.`, why);
+    return { name: f?.name ?? "File" };
   });
 }
 

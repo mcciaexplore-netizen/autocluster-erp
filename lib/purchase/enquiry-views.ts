@@ -51,6 +51,8 @@ export interface VendorEnquiryView {
   closedNote: string | null;
   createdAt: string;
   createdByName: string;
+  /** The design files that go to every vendor of this enquiry. */
+  files: { id: string; name: string }[];
   vendors: VendorAnswerRow[];
 }
 
@@ -87,6 +89,8 @@ export interface EnquirySheet {
   vendorName: string;
   vendorAddress: string | null;
   vendorEmail: string | null;
+  /** How many design files go with the question (their names stay out: a name may carry the customer's). */
+  fileCount: number;
 }
 
 /** What the CRM enquiry page shows about the vendor enquiries: counts only, never a vendor's price. */

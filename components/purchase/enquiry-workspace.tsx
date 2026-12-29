@@ -12,12 +12,14 @@ import { fieldCls, FormDialog, stamp, Tag, useAct } from "@/components/projects/
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import {
+  addEnquiryFilesAction,
   addEnquiryVendorsAction,
   cancelVendorEnquiryAction,
   closeVendorEnquiryAction,
   createVendorEnquiryAction,
   markEnquirySentAction,
   recordEnquiryReplyAction,
+  removeEnquiryFileAction,
 } from "@/lib/actions/purchase-enquiries";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
@@ -59,13 +61,38 @@ function VendorPicker({ choices, taken = [], picked, onChange }: { choices: Enqu
   );
 }
 
+// ---- Design files ---------------------------------------------------------------------------------------------------------------------------------
+
+const DESIGN_HINT = "STEP, IGES or STL files and drawings, up to 50 MB each. They go to every vendor asked. Check that no file or file name shows the customer's name.";
+
+function DesignFiles({ files, onRemove, pending }: { files: { id: string; name: string }[]; onRemove?: (f: { id: string; name: string }) => void; pending?: boolean }) {
+  if (!files.length) return null;
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {files.map((f) => (
+        <li key={f.id} className="flex min-w-0 flex-wrap items-center gap-2 text-base font-normal">
+          <a href={`/api/files/${f.id}`} target="_blank" rel="noopener" className="inline-flex min-w-0 items-center gap-1.5 text-primary underline-offset-4 hover:underline">
+            <FileText className="size-4 shrink-0" aria-hidden /> <span className="wrap-anywhere">{f.name}</span>
+          </a>
+          {onRemove ? (
+            <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`Remove ${f.name}`} onClick={() => onRemove(f)}>
+              Remove
+            </Button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // ---- Ask the vendors ----------------------------------------------------------------------------------------------------------------------------
 
-function AskPanel({ data }: { data: EnquiryPageView }) {
+function AskPanel({ data, uploadEnv }: { data: EnquiryPageView; uploadEnv: BlobEnv }) {
   const { pending, run } = useAct();
   const [question, setQuestion] = useState(data.draft);
   const [replyBy, setReplyBy] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const [design, setDesign] = useState<{ id: string; name: string }[]>([]);
   return (
     <Panel title={data.enquiries.length ? "Ask more vendors (a new enquiry)" : "Ask the vendors"} icon={Send}>
       <form
@@ -73,7 +100,7 @@ function AskPanel({ data }: { data: EnquiryPageView }) {
         onSubmit={(e) => {
           e.preventDefault();
           run(
-            () => createVendorEnquiryAction(data.lead.id, { question, replyBy: replyBy || null, vendorIds: picked }),
+            () => createVendorEnquiryAction(data.lead.id, { question, replyBy: replyBy || null, vendorIds: picked, fileIds: design.map((f) => f.id) }),
             "The vendors are asked. Each question waits to be sent.",
             () => setPicked([]),
           );
@@ -85,6 +112,11 @@ function AskPanel({ data }: { data: EnquiryPageView }) {
         <Labelled label="Answer wanted by (optional)">
           <input type="date" className={fieldCls} value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />
         </Labelled>
+        <div className="flex min-w-0 flex-col gap-1.5 text-base font-medium">
+          <span>Design files (optional)</span>
+          <DesignFiles files={design} onRemove={(f) => setDesign((l) => l.filter((x) => x.id !== f.id))} />
+          <FileDropzone env={uploadEnv} hint={DESIGN_HINT} onUploaded={(f) => setDesign((l) => [...l, ...f.map(({ id, name }) => ({ id, name }))])} />
+        </div>
         <div className="flex flex-col gap-1.5 text-base font-medium">
           <span>Vendors to ask</span>
           <VendorPicker choices={data.vendorChoices} picked={picked} onChange={setPicked} />
@@ -230,6 +262,24 @@ function EnquiryBlock({ e, data, uploadEnv }: { e: VendorEnquiryView; data: Enqu
             {e.closedNote ? ` · ${e.status === "CANCELLED" ? "Cancelled" : "Closed"}: ${e.closedNote}` : ""}
           </p>
         </div>
+        {e.files.length || manage ? (
+          <div className="flex min-w-0 flex-col gap-1.5 text-base font-medium">
+            <span>Design files for the vendors</span>
+            <DesignFiles
+              files={e.files}
+              pending={pending}
+              onRemove={
+                manage
+                  ? async (f) => {
+                      const why = await askReason({ title: `Remove ${f.name}?`, description: "It no longer goes to the vendors. The history keeps its name.", confirmLabel: "Remove the file" });
+                      if (why) run(() => removeEnquiryFileAction(e.id, f.id, why), "The file is removed.");
+                    }
+                  : undefined
+              }
+            />
+            {manage ? <FileDropzone env={uploadEnv} hint={DESIGN_HINT} disabled={pending} onUploaded={(f) => f.length && run(() => addEnquiryFilesAction(e.id, f.map((x) => x.id)), "The design files are added.")} /> : null}
+          </div>
+        ) : null}
         <ul className="flex flex-col gap-3">
           {e.vendors.map((v) => (
             <li key={v.id} className="flex min-w-0 flex-col gap-2 rounded-xl border p-3">
@@ -341,7 +391,7 @@ export function EnquiryWorkspace({ data, uploadEnv }: { data: EnquiryPageView; u
         {data.enquiries.map((e) => (
           <EnquiryBlock key={e.id} e={e} data={data} uploadEnv={uploadEnv} />
         ))}
-        {data.canManage && data.canStart ? <AskPanel key={data.enquiries.length} data={data} /> : null}
+        {data.canManage && data.canStart ? <AskPanel key={data.enquiries.length} data={data} uploadEnv={uploadEnv} /> : null}
         {!data.canManage ? <p className="text-base text-muted-foreground">You can read this page. Asking vendors and recording answers needs Purchase&apos;s quotation right.</p> : null}
       </div>
     </>

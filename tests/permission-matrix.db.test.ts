@@ -184,7 +184,7 @@ const NEEDS: Record<string, Need[]> = {
   openFeasibilityAction: p("lab.feasibility"), saveFeasibilityAction: p("lab.feasibility"), checkFeasibilityAction: p("lab.review"), approveFeasibilityAction: p("lab.authorise"),
   sendBackFeasibilityAction: p("lab.review", "lab.authorise"),
   moveToOutsourceAction: p("lab.review", "lab.authorise"), moveBackInHouseAction: p("lab.review", "lab.authorise"),
-  createVendorEnquiryAction: p("purchase.quotes"), addEnquiryVendorsAction: p("purchase.quotes"), markEnquirySentAction: p("purchase.quotes"), recordEnquiryReplyAction: p("purchase.quotes"), closeVendorEnquiryAction: p("purchase.quotes"), cancelVendorEnquiryAction: p("purchase.quotes"),
+  createVendorEnquiryAction: p("purchase.quotes"), addEnquiryVendorsAction: p("purchase.quotes"), addEnquiryFilesAction: p("purchase.quotes"), removeEnquiryFileAction: p("purchase.quotes"), markEnquirySentAction: p("purchase.quotes"), recordEnquiryReplyAction: p("purchase.quotes"), closeVendorEnquiryAction: p("purchase.quotes"), cancelVendorEnquiryAction: p("purchase.quotes"),
   openJobCardAction: p("lab.prepare"), saveJobCardAction: p("lab.prepare"), checkJobCardAction: p("lab.review"), approveJobCardAction: p("lab.authorise"),
   sendBackJobCardAction: p("lab.review", "lab.authorise"), reworkJobCardAction: p("lab.authorise"),
   createSheetAction: p("lab.prepare"), saveSheetAction: p("lab.prepare"), checkSheetAction: p("lab.review"), approveSheetAction: p("lab.authorise"), sendBackSheetAction: p("lab.review", "lab.authorise"),

@@ -14,7 +14,7 @@ describe("a vendor enquiry", () => {
 
   it("needs words, at least one vendor, not too many vendors, and a date that is not in the past", () => {
     const ok = { question: "Can you do 12 panels?", replyBy: null, vendorIds: ["a"] };
-    expect(cleanEnquiryInput(ok, today)).toEqual({ question: "Can you do 12 panels?", replyBy: null, vendorIds: ["a"] });
+    expect(cleanEnquiryInput(ok, today)).toEqual({ question: "Can you do 12 panels?", replyBy: null, vendorIds: ["a"], fileIds: [] });
     expect(() => cleanEnquiryInput({ ...ok, question: " hi " }, today)).toThrow(/few words/);
     expect(() => cleanEnquiryInput({ ...ok, question: "x".repeat(4001) }, today)).toThrow(/4000/);
     expect(() => cleanEnquiryInput({ ...ok, vendorIds: [] }, today)).toThrow(/at least one vendor/);
