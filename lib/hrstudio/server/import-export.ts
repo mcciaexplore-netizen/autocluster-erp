@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { Store, HttpError, type Actor } from "./store";
 import { validateRecord, text } from "./validation";
 import { config } from "./suite-domain";
+import { strictDecimal, withoutGrouping } from "@/lib/quotes/strict-number";
 export const employeeColumns = [
   "name",
   "email",
@@ -168,7 +169,7 @@ async function employeeRow(
       .map((field: any) => [
         field.key,
         field.type === "number" && row[`custom.${field.key}`].trim() !== ""
-          ? Number(row[`custom.${field.key}`])
+          ? importNumber(row[`custom.${field.key}`], field.label || field.key)
           : row[`custom.${field.key}`],
       ]),
   );
@@ -178,14 +179,29 @@ async function employeeRow(
     branchId: branch?.id,
     managerId: manager?.id,
     customFields,
-    payRate: Number(row.payRate || 0),
+    payRate: importAmount(row.payRate, "Pay rate"),
     salary: Object.fromEntries(
       ["basic", "hra", "allowances", "deductions"].map((key) => [
         key,
-        Number(row[key] || 0),
+        importAmount(row[key], key === "hra" ? "HRA" : key[0].toUpperCase() + key.slice(1)),
       ]),
     ),
   });
+}
+/** A pay amount in the file: digits with up to two decimals ("25,000.50" is fine), empty is 0. "0x10" and "1e4" are refused (Issue #118). */
+function importAmount(value: unknown, what: string): number {
+  const t = String(value ?? "").trim();
+  if (!t) return 0;
+  const n = strictDecimal(withoutGrouping(t), 2);
+  if (n == null) throw new HttpError(400, `${what} must be a number with up to two decimals, like 25000 or 25000.50.`);
+  return n;
+}
+/** A number the organisation asks for itself: may be below zero, up to six decimals; nothing but digits, one dot and a leading minus. */
+function importNumber(value: string, what: string): number {
+  const t = value.trim();
+  const n = strictDecimal(withoutGrouping(t.replace(/^-/, "")), 6);
+  if (n == null) throw new HttpError(400, `${what} must be a number, like 12 or 12.5.`);
+  return t.startsWith("-") ? -n : n;
 }
 export async function previewImport(store: Store, actor: Actor, body: any) {
   const filename = text(body.name, "Filename", 200),

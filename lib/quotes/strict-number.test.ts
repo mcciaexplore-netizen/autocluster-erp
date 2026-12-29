@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rupeesToPaise } from "./lines";
-import { parsePercentStrict, parseRupeesStrict, parseWholeStrict, percentProblem, strictDecimal } from "./strict-number";
+import { parsePercentStrict, parseRupeesStrict, parseWholeStrict, percentProblem, strictDecimal, typedNumber, withoutGrouping } from "./strict-number";
 import { witnessPctProblem } from "./witness";
 
 // The one strict reader for typed numbers in the quotation area (Issue #112, Pratik's retest). Every figure here is made up.
@@ -58,5 +58,19 @@ describe("other typed numbers", () => {
     expect(strictDecimal("1e1", 3)).toBeNull();
     expect(parseWholeStrict("30")).toBe(30);
     for (const bad of ["1e2", "0x10", "-1", "1.5", "", "abc", "1234567"]) expect(parseWholeStrict(bad), bad).toBeNull();
+  });
+});
+
+// Issue #118: every other money, percentage and quantity box in the app.
+describe("a number box that is sent on as a number", () => {
+  it("gives NaN for anything that is not plain digits, so the check after it refuses it", () => {
+    expect([typedNumber("30"), typedNumber(" 30 "), typedNumber("2.5", 2), typedNumber(7), typedNumber(-0.5, 2)]).toEqual([30, 30, 2.5, 7, -0.5]);
+    for (const bad of ["0x10", "1e1", "+5", "-5", "2.5", "", " ", "abc", "1,000", null, undefined, true, [5]]) expect(typedNumber(bad), String(bad)).toBeNaN();
+    for (const bad of ["0x10", "1e1", "2.555", "", ".5"]) expect(typedNumber(bad, 2), bad).toBeNaN();
+  });
+  it("a comma is only a thousands comma: 9,5 is not 95", () => {
+    for (const [t, n] of [["1,25,000.50", "125000.50"], ["125,000", "125000"], ["₹ 1,000", "1000"], ["500", "500"], ["12,34,567", "1234567"]]) expect(withoutGrouping(t), t).toBe(n);
+    for (const bad of ["9,5", "22,0,0", "1,00", ",500", "1000,", "1.5,000", "1,,000"]) expect(withoutGrouping(bad), bad).toBeNull();
+    expect(parseRupeesStrict("9,5")).toBeNull();
   });
 });

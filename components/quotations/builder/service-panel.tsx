@@ -22,6 +22,7 @@ import {
 } from "@/lib/pricing";
 import { lineProblems, priceLine, type DraftLine } from "@/lib/quote-calc";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Qty = { ccPerPart: string; parts: string; hours: string; samples: string; count: string };
 const EMPTY_QTY: Qty = { ccPerPart: "", parts: "", hours: "", samples: "", count: "" };
@@ -35,8 +36,8 @@ const COUNT_UNITS = {
 type CountUnit = keyof typeof COUNT_UNITS;
 const isCountUnit = (u: string | null | undefined): u is CountUnit => !!u && u in COUNT_UNITS;
 
-const num = (s: string) => (s.trim() === "" ? null : Number(s));
-const int = (s: string) => (s.trim() === "" ? null : Math.floor(Number(s)));
+const num = (s: string) => (s.trim() === "" ? null : typedNumber(s, 3));
+const int = (s: string) => (s.trim() === "" ? null : typedNumber(s));
 
 type PanelProps = {
   open: boolean;

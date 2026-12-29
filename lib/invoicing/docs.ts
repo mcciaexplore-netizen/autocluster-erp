@@ -5,6 +5,7 @@
 import { toPaise } from "./calc";
 import { cleanParty, partyProblem } from "./parties";
 import type { InvoiceParty } from "./types";
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 export const DOC_LIMIT = {
   description: 500,
@@ -54,7 +55,7 @@ export { isIsoDay };
 
 /** A quantity with up to 3 decimals, above zero; normalised to 3 decimals ("2.5" becomes "2.500"). */
 export function parseQty(s: string): string | null {
-  const t = (s ?? "").trim().replace(/,/g, "");
+  const t = withoutGrouping(s) ?? "";
   if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
   const n = Number(t);
   if (!(n > 0) || n > DOC_LIMIT.maxQty) return null;
@@ -63,7 +64,7 @@ export function parseQty(s: string): string | null {
 
 /** A rate in rupees with up to 2 decimals, zero or more, in paise. */
 export function parseRupees(s: string): number | null {
-  const t = (s ?? "").trim().replace(/[,\s₹]/g, "");
+  const t = withoutGrouping(s) ?? "";
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
   if (Number(t) > DOC_LIMIT.maxPriceRupees) return null;
   return toPaise(t);

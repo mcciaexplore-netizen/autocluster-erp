@@ -18,6 +18,7 @@ import type { BookingFormHall } from "@/lib/venue-bookings-data";
 import { DAY_STATUS, isDate, type DayStatus } from "@/lib/venues/rules";
 import { freeSlots, fromMin, isSlotHall, lengthText, slotLabel, timeLabel, toMin } from "@/lib/venues/slots";
 import { rupees } from "./booking-bits";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Check = Awaited<ReturnType<typeof checkRangeAction>> extends infer R ? (R extends { ok: true; check: infer C } ? C : never) : never;
 
@@ -83,6 +84,8 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
 
   const save = () => {
     if (!hall) return;
+    const guests = f.guests.trim() ? typedNumber(f.guests) : null;
+    if (guests !== null && !(guests >= 1)) return void toast.error("Please enter the number of guests as a whole number, or leave it empty.");
     startSave(async () => {
       const r = await createStaffBookingAction({
         hallId: hall.id,
@@ -100,7 +103,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
         phone: f.phone,
         eventName: f.eventName,
         layout: f.layout,
-        guests: f.guests.trim() ? Number(f.guests) || null : null,
+        guests,
         needs: f.needs,
         notes: f.notes,
       });

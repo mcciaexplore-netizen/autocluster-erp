@@ -26,6 +26,7 @@ import { compoffBalance } from "./compoff";
 import { parseSettings, type AttSettings } from "./settings";
 import { EMPLOYMENT_TYPES, LEAVE_COLORS, isUuid } from "./att.manifest";
 import { formatDay, isDay, istDay, parseHm } from "./time";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 /** What HR change in Attendance Admin: people, settings, shifts, leave types, holidays, projects, balances and announcements. */
 
@@ -102,9 +103,9 @@ export async function saveShift(input: ShiftInput): Promise<void> {
   if (start == null || end == null || fhe == null || shs == null) throw new AttError("Enter every time as HH:MM.");
   if (end <= start) throw new AttError("The shift must end after it starts (overnight shifts are not supported).");
   if (fhe <= start || fhe > end || shs < start || shs >= end) throw new AttError("The halves must fall inside the shift.");
-  const grace = Math.round(Number(input.graceMinutes));
-  const full = Number(input.fullDayHours);
-  const half = Number(input.halfDayHours);
+  const grace = Math.round(typedNumber(input.graceMinutes));
+  const full = typedNumber(input.fullDayHours, 2);
+  const half = typedNumber(input.halfDayHours, 2);
   if (!(grace >= 0 && grace <= 240)) throw new AttError("Grace must be 0 to 240 minutes.");
   if (!(full > 0 && full <= 24) || !(half > 0 && half < full)) throw new AttError("Full-day hours must be more than half-day hours (both above 0).");
   const values = { name, startTime: input.startTime.slice(0, 5), endTime: input.endTime.slice(0, 5), graceMinutes: grace, fullDayHours: full, halfDayHours: half, firstHalfEnd: input.firstHalfEnd.slice(0, 5), secondHalfStart: input.secondHalfStart.slice(0, 5), isDefault: !!input.isDefault };
@@ -133,7 +134,7 @@ export async function saveLeaveType(input: LeaveTypeInput): Promise<void> {
   const name = oneLine(input.name, 60);
   if (name.length < 2) throw new AttError("Give the leave type a name.");
   const n = (v: unknown, lo: number, hi: number, what: string) => {
-    const x = Number(v);
+    const x = typedNumber(v, 2);
     if (!Number.isFinite(x) || x < lo || x > hi) throw new AttError(`${what} must be between ${lo} and ${hi}.`);
     return x;
   };
@@ -293,7 +294,7 @@ export async function adjustBalance(actor: Actor, input: { userId: string; leave
   if (!Number.isFinite(days) || days === 0 || Math.abs(days) > 365 || Math.round(days * 2) !== days * 2) throw new AttError("Enter the days to add or deduct, in half days (for example 1, 0.5 or −2).");
   const remark = String(input.remark ?? "").trim().slice(0, 500);
   if (remark.length < 3) throw new AttError("Give a remark for the adjustment.");
-  const year = Math.round(Number(input.year));
+  const year = Math.round(typedNumber(input.year));
   if (!(year >= 2000 && year <= 2100)) throw new AttError("Choose the year.");
   const [type] = await db.select().from(leaveTypes).where(eq(leaveTypes.id, input.leaveTypeId));
   if (!type) throw new AttError("That leave type no longer exists.");

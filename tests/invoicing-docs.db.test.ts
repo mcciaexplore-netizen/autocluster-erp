@@ -424,6 +424,74 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
     });
   });
 
+  describe("an unchanged order is its quotation to the paisa (Issue #124)", () => {
+    const AFTER: WitnessTerms = { pct: 10, base: "AFTER_DISCOUNT" };
+    const three = [{ rate: 10_005, qty: 1 }, { rate: 3_333, qty: 1 }, { rate: 24_999, qty: 1 }];
+    const CASES: { what: string; lines: { rate: number; qty: number }[]; off?: number; witness?: WitnessTerms; igst?: boolean; total: string }[] = [
+      { what: "three lines", lines: three, total: "452.37" },
+      { what: "10% off", lines: three, off: 10, total: "407.13" },
+      { what: "10% off and a witness charge", lines: three, off: 10, witness: AFTER, total: "447.85" },
+      { what: "the same, to another state", lines: three, off: 10, witness: AFTER, igst: true, total: "447.85" },
+      { what: "two lines of 100.05", lines: [{ rate: 10_005, qty: 1 }, { rate: 10_005, qty: 1 }], total: "236.12" },
+      { what: "quantities, 5% off and a witness charge", lines: [{ rate: 12_345, qty: 5 }, { rate: 54_321, qty: 7 }, { rate: 99_999, qty: 3 }], off: 5, witness: AFTER, total: "9149.22" },
+    ];
+    let far: { id: string; name: string };
+    beforeAll(async () => {
+      far = await createCompany(db, { name: "Demo Far State Works Pvt Ltd", addressLine1: "Plot 2, Demo Estate", city: "Bengaluru", stateCode: "29", pincode: "560001", gstRegistered: false, gstin: "" });
+    });
+    async function quoted(c: (typeof CASES)[number]) {
+      const mode = c.igst ? "IGST" : "CGST_SGST";
+      const t = sheetTotals(c.lines.map((l) => ({ ratePaise: l.rate, hours: l.qty })), c.off ?? 0, 0, 18, c.witness ?? null, mode);
+      const half = paiseToRupees(t.taxPaise / 2);
+      const q = await acceptedQuotation(c.igst ? far : company, {
+        memberDiscountPct: String(c.off ?? 0),
+        specialDiscountPct: "0",
+        subtotal: paiseToRupees(t.subtotalPaise),
+        discountTotal: paiseToRupees(t.discountPaise),
+        taxableValue: paiseToRupees(t.taxablePaise),
+        ...(c.igst ? { igst: paiseToRupees(t.taxPaise) } : { cgst: half, sgst: half }),
+        taxTotal: paiseToRupees(t.taxPaise),
+        grandTotal: paiseToRupees(t.totalPaise),
+        witnessPct: c.witness ? String(c.witness.pct) : null,
+        witnessBase: c.witness?.base ?? null,
+        witnessCharge: paiseToRupees(t.witnessPaise),
+      });
+      await db.delete(s.quotationItems).where(eq(s.quotationItems.quotationId, q.id));
+      await db.insert(s.quotationItems).values(c.lines.map((l, i) => ({ quotationId: q.id, sortOrder: i, description: `Demo test ${i + 1}`, unitLabel: "per hour", hours: String(l.qty), billableQty: String(l.qty), listRate: paiseToRupees(l.rate), finalRate: paiseToRupees(l.rate), amount: paiseToRupees(l.rate * l.qty), facility: "Demo chamber" })));
+      return q;
+    }
+
+    it.each(CASES.map((c, i) => [c.what, c, i] as const))("%s: quotation, order, proforma, tax invoice and its tax summary agree, on a PO for that amount and without an override", async (_what, c, i) => {
+      const q = await quoted(c);
+      expect(q.grandTotal).toBe(c.total);
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      const same = { taxableTotal: q.taxableValue, cgst: c.igst ? "0.00" : q.cgst, sgst: c.igst ? "0.00" : q.sgst, igst: c.igst ? q.igst : "0.00", grandTotal: c.total };
+      expect(await getSo(id)).toMatchObject(same);
+      await db.update(s.salesOrders).set({ poNumber: `DEMO-124-${i}`, poDate: today, poAmount: q.grandTotal }).where(eq(s.salesOrders.id, id));
+      await confirmSalesOrder(db, id, rita.id); // refuses when the order is above its PO
+      const pf = await startInvoiceDraft(db, id, "PROFORMA", rita.id);
+      expect(await getDoc(pf.id)).toMatchObject(same);
+      const inv = await startInvoiceDraft(db, id, "TAX", rita.id);
+      await raiseInvoiceDoc(db, inv.id, rita.id); // refuses when the invoice is above what is left on the PO
+      expect(await getDoc(inv.id)).toMatchObject(same);
+      const m = (await getInvoicePdfModel(inv.id))!;
+      const sum = (k: "taxablePaise" | "cgstPaise" | "sgstPaise" | "igstPaise") => m.summary.reduce((a, r) => a + r[k], 0);
+      expect(sum("taxablePaise")).toBe(Math.round(Number(q.taxableValue) * 100));
+      expect(sum("cgstPaise")).toBe(Math.round(Number(same.cgst) * 100));
+      expect(sum("sgstPaise")).toBe(Math.round(Number(same.sgst) * 100));
+      expect(sum("igstPaise")).toBe(Math.round(Number(same.igst) * 100));
+    });
+
+    it("an order one paisa above its PO is still refused, and goes on only with a reason", async () => {
+      const q = await quoted(CASES[1]);
+      const { id } = await startSalesOrder(db, q.id, rita.id);
+      await db.update(s.salesOrders).set({ poNumber: "DEMO-124-SHORT", poDate: today, poAmount: "407.12" }).where(eq(s.salesOrders.id, id));
+      await expect(confirmSalesOrder(db, id, rita.id)).rejects.toThrow(/PO/);
+      await confirmSalesOrder(db, id, rita.id, { reason: "Demo reason: the PO is a paisa short" });
+      expect((await getSo(id)).status).toBe("CONFIRMED");
+    });
+  });
+
   describe("confirming, the number and the PO", () => {
     it("is refused in plain words until Accounts has chosen the pattern, and a failed confirm uses no number", async () => {
       const q = await acceptedQuotation();

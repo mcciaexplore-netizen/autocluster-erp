@@ -6,6 +6,7 @@
 import { isIsoDate } from "./calibration";
 import { idProblem, nextEquipmentId } from "./equipment-id";
 import { LIMIT } from "./limits";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 export const IMPORT_COLUMNS = [
   { key: "equipmentId", header: "Equipment ID", width: 18, hint: "Leave empty to take the next ID from the pattern in Settings" },
@@ -140,7 +141,7 @@ export function checkEquipmentRows(rows: readonly { rowNo: number; raw: RawRow }
 
     let intervalMonths: number | null = null;
     if (v("intervalMonths")) {
-      const n = Number(v("intervalMonths"));
+      const n = typedNumber(v("intervalMonths"));
       if (!Number.isInteger(n) || n < 1 || n > 120) bad("the calibration interval must be a whole number of months from 1 to 120.");
       else intervalMonths = n;
     }

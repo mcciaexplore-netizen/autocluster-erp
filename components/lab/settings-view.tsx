@@ -28,6 +28,7 @@ import { tokenLabel } from "@/lib/org/approval-table";
 import { ReportLayoutSettings } from "./settings-report";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const ROLE_TOKENS = ["level:11", "agm", "md", "level:10", "level:4", "level:2", "level:5", "level:3", "level:6", "dept_head", "dept_assistant"];
 const TABS = [
@@ -177,7 +178,7 @@ function Numbers({ data }: { data: LabSettingsData }) {
             <Input value={v.placeOfIssue} maxLength={80} onChange={(e) => setV({ ...v, placeOfIssue: e.target.value })} />
           </Labelled>
         </div>
-        <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberingAction({ ...v, sampleRetentionMonths: Number(v.sampleRetentionMonths) }), "Saved.")}>
+        <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberingAction({ ...v, sampleRetentionMonths: typedNumber(v.sampleRetentionMonths) }), "Saved.")}>
           {pending ? "Saving…" : "Save"}
         </Button>
       </Panel>

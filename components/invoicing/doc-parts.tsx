@@ -7,7 +7,7 @@ import { Labelled, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchHsnAction } from "@/lib/actions/invoicing";
-import { calcLine, invoiceWords } from "@/lib/invoicing/calc";
+import { calcDocument, invoiceWords } from "@/lib/invoicing/calc";
 import { DOC_LIMIT, parsePct, parseQty, parseRupees, type RawLine } from "@/lib/invoicing/docs";
 import { PARTY_LIMIT } from "@/lib/invoicing/parties";
 import type { Preview } from "@/lib/invoicing/preview";
@@ -112,10 +112,16 @@ export function LinesEditor({
     return n == null ? "" : String(n);
   };
   const rateOptions = [...new Set([...rates, ...lines.map((l) => parsePct(l.gstPct)).filter((n): n is number => n != null)])].sort((a, b) => a - b);
+  // Each line with its share of the document's discount and tax, as it will be saved.
+  const calcs = calcDocument(
+    lines.map((l) => ({ qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 })),
+    mode,
+    "NONE",
+  ).lines;
   return (
     <div className="flex flex-col gap-3">
       {lines.map((l, i) => {
-        const calc = calcLine({ qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 }, mode);
+        const calc = calcs[i];
         const left = l.salesOrderLineId && leftBySoLine ? leftBySoLine[l.salesOrderLineId] : undefined;
         return (
           <div key={i} className="flex min-w-0 flex-col gap-3 rounded-xl border p-3">

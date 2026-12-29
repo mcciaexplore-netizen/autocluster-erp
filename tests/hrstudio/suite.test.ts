@@ -831,6 +831,22 @@ test("CSV and Excel imports validate rows, commit atomically and reject replay a
     { version: 1 },
     409,
   );
+  // Issue #118: "0x10" is not 16 and "1e1" is not 10 in a pay column, and "9,5" is not 95.
+  for (const basic of ["0x10", "1e1", '"9,5"']) {
+    const { data } = await f.owner(
+      "/suite/imports/preview",
+      "POST",
+      {
+        name: "people.csv",
+        contentBase64: Buffer.from(
+          `${source.split("\n")[0]}\nCara,cara@example.test,Sales,Operations,9990003333,2026-01-01,${basic}`,
+        ).toString("base64"),
+      },
+      201,
+    );
+    assert.equal(data.valid, false, basic);
+    assert.match(JSON.stringify(data), /Basic must be a number/);
+  }
   const workbook = new ExcelJS.Workbook(),
     sheet = workbook.addWorksheet("Employees");
   sheet.addRow(["name", "email", "role", "department", "contact", "hireDate"]);

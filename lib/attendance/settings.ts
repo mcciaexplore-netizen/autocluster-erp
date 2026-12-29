@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS: AttSettings = {
 };
 
 const num = (v: unknown, lo: number, hi: number, dflt: number) => {
-  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN;
   return Number.isFinite(n) && n >= lo && n <= hi ? n : dflt;
 };
 const int = (v: unknown, lo: number, hi: number, dflt: number) => Math.round(num(v, lo, hi, dflt));

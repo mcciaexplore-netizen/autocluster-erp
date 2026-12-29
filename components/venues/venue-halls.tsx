@@ -21,6 +21,7 @@ import { HALL_PHOTO_BY_SLUG } from "@/lib/venues/hall-photos";
 import { rupeesText } from "@/lib/venues/rules";
 import type { VenueHallRow, VenueHalls } from "@/lib/venues-data";
 import { applyPhotoChange, HallPhoto, HallPhotoPicker, type PhotoChange } from "./hall-photo";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 export function VenueHallsView({ data }: { data: VenueHalls }) {
   const [editing, setEditing] = useState<VenueHallRow | "new" | null>(null);
@@ -167,14 +168,14 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
     const securityDepositPaise = money("securityDeposit", f.securityDeposit || "0", true, errs) ?? 0;
     const hourlyTiers = !day
       ? f.tiers.map((t, i) => {
-          const hours = Number(t.hours);
+          const hours = typedNumber(t.hours);
           if (!Number.isInteger(hours) || hours < 1 || hours > 24) errs[`tier-${i}`] = "Hours: a whole number from 1 to 24.";
           return { hours, pricePaise: money(`tier-${i}`, t.price, true, errs) ?? 0 };
         })
       : [];
-    const capacity = f.capacity.trim() ? Number(f.capacity) : null;
+    const capacity = f.capacity.trim() ? typedNumber(f.capacity) : null;
     if (capacity != null && (!Number.isInteger(capacity) || capacity < 1)) errs.capacity = "Enter the number of people, e.g. 175.";
-    const gstPct = Number(f.gstPct);
+    const gstPct = typedNumber(f.gstPct, 2);
     if (!Number.isFinite(gstPct) || gstPct < 0 || gstPct > 28) errs.gstPct = "GST is 0 to 28%.";
     setErrors(errs);
     if (Object.keys(errs).length) return void toast.error("Some details need a second look.");

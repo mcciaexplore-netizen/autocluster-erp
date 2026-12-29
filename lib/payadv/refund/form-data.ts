@@ -3,6 +3,7 @@
  * (pure). Ported from the original's submit and resubmit routes: amounts arrive as text and become
  * numbers (blank = 0), and the uploaded documents arrive as one JSON list.
  */
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const asString = (form: FormData, key: string): string => {
   const value = form.get(key);
@@ -28,8 +29,8 @@ export function parseRefundEditableFields(form: FormData) {
     payeeEmail: asString(form, "payeeEmail"),
     payeeGstin: asString(form, "payeeGstin"),
     payeeUdyamNumber: asString(form, "payeeUdyamNumber"),
-    basicAmount: Number(asString(form, "basicAmount") || 0),
-    gstAmount: Number(asString(form, "gstAmount") || 0),
+    basicAmount: typedNumber(asString(form, "basicAmount") || 0, 2),
+    gstAmount: typedNumber(asString(form, "gstAmount") || 0, 2),
     natureOfExpenditure: asString(form, "natureOfExpenditure"),
     fromDate: asString(form, "fromDate"),
     bankName: asString(form, "bankName"),

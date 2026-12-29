@@ -31,6 +31,7 @@ import { STAGE_ASKS, STAGE_ASK_KEYS } from "@/lib/crm/stage-asks";
 import { STAGE_COLORS, STAGE_COLOR_KEYS, stageColor } from "@/lib/crm/stages";
 import type { BlobEnv } from "@/lib/files";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Setup = Awaited<ReturnType<typeof getCrmSetup>>;
 type CrmStage = Setup["stages"][number];
@@ -478,7 +479,7 @@ function MoveOnDelete({ step, steps, onClose, act }: { step: ProjectStage | null
 
 function AlertDays({ days, act }: { days: number; act: Act }) {
   const [v, setV] = useState(String(days));
-  const n = Number(v);
+  const n = typedNumber(v);
   const bad = !Number.isInteger(n) || n < 1 || n > 365;
   return (
     <div>

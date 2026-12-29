@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { calcDocument, calcLine, dueDateOf, invoiceWords, roundTotal, taxModeFor, taxSummary, toPaise, toRupeeString } from "./calc";
+import { sheetTotals } from "@/lib/quotes/lines";
+import type { WitnessTerms } from "@/lib/quotes/witness";
+import { calcDocument, calcLine, dueDateOf, gstOn, invoiceWords, roundTotal, shareOut, taxModeFor, taxSummary, toPaise, toRupeeString, type TaxMode } from "./calc";
 
 describe("a line", () => {
   it("adds tax on top of the quoted rate: 2.5 hours x 1,000.00 less 10% at 18%", () => {
@@ -37,7 +39,8 @@ describe("a line", () => {
   });
 
   it("rounds half a paisa up, and has no tax at 0%", () => {
-    expect(calcLine({ qty: 1, unitPricePaise: 1, discountPct: 50, gstPct: 0 }, "CGST_SGST").taxablePaise).toBe(1);
+    // the discount is rounded, as on the quotation (Issue #124): 50% of 1 paisa is 1, which leaves nothing
+    expect(calcLine({ qty: 1, unitPricePaise: 1, discountPct: 50, gstPct: 0 }, "CGST_SGST")).toMatchObject({ discountPaise: 1, taxablePaise: 0 });
     expect(calcLine({ qty: 1, unitPricePaise: 5000, discountPct: 0, gstPct: 0 }, "CGST_SGST").taxPaise).toBe(0);
   });
 
@@ -147,5 +150,45 @@ describe("money helpers", () => {
     expect(dueDateOf("2028-02-28", 1)).toBe("2028-02-29");
     expect(dueDateOf("2027-03-31", 0)).toBe("2027-03-31");
     expect(dueDateOf("2027-03-31", -5)).toBe("2027-03-31");
+  });
+});
+
+// Issue #124: an unchanged order, worked out from the quotation's lines, is the quotation to the paisa.
+describe("a quotation and the order made from it", () => {
+  it("agree on every figure, for thousands of made-up quotations, with and without a witness charge, in both tax modes", () => {
+    let seed = 124;
+    const next = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+    for (let n = 0; n < 6000; n++) {
+      const mode: TaxMode = next() < 0.5 ? "CGST_SGST" : "IGST";
+      const lines = Array.from({ length: 1 + Math.floor(next() * 6) }, () => ({ ratePaise: 1 + Math.floor(next() * 500_000), hours: Math.max(1, Math.round(next() * 40_000)) / 1000 }));
+      const pct = next() < 0.3 ? 0 : Math.round(next() * 6000) / 100;
+      const witness: WitnessTerms | null = next() < 0.5 ? null : { pct: 1 + Math.round(next() * 2000) / 100, base: next() < 0.5 ? "AFTER_DISCOUNT" : "BEFORE_DISCOUNT" };
+      const q = sheetTotals(lines, pct, 0, 18, witness, mode);
+      const rows = [
+        ...lines.map((l) => ({ qty: l.hours.toFixed(3), unitPricePaise: l.ratePaise, discountPct: pct, gstPct: 18 })),
+        ...(q.witnessPaise > 0 ? [{ qty: "1", unitPricePaise: q.witnessPaise, discountPct: 0, gstPct: 18 }] : []),
+      ];
+      const o = calcDocument(rows, mode, "NONE");
+      const halves = gstOn(q.taxablePaise, 18, mode);
+      expect({ taxable: o.taxablePaise, discount: o.discountPaise, cgst: o.cgstPaise, sgst: o.sgstPaise, igst: o.igstPaise, total: o.grandPaise }, `quotation ${n}`).toEqual({ taxable: q.taxablePaise, discount: q.discountPaise, cgst: halves.cgstPaise, sgst: halves.sgstPaise, igst: halves.igstPaise, total: q.totalPaise });
+      // the lines, and the tax summary, add up to the document
+      expect(o.lines.reduce((a, l) => a + l.totalPaise, 0)).toBe(o.grandPaise);
+      expect(o.lines.every((l) => l.taxablePaise >= 0 && l.discountPaise >= 0 && l.taxPaise >= 0)).toBe(true);
+      const sum = taxSummary(rows.map(() => ({ hsnSac: "998346", gstPct: 18 })), o.lines);
+      expect(sum.reduce((a, r) => a + r.cgstPaise + r.sgstPaise + r.igstPaise, 0)).toBe(o.cgstPaise + o.sgstPaise + o.igstPaise);
+      if (mode === "CGST_SGST") expect(sum.every((r) => r.cgstPaise === r.sgstPaise)).toBe(true);
+    }
+  }, 60_000);
+
+  it("rounds a discount exactly: 1.15% of 30.00 is 0.35", () => {
+    expect(sheetTotals([{ ratePaise: 3000, hours: 1 }], 1.15, 0, 18, null, "CGST_SGST").discountPaise).toBe(35);
+    expect(calcDocument([{ qty: "1", unitPricePaise: 3000, discountPct: 1.15, gstPct: 18 }], "CGST_SGST", "NONE").discountPaise).toBe(35);
+  });
+
+  it("shares paise out so that the parts add up, the larger remainder first and the earlier line on a tie", () => {
+    expect(shareOut(10, [1, 1, 1])).toEqual([4, 3, 3]);
+    expect(shareOut(1, [1, 5])).toEqual([0, 1]);
+    expect(shareOut(5, [0, 0])).toEqual([0, 0]);
+    expect(shareOut(0, [3, 4])).toEqual([0, 0]);
   });
 });

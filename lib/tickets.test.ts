@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateLine, calculateTotals, customerRate, DEFAULT_PRICING_SETTINGS, priceTypeFor, toPaise, type LineInput } from "./pricing";
-import { sheetTotals } from "./quotes/lines";
+import { lineValuePaise, sheetTotals } from "./quotes/lines";
 import { splitTax } from "./quotes/tax";
 import { fillTemplate, DEFAULT_WHATSAPP_TEMPLATE } from "./reminder-templates";
 import {
@@ -98,7 +98,7 @@ describe("splitting an ACDRI quotation (discounts on the whole quotation, a witn
     const t = sheetTotals(lines.map((l) => ({ ratePaise: l.ratePaise, hours: l.qty })), tickedPct, specialPct, 18, witness);
     const tax = splitTax(t.taxPaise, mode);
     const q = { intraState: mode === "CGST_SGST", gstPct: 18, cgstPaise: tax.cgstPaise, sgstPaise: tax.sgstPaise, igstPaise: tax.igstPaise, grandTotalPaise: t.totalPaise };
-    const items = lines.map((l) => ({ billableQty: l.qty, listRatePaise: l.ratePaise, amountPaise: Math.round(l.ratePaise * l.qty) }));
+    const items = lines.map((l) => ({ billableQty: l.qty, listRatePaise: l.ratePaise, amountPaise: lineValuePaise({ ratePaise: l.ratePaise, hours: l.qty }) }));
     return { t, q, items, split: splitQuotation({ ...q, taxablePaise: t.taxablePaise, witnessPaise: t.witnessPaise }, items), before: splitQuotation(q, items) };
   }
 

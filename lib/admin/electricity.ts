@@ -5,6 +5,8 @@
  * amount for the units is worked in whole numbers (BigInt) and rounded once, to the paisa, at the end.
  */
 
+import { withoutGrouping } from "@/lib/quotes/strict-number";
+
 export type ElectricityMode = "FIXED" | "METER";
 
 /** The dearest price for one unit that can be saved: 1,000 rupees. A typing slip (95 for 9.5 is fine, 9500 is not) is refused. */
@@ -24,7 +26,7 @@ export interface ElectricityTerm {
 
 /** "9.5", "9.375", "₹ 9.50" as rupees for one unit, up to four decimals, to the price the database keeps in paise ("950.00"); throws a plain message when it is not a sensible price. */
 export function parseUnitRate(text: unknown): string {
-  const t = String(text ?? "").replace(/[,₹\s]/g, "");
+  const t = withoutGrouping(String(text ?? "")) ?? "";
   if (!/^\d{1,4}(\.\d{1,4})?$/.test(t) || Number(t) <= 0) throw new Error("Please write the price of one unit in rupees as a number above zero, for example 9.5 or 9.375.");
   if (Number(t) > MAX_UNIT_RATE_RUPEES) throw new Error(`The price of one unit looks too large. Please check it (the most that can be saved is ${MAX_UNIT_RATE_RUPEES.toLocaleString("en-IN")} rupees a unit).`);
   const [whole, frac = ""] = t.split(".");
@@ -54,7 +56,7 @@ export function unitRateText(paise: string): string {
 
 /** The meter reading as typed ("12,345.5") as the two-decimal text the database keeps; throws a plain message when it is not a number. */
 export function parseReading(text: unknown): string {
-  const t = String(text ?? "").replace(/[,\s]/g, "");
+  const t = withoutGrouping(String(text ?? "")) ?? "";
   if (!/^\d{1,8}(\.\d{1,2})?$/.test(t)) throw new Error("Please write the meter reading as a number, for example 12345 or 12345.5.");
   return Number(t).toFixed(2);
 }

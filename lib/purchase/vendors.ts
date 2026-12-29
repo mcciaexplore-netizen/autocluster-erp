@@ -4,6 +4,7 @@
  * row 16 approves it; only an Approved, active vendor can be sent a purchase order. Plain data and functions, safe everywhere.
  */
 import { cleanLine, cleanText, LIMIT, capList } from "./limits";
+import { strictDecimal } from "@/lib/quotes/strict-number";
 
 export const VENDOR_STATUSES = ["DRAFT", "ASKED", "APPROVED", "REJECTED"] as const;
 export type VendorStatus = (typeof VENDOR_STATUSES)[number];
@@ -135,8 +136,8 @@ export function cleanVendorInput(raw: Partial<VendorInput>): VendorValues {
   const scoreText = cleanLine(raw.postAuditScore, 12, "the post-audit score").replace(/,/g, "");
   let postAuditScore: string | null = null;
   if (scoreText) {
-    const n = Number(scoreText);
-    if (!Number.isFinite(n) || n < 0 || n > MAX_AUDIT_SCORE) throw new Error(`Please write the post-audit score as a number from 0 to ${MAX_AUDIT_SCORE}.`);
+    const n = strictDecimal(scoreText, 6);
+    if (n == null || n > MAX_AUDIT_SCORE) throw new Error(`Please write the post-audit score as a number from 0 to ${MAX_AUDIT_SCORE}.`);
     postAuditScore = n.toFixed(2);
   }
   const signed = cleanLine(raw.agreementSignedOn, 10, "the agreement date");
