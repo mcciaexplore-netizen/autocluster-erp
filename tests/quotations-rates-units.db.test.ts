@@ -4,7 +4,7 @@
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_rates npx vitest run --project db tests/quotations-rates-units.db.test.ts
  * Every name, rate and company here is made up.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -336,13 +336,32 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       const req = await askQuotationApproval(db, q.id, hod, "New bench, rate worked out by the department.");
       expect((await row(q.id)).approvalState).toBe("WAITING");
       const [flow] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, req.id));
-      expect(flow.summary).toContain("1 typed rate for a facility with no list rate (Demo rate-less bench: Rs 123.45 per hour)");
+      expect(flow.summary).toContain("1 typed rate for a facility with no list rate, or not on the department's list (Demo rate-less bench: Rs 123.45 per hour)");
       expect(flow.summary).not.toContain("differ");
       // A special rate or the customer's rate card settles it, so nothing is asked.
       await db.insert(s.quoteRates).values({ companyId: co.oem.id, kind: "CARD", deptCode: "ENV", facility: "Demo rate-less bench", ratePerHour: "90.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
       expect((await row((await make(co.oem, [line("Demo rate-less bench", 9_000)])).id)).approvalState).toBe("NONE");
-      // A facility that is not on the department's list is as before.
-      expect((await row((await make(co.msme, [line("A bench that is only typed", 12_345)])).id)).approvalState).toBe("NONE");
+    });
+
+    it("a facility name that is not on the department's list goes to approval too; a department with no facility list types its rates as before (Pratik, 29 Dec 2026)", async () => {
+      // Nearly the listed name, and a name of its own: neither passes over the approval.
+      for (const name of ["Demo rate-less bench 2", "A bench that is only typed"]) {
+        const q = await make(co.msme, [line(name, 12_345)]);
+        expect((await row(q.id)).approvalState, name).toBe("TO_ASK");
+        const req = await askQuotationApproval(db, q.id, hod, "Rate worked out by the department.");
+        const [flow] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, req.id));
+        expect(flow.summary).toContain(`or not on the department's list (${name}: Rs 123.45 per hour)`);
+      }
+      // A special rate or the customer's rate card for that name settles it.
+      await db.insert(s.quoteRates).values({ companyId: co.oem.id, kind: "CARD", deptCode: "ENV", facility: "A carded bench", ratePerHour: "90.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
+      expect((await row((await make(co.oem, [line("A carded bench", 9_000)])).id)).approvalState).toBe("NONE");
+      // No active facility in the department: nothing to compare with, so nothing is asked, now or later.
+      const active = await db.update(s.quoteFacilities).set({ isActive: false }).where(and(eq(s.quoteFacilities.deptCode, "ENV"), eq(s.quoteFacilities.isActive, true))).returning({ id: s.quoteFacilities.id });
+      try {
+        expect((await row((await make(co.msme, [line("A bench that is only typed", 12_345)])).id)).approvalState).toBe("NONE");
+      } finally {
+        await db.update(s.quoteFacilities).set({ isActive: true }).where(inArray(s.quoteFacilities.id, active.map((a) => a.id)));
+      }
     });
 
     it("a revision that adds a listed facility with no list rate needs approval; one that keeps it does not ask again", async () => {

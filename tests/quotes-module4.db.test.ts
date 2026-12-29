@@ -524,6 +524,8 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     });
 
     it("S1: a supplementary quotation is kept beside the quotation and does not change it", async () => {
+      // The rig is not on the department's list: the customer's rate card gives its rate, so nothing needs approval (Issue #113).
+      await db.insert(s.quoteRates).values({ companyId: company.id, kind: "CARD", deptCode: "ENV", facility: "Vibration rig", ratePerHour: "500.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
       const before = await quote(id);
       const r = await reviseAcdriQuotation(db, id, sheet({ lines: [...line(40_000, 6), { testDetails: "Vibration test, 2 hours", facility: "Vibration rig", ratePaise: 50_000, hours: 2 }], paymentTermId: termA }), neha, { kind: "SUPPLEMENTARY", reason: "Customer sent a revised PO for extra work" });
       expect(r).toMatchObject({ label: "S1", applied: true });

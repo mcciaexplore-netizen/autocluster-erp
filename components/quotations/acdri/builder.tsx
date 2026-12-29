@@ -162,10 +162,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     const a = authFor(l);
     return a && parsed[i].ratePaise > 0 && isDeviation(parsed[i].ratePaise, a);
   }).length;
-  /** Typed rates for a facility on the list that has no list rate at all: they go to approval too (Issue #113). */
+  /** Typed rates that nothing authorises: a facility with no list rate at all, or a name not on the department's list. They go to approval too (Issue #113). */
   const noListRate = (l: FormLine) => {
     const f = facilityOf(l.facility);
-    return !!f && !authFor(l) && !hasAnyListRate({ rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise });
+    return facilities.length > 0 && !!l.facility.trim() && !authFor(l) && !(f && hasAnyListRate({ rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise }));
   };
   const unlisted = lines.filter((l, i) => parsed[i].ratePaise > 0 && noListRate(l)).length;
   // On a revision: below the rate the quotation holds now for that facility (already approved), else below the authorised rate.
@@ -497,7 +497,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                 ) : l.facility.trim() && noKindRate ? (
                   <p className="mt-2 text-sm font-medium text-amber-800">{noKindRate}</p>
                 ) : l.facility.trim() ? (
-                  <p className="mt-2 text-sm text-muted-foreground">No authorised rate is set for this facility yet, so type the rate.{noListRate(l) ? " It needs approval before the quotation is sent." : ""}</p>
+                  <p className="mt-2 text-sm text-muted-foreground">{facilities.length && !facilityOf(l.facility) ? "This facility is not on the department's list, so type the rate." : "No authorised rate is set for this facility yet, so type the rate."}{noListRate(l) ? " It needs approval before the quotation is sent." : ""}</p>
                 ) : null}
               </li>
             );
@@ -510,7 +510,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         ) : null}
         {unlisted ? (
           <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            {unlisted} line{unlisted === 1 ? " has" : "s have"} a typed rate for a facility with no list rate. When you save, {unlisted === 1 ? "it goes" : "they go"} to the approvers in the approval table (row 1) and the quotation cannot be sent until {unlisted === 1 ? "it is" : "they are"} approved.
+            {unlisted} line{unlisted === 1 ? " has" : "s have"} a typed rate for a facility with no list rate, or not on the department&apos;s list. When you save, {unlisted === 1 ? "it goes" : "they go"} to the approvers in the approval table (row 1) and the quotation cannot be sent until {unlisted === 1 ? "it is" : "they are"} approved.
           </p>
         ) : null}
       </Panel>

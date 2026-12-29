@@ -116,7 +116,7 @@ interface Built {
   content: QuoteContent;
   totals: Totals;
   /** Lines whose rate differs from the authorised one (row 1). */
-  deviations: { facility: string; ratePaise: number; /** Null: a facility on the list with no list rate, so the typed rate itself is what is approved (Issue #113). */ authorisedPaise: number | null; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
+  deviations: { facility: string; ratePaise: number; /** Null: nothing authorises a rate for this facility (no list rate, or not on the department's list), so the typed rate itself is what is approved (Issue #113). */ authorisedPaise: number | null; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
   specialPct: number | null;
   /** CGST + SGST or IGST (Issue #100), as saved with the content. */
   tax: TaxSplit;
@@ -201,8 +201,9 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
     const dev = isDeviation(l.ratePaise, auth);
     if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise, per: unit.per });
-    // A facility on the list with no list rate, and no special or customer rate: nothing authorises the typed rate, so it goes to approval too.
-    else if (fac && !auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: null, per: unit.per });
+    // Nothing authorises the typed rate: the facility has no list rate, or its name is not on the department's list (else a slightly different
+    // name would pass over the approval). A department with no facility list has nothing to compare with, so it types its rates as before.
+    else if (facilities.length && !auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: null, per: unit.per });
     const rateSource = dev || !auth ? "TYPED" : auth.source;
     // The kind belongs only to a line that really was priced at a list rate: a typed-over, special or customer-rate-card line has none.
     const rateKind = rateSource === "LIST" ? kindForLine : null;
@@ -476,7 +477,7 @@ function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "special
   const differ = b.deviations.filter((d) => d.authorisedPaise != null);
   const noRate = b.deviations.filter((d) => d.authorisedPaise == null);
   if (differ.length) parts.push(`${differ.length} rate${differ.length === 1 ? "" : "s"} differ${differ.length === 1 ? "s" : ""} from the authorised rate (${differ.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise as number)} ${d.per}`).join("; ")})`);
-  if (noRate.length) parts.push(`${noRate.length} typed rate${noRate.length === 1 ? "" : "s"} for a facility with no list rate (${noRate.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} ${d.per}`).join("; ")})`);
+  if (noRate.length) parts.push(`${noRate.length} typed rate${noRate.length === 1 ? "" : "s"} for a facility with no list rate, or not on the department's list (${noRate.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} ${d.per}`).join("; ")})`);
   if (b.specialPct != null) parts.push(`a special discount of ${b.specialPct}%`);
   return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
 }
@@ -589,9 +590,9 @@ async function rateApproval(tx: Tx, quotationId: string, quoteNo: string, b: Pic
 /** What is different on a saved quotation, for the request the head of the department makes later. */
 async function deviationsOf(tx: Tx | DB, id: string): Promise<Pick<Built, "deviations" | "specialPct">> {
   const c = await contentOfQuotation(tx, id);
-  // A line saved with no authorised rate needs approval when its facility is on the department's list (as buildContent decides).
-  const listed = await tx.select({ name: quoteFacilities.name }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, c.deptCode), eq(quoteFacilities.isActive, true)));
-  const needs = (l: QuoteContent["lines"][number]) => (l.authorisedRatePaise != null ? l.ratePaise !== l.authorisedRatePaise : listed.some((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase()));
+  // A line saved with no authorised rate needs approval when the department has a facility list (as buildContent decides).
+  const listed = await tx.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, c.deptCode), eq(quoteFacilities.isActive, true))).limit(1);
+  const needs = (l: QuoteContent["lines"][number]) => (l.authorisedRatePaise != null ? l.ratePaise !== l.authorisedRatePaise : listed.length > 0);
   return {
     deviations: c.lines.filter(needs).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise, per: unitOf(l.unitCode).per })),
     specialPct: c.specialDiscountPct,
@@ -741,7 +742,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       const base = live.length ? Math.min(...live) : l.authorisedRatePaise;
       return base != null && l.ratePaise < base;
     });
-    // A facility with no list rate that is new to the quotation: nothing has approved its typed rate yet (Issue #113).
+    // A facility with no list rate, or not on the list, that is new to the quotation: nothing has approved its typed rate yet (Issue #113).
     const noListRate = b.deviations.some((d) => d.authorisedPaise == null && !current.lines.some((x) => sameFacility(x.facility, d.facility)));
     const needsApproval = rateApproval || belowApproved || noListRate || termsChanged;
     // A special discount is row 1: asked by the head of the department. Rows 2 and 3 stay with the person who revises.
@@ -765,7 +766,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       return { id, quoteNo: q.quoteNo, label, applied: false, requestId: null as string | null, needsAsk: true };
     }
     if (needsApproval) {
-      const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, noListRate ? "a typed rate for a facility with no list rate" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
+      const what = [rateApproval ? "a special discount" : null, belowApproved ? "a rate below the approved rate" : null, noListRate ? "a typed rate for a facility with no list rate, or not on the department's list" : null, termsChanged ? "changed payment terms" : null].filter(Boolean).join(", ");
       const flow = await raiseFlow(tx, {
         ruleKey: rateApproval ? "quote_special_rate" : supplementary ? "quote_supplementary" : "quote_revision",
         subjectKind: "quote_revision",
