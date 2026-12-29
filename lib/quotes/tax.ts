@@ -1,7 +1,8 @@
 /**
  * GST on ACDRI's quotation sheet (Issue #100). The rate comes from Settings (never typed here): Settings > Quotations "Tax rate", and when
  * that is empty the standard GST rate in Settings. The tax is split two ways:
- *   - the customer is in the institute's own state (Settings, "Home state"): CGST + SGST, half each;
+ *   - the customer is in the institute's own state (Settings, "Home state"): CGST + SGST, equal, each half the rate of the taxable value
+ *     rounded, and the tax is the two together (worked out in `sheetTotals`);
  *   - the customer is in another state, or outside India: IGST, all of it.
  * When the customer's state cannot be read from the company (its state, or the first two digits of its GST number) the split is NOT
  * guessed: `taxStateProblem` says so in plain words and the quotation is not saved until the state is added.
@@ -56,7 +57,10 @@ export interface TaxSplit {
   igstPaise: number;
 }
 
-/** The tax amount split by the mode. CGST gets the lower paisa when it does not divide, so CGST + SGST is always exactly the tax. */
+/**
+ * The tax amount split by the mode. The tax of a CGST + SGST quotation is two equal halves (`sheetTotals`), so it always divides. Only a
+ * quotation saved before that rule can hold an odd paisa: SGST keeps it, as when it was saved, so CGST + SGST is always exactly the tax.
+ */
 export function splitTax(taxPaise: number, mode: QuoteTaxMode | null | undefined): TaxSplit {
   if (mode === "CGST_SGST") {
     const cgstPaise = Math.floor(taxPaise / 2);

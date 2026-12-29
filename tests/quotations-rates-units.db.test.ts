@@ -12,7 +12,7 @@ import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
 import { createLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
-import { askQuotationApproval, contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import { askQuotationApproval, contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { setActivityHook, type WriterActivity } from "@/lib/auth/actor";
@@ -325,6 +325,60 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
     it("an unclear type only matters for a facility that has a list rate: a facility with none, or a typed one, still saves", async () => {
       await expect(make(co.none, [line("Demo rate-less bench", 12_345)])).resolves.toBeTruthy();
       await expect(make(co.none, [line("A bench that is only typed", 12_345)])).resolves.toBeTruthy();
+    });
+
+    it("a typed rate on a listed facility with no list rate goes to approval, like a typed-over rate; the head of the department asks (Pratik, 29 Dec 2026)", async () => {
+      const q = await make(co.msme, [line("Demo rate-less bench", 12_345), line("Demo hour chamber", 11_100)]);
+      expect(q.needsAsk || q.approvalRequestId).toBeTruthy();
+      expect((await row(q.id)).approvalState).toBe("TO_ASK");
+      expect((await contentOfQuotation(db, q.id)).lines.map((l) => l.rateSource)).toEqual(["TYPED", "LIST"]);
+      await saveLeaders(db, { AGM: [await person(db, "Agm For Bench")], MD: [await person(db, "Md For Bench")] });
+      const req = await askQuotationApproval(db, q.id, hod, "New bench, rate worked out by the department.");
+      expect((await row(q.id)).approvalState).toBe("WAITING");
+      const [flow] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, req.id));
+      expect(flow.summary).toContain("1 typed rate for a facility with no list rate (Demo rate-less bench: Rs 123.45 per hour)");
+      expect(flow.summary).not.toContain("differ");
+      // A special rate or the customer's rate card settles it, so nothing is asked.
+      await db.insert(s.quoteRates).values({ companyId: co.oem.id, kind: "CARD", deptCode: "ENV", facility: "Demo rate-less bench", ratePerHour: "90.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
+      expect((await row((await make(co.oem, [line("Demo rate-less bench", 9_000)])).id)).approvalState).toBe("NONE");
+      // A facility that is not on the department's list is as before.
+      expect((await row((await make(co.msme, [line("A bench that is only typed", 12_345)])).id)).approvalState).toBe("NONE");
+    });
+
+    it("a revision that adds a listed facility with no list rate needs approval; one that keeps it does not ask again", async () => {
+      const first = line("Demo hour chamber", 11_100);
+      const q = await make(co.msme, [first]);
+      await db.update(s.quotations).set({ status: "SENT" }).where(eq(s.quotations.id, q.id));
+      const lead = (await row(q.id)).leadId as string;
+      const added = sheetFor(lead, co.msme, [first, line("Demo rate-less bench", 5_000)]);
+      const r1 = await reviseAcdriQuotation(db, q.id, added, quoter, { kind: "REVISION", reason: "One more test." });
+      expect(r1).toMatchObject({ applied: false, needsAsk: false });
+      const [flow] = await db.select().from(s.flowRequests).where(eq(s.flowRequests.id, r1.requestId as string));
+      expect(flow.summary).toContain("a typed rate for a facility with no list rate");
+      // Approved and applied: the next revision keeps the same rate and applies at once.
+      const [rev] = await db.select().from(s.quoteRevisions).where(and(eq(s.quoteRevisions.quotationId, q.id), eq(s.quoteRevisions.kind, "REVISION")));
+      const { applyRevision } = await import("@/db/quote-acdri-writer");
+      await db.transaction((tx) => applyRevision(tx, rev.id));
+      await db.update(s.quoteRevisions).set({ status: "APPLIED" }).where(eq(s.quoteRevisions.id, rev.id));
+      expect(await reviseAcdriQuotation(db, q.id, { ...added, subject: "Demo test, new words" }, quoter, { kind: "REVISION", reason: "Wording only." })).toMatchObject({ applied: true });
+    });
+
+    it("CGST and SGST on a quotation are equal, each 9% of the taxable value, on the saved figures, the sheet and a revision; an older odd paisa stays", async () => {
+      // 11.05 x 1 at a typed facility: 9% = 0.99450 -> 0.99 each, tax 1.98 (18% worked out once would be 1.99)
+      const q = await make(co.msme, [line("A bench that is only typed", 1_105, 1)]);
+      expect(await row(q.id)).toMatchObject({ taxableValue: "11.05", cgst: "0.99", sgst: "0.99", igst: "0.00", taxTotal: "1.98", grandTotal: "13.03" });
+      const sheet = await sheetOf(q.id);
+      expect(sheet.taxLines.map((t) => t.paise)).toEqual([99, 99]);
+      expect(sheet.totals.totalPaise).toBe(1_303);
+      await db.update(s.quotations).set({ status: "SENT" }).where(eq(s.quotations.id, q.id));
+      const again = sheetFor((await row(q.id)).leadId as string, co.msme, [line("A bench that is only typed", 1_105, 1)], { subject: "Same money" });
+      expect(await reviseAcdriQuotation(db, q.id, again, quoter, { kind: "REVISION", reason: "Wording only." })).toMatchObject({ applied: true });
+      expect(await row(q.id)).toMatchObject({ cgst: "0.99", sgst: "0.99", taxTotal: "1.98", grandTotal: "13.03" });
+      // A quotation saved before the rule (0.99 + 1.00) prints what was saved.
+      await db.update(s.quotations).set({ cgst: "0.99", sgst: "1.00", taxTotal: "1.99", grandTotal: "13.04" }).where(eq(s.quotations.id, q.id));
+      const old = await sheetOf(q.id);
+      expect(old.taxLines.map((t) => t.paise)).toEqual([99, 100]);
+      expect(old.totals.totalPaise).toBe(1_304);
     });
 
     it("a facility with only one kind of rate: a list-rate line for the customer of the other kind is refused in plain words and nothing is borrowed from the other kind", async () => {

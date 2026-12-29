@@ -1,3 +1,4 @@
+import { gstOn, type TaxMode } from "@/lib/invoicing/calc";
 import { parseRupeesStrict } from "./strict-number";
 import { unitOf } from "./units";
 import { witnessChargePaise, type WitnessTerms } from "./witness";
@@ -43,16 +44,24 @@ export function combinedTickedPct(ticked: readonly string[], values: Readonly<Re
   return Math.round(capped * 100) / 100;
 }
 
-/** `witness`: the witness charge the quotation is made with, or none. It is added to the taxable value, so the tax is worked out on it too. */
-export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours">[], tickedPct: number, specialPct: number | null, taxRate: number | null, witness: WitnessTerms | null = null): Totals {
+/**
+ * `witness`: the witness charge the quotation is made with, or none. It is added to the taxable value, so the tax is worked out on it too.
+ * `mode` CGST_SGST: CGST and SGST are equal, each half the rate of the taxable value rounded, and the tax is the two together (`gstOn`).
+ * Otherwise the tax is the full rate worked out once: IGST, a state not known yet, or a quotation saved before the equal halves
+ * (`halvesMode`), whose saved figures must not move.
+ */
+export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours">[], tickedPct: number, specialPct: number | null, taxRate: number | null, witness: WitnessTerms | null = null, mode: TaxMode | null = null): Totals {
   const subtotalPaise = lines.reduce((s, l) => s + lineValuePaise(l), 0);
   const pct = Math.min(100, tickedPct + (specialPct ?? 0));
   const discountPaise = Math.round((subtotalPaise * pct) / 100);
   const witnessPaise = witnessChargePaise(subtotalPaise, discountPaise, witness);
   const taxablePaise = subtotalPaise - discountPaise + witnessPaise;
-  const taxPaise = taxRate != null && taxRate > 0 ? Math.round((taxablePaise * taxRate) / 100) : 0;
+  const taxPaise = !(taxRate != null && taxRate > 0) ? 0 : mode === "CGST_SGST" ? gstOn(taxablePaise, taxRate, mode).taxPaise : Math.round((taxablePaise * taxRate) / 100);
   return { subtotalPaise, tickedPct, specialPct: specialPct ?? 0, discountPaise, witnessPaise, taxablePaise, taxPaise, totalPaise: taxablePaise + taxPaise };
 }
+
+/** The tax mode to work a SAVED quotation out with: only one saved with equal halves uses them, so an older one keeps its figures to the paisa. */
+export const halvesMode = (c: { taxMode?: TaxMode | null; equalHalves?: boolean }): TaxMode | null => (c.equalHalves ? (c.taxMode ?? null) : null);
 
 /** Rupees typed by a person ("1,250.50") to paise; null when it is not a number. Typed text is read strictly: "0x10", "1e3", "-5" and letters give null. */
 export function rupeesToPaise(v: string | number | null | undefined): number | null {

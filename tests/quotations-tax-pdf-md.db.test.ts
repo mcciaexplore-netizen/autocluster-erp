@@ -150,12 +150,13 @@ describe.skipIf(skip)("Quotations: GST split, no PDF before approval, MD fixed (
       }
     });
 
-    it("when the tax does not divide into two, the odd paisa goes to SGST so CGST + SGST is exactly the tax", async () => {
+    it("CGST and SGST are equal, each 9% of the taxable value rounded, and the tax is the two together (Pratik, 29 Dec 2026)", async () => {
       const q = await make(companies.same, { lines: [{ testDetails: "Odd amount", facility: "Salt spray chamber", ratePaise: 100_005, hours: 1 }] });
       const row = await quote(q.id);
-      expect(paise(row.taxTotal)).toBe(18_001);
+      // 9% of 1,000.05 = 90.0045 -> 90.00 each (18% worked out once would be 180.01, which does not halve)
+      expect(paise(row.taxTotal)).toBe(18_000);
       expect(paise(row.cgst)).toBe(9_000);
-      expect(paise(row.sgst)).toBe(9_001);
+      expect(paise(row.sgst)).toBe(9_000);
       expect(paise(row.cgst) + paise(row.sgst)).toBe(paise(row.taxTotal));
     });
 

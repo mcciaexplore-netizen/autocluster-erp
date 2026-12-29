@@ -15,7 +15,7 @@ import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
-import { RATE_KIND_LABEL, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
+import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
 import { parsePercentStrict, percentProblem, strictDecimal } from "@/lib/quotes/strict-number";
@@ -142,10 +142,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const specialProblem = percentProblem(special, "The special discount");
   const specialPct = specialRead != null && specialRead > 0 ? specialRead : null;
   const taxRate = data.defaults.taxRate != null ? Number(data.defaults.taxRate) : null;
-  const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate, witness ? witnessTerms : null);
   // CGST + SGST or IGST by the customer's state (Issue #100). When the state is not known the quotation cannot be saved, and this says why.
   const place = { stateCode: data.tax.customerStateCode, outsideIndia: data.tax.outsideIndia };
-  const taxRows = taxLines({ taxPaise: totals.taxPaise, taxRate, mode: quoteTaxMode(data.tax.homeStateCode, place) });
+  const taxMode = quoteTaxMode(data.tax.homeStateCode, place);
+  const totals = sheetTotals(parsed, tickedPct, specialPct, taxRate, witness ? witnessTerms : null, taxMode);
+  const taxRows = taxLines({ taxPaise: totals.taxPaise, taxRate, mode: taxMode });
   const taxProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: data.tax.homeStateCode, place });
 
   const paymentName = data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "";
@@ -161,6 +162,12 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     const a = authFor(l);
     return a && parsed[i].ratePaise > 0 && isDeviation(parsed[i].ratePaise, a);
   }).length;
+  /** Typed rates for a facility on the list that has no list rate at all: they go to approval too (Issue #113). */
+  const noListRate = (l: FormLine) => {
+    const f = facilityOf(l.facility);
+    return !!f && !authFor(l) && !hasAnyListRate({ rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise });
+  };
+  const unlisted = lines.filter((l, i) => parsed[i].ratePaise > 0 && noListRate(l)).length;
   // On a revision: below the rate the quotation holds now for that facility (already approved), else below the authorised rate.
   const below = lines.some((l, i) => {
     const p = parsed[i].ratePaise;
@@ -490,7 +497,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                 ) : l.facility.trim() && noKindRate ? (
                   <p className="mt-2 text-sm font-medium text-amber-800">{noKindRate}</p>
                 ) : l.facility.trim() ? (
-                  <p className="mt-2 text-sm text-muted-foreground">No authorised rate is set for this facility yet, so type the rate.</p>
+                  <p className="mt-2 text-sm text-muted-foreground">No authorised rate is set for this facility yet, so type the rate.{noListRate(l) ? " It needs approval before the quotation is sent." : ""}</p>
                 ) : null}
               </li>
             );
@@ -499,6 +506,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         {deviations ? (
           <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             {deviations} line{deviations === 1 ? "" : "s"} differ{deviations === 1 ? "s" : ""} from the authorised rate. When you save, an approval request goes to the approvers in the approval table (row 1) and the quotation cannot be sent until it is approved.
+          </p>
+        ) : null}
+        {unlisted ? (
+          <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            {unlisted} line{unlisted === 1 ? " has" : "s have"} a typed rate for a facility with no list rate. When you save, {unlisted === 1 ? "it goes" : "they go"} to the approvers in the approval table (row 1) and the quotation cannot be sent until {unlisted === 1 ? "it is" : "they are"} approved.
           </p>
         ) : null}
       </Panel>

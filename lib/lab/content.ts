@@ -2,11 +2,11 @@
  * Tidies and checks what a test report holds before it is saved: every text has a length limit (a plain message when it is too long),
  * dates are real dates, lists have a size limit. Pure: the writer also checks the uploaded photos exist.
  */
+import { isRealDate } from "@/lib/validation/events";
 import { LIMIT, tooLong } from "./limits";
 import { coverFields, type FieldChoices, type ReportFormat } from "./report-format";
 import { emptyAnnex1, emptyReportContent, type Annex1, type ObsColumn, type ObsTable, type OtherAnnex, type PhotoItem, type ReportContent, type ReportEquipment, type ReportTest, type SpecRow } from "./types";
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ContentError extends Error {}
@@ -19,7 +19,8 @@ const str = (v: unknown, max: number, what: string): string => {
 const date = (v: unknown, what: string): string | null => {
   const s = String(v ?? "").trim();
   if (!s) return null;
-  if (!DATE.test(s)) throw new ContentError(`Please choose a date for ${what}.`);
+  // A day that is not on the calendar (30 Feb) is refused too, not turned into another day (Issue #116).
+  if (!isRealDate(s)) throw new ContentError(`Please choose a date for ${what}.`);
   return s;
 };
 

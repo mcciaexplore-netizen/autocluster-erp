@@ -4,7 +4,7 @@
  * Settings > Quotations; nothing about the institute is written here. Plain functions: safe in the browser, the server and the tests.
  */
 import type { QuoteContent } from "@/db/schema";
-import { lineValuePaise, sheetTotals, type Totals } from "./lines";
+import { halvesMode, lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
 import { rateNoteOf } from "./rate-kind";
 import { taxLines, type TaxLine } from "./tax";
@@ -80,7 +80,7 @@ export const MIN_SHEET_LINES = 5;
 export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel: string; org: SheetOrg; signs: SheetSign[]; discountLabels: Readonly<Record<string, string>> }): SheetModel {
   const c = a.content;
   const taxRate = c.taxRate != null ? Number(c.taxRate) : null;
-  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, taxRate, c.witness ?? null);
+  const totals = sheetTotals(c.lines, c.discountPct, c.specialDiscountPct, taxRate, c.witness ?? null, halvesMode(c));
   const lines: SheetLineView[] = c.lines.map((l, i) => ({
     sr: i + 1,
     testDetails: l.testDetails,

@@ -3,7 +3,8 @@
  *  - A facility's list rate comes from Settings > Quotations: the MSME rate for an MSME customer, else the OEM rate, per the facility's unit
  *    (Issues #113, #114); empty until ACDRI fills it in: staff then type the rate.
  *  - A customer's rate card says what is authorised for that customer, for a period. An approved special rate does too.
- *  - Any rate that differs from what is authorised is a deviation and needs the approval table's row 1.
+ *  - Any rate that differs from what is authorised is a deviation and needs the approval table's row 1. So does a rate typed for a facility
+ *    on the list that has no list rate (Pratik, 29 Dec 2026).
  *  - Discounts are tick boxes. MCCIA and MSME ones need a certificate on the company that has not expired.
  * Plain functions: safe in the browser, the server and the tests.
  */
