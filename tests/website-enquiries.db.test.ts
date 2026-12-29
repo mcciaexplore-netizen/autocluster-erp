@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { moveLead, stagesInOrder } from "@/db/lead-writer";
 import { ensureDefaultRoles, setUserRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { hrNotifications } from "@/db/schema-attendance";
 import { buildGrants } from "@/lib/auth/can";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { setEmailSender, undeliverable, type OutgoingEmail } from "@/lib/email";
@@ -103,6 +104,17 @@ describe.skipIf(skip)("website enquiries → CRM (database)", () => {
     await ensureWebsiteRoutes(db);
     expect((await routeFor(db, "tenders")).deptCode).toBe("MET");
     expect((await routeFor(db, "no-such-topic")).serviceId).toBe("general");
+  });
+
+  it("the department's head gets a bell notice about a website enquiry", async () => {
+    const member = await personWithRole("Demo Bell Head", "HOD", ["RPL"]);
+    const [head] = await db.select({ id: s.appUsers.id }).from(s.appUsers).where(eq(s.appUsers.teamMemberId, member.id));
+    await ensureWebsiteRoutes(db);
+    await db.delete(s.deptPeople).where(eq(s.deptPeople.deptCode, "RPL"));
+    await db.insert(s.deptPeople).values({ deptCode: "RPL", userId: head.id, position: "HEAD" });
+    const made = await receiveWebsiteEnquiry(db, websiteEnquirySchema.parse(FORM), NOW);
+    const notices = await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `crm:new-enquiry:${made.leadId}`));
+    expect(notices.map((x) => [x.userId, x.title])).toEqual([[head.id, `New enquiry ${made.reference}`]]);
   });
 
   it("a signed enquiry becomes a CRM enquiry: Website source, routed department and person, details, history; the visitor and the team get emails", async () => {

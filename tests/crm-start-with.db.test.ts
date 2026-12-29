@@ -2,12 +2,14 @@
  * New enquiries made by staff (CRM Group 1), against a real database, through the same actions the screens call:
  *  - the customer type is compulsory (MSME, OEM, Tier 1 or Tier 2), on the form and in quick add; editing, the website and imports are as before;
  *  - "Start with": Test Request Form makes the form once; Feasibility Check starts there; both need Contacted's two questions; nothing is saved without them;
+ *  - the department's head and Assistant Managers get one bell notice about it;
  *  - the SQL file adds Tier 1 and Tier 2 to the list, twice safely, and leaves everything that is there alone.
  */
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
+import { noticeNewEnquiry } from "@/db/crm-enquiry-notices";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -15,6 +17,7 @@ import { ensureFoundation } from "@/db/org-writer";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { hrNotifications } from "@/db/schema-attendance";
 import { afterMoveForQuotes } from "@/db/trf-writer";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
@@ -23,6 +26,7 @@ import { NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
 import { EMPTY_LEAD_FORM, type LeadFormValues } from "@/lib/validation/lead";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb } from "./helpers";
+import { giveLevel, person } from "./maintenance-helpers";
 
 const { db, pool } = testDb();
 let current: CurrentUser | null = null;
@@ -186,6 +190,57 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("new enquiries: Start with and Cust
       const quick = await quickAddLeadAction({ stageId: trf.id, sourceId: f.sourceId, title: "Demo quick TRF", companyName: "Demo Quick Two", contactName: "Asha Demo", mobile: "9000100778", email: "quick2@demo-start.example", customerTypeId: await typeId("OEM") });
       expect(quick).toMatchObject({ ok: false, needs: ["gst", "pending"] });
       expect(await leadsCount()).toBe(before);
+    });
+  });
+
+  describe("the bell notice about a new enquiry", () => {
+    const told = async (leadId: string) => (await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `crm:new-enquiry:${leadId}`))).map((x) => x.userId).sort();
+    const post = (deptCode: string, userId: string, position: "HEAD" | "ASSISTANT") => db.insert(s.deptPeople).values({ deptCode, userId, position });
+    let head = "";
+    let assistant = "";
+    let other = "";
+    beforeAll(async () => {
+      await db.delete(s.deptPeople);
+      head = await person(db, "Demo Bell Head");
+      assistant = await person(db, "Demo Bell Assistant");
+      other = await person(db, "Demo Bell Other");
+      const gone = await person(db, "Demo Bell Gone");
+      const noCrm = await person(db, "Demo Bell Without CRM");
+      for (const [id, level] of [[head, 4], [assistant, 5], [other, 4], [gone, 5]] as const) await giveLevel(db, id, level);
+      await post("ENV", head, "HEAD");
+      for (const id of [assistant, gone, noCrm]) await post("ENV", id, "ASSISTANT");
+      await post("RPL", other, "HEAD");
+      await db.update(s.appUsers).set({ deactivatedAt: new Date() }).where(eq(s.appUsers.id, gone));
+    });
+
+    it("goes once to the department's head and Assistant Managers, not to another department, someone who left or someone without CRM", async () => {
+      const made = await add();
+      expect(await told(made.id)).toEqual([head, assistant].sort());
+      const [notice] = await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `crm:new-enquiry:${made.id}`));
+      expect(notice).toMatchObject({ kind: "crm", title: `New enquiry ${made.leadNo}`, link: `/crm/enquiries/${made.id}` });
+      await noticeNewEnquiry(db, made.id);
+      expect(await told(made.id)).toHaveLength(2);
+    });
+
+    it("an enquiry for two departments tells both; the person who added it is not told", async () => {
+      const item = { serviceId: null, description: "Demo work", quantity: "1" };
+      expect(await told((await add({ items: [{ ...item, deptCode: "ENV" }, { ...item, deptCode: "RPL" }] })).id)).toEqual([head, assistant, other].sort());
+      const me = current!;
+      current = { ...me, id: head };
+      const mine = await add();
+      current = me;
+      expect(await told(mine.id)).toEqual([assistant]);
+    });
+
+    it("a refused enquiry, a department with nobody named and a quick add tell nobody", async () => {
+      const count = async () => (await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "crm"))).length;
+      const before = await count();
+      const { createLeadAction, quickAddLeadAction } = await actions();
+      expect((await createLeadAction(await form({ customerTypeIds: [] }))).ok).toBe(false);
+      await add({ items: [{ deptCode: "MET", serviceId: null, description: "Demo measuring", quantity: "1" }] });
+      const f = await form();
+      expect((await quickAddLeadAction({ stageId: f.stageId, sourceId: f.sourceId, title: "Demo quick bell", companyName: "Demo Quick Bell", contactName: "Asha Demo", mobile: "9000100779", email: "bell@demo-start.example", customerTypeId: await typeId("OEM") })).ok).toBe(true);
+      expect(await count()).toBe(before);
     });
   });
 

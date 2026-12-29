@@ -7,6 +7,7 @@
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../../db/client";
+import { noticeNewEnquiry } from "../../db/crm-enquiry-notices";
 import { createLead } from "../../db/lead-writer";
 import { activityLog, crmSources, customers } from "../../db/schema";
 import { lookupGstin, saveGstCompany, GSTIN_RE, type GstLookup } from "../gst-lookup";
@@ -153,6 +154,9 @@ export async function receiveWebsiteEnquiry(db: DB, body: WebsiteEnquiryBody, no
     .values({ userId: null, area: "CRM", action: "created via website", entityType: "lead", entityId: lead.id, summary: `Created via website: ${lead.leadNo}, ${route.label}, ${lead.companyName}`.slice(0, 600) })
     .catch(() => undefined);
 
-  if (o.notify !== false) await notifyNewWebsiteEnquiry(db, lead.id);
+  if (o.notify !== false) {
+    await noticeNewEnquiry(db, lead.id);
+    await notifyNewWebsiteEnquiry(db, lead.id);
+  }
   return { reference: lead.leadNo, leadId: lead.id };
 }

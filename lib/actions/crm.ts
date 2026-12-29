@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { addListItem } from "@/db/crm-lists-writer";
 import { linkLeadToCustomer } from "@/db/lead-links";
 import { cancelActivity, markActivityDone, planActivity } from "@/db/activity-writer";
+import { noticeNewEnquiry } from "@/db/crm-enquiry-notices";
 import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { earlierEnquiriesOf, findInboxEmail } from "@/lib/crm-m3-data";
 import type { StageAsk } from "@/lib/crm/stage-asks";
@@ -220,8 +221,10 @@ export async function createLeadAction(values: LeadFormValues, emailMessageId?: 
       const email = await findInboxEmail(z.string().max(500).parse(emailMessageId));
       if (email) await attachEmailToLead(db, lead.id, email);
     }
+    const me = (await signedInUser())?.id ?? null;
+    await noticeNewEnquiry(db, lead.id, me);
     // Starting at Test Request Form is an arrival there: the form is made once, as after a move.
-    const { trfMessage } = await afterMoveForQuotes(db, lead.id, lead.stageId, (await signedInUser())?.id ?? null);
+    const { trfMessage } = await afterMoveForQuotes(db, lead.id, lead.stageId, me);
     return { id: lead.id, leadNo: lead.leadNo, trfMessage };
   });
 }
