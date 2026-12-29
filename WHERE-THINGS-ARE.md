@@ -218,10 +218,15 @@ When Pratik says "put X live":
    - **Temporary exception until handover** (Pratik, 22 Dec 2026): ACDRI's contact people for the ERP work keep **Admin**, alongside any levels they're given later:
      - **Sweety** (Sweety Naykodi, Design): keeps Admin.
      - **Pandurang** (Pandurang Khandagale, IT): Admin added, and keeps "Enquiries and bookings".
-     - **The HR account:** to be decided by Pratik. There's no hr@autoclusterpune.org sign-in on live; on the org chart hr@ is Amol Joshi's email.
+     - **Amol Joshi** (HR): keeps Admin. This is the HR account (hr@) that Pratik named together with Sweety and Pandurang (confirmed 29 Dec 2026).
 
      **Review this at handover:** remove Admin, and give each person only their authority level(s).
 7. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
+
+   **Install record**
+   - **29 Dec 2026, 2:25 pm:** `19809ad` (merge of #120; same files as `preview` 86af797). It replaced `fd2b827`, which stays the version to go back to.
+     - Rehearsed the same day on a temporary copy of live; snapshot `erpone-before-install-2026-12-29`. Then 15 `db/manual` files and the lists SQL (7 "not feasible" reasons, 6 lost-reason kinds), before the new version started.
+     - Installed on the full check of 86af797 by Pratik's Claude Code (passed). Pratham's independent full run finished after the install, because the messages crossed; it is a check after the install.
 
 Commands reach the server through AWS Systems Manager from the Mac (profile `autocluster`, server `i-0c18b834c346fb014`). There is no SSH. Full details: `AWS-SETUP.md` Part 12.
 
