@@ -265,6 +265,12 @@ Later, not now: money owed in the customer history (comes with Invoicing); vendo
 - **Database (only for real damage):** restore the snapshot taken in step 2, as a new database (`AWS-SETUP.md` Part 4). Ask first: it loses everything entered since.
 - **Test ERP on Vercel:** Vercel → project `erpone` → Deployments → the previous Production deployment → "Promote to Production".
 
+## Training notes
+
+Points to tell staff when they are trained.
+
+- **Purchase, vendor enquiries:** before a design file goes to a vendor, open it and check that neither the file (title block, notes, logo) nor its name shows the customer's name. The ERP leaves the customer's name out of the print copy, but it can't check inside a STEP, IGES or STL file or a drawing.
+
 ## Who does what
 
 | Person | Does |
