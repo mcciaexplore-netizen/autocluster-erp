@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, FileText, Flag, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -317,6 +318,17 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
           <p>
             This enquiry is at the step “{lead.stageName}”. A quotation is made at the Quotation, Approvals, Quotation to Customer, Negotiation or ERP Quotation step. Move the enquiry there first.
+          </p>
+        </div>
+      ) : null}
+      {lead?.quotable && lead.block && mode === "new" ? (
+        <div role="alert" className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <p>
+            {lead.block.message}{" "}
+            <Link href={lead.block.link} className="font-medium underline underline-offset-4">
+              {lead.block.linkLabel}
+            </Link>
           </p>
         </div>
       ) : null}
@@ -724,7 +736,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         <Button type="button" variant="outline" size="lg" onClick={() => router.back()} disabled={pending}>
           Cancel
         </Button>
-        <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && ((!!lead && !lead.quotable) || !!data.numberingProblem))}>
+        <Button type="button" size="lg" onClick={save} disabled={pending || (mode === "new" && ((!!lead && (!lead.quotable || !!lead.block)) || !!data.numberingProblem))}>
           {/* Nothing is added to or taken out of the button when a save starts or ends: the spinner is always there (hidden when idle) and the
               label has its own element. React puts a new node "before" a sibling it remembers; if the browser has replaced the label's text
               node in the meantime (a translation or text-rewriting extension, Issue #95) that insert fails and the whole page is replaced. */}

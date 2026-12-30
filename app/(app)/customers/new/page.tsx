@@ -6,7 +6,10 @@ import { departmentChoices } from "@/lib/org/department-choices";
 import { PageHeader } from "@/components/common/page-header";
 import { CustomerWizard, type CustomerWizardProps } from "@/components/customers/customer-wizard";
 import { getLeadDetail } from "@/lib/crm-data";
-import { customerPrefillFromLead } from "@/lib/crm/convert";
+import { db } from "@/db";
+import { categoryFromTypes, leadCustomerStart } from "@/db/company-customer";
+import { customerPrefillFromCompany, customerPrefillFromLead, mergeDetails } from "@/lib/crm/convert";
+import { toDetailsInput } from "@/lib/customer-form";
 import { getDepartments, getServices, getSettings } from "@/lib/data";
 import { toPricingSettings } from "@/lib/settings-shared";
 
@@ -45,14 +48,23 @@ async function Wizard({ searchParams }: { searchParams: PageProps<"/customers/ne
     const l = lead.lead;
     // Already a customer: skip this step.
     if (lead.customer) redirect(next === "quote" ? `/quotations/new?customer=${lead.customer.id}&lead=${l.id}` : `/customers/${lead.customer.id}`);
+    // The company may already have a customer (a quotation makes a draft one): the form finishes that one, never a second (Issue #128).
+    const start = await leadCustomerStart(db, l.id);
+    const found = start.customer;
+    const typed = categoryFromTypes(start.typeNames);
+    const known = found ? toDetailsInput(found) : null;
+    // A draft's customer type was only guessed, and nobody was asked its credit period or MCCIA membership: those are asked as usual.
+    const { category, creditDays, isMcciaMember, ...rest } = known ?? {};
+    const finished = found?.status === "ACTIVE";
     fromLead = {
+      customerId: found?.id ?? null,
       id: l.id,
       leadNo: l.leadNo,
       title: l.title,
       next,
-      details: customerPrefillFromLead(l),
-      deptCodes: lead.deptCodes,
-      serviceIds: lead.services.map((s) => s.id),
+      details: mergeDetails(finished ? { ...rest, category, creditDays, isMcciaMember } : rest, typed ? { category: typed } : {}, customerPrefillFromLead(l), start.company ? customerPrefillFromCompany(start.company) : {}),
+      deptCodes: [...new Set([...start.deptCodes, ...lead.deptCodes])],
+      serviceIds: [...new Set([...start.serviceIds, ...lead.services.map((s) => s.id)])],
     };
   }
   return (

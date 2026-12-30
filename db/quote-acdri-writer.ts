@@ -17,6 +17,7 @@ import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
 import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, isCounterScope, revisionLabel } from "@/lib/quotes/number";
 import { halvesMode, lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
+import { quoteBlockOf } from "./quote-gate";
 import { rateKindForQuotation } from "./quote-rate-kind";
 import { hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { belowVendorPrice, outsourcedNeedsApproval } from "@/lib/quotes/outsourced";
@@ -26,6 +27,7 @@ import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProble
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
+import { customerOfCompany } from "./company-customer";
 import { approvedPcsOfLead } from "./quote-pcs-read";
 import { mayAsk, raiseFlow, tellAskers } from "./flow-writer";
 import { syncLeadValueFromQuotation } from "./lead-links";
@@ -311,8 +313,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
 export async function ensureCustomerForCompany(tx: Tx, companyId: string): Promise<string> {
   const [c] = await tx.select().from(crmCompanies).where(eq(crmCompanies.id, companyId));
   if (!c) throw new UserFacingError("This company could not be found.");
-  if (c.customerId) return c.customerId;
-  const [existing] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.crmCompanyId, companyId)).limit(1);
+  const existing = await customerOfCompany(tx, companyId);
   if (existing) return existing.id;
   const types = await tx
     .select({ name: crmCustomerTypes.name })
@@ -548,6 +549,8 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
       const [stage] = await tx.select({ key: crmStages.key }).from(crmStages).where(eq(crmStages.id, lead.stageId));
       if (!stage?.key || !(QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key)) throw new UserFacingError(STAGE_NOT_QUOTABLE);
       if (lead.companyId && lead.companyId !== input.companyId) throw new UserFacingError("This enquiry belongs to a different company.");
+      const block = await quoteBlockOf(tx, lead);
+      if (block) throw new UserFacingError(block.message);
     }
     const b = await buildContent(tx, input);
     const customerId = await ensureCustomerForCompany(tx, b.company.id);

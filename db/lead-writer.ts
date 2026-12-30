@@ -13,17 +13,19 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { EMAIL_PROBLEM, EMAIL_RE, MOBILE_PROBLEM, normalizeMobile } from "@/lib/crm/contact";
 import { companyKey } from "@/lib/crm/company-key";
 import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, isConfirmationKind } from "@/lib/crm/stage-asks";
-import { BLOCKING_ASKS, cleanAsks, type StageAsk } from "@/lib/crm/stage-asks";
-import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM } from "@/lib/crm/companies";
+import { BLOCKING_ASKS, cleanAsks, STATE_NEEDED, type AsksPrefill, type StageAsk } from "@/lib/crm/stage-asks";
+import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM, OTHER_TYPE_PROBLEM } from "@/lib/crm/companies";
 import { START_ASKS, startWithOfStage } from "@/lib/crm/start-with";
 import { decidesRate, NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
-import { MOBILE_REGEX } from "@/lib/india";
+import { MOBILE_REGEX, stateByCode } from "@/lib/india";
+import { customerPlace } from "@/lib/quotes/tax";
 import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
 import { tooLongMessage } from "@/lib/plain-limits";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { moduleIsOn } from "./module-switch";
 import { UserFacingError } from "./quote-writer";
+import { customerOfCompany } from "./company-customer";
 import { addCompanyTypes, ensureCompany, ensureCompanyAndContact, ensureContact, setCompanyGst, tagCompanyByHistory, type PartyOpts } from "./crm-company-writer";
 import {
   crmCompanies,
@@ -91,6 +93,8 @@ export interface LeadInput {
   /** The items asked about, each for a department (and one of its services). When given, they decide the enquiry's departments and services. */
   items?: LeadItemInput[];
   customerTypeIds?: string[];
+  /** What the customer is, when one of the types is "Other". */
+  customerTypeOther?: string | null;
   /** The full enquiry form: a mobile AND an email, a department, and a reason when the source is Other. */
   strict?: boolean;
   /** Quick add by staff: a mobile AND an email (nothing else is asked). The website and imports leave this off and stay flexible. */
@@ -273,6 +277,19 @@ async function writeItems(tx: Tx, leadId: string, items: ItemRow) {
 const itemsKey = (items: { deptCode: string; serviceId: number | null; description: string; quantity: string | null }[]) =>
   JSON.stringify(items.map((i) => [i.deptCode, i.serviceId, i.description, i.quantity]));
 
+/** The words for the customer type "Other": needed when the full form chooses it, and dropped when it is not chosen. */
+async function otherTypeFor(tx: Tx, typeIds: string[] | null | undefined, input: LeadInput, prev?: { words: string | null; had: boolean }): Promise<string | null> {
+  if (!typeIds) return prev?.words ?? null;
+  const names = typeIds.length ? await tx.select({ name: crmCustomerTypes.name }).from(crmCustomerTypes).where(inArray(crmCustomerTypes.id, typeIds)) : [];
+  if (!names.some((t) => isOtherName(t.name))) return null;
+  const given = input.customerTypeOther === undefined ? (prev?.words ?? null) : clean(input.customerTypeOther);
+  // An enquiry that had "Other" before this was asked can still be edited as it is.
+  const older = !!prev?.had && !prev.words;
+  if (input.strict && !older && (given?.length ?? 0) < OTHER_REASON_MIN) throw new UserFacingError(OTHER_TYPE_PROBLEM);
+  if (given && given.length > 200) throw new UserFacingError("Please keep what the customer is under 200 characters.");
+  return given;
+}
+
 /** "Other" always needs a reason (when the full form is used). The reason belongs to "Other" only. */
 async function otherReasonFor(tx: Tx, sourceId: string, input: LeadInput, prev?: { sourceId: string; reason: string | null }): Promise<string | null> {
   const [src] = await tx.select({ name: crmSources.name }).from(crmSources).where(eq(crmSources.id, sourceId));
@@ -364,6 +381,7 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
       if (!src) throw new UserFacingError("That source could not be found.");
     } else sourceId = await defaultSourceId(tx);
     const sourceOtherReason = await otherReasonFor(tx, sourceId, input);
+    const customerTypeOther = await otherTypeFor(tx, customerTypeIds, input);
 
     const [set] = await tx.select({ prefix: settings.leadPrefix }).from(settings).where(eq(settings.id, 1));
     const createdAt = opts.createdAt ?? new Date();
@@ -379,6 +397,7 @@ export async function createLead(db: DB | Tx, input: LeadInput, opts: { createdA
         seq,
         sourceId,
         sourceOtherReason,
+        customerTypeOther,
         enquiryDate: enquiryDate ?? todayInIndia(createdAt),
         stageId: stage.id,
         wonAt: stage.type === "WON" ? createdAt : null,
@@ -433,6 +452,10 @@ export interface MoveResult {
   changed: boolean;
   /** Module 4: the enquiry is now at a step it can be quoted from, and a Test Request Form was made by this move. */
   quoteStage?: boolean;
+  /** The quotation the enquiry already has, so a new one is never offered beside it (Issue #134). */
+  quotation?: { id: string; quoteNo: string } | null;
+  /** What is still missing before it can be quoted (Issue #131). */
+  quoteBlock?: { message: string; link: string; linkLabel: string } | null;
   trfBuilt?: boolean;
   trfMessage?: string | null;
 }
@@ -449,7 +472,7 @@ export interface MoveOpts {
   lostNote?: string | null;
   message?: string;
   /** GST details of the company. */
-  gst?: { registered: boolean; gstin?: string | null };
+  gst?: { registered: boolean; gstin?: string | null; stateCode?: string | null };
   /** What is still pending from the customer for the project. */
   pending?: string | null;
   /** How the customer confirmed: PO, email or advance payment, with a narration. */
@@ -463,7 +486,7 @@ export class NeedsAnswers extends UserFacingError {
   constructor(
     readonly needs: StageAsk[],
     message: string,
-    readonly prefill: { gstRegistered: boolean | null; gstin: string | null; pending: string | null },
+    readonly prefill: AsksPrefill,
   ) {
     super(message);
   }
@@ -477,7 +500,7 @@ async function applyAsks(tx: Tx, lead: typeof leads.$inferSelect, to: CrmStage, 
   if (!asks.length || to.type === "LOST") return [];
   const lines: [string, string][] = [];
   const needs: StageAsk[] = [];
-  let prefill: { gstRegistered: boolean | null; gstin: string | null; pending: string | null } = { gstRegistered: null, gstin: null, pending: lead.pendingDetails ?? null };
+  let prefill: AsksPrefill = { gstRegistered: null, gstin: null, stateCode: null, outsideIndia: false, pending: lead.pendingDetails ?? null };
 
   if (asks.includes("gst")) {
     let companyId = lead.companyId;
@@ -486,11 +509,16 @@ async function applyAsks(tx: Tx, lead: typeof leads.$inferSelect, to: CrmStage, 
       patch.companyId = companyId;
     }
     const [company] = await tx.select().from(crmCompanies).where(eq(crmCompanies.id, companyId));
-    prefill = { ...prefill, gstRegistered: company?.gstRegistered ?? null, gstin: company?.gstin ?? null };
+    const place = customerPlace({ stateCode: company?.stateCode, gstin: company?.gstin, country: company?.country });
+    prefill = { ...prefill, gstRegistered: company?.gstRegistered ?? null, gstin: company?.gstin ?? null, stateCode: place.stateCode, outsideIndia: place.outsideIndia };
+    const stateKnown = place.outsideIndia || !!place.stateCode;
     if (opts.gst) {
+      // Without a GST number nothing says which state the customer is in, and a quotation cannot split the GST without it (Issue #130).
+      if (!opts.gst.registered && !clean(opts.gst.stateCode) && !stateKnown) throw new NeedsAnswers(["gst"], STATE_NEEDED, prefill);
       await setCompanyGst(tx, companyId, opts.gst);
-      lines.push(["FIELD", opts.gst.registered ? `GST details noted: ${opts.gst.gstin?.trim().toUpperCase()}` : "GST details noted: not registered under GST"]);
-    } else if (!company || company.gstRegistered === null || (company.gstRegistered && !company.gstin)) needs.push("gst");
+      const state = stateByCode(clean(opts.gst.stateCode) ?? place.stateCode)?.name;
+      lines.push(["FIELD", opts.gst.registered ? `GST details noted: ${opts.gst.gstin?.trim().toUpperCase()}` : `GST details noted: not registered under GST${state ? `, ${state}` : ""}`]);
+    } else if (!company || company.gstRegistered === null || (company.gstRegistered && !company.gstin) || !stateKnown) needs.push("gst");
   }
   if (asks.includes("pending")) {
     const given = clean(opts.pending);
@@ -562,6 +590,14 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
       message = opts.message ?? `Reopened: moved from ${from.name} to ${to.name}`;
     }
     const asked = await applyAsks(tx, lead, to, opts, patch);
+    // Won, and the company already is a finished customer: linked, so nobody is asked to make it one again (Issue #128).
+    if (to.type === "WON" && !lead.customerId && (patch.companyId ?? lead.companyId)) {
+      const known = await customerOfCompany(tx, (patch.companyId ?? lead.companyId)!);
+      if (known?.status === "ACTIVE") {
+        patch.customerId = base.customerId = known.id;
+        asked.push(["CONVERTED", `Linked to customer: ${known.companyName}`]);
+      }
+    }
     await tx.update(leads).set(patch).where(eq(leads.id, leadId));
     for (const [t, m] of asked) await logLeadEvent(tx, leadId, t, m);
     await logLeadEvent(tx, leadId, type, message, data);
@@ -668,6 +704,7 @@ const EXTRA_LABELS: Record<string, string> = {
   sourceOtherReason: "reason for source “Other”",
   items: "items",
   customerTypes: "customer types",
+  customerTypeOther: "customer type “Other”",
 };
 
 const rupees = (p: number | null) => (p == null ? "not set" : formatINRShort(p));
@@ -689,6 +726,8 @@ export async function updateLead(db: DB, leadId: string, input: LeadInput) {
       sourceId = src.id;
     }
     const sourceOtherReason = await otherReasonFor(tx, sourceId, input, { sourceId: before.sourceId, reason: before.sourceOtherReason });
+    const oldTypes = await tx.select({ v: leadCustomerTypes.typeId, name: crmCustomerTypes.name }).from(leadCustomerTypes).innerJoin(crmCustomerTypes, eq(crmCustomerTypes.id, leadCustomerTypes.typeId)).where(eq(leadCustomerTypes.leadId, leadId));
+    const customerTypeOther = await otherTypeFor(tx, customerTypeIds, input, { words: before.customerTypeOther, had: oldTypes.some((t) => isOtherName(t.name)) });
     const stages = await stagesInOrder(tx);
     const target = input.stageId ? stages.find((s) => s.id === input.stageId) : undefined;
     if (input.stageId && !target) throw new UserFacingError("That stage no longer exists. Please refresh the page.");
@@ -715,12 +754,12 @@ export async function updateLead(db: DB, leadId: string, input: LeadInput) {
     ]);
     if (enquiryDate && enquiryDate !== before.enquiryDate) other.push("enquiryDate");
     if (sourceOtherReason !== before.sourceOtherReason && sourceId === before.sourceId) other.push("sourceOtherReason");
+    if (customerTypeOther !== before.customerTypeOther) other.push("customerTypeOther");
     if (items) {
       const oldItems = await tx.select().from(crmLeadItems).where(eq(crmLeadItems.leadId, leadId)).orderBy(asc(crmLeadItems.sortOrder));
       if (itemsKey(oldItems) !== itemsKey(items)) other.push("items");
     }
     if (customerTypeIds) {
-      const oldTypes = await tx.select({ v: leadCustomerTypes.typeId }).from(leadCustomerTypes).where(eq(leadCustomerTypes.leadId, leadId));
       if (oldTypes.length !== customerTypeIds.length || !oldTypes.every((t) => customerTypeIds.includes(t.v))) other.push("customerTypes");
     }
     const same = (a: (string | number)[], b: (string | number)[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -736,6 +775,7 @@ export async function updateLead(db: DB, leadId: string, input: LeadInput) {
         ...row,
         sourceId,
         sourceOtherReason,
+        customerTypeOther,
         ...(enquiryDate ? { enquiryDate } : {}),
         companyId: party.companyId,
         contactId: party.contactId,

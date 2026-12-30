@@ -4,7 +4,7 @@ import { coverFields, SIGN_LABEL_DEFAULTS, type ReportFormat } from "@/lib/lab/r
 import { emptyAnnex1, emptyReportContent, type ObsTable, type ReportEquipment } from "@/lib/lab/types";
 import type { ReportView } from "@/lib/lab/views";
 import { ReportPdf } from "./lab-report-pdf";
-import { readPdf } from "./pdf-read";
+import { readPdf, toUnicodeMaps } from "./pdf-read";
 
 /**
  * The test report PDF is drawn here without a database, from a report made up for the test (Issue #52). Only the parts of the view the PDF
@@ -91,6 +91,12 @@ async function draw(r: ReportView, pages: number): Promise<Uint8Array> {
 const LONG_DISCLAIMER = Array.from({ length: 12 }, (_, i) => `This is demo sentence number ${i + 1} of a made-up disclaimer that only has to be as long as a real one.`).join(" ");
 
 describe("the test report PDF", () => {
+  it("never joins two t's into one (Issue #135)", async () => {
+    const r = view("CONSOLIDATED");
+    r.content.kindAttention = "Asha Demo, attention battery test";
+    expect(await toUnicodeMaps(await draw(r, 2))).not.toContain("<0074 0074>");
+  });
+
   it("a sample-wise report with two tests is two pages: the sign-off and End of Report stay together on the results page", async () => {
     const pdf = await draw(view("SAMPLE_WISE"), 2);
     expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");

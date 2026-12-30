@@ -10,13 +10,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { StageAnswers } from "@/lib/actions/crm";
 import { gstinProblem } from "@/lib/validation/customer";
-import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, type StageAsk } from "@/lib/crm/stage-asks";
+import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, STATE_NEEDED, type AsksPrefill, type StageAsk } from "@/lib/crm/stage-asks";
+import { stateByCode } from "@/lib/india";
 import { cn } from "@/lib/utils";
+import { StateSelect } from "./state-select";
 
 export interface AsksRequest {
   stageName: string;
   needs: StageAsk[];
-  prefill?: { gstRegistered: boolean | null; gstin: string | null; pending: string | null };
+  prefill?: AsksPrefill;
 }
 
 /**
@@ -35,12 +37,16 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
   const { needs, prefill } = request;
   const [registered, setRegistered] = useState<"yes" | "no" | "">(prefill?.gstRegistered == null ? "" : prefill.gstRegistered ? "yes" : "no");
   const [gstin, setGstin] = useState(prefill?.gstin ?? "");
+  const [stateCode, setStateCode] = useState(prefill?.stateCode ?? "");
   const [pend, setPend] = useState(prefill?.pending ?? "");
   const [kind, setKind] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
 
+  const askState = needs.includes("gst") && registered === "no" && !prefill?.outsideIndia;
+  const gstState = registered === "yes" && !gstinProblem(gstin.trim().toUpperCase()) ? stateByCode(gstin.trim().slice(0, 2))?.name : null;
   const errors = {
+    state: askState && !stateByCode(stateCode) ? STATE_NEEDED : undefined,
     gst: !needs.includes("gst") ? undefined : !registered ? "Please say whether the company is registered under GST." : registered === "yes" ? (gstinProblem(gstin.trim().toUpperCase()) ?? undefined) : undefined,
     pending: needs.includes("pending") && pend.trim().length < 3 ? "Please write what is still pending, or “Nothing pending”." : undefined,
     kind: needs.includes("confirmation") && !kind ? "Please choose how the customer confirmed." : undefined,
@@ -58,7 +64,7 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
         setTouched(true);
         if (bad) return;
         const a: NonNullable<StageAnswers> = {};
-        if (needs.includes("gst")) a.gst = { registered: registered === "yes", gstin: registered === "yes" ? gstin.trim().toUpperCase() : null };
+        if (needs.includes("gst")) a.gst = { registered: registered === "yes", gstin: registered === "yes" ? gstin.trim().toUpperCase() : null, stateCode: askState ? stateCode : null };
         if (needs.includes("pending")) a.pending = pend.trim();
         if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim() };
         onConfirm(a);
@@ -86,13 +92,18 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
             ))}
           </div>
           {registered === "yes" ? (
-            <Field label="GST number" required error={show ? errors.gst : undefined} helper="15 characters, e.g. 27AABCU9603R1ZM">
+            <Field label="GST number" required error={show ? errors.gst : undefined} helper={gstState ? `State: ${gstState}, from the GST number` : "15 characters, e.g. 27AABCU9603R1ZM"}>
               {(p) => <Input {...p} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} maxLength={15} autoCapitalize="characters" />}
             </Field>
           ) : show && errors.gst ? (
             <p role="alert" className="text-sm font-medium text-destructive">
               {errors.gst}
             </p>
+          ) : null}
+          {askState ? (
+            <Field label="Customer's state" required error={show ? errors.state : undefined} helper="A quotation needs it to work out the GST.">
+              {(p) => <StateSelect field={p} value={stateCode} onChange={setStateCode} />}
+            </Field>
           ) : null}
         </div>
       ) : null}

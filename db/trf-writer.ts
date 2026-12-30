@@ -21,6 +21,7 @@ import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { logLeadEvent } from "./lead-writer";
+import { quoteBlockOf, type QuoteBlock } from "./quote-gate";
 import { UserFacingError } from "./quote-writer";
 import { QUOTE_STAGE_KEYS } from "./quote-acdri-writer";
 import {
@@ -38,6 +39,7 @@ import {
   deptPeople,
   leadDepartments,
   leads,
+  quotations,
   quoteDeptSettings,
   services,
   settings,
@@ -158,12 +160,18 @@ export async function buildTrf(db: DB, leadId: string, userId: string | null, op
  * again, say after going back, never makes a second form (the message says it already exists; the card has "Make it again"). A move into
  * any other stage, Contacted included, builds nothing. Never throws: a move must not be undone by this.
  */
-export async function afterMoveForQuotes(db: DB, leadId: string, stageId: string, userId: string | null): Promise<{ quoteStage: boolean; trfBuilt: boolean; trfMessage: string | null }> {
+export async function afterMoveForQuotes(db: DB, leadId: string, stageId: string, userId: string | null): Promise<{ quoteStage: boolean; quoteBlock?: QuoteBlock | null; quotation?: { id: string; quoteNo: string } | null; trfBuilt: boolean; trfMessage: string | null }> {
   // Settings > Modules: with Quotations switched off, a move builds no form, sends no notices and offers no quotation.
   if (!(await moduleIsOn(db, "quotations"))) return { quoteStage: false, trfBuilt: false, trfMessage: null };
   const [stage] = await db.select({ key: crmStages.key }).from(crmStages).where(eq(crmStages.id, stageId));
   const quoteStage = !!stage?.key && (QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key);
-  if (stage?.key !== TRF_STAGE_KEY) return { quoteStage, trfBuilt: false, trfMessage: null };
+  if (stage?.key !== TRF_STAGE_KEY) {
+    // The enquiry's newest quotation still in use: the screen offers to open it, not to make another (Issue #134).
+    const [made] = quoteStage ? await db.select({ id: quotations.id, quoteNo: quotations.quoteNo }).from(quotations).where(and(eq(quotations.leadId, leadId), isNull(quotations.deletedAt), isNull(quotations.cancelledAt))).orderBy(desc(quotations.createdAt)).limit(1) : [];
+    const [lead] = quoteStage && !made ? await db.select({ id: leads.id, isOutsourced: leads.isOutsourced }).from(leads).where(eq(leads.id, leadId)) : [];
+    const quoteBlock = lead ? await quoteBlockOf(db, lead) : null;
+    return { quoteStage, ...(quoteStage ? { quotation: made ?? null, quoteBlock } : {}), trfBuilt: false, trfMessage: null };
+  }
   try {
     const r = await buildTrf(db, leadId, userId);
     return { quoteStage, trfBuilt: true, trfMessage: r.toEmail ? `Test Request Form made and put in the outbox for ${r.toEmail}.` : "Test Request Form made. The enquiry has no email address, so it is not in the outbox." };

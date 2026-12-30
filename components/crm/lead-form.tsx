@@ -20,7 +20,7 @@ import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { createLeadAction, createTagAction, earlierEnquiriesAction, findDuplicatesAction, updateLeadAction } from "@/lib/actions/crm";
 import { searchCompaniesAction } from "@/lib/actions/crm-companies";
 import type { CompanyMatch, EarlierEnquiry } from "@/lib/crm-m3-data";
-import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM } from "@/lib/crm/companies";
+import { isOtherName, NEED_EMAIL, NEED_MOBILE, OTHER_REASON_MIN, OTHER_REASON_PROBLEM, OTHER_TYPE_PROBLEM } from "@/lib/crm/companies";
 import { normalizeMobile } from "@/lib/crm/contact";
 import { formatDate } from "@/lib/format";
 import { START_STAGE_KEY, startWithOfStage, type StartWith } from "@/lib/crm/start-with";
@@ -33,6 +33,7 @@ import { CATEGORY_LABELS } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { leadFormSchema, type LeadFormValues } from "@/lib/validation/lead";
 import { PriorityStars } from "./lead-bits";
+import { StateSelect } from "./state-select";
 
 /** Saved by "Open full page", read by the full page, so nothing typed is lost. */
 export const LEAD_DRAFT_KEY = "acdri-crm-lead-draft";
@@ -155,6 +156,8 @@ export function LeadForm({
   const setItems = (next: LeadItemValues[]) => setValue("items", next, dirty);
   const typeIds = (w.customerTypeIds ?? []) as string[];
   const typeNames = options.customerTypes.filter((t) => typeIds.includes(t.id)).map((t) => t.name);
+  const typeIsOther = typeNames.some(isOtherName);
+  const hadTypeOther = options.customerTypes.some((t) => initial.customerTypeIds.includes(t.id) && isOtherName(t.name));
   const sourceIsOther = isOtherName(options.sources.find((s) => s.id === w.sourceId)?.name);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -218,6 +221,8 @@ export function LeadForm({
       setValue("gstRegistered", m.gstRegistered ? "yes" : "no", dirty);
       setValue("gstin", m.gstin ?? "", dirty);
     }
+    setValue("stateCode", m.stateCode ?? "", dirty);
+    setValue("outsideIndia", m.outsideIndia, dirty);
     if (m.city) setValue("city", m.city, dirty);
     if (m.customerId && options.customers.some((c) => c.id === m.customerId)) linkCustomer(m.customerId);
     setValue("customerTypeIds", [...new Set([...typeIds, ...m.typeIds])].filter((id) => options.customerTypes.some((t) => t.id === id)), dirty);
@@ -234,6 +239,8 @@ export function LeadForm({
     // The GST details filled in were the other company's.
     setValue("gstRegistered", "", dirty);
     setValue("gstin", "", dirty);
+    setValue("stateCode", "", dirty);
+    setValue("outsideIndia", false, dirty);
     setValue("companyId", "", dirty);
     setValue("contactId", "", dirty);
     setValue("seniorContactId", "", dirty);
@@ -299,7 +306,9 @@ export function LeadForm({
                     ? NEED_EMAIL
                     : sourceIsOther && v.sourceOtherReason.trim().length < OTHER_REASON_MIN && (mode === "create" || !!initial.sourceOtherReason)
                       ? OTHER_REASON_PROBLEM
-                      : null;
+                      : typeIsOther && v.customerTypeOther.trim().length < OTHER_REASON_MIN && (!hadTypeOther || !!initial.customerTypeOther)
+                        ? OTHER_TYPE_PROBLEM
+                        : null;
           if (problem) {
             setFormError(problem);
             return void toast.error(problem);
@@ -447,6 +456,11 @@ export function LeadForm({
                       {(p) => <Input {...p} {...register("gstin", { setValueAs: (v: string) => v.toUpperCase() })} className="uppercase" maxLength={15} autoCapitalize="characters" />}
                     </Field>
                   ) : null}
+                  {w.gstRegistered === "no" && !w.outsideIndia ? (
+                    <Field label="Customer's state" required error={e.stateCode?.message} helper="A quotation needs it to work out the GST.">
+                      {(p) => <StateSelect field={p} value={w.stateCode ?? ""} onChange={(v) => setValue("stateCode", v, { ...dirty, shouldValidate: !!e.stateCode })} />}
+                    </Field>
+                  ) : null}
                   <Field label="Pending project details" required error={e.pendingDetails?.message} helper="What is still needed from the customer, e.g. drawings, sample quantity, test standard. Or “Nothing pending”.">
                     {(p) => <Textarea {...p} rows={3} {...register("pendingDetails")} maxLength={2000} />}
                   </Field>
@@ -499,6 +513,11 @@ export function LeadForm({
                 );
               })}
             </div>
+            {typeIsOther ? (
+              <Field label="What is the customer?" required error={e.customerTypeOther?.message} helper="A few words, e.g. College project team, Government office">
+                {(p) => <Input {...p} {...register("customerTypeOther")} maxLength={200} />}
+              </Field>
+            ) : null}
             {mode === "create" && formState.submitCount > 0 && !typeNames.some(decidesRate) ? (
               <p role="alert" className="text-sm font-medium text-destructive">
                 {NEED_CUSTOMER_TYPE}

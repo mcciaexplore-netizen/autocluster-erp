@@ -2,6 +2,8 @@ import { z } from "zod";
 import "@/lib/plain-limits"; // a text that is too long is said in plain words
 import { NEED_EMAIL, NEED_MOBILE } from "@/lib/crm/companies";
 import { emailProblem, mobileProblem, normalizeMobile } from "@/lib/crm/contact";
+import { STATE_NEEDED } from "@/lib/crm/stage-asks";
+import { stateByCode } from "@/lib/india";
 import { GST_NEEDED, PENDING_NEEDED, START_WITH } from "@/lib/crm/start-with";
 import { parseRupees } from "@/lib/money-input";
 import { gstinProblem } from "@/lib/validation/customer";
@@ -51,10 +53,14 @@ export const leadFormSchema = z
     sourceOtherReason: z.string().trim().max(300, { message: "Please keep the reason under 300 characters." }).default(""),
     items: z.array(leadItemSchema).max(20, { message: "Please keep to 20 items in one enquiry." }).default([]),
     customerTypeIds: z.array(z.string()).max(10).default([]),
+    customerTypeOther: z.string().trim().max(200, { message: "Please keep it under 200 characters." }).default(""),
     // ---- "Start with" (new enquiries only): starting past Contacted answers its two questions here
     startWith: z.enum(START_WITH).default("NORMAL"),
     gstRegistered: z.enum(["", "yes", "no"]).default(""),
     gstin: z.string().trim().max(20).default(""),
+    /** The customer's state, asked when there is no GST number to read it from. */
+    stateCode: z.string().max(2).default(""),
+    outsideIndia: z.boolean().default(false),
     pendingDetails: z.string().trim().max(2000, { message: "Please keep the pending details under 2,000 characters." }).default(""),
   })
   .superRefine((v, ctx) => {
@@ -67,6 +73,7 @@ export const leadFormSchema = z
       if (!v.gstRegistered) ctx.addIssue({ code: "custom", path: ["gstRegistered"], message: GST_NEEDED });
       const gst = v.gstRegistered === "yes" ? gstinProblem(v.gstin.toUpperCase()) : null;
       if (gst) ctx.addIssue({ code: "custom", path: ["gstin"], message: gst });
+      if (v.gstRegistered === "no" && !v.outsideIndia && !stateByCode(v.stateCode)) ctx.addIssue({ code: "custom", path: ["stateCode"], message: STATE_NEEDED });
       if (v.pendingDetails.length < 3) ctx.addIssue({ code: "custom", path: ["pendingDetails"], message: PENDING_NEEDED });
     }
     if (v.existingCustomer && !v.customerId) ctx.addIssue({ code: "custom", path: ["customerId"], message: "Please choose the customer, or turn off “Existing customer”." });
@@ -103,9 +110,12 @@ export const EMPTY_LEAD_FORM: LeadFormValues = {
   sourceOtherReason: "",
   items: [],
   customerTypeIds: [],
+  customerTypeOther: "",
   startWith: "NORMAL",
   gstRegistered: "",
   gstin: "",
+  stateCode: "",
+  outsideIndia: false,
   pendingDetails: "",
 };
 
@@ -135,6 +145,7 @@ export function leadInputFromForm(v: LeadFormValues) {
     enquiryDate: v.enquiryDate || null,
     sourceOtherReason: v.sourceOtherReason || null,
     customerTypeIds: v.customerTypeIds,
+    customerTypeOther: v.customerTypeOther || null,
     /** The full form: a mobile AND an email, a department, and a reason for "Other" (see db/lead-writer.ts). */
     strict: true,
     expectedValuePaise: v.expectedValue ? parseRupees(v.expectedValue) : null,

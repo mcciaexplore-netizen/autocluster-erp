@@ -826,6 +826,8 @@ export const leads = pgTable(
     pendingDetails: text("pending_details"),
     /** Why "Other" was chosen as the source. */
     sourceOtherReason: text("source_other_reason"),
+    /** What the customer is, when the customer type "Other" is chosen. */
+    customerTypeOther: text("customer_type_other"),
     /** How the customer confirmed: "PO", "EMAIL" or "ADVANCE", with a short narration. */
     confirmationKind: text("confirmation_kind"),
     confirmationNote: text("confirmation_note"),

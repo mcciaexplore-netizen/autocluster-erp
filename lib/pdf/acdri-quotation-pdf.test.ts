@@ -1,10 +1,9 @@
 import { renderToBuffer } from "@react-pdf/renderer";
-import { PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { QuoteContent } from "@/db/schema";
 import { buildSheet, type SheetOrg } from "@/lib/quotes/sheet";
 import { AcdriQuotationPdf } from "./acdri-quotation-pdf";
-import { readPdf } from "./pdf-read";
+import { readPdf, toUnicodeMaps } from "./pdf-read";
 
 /**
  * ACDRI's quotation PDF is drawn without a database from a quotation made up for the test (Issues #113, #114 and #111): the column headings
@@ -47,22 +46,6 @@ const texts = async (c: QuoteContent) => {
   return (await readPdf(pdf)).runs.map((r) => r.text.trim()).filter(Boolean).join(" ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/\s+/g, " ");
 };
 const has = (t: string, words: string) => new RegExp(`(^| )${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`).test(t);
-
-/** Every font's ToUnicode map in the file, as text. A glyph that stands for two letters is written `<0074 0074>` (a joined "tt"). */
-async function toUnicodeMaps(pdf: Uint8Array): Promise<string> {
-  const doc = await PDFDocument.load(pdf);
-  let out = "";
-  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
-    if (!(obj instanceof PDFRawStream)) continue;
-    try {
-      const text = Buffer.from(decodePDFRawStream(obj).decode()).toString("latin1");
-      if (text.includes("beginbfchar") || text.includes("beginbfrange")) out += text + "\n";
-    } catch {
-      /* not a stream we can read: not a font map */
-    }
-  }
-  return out;
-}
 
 describe("ACDRI's quotation PDF", () => {
   it("draws 'attention' with two separate t's, never the font's joined tt (it read as 'Kind atention')", async () => {

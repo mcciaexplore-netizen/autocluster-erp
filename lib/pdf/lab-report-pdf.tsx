@@ -17,7 +17,7 @@ import { registerFonts } from "./quotation-pdf";
 const LINE = "#404040";
 const s = StyleSheet.create({
   // No lineHeight on the page: with one, the PDF library does not draw the footer's "Page x of N" (checked while building this).
-  page: { fontFamily: "Outfit", fontSize: 9, color: "#0F172A", paddingTop: 28, paddingBottom: 110, paddingHorizontal: 36 },
+  page: { fontFamily: "Outfit", fontFeatureSettings: { liga: false }, fontSize: 9, color: "#0F172A", paddingTop: 28, paddingBottom: 110, paddingHorizontal: 36 },
   headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   logoCol: { width: 86, alignItems: "center" },
   logo: { width: 56, height: 56, borderRadius: 28, objectFit: "contain" },

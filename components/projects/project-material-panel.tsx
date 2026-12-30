@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction, undoReturnsAction } from "@/lib/actions/project-material";
 import { formatDate } from "@/lib/format";
+import { todayInIndia } from "@/lib/tickets";
+import { SHARED_WORDS, type SharedState } from "@/lib/projects/shared";
 import type { ChallanRow, InwardItemRow, ProjectPage } from "@/lib/projects-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
 import { FormDialog, Tag, useAct } from "./ui";
@@ -217,7 +219,7 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
   const backOf = (i: { id: string; left: number }) => back[i.id] ?? { on: true, quantity: String(i.left) };
   const p = data.project;
   const canRecord = data.can.material && p.status !== "CANCELLED";
-  const shown = (v: boolean | null) => (v === null ? "Not a step on this board" : v ? "Shared" : "Not shared yet");
+  const shown = (v: SharedState) => `${SHARED_WORDS[v.kind]}${v.at ? ` on ${formatDate(todayInIndia(new Date(v.at)))}` : ""}`;
   return (
     <Panel
       title="Material out (delivery)"
@@ -234,11 +236,11 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
       {data.notices.delivery ? <NoticeBox>{data.notices.delivery}</NoticeBox> : null}
       <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
         <div>
-          <dt className="text-muted-foreground">Test report shared with the customer</dt>
+          <dt className="text-muted-foreground">Test report sent to the customer</dt>
           <dd className="font-medium">{shown(data.shared.report)}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Invoice shared with the customer</dt>
+          <dt className="text-muted-foreground">Invoice sent to the customer</dt>
           <dd className="font-medium">{shown(data.shared.invoice)}</dd>
         </div>
         <div className="sm:col-span-2">
@@ -254,7 +256,7 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
           </dd>
         </div>
       </dl>
-      <p className="mt-1 text-xs text-muted-foreground">The test report (Module 6) and the invoice (Module 7) are shared from their own modules later. Until then their steps are marked done on the Steps list.</p>
+      <p className="mt-1 text-xs text-muted-foreground">“Sent” follows the outbox of Lab work and Invoicing: it shows once the email has gone, or after “I sent it”.</p>
       {!data.deliveries.length ? (
         <p className="mt-3 text-sm text-muted-foreground">Nothing has been delivered yet.</p>
       ) : (

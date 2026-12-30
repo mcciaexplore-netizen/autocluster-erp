@@ -7,7 +7,7 @@ import { registerFonts } from "./quotation-pdf";
 
 const LINE = "#404040";
 const s = StyleSheet.create({
-  page: { fontFamily: "Outfit", fontSize: 9, color: "#0F172A", paddingTop: 30, paddingBottom: 46, paddingHorizontal: 34, lineHeight: 1.35 },
+  page: { fontFamily: "Outfit", fontFeatureSettings: { liga: false }, fontSize: 9, color: "#0F172A", paddingTop: 30, paddingBottom: 46, paddingHorizontal: 34, lineHeight: 1.35 },
   head: { alignItems: "center", borderBottomWidth: 1.5, borderBottomColor: LINE, paddingBottom: 6, marginBottom: 8 },
   org: { fontSize: 13, fontWeight: 600, marginBottom: 2 },
   small: { fontSize: 8, color: "#475569", textAlign: "center" },

@@ -206,13 +206,18 @@ export async function addCompanyTypes(tx: DB | Tx, companyId: string, typeIds: s
 }
 
 /** Records the GST details asked at the Contacted step (registered or not, and the number). */
-export async function setCompanyGst(db: DB | Tx, companyId: string, gst: { registered: boolean; gstin?: string | null }) {
+export async function setCompanyGst(db: DB | Tx, companyId: string, gst: { registered: boolean; gstin?: string | null; stateCode?: string | null }) {
   const gstin = clean(gst.gstin)?.toUpperCase().replace(/\s+/g, "") ?? null;
   if (gst.registered) {
     const p = gstinProblem(gstin ?? "");
     if (p) throw new UserFacingError(p);
   } else if (gstin) throw new UserFacingError("You said the company is not registered under GST, so please remove the GST number.");
-  const r = await db.update(crmCompanies).set({ gstRegistered: gst.registered, gstin: gst.registered ? gstin : null, updatedAt: new Date() }).where(and(eq(crmCompanies.id, companyId), isNull(crmCompanies.deletedAt))).returning({ id: crmCompanies.id });
+  // The state: the one chosen, else (when the company has none yet) the one the GST number starts with. Never emptied here.
+  const chosen = clean(gst.stateCode);
+  if (chosen && !stateByCode(chosen)) throw new UserFacingError("Please choose the state from the list.");
+  const fromGst = gst.registered && gstin ? gstin.slice(0, 2) : null;
+  const state = chosen ? { stateCode: chosen } : fromGst ? { stateCode: sql<string>`case when lower(${crmCompanies.country}) = 'india' then coalesce(nullif(${crmCompanies.stateCode}, ''), ${fromGst}) else ${crmCompanies.stateCode} end` } : {};
+  const r = await db.update(crmCompanies).set({ gstRegistered: gst.registered, gstin: gst.registered ? gstin : null, ...state, updatedAt: new Date() }).where(and(eq(crmCompanies.id, companyId), isNull(crmCompanies.deletedAt))).returning({ id: crmCompanies.id });
   if (!r.length) throw new UserFacingError("This company could not be found.");
 }
 

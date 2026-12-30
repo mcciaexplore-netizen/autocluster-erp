@@ -10,7 +10,7 @@ const H = 37 * MM;
 const TOP = (297 - 37 * 8) / 2;
 
 const s = StyleSheet.create({
-  page: { fontFamily: "Outfit", flexDirection: "row", flexWrap: "wrap", paddingTop: TOP * MM, paddingBottom: 0, paddingHorizontal: 0 },
+  page: { fontFamily: "Outfit", fontFeatureSettings: { liga: false }, flexDirection: "row", flexWrap: "wrap", paddingTop: TOP * MM, paddingBottom: 0, paddingHorizontal: 0 },
   label: { width: W, height: H, flexDirection: "row", alignItems: "center", paddingHorizontal: 3.5 * MM, paddingVertical: 2.5 * MM, gap: 2.5 * MM },
   qr: { width: 29 * MM, height: 29 * MM },
   name: { fontSize: 9, fontWeight: 600, color: "#0B1F3A", lineHeight: 1.2, maxLines: 3 },

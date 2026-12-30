@@ -79,6 +79,8 @@ export interface CustomerWizardProps {
   /** "Convert to customer" from a CRM enquiry: details filled in from it, and linked to it after saving. */
   fromLead?: {
     id: string;
+    /** The customer its company already has (a quotation made a draft one): this form finishes it. */
+    customerId?: string | null;
     leadNo: string;
     title: string;
     /** "quote": go on to the quotation builder after saving. */
@@ -109,7 +111,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
       : `acdri:customer-wizard:new${embedded ? ":panel" : ""}`;
 
   const [step, setStep] = useState<Step>(1);
-  const [customerId, setCustomerId] = useState<string | null>(initial?.id ?? null);
+  const [customerId, setCustomerId] = useState<string | null>(initial?.id ?? fromLead?.customerId ?? null);
   const [deptCodes, setDeptCodes] = useState<string[]>(initial?.deptCodes ?? fromLead?.deptCodes ?? []);
   const [serviceIds, setServiceIds] = useState<number[]>(initial?.serviceIds ?? fromLead?.serviceIds ?? []);
   const [deptError, setDeptError] = useState<string | null>(null);
@@ -137,7 +139,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
     if (d && d.step !== "done") {
       reset({ ...blank, ...d.details });
       setStep(d.step);
-      setCustomerId(d.customerId ?? initial?.id ?? null);
+      setCustomerId(d.customerId ?? initial?.id ?? fromLead?.customerId ?? null);
       setDeptCodes(d.deptCodes);
       setServiceIds(d.serviceIds);
       setRestored(true);
@@ -170,7 +172,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
     clearDraft(storageKey);
     reset(initial?.details ?? blank);
     setStep(1);
-    setCustomerId(initial?.id ?? null);
+    setCustomerId(initial?.id ?? fromLead?.customerId ?? null);
     setDeptCodes(initial?.deptCodes ?? fromLead?.deptCodes ?? []);
     setServiceIds(initial?.serviceIds ?? fromLead?.serviceIds ?? []);
     setRestored(false);
@@ -227,7 +229,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
     handleSubmit(
     (data) => {
       startTransition(async () => {
-        const res = await saveCustomerDetails(data, customerId);
+        const res = await saveCustomerDetails(data, customerId, fromLead?.id ?? null);
         if (!res.ok) {
           if (res.fieldErrors) {
             for (const [k, m] of Object.entries(res.fieldErrors)) setError(k as keyof CustomerDetailsInput, { message: m });

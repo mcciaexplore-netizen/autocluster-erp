@@ -146,7 +146,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("new enquiries: Start with and Cust
       const trf = await stage("test_request_form");
       expect(lead).toMatchObject({ stageId: trf.id, pendingDetails: "Drawings are awaited" });
       const [company] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, lead.companyId!));
-      expect(company).toMatchObject({ gstRegistered: true, gstin: "27AABCU9603R1ZM" });
+      expect(company).toMatchObject({ gstRegistered: true, gstin: "27AABCU9603R1ZM", stateCode: "27" });
       expect(made.trfMessage).toMatch(/Test Request Form made/);
       const forms = await formsOf(made.id);
       expect(forms).toHaveLength(1);
@@ -162,7 +162,9 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("new enquiries: Start with and Cust
     });
 
     it("Feasibility check starts there and makes no form", async () => {
-      const made = await add({ startWith: "FEASIBILITY", gstRegistered: "no", pendingDetails: "Nothing pending" });
+      const made = await add({ startWith: "FEASIBILITY", gstRegistered: "no", stateCode: "29", pendingDetails: "Nothing pending" });
+      const [co] = await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, (await leadOf(made.id)).companyId!));
+      expect(co).toMatchObject({ gstRegistered: false, gstin: null, stateCode: "29" });
       expect(await leadOf(made.id)).toMatchObject({ stageId: (await stage("feasibility")).id, pendingDetails: "Nothing pending" });
       expect(await formsOf(made.id)).toHaveLength(0);
     });
@@ -190,6 +192,31 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("new enquiries: Start with and Cust
       const quick = await quickAddLeadAction({ stageId: trf.id, sourceId: f.sourceId, title: "Demo quick TRF", companyName: "Demo Quick Two", contactName: "Asha Demo", mobile: "9000100778", email: "quick2@demo-start.example", customerTypeId: await typeId("OEM") });
       expect(quick).toMatchObject({ ok: false, needs: ["gst", "pending"] });
       expect(await leadsCount()).toBe(before);
+    });
+  });
+
+  describe("the customer type Other", () => {
+    it("asks for a few words, keeps them on the enquiry, and drops them when Other is taken off", async () => {
+      const other = await typeId("Other");
+      const msme = await typeId("MSME");
+      const { createLeadAction, updateLeadAction } = await actions();
+      expect(await createLeadAction(await form({ customerTypeIds: [msme, other] }))).toMatchObject({ ok: false, message: expect.stringMatching(/what the customer is/) });
+      // Other alone does not choose a list rate, so one of the four is still needed.
+      expect((await createLeadAction(await form({ customerTypeIds: [other], customerTypeOther: "College project team" }))).ok).toBe(false);
+      const values = await form({ customerTypeIds: [msme, other], customerTypeOther: "College project team" });
+      const r = await createLeadAction(values);
+      if (!r.ok) throw new Error(r.message);
+      const id = r.data.id;
+      expect((await leadOf(id)).customerTypeOther).toBe("College project team");
+      // Words without Other are not kept.
+      const plain = await add({ customerTypeIds: [msme], customerTypeOther: "Left over" });
+      expect((await leadOf(plain.id)).customerTypeOther).toBeNull();
+      expect((await updateLeadAction(id, { ...values, customerTypeOther: "" }, "Correcting the type")).ok).toBe(false);
+      expect((await updateLeadAction(id, { ...values, customerTypeOther: "Government office" }, "Correcting the type")).ok).toBe(true);
+      expect((await leadOf(id)).customerTypeOther).toBe("Government office");
+      expect((await eventsOf(id)).at(-1)).toMatch(/customer type “Other”/);
+      expect((await updateLeadAction(id, { ...values, customerTypeIds: [msme] }, "Not Other after all")).ok).toBe(true);
+      expect((await leadOf(id)).customerTypeOther).toBeNull();
     });
   });
 

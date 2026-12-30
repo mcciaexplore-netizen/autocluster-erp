@@ -31,7 +31,7 @@ import { getPcsSheet } from "@/lib/purchase-data";
 import { getAcdriDetail, getBuilderData, getCustomerHistory } from "@/lib/quotes-data";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { addDays, todayInIndia } from "@/lib/tickets";
-import { testDb } from "./helpers";
+import { testDb, markFeasible } from "./helpers";
 import { giveLevel } from "./maintenance-helpers";
 import { person, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
@@ -57,6 +57,7 @@ let n = 0;
 const SERIES = { pattern: "{prefix}/{fy}/{seq4}", prefix: "PCS", scope: "INSTITUTE", reset: "YEAR" };
 const newLead = async () => {
   const lead = await createLead(db, { title: `Demo job ${++n}`, companyId: company.id, companyName: company.name, contactName: "Demo Contact", phone: "9000100001", email: "demo@pcs-quote.example", deptCodes: ["ENV"] });
+  await markFeasible(db, lead.id);
   const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "quotation"));
   await db.update(s.leads).set({ stageId: stage.id }).where(eq(s.leads.id, lead.id));
   return lead.id;

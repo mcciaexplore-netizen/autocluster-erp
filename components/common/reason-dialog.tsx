@@ -4,12 +4,14 @@ import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { cleanReason, REASON_ASK, REASON_MAX } from "@/lib/reason";
+import { cleanReason, REASON_ASK, REASON_MAX, reasonQuestion } from "@/lib/reason";
 
 export interface AskReasonOptions {
   title: string;
   description?: string;
   confirmLabel?: string;
+  /** The question over the box; by default it follows the button (lib/reason.ts reasonQuestion). */
+  question?: string;
 }
 
 /**
@@ -59,7 +61,7 @@ export function useAskReason(): [React.ReactNode, (o: AskReasonOptions) => Promi
             if (check.ok) close(check.reason);
           }}
         >
-          <label htmlFor="reason-text" className="text-sm font-medium">Why are you making this change?</label>
+          <label htmlFor="reason-text" className="text-sm font-medium">{opts?.question ?? reasonQuestion(opts?.confirmLabel)}</label>
           <Textarea id="reason-text" autoFocus value={text} maxLength={REASON_MAX + 100} aria-invalid={showError} onChange={(e) => setText(e.target.value)} />
           <p className={showError ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{showError && !check.ok ? check.message : REASON_ASK}</p>
           <DialogFooter>

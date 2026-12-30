@@ -33,6 +33,7 @@ export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
     seniorContactId: d.m3.seniorContactId ?? "",
     enquiryDate: d.m3.enquiryDate ?? "",
     sourceOtherReason: d.m3.sourceOtherReason ?? "",
+    customerTypeOther: d.m3.customerTypeOther ?? "",
     items: itemsOf(d),
     customerTypeIds: d.m3.customerTypes.map((t) => t.id),
     title: l.title,
@@ -60,6 +61,8 @@ export function formValuesFromDetail(d: LeadDetail): LeadFormValues {
     startWith: "NORMAL",
     gstRegistered: "",
     gstin: "",
+    stateCode: "",
+    outsideIndia: false,
     pendingDetails: "",
   };
 }

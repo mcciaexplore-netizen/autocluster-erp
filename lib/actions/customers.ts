@@ -6,7 +6,8 @@ import { allow } from "@/lib/auth/guard";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { customerDepartments, customers, customerServices, departments, services } from "@/db/schema";
+import { customerOfCompany } from "@/db/company-customer";
+import { crmCompanies, customerDepartments, customers, customerServices, departments, leads, services } from "@/db/schema";
 import { stateByCode } from "@/lib/india";
 import { customerDetailsSchema, customerLinksSchema, type CustomerDetailsInput } from "@/lib/validation/customer";
 
@@ -25,6 +26,8 @@ function refresh() {
 export async function saveCustomerDetails(
   input: CustomerDetailsInput,
   id: string | null,
+  /** "Convert to customer": the enquiry it is for, so its company never gets a second customer (Issue #128). */
+  leadId: string | null = null,
 ): Promise<ActionResult<{ id: string }>> {
   const g = await allow("customers.edit");
   if (!g.ok) return { ok: false as const, message: g.message };
@@ -74,9 +77,24 @@ export async function saveCustomerDetails(
       refresh();
       return { ok: true, data: { id: row.id } };
     }
-    const [row] = await db.insert(customers).values({ ...values, status: "DRAFT" }).returning({ id: customers.id });
-    await logActivity({ area: "Customers", action: "created", summary: `Added customer ${values.companyName}`, entityType: "customer", entityId: row.id });
-    return { ok: true, data: { id: row.id } };
+    return await db.transaction(async (tx) => {
+      let companyId: string | null = null;
+      if (leadId) {
+        const [lead] = await tx.select({ companyId: leads.companyId }).from(leads).where(and(eq(leads.id, leadId), isNull(leads.deletedAt)));
+        // The company is held while this decides, so two people converting at the same moment still make one customer.
+        const [company] = lead?.companyId ? await tx.select({ id: crmCompanies.id }).from(crmCompanies).where(eq(crmCompanies.id, lead.companyId)).for("update") : [];
+        companyId = company?.id ?? null;
+      }
+      const existing = companyId ? await customerOfCompany(tx, companyId) : null;
+      if (existing) {
+        await tx.update(customers).set(values).where(eq(customers.id, existing.id));
+        await logActivity({ area: "Customers", action: "changed", summary: `Changed customer ${values.companyName}`, entityType: "customer", entityId: existing.id }, tx);
+        return { ok: true as const, data: { id: existing.id } };
+      }
+      const [row] = await tx.insert(customers).values({ ...values, status: "DRAFT", crmCompanyId: companyId }).returning({ id: customers.id });
+      await logActivity({ area: "Customers", action: "created", summary: `Added customer ${values.companyName}`, entityType: "customer", entityId: row.id }, tx);
+      return { ok: true as const, data: { id: row.id } };
+    });
   } catch (e) {
     console.error(e);
     return { ok: false, message: "We couldn't save right now. Please try again." };

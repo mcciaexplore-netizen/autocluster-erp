@@ -1507,6 +1507,7 @@ CREATE TABLE "leads" (
 	"enquiry_date" date,
 	"pending_details" text,
 	"source_other_reason" text,
+	"customer_type_other" text,
 	"confirmation_kind" text,
 	"confirmation_note" text,
 	"confirmed_at" timestamp with time zone,

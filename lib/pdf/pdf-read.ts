@@ -187,3 +187,19 @@ export function overlapping(runs: TextRun[]): [TextRun, TextRun][] {
     }
   return hits;
 }
+
+/** Every font's ToUnicode map in the file, as text. A glyph that stands for two letters is written `<0074 0074>` (a joined "tt"). */
+export async function toUnicodeMaps(pdf: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(pdf);
+  let out = "";
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    try {
+      const text = Buffer.from(decodePDFRawStream(obj).decode()).toString("latin1");
+      if (text.includes("beginbfchar") || text.includes("beginbfrange")) out += text + "\n";
+    } catch {
+      /* not a stream we can read: not a font map */
+    }
+  }
+  return out;
+}

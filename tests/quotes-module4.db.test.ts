@@ -49,7 +49,7 @@ import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { mayOpenFile } from "@/lib/file-access";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { testDb } from "./helpers";
+import { testDb, markFeasible } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -159,6 +159,7 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     const [oemType] = await db.select().from(s.crmCustomerTypes).where(eq(s.crmCustomerTypes.name, "OEM"));
     company = await createCompany(db, { name: "Quote Test Works Pvt Ltd", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", gstRegistered: true, gstin: "27AABCU9603R1ZM", typeIds: [oemType.id] });
     lead = await createLead(db, { title: "Salt spray test of 12 housings", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });
+    await markFeasible(db, lead.id);
   }, 240_000);
   afterAll(() => pool.end());
 
@@ -721,7 +722,16 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
     it("a move to any other step builds nothing; a quoting step is reported so the page can offer 'Create quotation'", async () => {
       const other = await stageByKey("quotation");
       const r = await afterMoveForQuotes(db, trfLead.id, other.id, neha);
-      expect(r).toMatchObject({ quoteStage: true, trfBuilt: false, trfMessage: null });
+      expect(r).toMatchObject({ quoteStage: true, quotation: null, trfBuilt: false, trfMessage: null });
+      // With a quotation in use, that one is offered, never a new one; a cancelled one does not count (Issue #134).
+      await db.update(s.leads).set({ stageId: other.id }).where(eq(s.leads.id, trfLead.id));
+      expect(await afterMoveForQuotes(db, trfLead.id, other.id, neha)).toMatchObject({ quoteBlock: { message: expect.stringMatching(/no feasibility form yet/), link: `/crm/enquiries/${trfLead.id}` } });
+      await markFeasible(db, trfLead.id);
+      expect(await afterMoveForQuotes(db, trfLead.id, other.id, neha)).toMatchObject({ quoteBlock: null });
+      const made = await createAcdriQuotation(db, sheet({ leadId: trfLead.id }), neha);
+      expect(await afterMoveForQuotes(db, trfLead.id, other.id, neha)).toMatchObject({ quoteStage: true, quotation: { id: made.id, quoteNo: made.quoteNo } });
+      await cancelAcdriQuotation(db, made.id, neha, "Made only for this check");
+      expect(await afterMoveForQuotes(db, trfLead.id, other.id, neha)).toMatchObject({ quoteStage: true, quotation: null });
     });
     it("with Quotations switched off, a move builds no form and sends no notice, and offers no quotation; switched on again, it builds the form (issue #29)", async () => {
       const off = await createLead(db, { title: "Switched-off check", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000001", email: "asha@quote-test.example", deptCodes: ["ENV"] });

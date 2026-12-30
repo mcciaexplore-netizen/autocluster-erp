@@ -25,6 +25,7 @@ const KNOWN: Record<string, string> = {
   mcciaMembershipId: "the membership ID",
   lostNote: "the note",
   sourceOtherReason: "the reason",
+  customerTypeOther: "what the customer is",
   addressLine1: "the first address line",
   addressLine2: "the second address line",
 };

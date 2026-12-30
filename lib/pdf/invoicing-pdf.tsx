@@ -28,7 +28,7 @@ const LINE = "#222222";
 const MUTED = "#475569";
 
 const s = StyleSheet.create({
-  page: { fontFamily: "Outfit", fontSize: 8.5, color: "#0F172A", paddingTop: FRAME, paddingHorizontal: FRAME, paddingBottom: FRAME + FOOTER, lineHeight: 1.3 },
+  page: { fontFamily: "Outfit", fontFeatureSettings: { liga: false }, fontSize: 8.5, color: "#0F172A", paddingTop: FRAME, paddingHorizontal: FRAME, paddingBottom: FRAME + FOOTER, lineHeight: 1.3 },
   frame: { position: "absolute", top: FRAME, left: FRAME, right: FRAME, bottom: FRAME, borderWidth: RULE, borderColor: LINE },
   rule: { borderBottomWidth: RULE, borderColor: LINE },
   vr: { borderRightWidth: RULE, borderColor: LINE },

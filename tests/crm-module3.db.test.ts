@@ -604,7 +604,24 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       }
       expect(caught).toBeInstanceOf(NeedsAnswers);
       expect((caught as NeedsAnswers).needs.sort()).toEqual(["gst", "pending"]);
-      const moved = await moveLead(db, lead.id, contacted.id, { gst: { registered: false }, pending: "Drawings" });
+      // Not registered and no state known: refused in plain words, and nothing moves (Issue #130).
+      await expect(moveLead(db, lead.id, contacted.id, { gst: { registered: false }, pending: "Drawings" })).rejects.toThrow(/customer's state/);
+      await expect(moveLead(db, lead.id, contacted.id, { gst: { registered: false, stateCode: "99" }, pending: "Drawings" })).rejects.toThrow(/state from the list/);
+      const moved = await moveLead(db, lead.id, contacted.id, { gst: { registered: false, stateCode: "24" }, pending: "Drawings" });
+      const [noGst] = await db.select().from(s.crmCompanies).innerJoin(s.leads, eq(s.leads.companyId, s.crmCompanies.id)).where(eq(s.leads.id, lead.id));
+      expect(noGst.crm_companies).toMatchObject({ gstRegistered: false, stateCode: "24" });
+      // A company marked unregistered earlier, with no state: the stage asks again.
+      await db.update(s.crmCompanies).set({ stateCode: null }).where(eq(s.crmCompanies.id, noGst.crm_companies.id));
+      const again = await createLead(db, { ...base, companyId: noGst.crm_companies.id, companyName: "Contacted Check Works", contactName: "Test Person", phone: "9000000003", email: "test.person@contacted.example", title: "Contacted check two" });
+      await expect(moveLead(db, again.id, contacted.id, { pending: "Drawings" })).rejects.toMatchObject({ needs: ["gst"], prefill: { gstRegistered: false, stateCode: null, outsideIndia: false } });
+      // Another country: no Indian state to ask.
+      await db.update(s.crmCompanies).set({ country: "Germany" }).where(eq(s.crmCompanies.id, noGst.crm_companies.id));
+      expect((await moveLead(db, again.id, contacted.id, { gst: { registered: false }, pending: "Drawings" })).changed).toBe(true);
+      await db.update(s.crmCompanies).set({ country: "India", stateCode: "24" }).where(eq(s.crmCompanies.id, noGst.crm_companies.id));
+      // A GST number fills the state only when there is none: a state somebody chose stays.
+      await setCompanyGst(db, noGst.crm_companies.id, { registered: true, gstin: "27AABCU9603R1ZM" });
+      expect((await db.select().from(s.crmCompanies).where(eq(s.crmCompanies.id, noGst.crm_companies.id)))[0].stateCode).toBe("24");
+      await moveLead(db, again.id, lead.stageId);
       expect(moved.changed).toBe(true);
       expect((await db.select().from(s.leads).where(eq(s.leads.id, lead.id)))[0].stageId).toBe(contacted.id);
       // Moving on to the NDA stage asks nothing that blocks (the NDA is only offered), and to the Test Request Form stage nothing at all.
@@ -782,7 +799,7 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       expect((caught as NeedsAnswers).needs.sort()).toEqual(["gst", "pending"]);
       expect((await db.select().from(s.leads).where(eq(s.leads.id, l.id)))[0].stageId).not.toBe(target.id);
       await expect(moveLead(db, l.id, target.id, { gst: { registered: true, gstin: "bad" }, pending: "Drawings" })).rejects.toThrow();
-      const r = await moveLead(db, l.id, target.id, { gst: { registered: false }, pending: "Drawings and the sample part" });
+      const r = await moveLead(db, l.id, target.id, { gst: { registered: false, stateCode: "27" }, pending: "Drawings and the sample part" });
       expect(r.changed).toBe(true);
       const [after] = await db.select().from(s.leads).where(eq(s.leads.id, l.id));
       expect(after.pendingDetails).toBe("Drawings and the sample part");

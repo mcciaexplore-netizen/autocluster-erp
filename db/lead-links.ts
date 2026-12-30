@@ -10,6 +10,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { formatINRShort, toPaise } from "@/lib/pricing";
 import { logLeadEvent, moveLead } from "./lead-writer";
+import { quoteBlockOf } from "./quote-gate";
 import { createQuotation, updateQuotation, UserFacingError, type QuotationInput } from "./quote-writer";
 import { crmStages, customers, leads, quotations, settings } from "./schema";
 
@@ -41,6 +42,8 @@ export async function createQuotationFromLead(db: DB, input: QuotationInput, lea
     const lead = await lockLiveLead(tx, leadId);
     if (lead.customerId && lead.customerId !== input.customerId)
       throw new UserFacingError("This enquiry is linked to a different customer. Please create the quotation from the enquiry again.");
+    const block = await quoteBlockOf(tx, lead);
+    if (block) throw new UserFacingError(block.message);
     const q = await createQuotation(tx, { ...input, leadId });
     if (!lead.customerId) await tx.update(leads).set({ customerId: input.customerId }).where(eq(leads.id, leadId));
     await logLeadEvent(tx, leadId, "QUOTATION", `Quotation ${q.quoteNo} created`, { quotationId: q.id });

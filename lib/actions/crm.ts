@@ -13,7 +13,7 @@ import { cancelActivity, markActivityDone, planActivity } from "@/db/activity-wr
 import { noticeNewEnquiry } from "@/db/crm-enquiry-notices";
 import { attachEmailToLead, removeEmailFromLead } from "@/db/crm-email-writer";
 import { earlierEnquiriesOf, findInboxEmail } from "@/lib/crm-m3-data";
-import type { StageAsk } from "@/lib/crm/stage-asks";
+import type { AsksPrefill, StageAsk } from "@/lib/crm/stage-asks";
 import { START_STAGE_KEY } from "@/lib/crm/start-with";
 import { addStage, deleteStage, moveStage, renameStage, reorderStages, setStageColor, setStageFolded, setStageProbability } from "@/db/stage-writer";
 import { todayInIndia } from "@/lib/tickets";
@@ -45,7 +45,7 @@ import { afterStageChange } from "@/lib/crm/website-notify";
 import { leadFormSchema, leadInputFromForm, type LeadFormValues } from "@/lib/validation/lead";
 
 /** A refusal may also say which questions the stage still needs answered (the screens then ask them). */
-type Result<T> = { ok: true; data: T } | { ok: false; message: string; needs?: StageAsk[]; prefill?: { gstRegistered: boolean | null; gstin: string | null; pending: string | null } };
+type Result<T> = { ok: true; data: T } | { ok: false; message: string; needs?: StageAsk[]; prefill?: AsksPrefill };
 
 const id = z.string().uuid();
 const idList = z.array(id).min(1, { message: "Please tick at least one enquiry." }).max(500);
@@ -122,7 +122,7 @@ export async function quickAddLeadAction(input: QuickAddInput) {
 /** What the person answered when a stage asked something (GST details, what is pending, how the customer confirmed). */
 const answersSchema = z
   .object({
-    gst: z.object({ registered: z.boolean(), gstin: z.string().max(20).nullish() }).optional(),
+    gst: z.object({ registered: z.boolean(), gstin: z.string().max(20).nullish(), stateCode: z.string().max(2).nullish() }).optional(),
     pending: z.string().max(2000).nullish(),
     confirmation: z.object({ kind: z.string().max(20), note: z.string().max(1000) }).optional(),
   })
@@ -213,7 +213,7 @@ export async function createLeadAction(values: LeadFormValues, emailMessageId?: 
       if (!stage) throw new UserFacingError("The board has no such step any more. Please choose Normal under “Start with”.");
       input.stageId = stage.id;
     }
-    const start = v.startWith === "NORMAL" ? {} : { gst: { registered: v.gstRegistered === "yes", gstin: v.gstRegistered === "yes" ? v.gstin : null }, pending: v.pendingDetails };
+    const start = v.startWith === "NORMAL" ? {} : { gst: { registered: v.gstRegistered === "yes", gstin: v.gstRegistered === "yes" ? v.gstin : null, stateCode: v.gstRegistered === "no" ? v.stateCode || null : null }, pending: v.pendingDetails };
     const lead = await createLead(db, { ...input, requireCustomerType: true, start });
     if (why?.ok) await logActivity({ area: "CRM", action: "backdated", summary: withReason(`Enquiry dated ${v.enquiryDate}, before the day it was entered.`, why.reason), entityType: "lead", entityId: lead.id, data: { reason: why.reason } });
     // An enquiry made from an Outlook email keeps the email: it is re-read from the inbox here, never taken from the browser.

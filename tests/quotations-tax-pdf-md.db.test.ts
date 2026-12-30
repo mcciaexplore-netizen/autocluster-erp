@@ -24,7 +24,7 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { clearWipeLeftovers, testDb } from "./helpers";
+import { clearWipeLeftovers, testDb, markFeasible } from "./helpers";
 import { giveLevel, giveRole, person, userFor } from "./maintenance-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -52,6 +52,7 @@ const setSettings = (v: Partial<typeof s.settings.$inferInsert>) => db.update(s.
 
 async function leadFor(co: { id: string; name: string }) {
   const lead = await createLead(db, { title: `Test of ${co.name}`, companyId: co.id, companyName: co.name, contactName: "Demo Contact", phone: "9000100001", email: "demo@quote-tax.example", deptCodes: ["ENV"] });
+  await markFeasible(db, lead.id);
   const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "quotation"));
   await db.update(s.leads).set({ stageId: stage.id }).where(eq(s.leads.id, lead.id));
   return lead;

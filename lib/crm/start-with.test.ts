@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ACDRI_CRM_STAGES } from "@/lib/crm/acdri-stages";
 import { GST_NEEDED, PENDING_NEEDED, START_STAGE_KEY, startWithOfStage } from "@/lib/crm/start-with";
+import { STATE_NEEDED } from "@/lib/crm/stage-asks";
 import { decidesRate } from "@/lib/quotes/rate-kind";
 import { EMPTY_LEAD_FORM, leadFormSchema } from "@/lib/validation/lead";
 
@@ -27,7 +28,11 @@ describe("Start with", () => {
       expect(problems({ startWith, gstRegistered: "yes", pendingDetails: "Drawings" }).gstin).toMatch(/GST number/);
       expect(problems({ startWith, gstRegistered: "yes", gstin: "27AABC", pendingDetails: "Drawings" }).gstin).toMatch(/too short/);
       expect(problems({ startWith, gstRegistered: "yes", gstin: "27aabcu9603r1zm", pendingDetails: "Drawings" })).toEqual({});
-      expect(problems({ startWith, gstRegistered: "no", pendingDetails: "Nothing pending" })).toEqual({});
+      // No GST number: the state has to be said (Issue #130), except for a company outside India.
+      expect(problems({ startWith, gstRegistered: "no", pendingDetails: "Nothing pending" })).toEqual({ stateCode: STATE_NEEDED });
+      expect(problems({ startWith, gstRegistered: "no", stateCode: "99", pendingDetails: "Nothing pending" })).toEqual({ stateCode: STATE_NEEDED });
+      expect(problems({ startWith, gstRegistered: "no", stateCode: "27", pendingDetails: "Nothing pending" })).toEqual({});
+      expect(problems({ startWith, gstRegistered: "no", outsideIndia: true, pendingDetails: "Nothing pending" })).toEqual({});
     }
   });
 });

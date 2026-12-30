@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { cleanReason, REASON_ASK, REASON_MAX, REASON_MIN, withReason } from "./reason";
+import { CHANGE_QUESTION, cleanReason, REASON_ASK, REASON_MAX, REASON_MIN, reasonQuestion, withReason } from "./reason";
+
+describe("the question over the reason box (Issue #134)", () => {
+  it("suits what the person is doing; a real change keeps the usual question", () => {
+    expect(reasonQuestion("Approve")).toBe("Why are you approving this?");
+    expect(reasonQuestion("Reject")).toBe("Why are you rejecting this?");
+    for (const b of ["Withdraw", "Withdraw the request"]) expect(reasonQuestion(b)).toBe("Why are you withdrawing this?");
+    for (const b of ["Send for approval", "Ask for approval", "Ask again"]) expect(reasonQuestion(b)).toBe("Why are you asking for this?");
+    expect(reasonQuestion("Send back")).toBe("What is wrong with it?");
+    for (const b of ["Save changes", "Change the date", undefined, null, ""]) expect(reasonQuestion(b)).toBe(CHANGE_QUESTION);
+  });
+});
 
 describe("a reason on every change", () => {
   it("needs at least 5 letters, once spaces are tidied", () => {

@@ -152,7 +152,7 @@ export type NdaStatus = keyof typeof NDA_STATUSES;
 
 // ---- Starting lists (added by the app the first time, then Settings > CRM edits them) ---------------------------------------
 
-export const DEFAULT_CUSTOMER_TYPES = ["MSME", "MCCIA member", "OEM", "Tier 1", "Tier 2"];
+export const DEFAULT_CUSTOMER_TYPES = ["MSME", "MCCIA member", "OEM", "Tier 1", "Tier 2", "Other"];
 export const DEFAULT_CUSTOMER_TAGS = ["New Customer", "Repeat Customer", "OEM", "Tier 1", "Tier 2", "Tier 3", "MNC", "PSU", "Government Company"];
 /** ACDRI's two payment terms so far; the forms differ, so it is a Settings list (used by Quotations). */
 export const DEFAULT_PAYMENT_TERMS = ["100% advance before testing", "30 days from the invoice date"];
@@ -164,6 +164,8 @@ export const AUTO_TAG_NEW = "New Customer";
 export const AUTO_TAG_REPEAT = "Repeat Customer";
 
 /** "Other" always needs a reason (ACDRI). */
+/** The customer type "Other" asks what the customer is. */
+export const OTHER_TYPE_PROBLEM = "You chose the customer type “Other”. Please write what the customer is, in a few words.";
 export const isOtherName = (name: string | null | undefined) => (name ?? "").trim().toLowerCase() === "other";
 export const OTHER_REASON_MIN = 3;
 export const OTHER_REASON_PROBLEM = "You chose “Other”. Please write what it is, in a few words.";

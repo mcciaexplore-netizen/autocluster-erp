@@ -56,6 +56,7 @@ import { DISCOUNT_KINDS, type RateRow } from "@/lib/quotes/rates";
 import { buildSheet, type SheetModel, type SheetOrg, type SheetSign } from "@/lib/quotes/sheet";
 import { resolveApprovers } from "@/lib/org/approval-table";
 import { QUOTE_STAGE_KEYS } from "@/db/quote-acdri-writer";
+import { quoteBlockOf, type QuoteBlock } from "@/db/quote-gate";
 import { signatureDataUrl } from "@/lib/quotes/signature";
 import { counterChoiceProblem } from "@/lib/quotes/number";
 import { facilityGaps, type FacilityGap } from "@/lib/quotes/facility-gaps";
@@ -196,7 +197,7 @@ export async function discountLabels(): Promise<Record<string, string>> {
 
 export interface BuilderData {
   mode: "new" | "edit" | "revise";
-  lead: { id: string; leadNo: string; title: string; stageKey: string | null; stageName: string; quotable: boolean; deptCodes: string[]; items: { deptCode: string; description: string; quantity: string | null }[]; emails: { id: string; subject: string; receivedAt: string | null }[] } | null;
+  lead: { id: string; leadNo: string; title: string; stageKey: string | null; stageName: string; quotable: boolean; block: QuoteBlock | null; deptCodes: string[]; items: { deptCode: string; description: string; quantity: string | null }[]; emails: { id: string; subject: string; receivedAt: string | null }[] } | null;
   company: { id: string; name: string; addressLines: string[]; city: string | null; pincode: string | null; gstin: string | null; redFlag: boolean; redFlagReason: string | null; certificates: { kind: string; expiresOn: string | null }[] };
   contacts: { id: string; name: string; designation: string | null; phones: string[]; emails: string[] }[];
   departments: { code: string; name: string }[];
@@ -307,6 +308,8 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
       stageKey: stage?.key ?? null,
       stageName: stage?.name ?? "",
       quotable: !!stage?.key && (QUOTE_STAGE_KEYS as readonly string[]).includes(stage.key),
+      // Only a new quotation asks; one that exists is opened and revised as before.
+      block: opts.mode === "new" ? await quoteBlockOf(db, l) : null,
       deptCodes: depts,
       items: items.map((i) => ({ deptCode: i.deptCode, description: i.description, quantity: i.quantity })),
       emails: emails.map((e) => ({ id: e.id, subject: e.subject, receivedAt: e.receivedAt?.toISOString() ?? null })),

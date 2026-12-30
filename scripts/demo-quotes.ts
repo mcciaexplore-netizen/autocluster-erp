@@ -186,6 +186,9 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
   };
 
 
+  // An enquiry is quoted once its feasibility form is approved as Feasible (Issue #131); one that has a form already keeps it.
+  const giveFeasible = (leadId: string, dept: string) => db.insert(s.labFeasibility).values({ leadId, formDate: today, deptCode: dept, decision: "Feasible", status: "APPROVED", preparedBy: neha }).onConflictDoNothing();
+
   // A quotation on ACDRI's sheet is the one with a revision history (an older-style quotation on the same enquiry does not count).
   const haveQuotes = new Set((await db.select({ l: s.quotations.leadId }).from(s.quotations).innerJoin(s.quoteRevisions, eq(s.quoteRevisions.quotationId, s.quotations.id))).map((x) => x.l));
   const haveTrf = new Set((await db.select({ l: s.trfForms.leadId }).from(s.trfForms)).map((x) => x.l));
@@ -197,6 +200,7 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
       { testDetails: "Thermal shock, 50 cycles", facility: "Thermal shock chamber", ratePaise: 90000, hours: 20 },
     ], { discountKinds: ["MCCIA"] });
   await giveState(lights!);
+  await giveFeasible(lightsLead!, "ENV");
   const q1 = await createAcdriQuotation(db, lightsInput, neha);
     await setAcdriStatus(db, q1.id, "SENT", neha);
     await reviseAcdriQuotation(db, q1.id, { ...lightsInput, lines: [{ ...lightsInput.lines[0], hours: 72 }, lightsInput.lines[1]] }, neha, { kind: "REVISION", reason: "The customer asked for 72 hours of salt spray instead of 96." });
@@ -213,6 +217,7 @@ export async function loadQuotesDemo(db: DB, log: (m: string) => void, run?: Dem
     await kit.piece("quotes:quotation:western", "quotation for Western Drive (a rate that differs from the rate card)", async () => haveQuotes.has(westernLead), async () => {
   const wInput = await sheet(westernLead, westernCompany, "ENV", "Thermal shock and UTM tests for mounts", [{ testDetails: "Thermal shock, 100 cycles, 6 mounts", facility: "Thermal shock chamber", ratePaise: 80000, hours: 40 }]);
   await giveState(westernCompany);
+  await giveFeasible(westernLead, "ENV");
   await createAcdriQuotation(db, wInput, neha);
     });
   }

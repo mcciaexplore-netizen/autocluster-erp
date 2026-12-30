@@ -10,7 +10,7 @@ import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrde
 import { buildInvoiceModel, buildSalesOrderModel, type InvoicePdfModel, type PdfOrg, type PdfPictures, type SalesOrderPdfModel } from "@/lib/invoicing/pdf-model";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { FRAME, InvoicePdf, RULE, SalesOrderPdf } from "./invoicing-pdf";
-import { overlapping, readPdf, type PdfRead, type Picture, type TextRun } from "./pdf-read";
+import { overlapping, readPdf, toUnicodeMaps, type PdfRead, type Picture, type TextRun } from "./pdf-read";
 
 /** A one-pixel PNG, as a data address: what the loader hands the layout for a logo, a seal or a signature. */
 const PNG1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -53,6 +53,21 @@ const find = (r: PdfRead, text: string, page = 0): TextRun => {
   return hit;
 };
 const centre = (r: TextRun) => r.x + r.w / 2;
+
+describe("Kind attention is drawn with two separate t's (Issue #135)", () => {
+  it("on the tax invoice, the proforma and the sales order", async () => {
+    const draw = async (el: unknown) => new Uint8Array(await renderToBuffer(el as Parameters<typeof renderToBuffer>[0]));
+    const pdfs = [
+      await draw(createElement(InvoicePdf, { model: invoiceModel(doc({ kindAttention: "Asha Demo" })) })),
+      await draw(createElement(InvoicePdf, { model: invoiceModel(doc({ kind: "PROFORMA", kindAttention: "Asha Demo" })) })),
+      await draw(createElement(SalesOrderPdf, { model: orderModel() })),
+    ];
+    for (const pdf of pdfs) {
+      expect((await readPdf(pdf)).runs.map((r) => r.text.trim()).join(" ")).toContain("Kind attention");
+      expect(await toUnicodeMaps(pdf)).not.toContain("<0074 0074>");
+    }
+  });
+});
 
 describe("the tax invoice layout", () => {
   let r: PdfRead;

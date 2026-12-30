@@ -17,5 +17,16 @@ export function cleanReason(v: unknown): ReasonResult {
   return { ok: true, reason };
 }
 
+export const CHANGE_QUESTION = "Why are you making this change?";
+const QUESTIONS: [RegExp, string][] = [
+  [/^approve\b/i, "Why are you approving this?"],
+  [/^reject\b/i, "Why are you rejecting this?"],
+  [/^withdraw\b/i, "Why are you withdrawing this?"],
+  [/^send back\b/i, "What is wrong with it?"],
+  [/^(send for approval|ask\b)/i, "Why are you asking for this?"],
+];
+/** The question over the reason box, suited to the button it goes with (Issue #134): the usual one where something really is being changed. */
+export const reasonQuestion = (button?: string | null): string => QUESTIONS.find(([re]) => re.test((button ?? "").trim()))?.[1] ?? CHANGE_QUESTION;
+
 /** "Changed who approves X. Reason: ..." for the Activity log. */
 export const withReason = (summary: string, reason: string): string => `${summary.replace(/\s+$/, "")} Reason: ${reason}`;

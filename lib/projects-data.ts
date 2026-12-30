@@ -4,7 +4,7 @@
  * signed in first (need): hiding a button is never enough. Everyone who can see projects sees prices and costs (none are shown here).
  */
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { mayAsk } from "@/db/flow-writer";
@@ -12,6 +12,12 @@ import { loadDirectory } from "@/db/org-writer";
 import { actorOf, getProjectSettings, orderedStepsOf, projectColumnsInOrder, projectDepts } from "@/db/project-writer";
 import { numberNotice, seriesSettingsOf } from "@/db/project-numbers";
 import {
+  invoiceDocs,
+  invoiceOutbox,
+  labJobCards,
+  labOutbox,
+  labReports,
+  salesOrders,
   appUsers,
   crmLeadEmails,
   crmStages,
@@ -49,6 +55,7 @@ import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayAc
 import { challanLinks, ordersForChallan, type ChallanOrder } from "@/db/challan-order-read";
 import { returnedInward, type ReturnedItem } from "@/db/inward-return-read";
 import { challanState, daysLate, returnedByItem } from "@/lib/projects/challan";
+import { sharedState, type SharedState } from "@/lib/projects/shared";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
 import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, skippedAheadFrom, type TimelineItem } from "@/lib/projects/timeline";
@@ -300,7 +307,7 @@ export interface ProjectPage {
   cancelRequest: { id: string; summary: string } | null;
   /** The customer feedback link and whether the report and invoice have been shared (their own steps; Modules 6 and 7 fill them in). */
   feedbackLink: string | null;
-  shared: { report: boolean | null; invoice: boolean | null };
+  shared: { report: SharedState; invoice: SharedState };
   /** Lab work (Module 6): the job card, data sheets and reports of this project; null when the module is off or the person may not see it. */
   lab: LabPanel | null;
   /** Invoicing (Module 7): the sales orders and invoices of this project and the steps it can help to tick; null when the module is off or the person may not see it. */
@@ -406,6 +413,22 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     const s = stepByKey(k);
     return s ? s.status === "DONE" : null;
   };
+  // Sent to the customer or not: the emails of the project's tax invoices and test reports say so (Issue #129).
+  const [invoiceMails, reportMails] = await Promise.all([
+    db
+      .select({ status: invoiceOutbox.status, sentAt: invoiceOutbox.sentAt })
+      .from(invoiceOutbox)
+      .innerJoin(invoiceDocs, eq(invoiceDocs.id, invoiceOutbox.docId))
+      .leftJoin(salesOrders, eq(salesOrders.id, invoiceDocs.salesOrderId))
+      .where(and(or(eq(invoiceDocs.projectId, id), eq(salesOrders.projectId, id)), eq(invoiceDocs.kind, "TAX"), ne(invoiceDocs.status, "CANCELLED"))),
+    db
+      .select({ status: labOutbox.status, sentAt: labOutbox.sentAt })
+      .from(labOutbox)
+      .innerJoin(labReports, eq(labReports.id, labOutbox.reportId))
+      .innerJoin(labJobCards, eq(labJobCards.id, labReports.cardId))
+      .where(and(eq(labJobCards.projectId, id), ne(labReports.status, "CANCELLED"))),
+  ]);
+  const shared = { report: sharedState(reportMails, flag("report_to_customer") === true), invoice: sharedState(invoiceMails, flag("invoice") === true) };
   const cancelReq = flows.find((f) => f.subjectKind === "project_cancel" && f.subjectId === id);
   const askCancel = can(me, "projects.edit") && p.status !== "CANCELLED" && p.status !== "CLOSED" && !cancelReq && (await mayAsk(db, "project_cancel", me.id));
   return {
@@ -485,7 +508,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     },
     cancelRequest: cancelReq ? { id: cancelReq.id, summary: cancelReq.summary } : null,
     feedbackLink: pset.feedbackLink,
-    shared: { report: flag("report_to_customer"), invoice: flag("invoice") },
+    shared,
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
     // The panel is for a person who may open Invoicing for this project's departments (a head of department: their own), and for the owner of
     // a step that is ticked from here (without the orders, invoices and amounts when they may not open Invoicing).

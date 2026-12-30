@@ -55,6 +55,7 @@ import { getEnquirySummary } from "@/lib/purchase-enquiry-data";
 import { AUTHORITY_LEVELS } from "@/lib/org/authority-levels";
 import { ownerLevelsOf } from "@/lib/projects/board";
 import { decidesRate, isOemName } from "@/lib/quotes/rate-kind";
+import { customerPlace } from "@/lib/quotes/tax";
 import { todayInIndia } from "@/lib/tickets";
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -370,6 +371,7 @@ export async function searchCompanies(q: string) {
     typeIds: typeIdsOf(c.id),
     gstRegistered: c.gstRegistered,
     gstin: c.gstin,
+    ...customerPlace({ stateCode: c.stateCode, gstin: c.gstin, country: c.country }),
     contacts: contacts
       .filter((p) => p.companyId === c.id)
       .map((p) => ({
@@ -435,6 +437,7 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
   return {
     enquiryDate: l.enquiryDate,
     sourceOtherReason: l.sourceOtherReason,
+    customerTypeOther: l.customerTypeOther,
     pendingDetails: l.pendingDetails,
     confirmation: l.confirmedAt ? { kind: l.confirmationKind, note: l.confirmationNote, at: l.confirmedAt.toISOString() } : null,
     companyId: l.companyId,

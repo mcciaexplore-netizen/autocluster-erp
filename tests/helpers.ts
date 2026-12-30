@@ -62,3 +62,8 @@ export async function makeQuote(db: DB, companyLike: string, lines: { name: stri
 export async function ticketsOf(db: DB, quotationId: string) {
   return db.select().from(s.tickets).where(eq(s.tickets.quotationId, quotationId)).orderBy(s.tickets.seq);
 }
+
+/** An approved in-house feasibility form that says Feasible, so the enquiry can be quoted (Issue #131). */
+export async function markFeasible(db: DB, leadId: string) {
+  await db.insert(s.labFeasibility).values({ leadId, formDate: "2026-12-01", decision: "Feasible", status: "APPROVED" }).onConflictDoNothing();
+}

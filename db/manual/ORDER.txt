@@ -98,3 +98,4 @@
 2026-12-crm-enquiry-material.sql
 2026-12-projects-challan-links.sql
 2026-12-quotation-follow-up.sql
+2026-12-crm-customer-type-other.sql

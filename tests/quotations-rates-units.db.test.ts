@@ -21,7 +21,7 @@ import { buildSheet } from "@/lib/quotes/sheet";
 import { QUOTE_UNIT_CODES, QUOTE_UNITS } from "@/lib/quotes/units";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
-import { clearWipeLeftovers, testDb } from "./helpers";
+import { clearWipeLeftovers, testDb, markFeasible } from "./helpers";
 import { giveLevel, giveRole, person, userFor } from "./maintenance-helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -46,6 +46,7 @@ const typeId = async (name: string) => (await db.select().from(s.crmCustomerType
 const setSettings = (v: Partial<typeof s.settings.$inferInsert>) => db.update(s.settings).set(v).where(eq(s.settings.id, 1));
 async function leadFor(c: { id: string; name: string }) {
   const lead = await createLead(db, { title: `Test of ${c.name}`, companyId: c.id, companyName: c.name, contactName: "Demo Contact", phone: "9000100001", email: "demo@quote-rates.example", deptCodes: ["ENV"] });
+  await markFeasible(db, lead.id);
   const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "quotation"));
   await db.update(s.leads).set({ stageId: stage.id }).where(eq(s.leads.id, lead.id));
   return lead;

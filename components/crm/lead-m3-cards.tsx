@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import type { LeadDetail } from "@/lib/crm-data";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
-import { NDA_KINDS, NDA_STATUSES } from "@/lib/crm/companies";
+import { isOtherName, NDA_KINDS, NDA_STATUSES } from "@/lib/crm/companies";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { formatFileSize, type UploadedFile } from "@/lib/files";
@@ -92,6 +92,7 @@ export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string })
               {m3.customerTypes.map((t) => (
                 <span key={t.id} className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
                   {t.name}
+                  {isOtherName(t.name) && m3.customerTypeOther ? `: ${m3.customerTypeOther}` : ""}
                 </span>
               ))}
             </dd>

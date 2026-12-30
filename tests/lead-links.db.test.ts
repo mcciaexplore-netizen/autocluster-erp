@@ -7,7 +7,7 @@ import type { QuotationInput } from "@/db/quote-writer";
 import * as s from "@/db/schema";
 import { changeQuotationStatus } from "@/db/ticket-writer";
 import { customerPrefillFromLead } from "@/lib/crm/convert";
-import { freshDemoData, testDb } from "./helpers";
+import { freshDemoData, testDb, markFeasible } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
 const { db, pool } = testDb();
@@ -19,6 +19,7 @@ async function setup() {
   const stages = await db.select().from(s.crmStages).orderBy(asc(s.crmStages.sortOrder));
   const by = (n: string) => stages.find((x) => x.name === n)!;
   const lead = await createLead(db, { title: "UTM tests for seals", companyName: cust.companyName, contactName: cust.pocName, phone: cust.pocPhone, customerId: cust.id, serviceIds: [svc.id] });
+  await markFeasible(db, lead.id);
   const input: QuotationInput = {
     customerId: cust.id,
     quoteDate: TODAY,
