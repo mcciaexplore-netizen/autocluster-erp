@@ -17,5 +17,14 @@ export function cleanReason(v: unknown): ReasonResult {
   return { ok: true, reason };
 }
 
+/**
+ * For the few records that ask for a reason only when somebody already there is changed or removed (a department's head and Assistant
+ * Managers, its alternate authorised signatory): `needed` false gives back whatever proper reason was typed, or null for none.
+ */
+export function reasonIfNeeded(needed: boolean, v: unknown): { ok: true; reason: string | null } | { ok: false; message: string } {
+  const r = cleanReason(v);
+  return r.ok || needed ? r : { ok: true, reason: null };
+}
+
 /** "Changed who approves X. Reason: ..." for the Activity log. */
-export const withReason = (summary: string, reason: string): string => `${summary.replace(/\s+$/, "")} Reason: ${reason}`;
+export const withReason = (summary: string, reason: string | null): string => (reason ? `${summary.replace(/\s+$/, "")} Reason: ${reason}` : summary);

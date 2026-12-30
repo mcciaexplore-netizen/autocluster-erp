@@ -589,10 +589,17 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();
     });
 
-    it("naming or removing a department's alternate authorised signatory needs a one-line reason, which History keeps (#96)", async () => {
-      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "")).rejects.toThrow(NEEDS_REASON);
-      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "ok")).rejects.toThrow(NEEDS_REASON);
-      await saveAlternateSignatory(db, "ENV", extraAsst, "The head travels every other week.");
+    it("naming a department's alternate authorised signatory needs no reason the first time; changing or removing one does; History keeps both (#96)", async () => {
+      const about = async () => (await history("settings", "lab")).filter((h) => /alternate authorised signatory/.test(h.summary));
+      const start = (await about()).length;
+      await saveAlternateSignatory(db, "ENV", extraAsst, null);
+      const named = await about();
+      expect(named).toHaveLength(start + 1);
+      expect(named.some((h) => /^Made .* the alternate authorised signatory/.test(h.summary) && !/Reason:/.test(h.summary))).toBe(true);
+      for (const [who, why] of [[asst, ""], [asst, "ok"], [null, ""], [null, null]] as const) await expect(saveAlternateSignatory(db, "ENV", who, why)).rejects.toThrow(NEEDS_REASON);
+      await saveAlternateSignatory(db, "ENV", extraAsst, null); // the same person again: nothing to write
+      expect(await about()).toHaveLength(start + 1);
+      await saveAlternateSignatory(db, "ENV", asst, "The head travels every other week.");
       await saveAlternateSignatory(db, "ENV", null, "The head is back.");
       const lines = (await history("settings", "lab")).map((h) => h.summary);
       expect(lines.some((x) => /alternate authorised signatory/.test(x) && /The head travels every other week\./.test(x))).toBe(true);

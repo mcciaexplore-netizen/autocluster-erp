@@ -2,11 +2,12 @@
 
 /**
  * Settings > Organisation (Foundation): who heads each department, the AGM and MD, who approves what, and the emergency goods
- * receipt limit. All of it needs "org.setup", and every change asks for a reason that is kept in the Activity log (lib/reason.ts).
+ * receipt limit. All of it needs "org.setup", and every change asks for a reason that is kept in the Activity log (lib/reason.ts), except
+ * filling an empty place of a department for the first time (lib/org/dept-people.ts).
  */
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { HR_ADMIN_HEAD_POSITION, LEADER_POSITIONS, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveHrAdminHead, saveLeaders, type LeaderPosition } from "@/db/org-writer";
+import { changeDeptPeople, HR_ADMIN_HEAD_POSITION, LEADER_POSITIONS, saveApprovalRule, saveEmergencyLimit, saveHrAdminHead, saveLeaders, type LeaderPosition } from "@/db/org-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
@@ -24,16 +25,14 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 
 const done = () => revalidatePath("/settings/organisation");
 
-/** A department's head and Assistant Managers (org.setup). */
-export async function saveDeptPeopleAction(input: { deptCode: string; head: string | null; assistants: string[]; reason: string }): Promise<Result> {
+/** A department's head and Assistant Managers (org.setup). A reason is needed only when somebody already there is changed or removed. */
+export async function saveDeptPeopleAction(input: { deptCode: string; head: string | null; assistants: string[]; reason?: string | null }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input) || typeof input.deptCode !== "string") return BAD_INPUT;
-  const why = cleanReason(input.reason);
-  if (!why.ok) return why;
   try {
-    const summary = await saveDeptPeople(db, input.deptCode, { head: typeof input.head === "string" ? input.head : null, assistants: strings(input.assistants) });
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "department", entityId: input.deptCode, data: { reason: why.reason } });
+    const { summary, reason } = await changeDeptPeople(db, input.deptCode, { head: typeof input.head === "string" ? input.head : null, assistants: strings(input.assistants) }, input.reason);
+    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, reason), entityType: "department", entityId: input.deptCode, data: reason ? { reason } : null });
     done();
     return { ok: true };
   } catch (e) {

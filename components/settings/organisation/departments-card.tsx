@@ -10,6 +10,8 @@ import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { saveDeptPeopleAction } from "@/lib/actions/org";
 import type { OrgDepartment } from "@/lib/org-data";
+import { deptPeopleNeedReason } from "@/lib/org/dept-people";
+import { REASON_ASK } from "@/lib/reason";
 import { ChipPicker } from "./chip-picker";
 
 type People = { id: string; name: string }[];
@@ -24,11 +26,14 @@ function Row({ d, people }: { d: OrgDepartment; people: People }) {
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const dirty = !same(head, d.head ? [d.head] : []) || !same(assistants, d.assistants);
 
-  const save = async () => {
-    const reason = await askReason({ title: `Change the people of ${d.name}`, description: "Say why the head or the Assistant Managers are changing." });
-    if (!reason) return;
+  // No reason to fill an empty place for the first time; one when somebody already there is changed or removed.
+  const save = async (mustAsk: boolean) => {
+    const reason = mustAsk ? await askReason({ title: `Change the people of ${d.name}`, description: "Say why the head or the Assistant Managers are changing." }) : null;
+    if (mustAsk && !reason) return;
     start(async () => {
       const r = await saveDeptPeopleAction({ deptCode: d.code, head: head[0] ?? null, assistants, reason });
+      // Somebody is there after all (set by another person meanwhile, or an account that is switched off): ask now.
+      if (!r.ok && !reason && r.message === REASON_ASK) return void save(true);
       if (!r.ok) return void toast.error(r.message);
       toast.success(`${d.name} saved.`);
       router.refresh();
@@ -55,7 +60,7 @@ function Row({ d, people }: { d: OrgDepartment; people: People }) {
       </div>
       {dirty ? (
         <div className="flex items-center gap-3">
-          <Button type="button" size="sm" onClick={save} disabled={pending}>
+          <Button type="button" size="sm" onClick={() => save(deptPeopleNeedReason({ head: d.head, assistants: d.assistants }, { head: head[0] ?? null, assistants }))} disabled={pending}>
             {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />} Save {d.name}
           </Button>
           <span className="text-sm text-muted-foreground">Not saved yet.</span>

@@ -6,7 +6,8 @@
  * - the HR & Admin head (Issue #31) is one person given in Settings; rows 18, 20 and 21 go to them; the page warns while nobody holds it;
  * - an approval row only takes codes from the lists offered, needs someone at every step, and says what changed;
  * - the emergency goods receipt limit starts at Rs 5,000 and takes only whole rupees;
- * - every change needs the "org.setup" permission AND a reason, which the History pop-up shows;
+ * - every change needs the "org.setup" permission AND a reason, which the History pop-up shows; filling an empty place of a department for
+ *   the first time needs no reason, changing or removing somebody there does, and History keeps who and when in both cases;
  * - the History pop-up shows a kind of record only to someone who may see that kind.
  */
 import { eq, sql } from "drizzle-orm";
@@ -14,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteRole, ensureDefaultRoles } from "@/db/role-writer";
 import { ensureFoundation, loadDirectory, saveApprovalRule, saveDeptPeople, saveEmergencyLimit, saveHrAdminHead, saveLeaders } from "@/db/org-writer";
 import * as s from "@/db/schema";
+import { setActorResolver } from "@/lib/auth/actor";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
@@ -207,6 +209,56 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     await expect(saveEmergencyLimit(db, 1_000_001)).rejects.toThrow(/whole number of rupees, from 0 to 10,00,000/);
     expect(await saveEmergencyLimit(db, 1_000_000)).toContain("Rs 10,00,000");
     await saveEmergencyLimit(db, 5000);
+  });
+
+  it("the first head and the first Assistant Managers of a department need no reason; changing or removing them does; History keeps who and when both times", async () => {
+    const { saveDeptPeopleAction } = await import("@/lib/actions/org");
+    const { historyAction } = await import("@/lib/actions/history");
+    setActorResolver(async () => ({ userId: adminId, name: "Org Admin", teamMemberId: "" }));
+    const chetan = await person("Chetan Test");
+    const now = async () => {
+      const dir = await loadDirectory(db);
+      return { head: dir.heads.get("SKILL") ?? [], assistants: [...(dir.assistants.get("SKILL") ?? [])].sort() };
+    };
+    const log = () => db.select().from(s.activityLog).where(sql`${s.activityLog.entityType} = 'department' and ${s.activityLog.entityId} = 'SKILL'`).orderBy(s.activityLog.id);
+    const refused = { ok: false, message: expect.stringMatching(/at least 5 letters/) };
+    const save = (head: string | null, assistants: string[], reason?: string | null) => saveDeptPeopleAction({ deptCode: "SKILL", head, assistants, reason });
+    try {
+      current = as("Admin");
+      expect(await now()).toEqual({ head: [], assistants: [] });
+      expect(await save(anilId, [])).toEqual({ ok: true }); // the first head
+      expect(await save(anilId, [bhaktiId])).toEqual({ ok: true }); // the first Assistant Manager; the head stays
+      const first = await log();
+      expect(first).toHaveLength(2);
+      for (const l of first) expect(l).toMatchObject({ userId: adminId, createdAt: expect.any(Date), data: null, summary: expect.not.stringContaining("Reason:") });
+      expect(first[0].summary).toContain("head Anil Test (was nobody)");
+
+      // Somebody is there: changing or removing the head, or an Assistant Manager, or adding another, is refused without a reason.
+      for (const [head, assistants] of [[chetan, [bhaktiId]], [null, [bhaktiId]], [anilId, [chetan]], [anilId, []], [anilId, [bhaktiId, chetan]], [null, []]] as [string | null, string[]][]) {
+        expect(await save(head, assistants)).toMatchObject(refused);
+        expect(await save(head, assistants, "no")).toMatchObject(refused);
+      }
+      expect(await now()).toEqual({ head: [anilId], assistants: [bhaktiId] });
+      expect(await log()).toHaveLength(2);
+
+      expect(await save(chetan, [bhaktiId], "Chetan takes over the department")).toEqual({ ok: true });
+      expect(await save(chetan, [], "Bhakti moved to another department")).toEqual({ ok: true });
+      const all = await log();
+      expect(all).toHaveLength(4);
+      expect(all[2]).toMatchObject({ userId: adminId, summary: expect.stringContaining("Reason: Chetan takes over the department"), data: { reason: "Chetan takes over the department" } });
+      const shown = await historyAction("department", "SKILL");
+      expect(shown.ok && shown.entries.length).toBe(4);
+      if (shown.ok) for (const e of shown.entries) expect(e.who).toBe("Org Admin");
+
+      // Two people fill the same empty place at once: only the first needs no reason, the other is asked.
+      expect(await save(null, [], "Starting again for the test")).toEqual({ ok: true });
+      const both = await Promise.all([save(anilId, []), save(bhaktiId, [])]);
+      expect(both.filter((r) => r.ok)).toHaveLength(1);
+      expect(both.find((r) => !r.ok)).toMatchObject(refused);
+    } finally {
+      setActorResolver(async () => null);
+      current = null;
+    }
   });
 
   it("every change needs the permission and a reason; the History pop-up shows the reason, and only to someone who may see it", async () => {

@@ -25,6 +25,8 @@ import { formSettingsLabel, SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/for
 import { FIELD_TYPES, HEADER_SOURCES, HEADER_SOURCE_LABEL, type TemplateColumn, type TemplateDefinition, type TemplateField, type TemplateTable } from "@/lib/lab/types";
 import type { LabSettingsData } from "@/lib/lab-report-data";
 import { tokenLabel } from "@/lib/org/approval-table";
+import { signatoryNeedsReason } from "@/lib/org/dept-people";
+import { REASON_ASK } from "@/lib/reason";
 import { ReportLayoutSettings } from "./settings-report";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
@@ -81,14 +83,22 @@ function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; p
   const { pending, run } = useAct();
   const [alt, setAlt] = useState(row.alternateId ?? "");
   const [reasonDialog, askReason] = useAskReason();
-  // The signatory may issue reports in the institute's name, so every change says why (one line, kept in History).
-  const save = async () => {
+  // The signatory may issue reports in the institute's name, so changing or removing one says why (one line, kept in History). Naming the first one needs no reason.
+  const save = async (mustAsk: boolean) => {
+    const send = (reason: string | null) =>
+      run(() => saveAlternateSignatoryAction(row.code, alt || null, reason), "Saved.", undefined, (message) => {
+        // Somebody is named after all (by another person meanwhile): ask now.
+        if (reason || message !== REASON_ASK) return false;
+        void save(true);
+        return true;
+      });
+    if (!mustAsk) return send(null);
     const reason = await askReason({
-      title: alt ? `Name the alternate authorised signatory of ${row.name}` : `Remove the alternate authorised signatory of ${row.name}`,
+      title: alt ? `Change the alternate authorised signatory of ${row.name}` : `Remove the alternate authorised signatory of ${row.name}`,
       description: alt ? "This person may issue the department's test reports besides its head. Write why, in one line." : "Only the head will issue the department's test reports. Write why, in one line.",
       confirmLabel: "Save",
     });
-    if (reason) run(() => saveAlternateSignatoryAction(row.code, alt || null, reason), "Saved.");
+    if (reason) send(reason);
   };
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
@@ -102,7 +112,7 @@ function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; p
           </option>
         ))}
       </select>
-      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={save}>
+      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={() => save(signatoryNeedsReason(row.alternateId, alt || null))}>
         Save
       </Button>
       {reasonDialog}
