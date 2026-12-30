@@ -3,7 +3,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileDropzone } from "@/components/common/file-dropzone";
-import { useAskReason } from "@/components/common/reason-dialog";
 import { FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
@@ -79,16 +78,7 @@ export function LabSettingsView({ data, uploadEnv }: { data: LabSettingsData; up
 function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; people: LabSettingsData["people"] }) {
   const { pending, run } = useAct();
   const [alt, setAlt] = useState(row.alternateId ?? "");
-  const [reasonDialog, askReason] = useAskReason();
-  // The signatory may issue reports in the institute's name, so every change says why (one line, kept in History).
-  const save = async () => {
-    const reason = await askReason({
-      title: alt ? `Name the alternate authorised signatory of ${row.name}` : `Remove the alternate authorised signatory of ${row.name}`,
-      description: alt ? "This person may issue the department's test reports besides its head. Write why, in one line." : "Only the head will issue the department's test reports. Write why, in one line.",
-      confirmLabel: "Save",
-    });
-    if (reason) run(() => saveAlternateSignatoryAction(row.code, alt || null, reason), "Saved.");
-  };
+  const save = () => run(() => saveAlternateSignatoryAction(row.code, alt || null), "Saved.");
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <span className="w-44 font-medium wrap-anywhere">{row.name}</span>
@@ -104,7 +94,6 @@ function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; p
       <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={save}>
         Save
       </Button>
-      {reasonDialog}
     </li>
   );
 }

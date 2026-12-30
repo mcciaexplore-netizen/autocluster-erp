@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { HistoryButton } from "@/components/common/history-button";
-import { useAskReason } from "@/components/common/reason-dialog";
 import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { saveHrAdminHeadAction } from "@/lib/actions/org";
@@ -19,15 +18,12 @@ export function HrAdminHeadCard({ people, head, steps }: { people: { id: string;
   const router = useRouter();
   const [value, setValue] = useState<string[]>(head ? [head] : []);
   const [pending, start] = useTransition();
-  const [reasonDialog, askReason] = useAskReason();
   const opts = people.map((p) => ({ value: p.id, label: p.name }));
   const dirty = (value[0] ?? null) !== head;
 
-  const save = async () => {
-    const reason = await askReason({ title: "Change the HR & Admin head", description: "Say why the HR & Admin head is changing." });
-    if (!reason) return;
+  const save = () => {
     start(async () => {
-      const r = await saveHrAdminHeadAction({ person: value[0] ?? null, reason });
+      const r = await saveHrAdminHeadAction({ person: value[0] ?? null });
       if (!r.ok) return void toast.error(r.message);
       toast.success("HR & Admin head saved.");
       router.refresh();
@@ -59,7 +55,6 @@ export function HrAdminHeadCard({ people, head, steps }: { people: { id: string;
         {dirty ? <span className="text-sm text-muted-foreground">Not saved yet.</span> : null}
         <HistoryButton kind="org_leaders" id="HR_ADMIN" name="HR & Admin head" />
       </div>
-      {reasonDialog}
     </FormSection>
   );
 }
