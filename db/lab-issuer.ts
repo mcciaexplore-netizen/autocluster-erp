@@ -6,7 +6,7 @@
  * Kept free of Next.js imports so scripts and tests can use it.
  */
 import { and, eq, isNull } from "drizzle-orm";
-import { personNeedsReason } from "../lib/org/dept-people";
+import { signatoryNeedsReason } from "../lib/org/dept-people";
 import { reasonIfNeeded } from "../lib/reason";
 import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
@@ -41,7 +41,7 @@ export async function saveAlternateSignatory(db: DB, deptCode: string, userId: s
     const [now] = await tx.select({ id: labDeptReportSettings.alternateSignatoryId }).from(labDeptReportSettings).where(eq(labDeptReportSettings.deptCode, deptCode));
     const before = now?.id ?? null;
     if (before === userId) return; // nothing changed: nothing to write or to say in History
-    const why = reasonIfNeeded(personNeedsReason(before, userId), reason);
+    const why = reasonIfNeeded(signatoryNeedsReason(before, userId), reason);
     if (!why.ok) throw new UserFacingError(why.message);
     let name = "";
     if (userId) {

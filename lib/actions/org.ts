@@ -3,11 +3,11 @@
 /**
  * Settings > Organisation (Foundation): who heads each department, the AGM and MD, who approves what, and the emergency goods
  * receipt limit. All of it needs "org.setup", and every change asks for a reason that is kept in the Activity log (lib/reason.ts), except
- * filling an empty place for the first time (lib/org/dept-people.ts).
+ * filling an empty place of a department for the first time (lib/org/dept-people.ts).
  */
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { changeDeptPeople, changeHrAdminHead, changeLeaders, HR_ADMIN_HEAD_POSITION, LEADER_POSITIONS, saveApprovalRule, saveEmergencyLimit, type LeaderPosition } from "@/db/org-writer";
+import { changeDeptPeople, HR_ADMIN_HEAD_POSITION, LEADER_POSITIONS, saveApprovalRule, saveEmergencyLimit, saveHrAdminHead, saveLeaders, type LeaderPosition } from "@/db/org-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { logActivity } from "@/lib/activity";
 import { allow } from "@/lib/auth/guard";
@@ -40,15 +40,17 @@ export async function saveDeptPeopleAction(input: { deptCode: string; head: stri
   }
 }
 
-/** Who the AGM and the MD are (org.setup). A reason is needed only when somebody already there is changed or removed. */
-export async function saveLeadersAction(input: { agm: string[]; md: string[]; reason?: string | null }): Promise<Result> {
+/** Who the AGM and the MD are (org.setup). */
+export async function saveLeadersAction(input: { agm: string[]; md: string[]; reason: string }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input)) return BAD_INPUT;
+  const why = cleanReason(input.reason);
+  if (!why.ok) return why;
   try {
     const picked: Record<LeaderPosition, string[]> = { AGM: strings(input.agm), MD: strings(input.md) };
-    const { summary, reason } = await changeLeaders(db, picked, input.reason);
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, reason), entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+"), data: reason ? { reason } : null });
+    const summary = await saveLeaders(db, picked);
+    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+"), data: { reason: why.reason } });
     done();
     return { ok: true };
   } catch (e) {
@@ -56,14 +58,16 @@ export async function saveLeadersAction(input: { agm: string[]; md: string[]; re
   }
 }
 
-/** Who the HR & Admin head is: one person, or nobody (org.setup). Approval-table rows that name this role go to them. A reason is needed only when that person is changed or removed. */
-export async function saveHrAdminHeadAction(input: { person: string | null; reason?: string | null }): Promise<Result> {
+/** Who the HR & Admin head is: one person, or nobody (org.setup). Approval-table rows that name this role go to them. */
+export async function saveHrAdminHeadAction(input: { person: string | null; reason: string }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input)) return BAD_INPUT;
+  const why = cleanReason(input.reason);
+  if (!why.ok) return why;
   try {
-    const { summary, reason } = await changeHrAdminHead(db, typeof input.person === "string" && input.person ? input.person : null, input.reason);
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, reason), entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION, data: reason ? { reason } : null });
+    const summary = await saveHrAdminHead(db, typeof input.person === "string" && input.person ? input.person : null);
+    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION, data: { reason: why.reason } });
     done();
     return { ok: true };
   } catch (e) {
