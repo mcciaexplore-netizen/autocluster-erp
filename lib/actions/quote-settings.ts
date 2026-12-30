@@ -11,6 +11,7 @@ import { db } from "@/db";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { saveWitnessSettings } from "@/db/quote-witness";
 import { UserFacingError } from "@/db/quote-writer";
+import { MAKER_TOKEN } from "@/lib/quotes/sign-lines";
 import { files, quoteDeptSettings, quoteDiscountKinds, quoteFacilities, quoteSignoffs, settings } from "@/db/schema";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
@@ -175,7 +176,7 @@ const signoff = z.object({ position: z.number().int().min(1).max(3), label: z.st
 export async function saveSignoffAction(input: z.input<typeof signoff>) {
   return runAction("settings.edit", async () => {
     const v = signoff.parse(input);
-    if (!isApproverToken(v.token)) throw new UserFacingError("Please choose a role from the list.");
+    if (v.token !== MAKER_TOKEN && !isApproverToken(v.token)) throw new UserFacingError("Please choose a role from the list.");
     if (v.signatureFileId) {
       const [f] = await db.select({ mime: files.mime }).from(files).where(eq(files.id, v.signatureFileId));
       if (!f || !/^image\/(png|jpeg)$/.test(f.mime)) throw new UserFacingError("The signature must be a PNG or JPG picture.");

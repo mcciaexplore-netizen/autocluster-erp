@@ -11,12 +11,14 @@ import { customerTotals, type CustomerTotals } from "@/db/customer-totals";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
+import { MAKER_TOKEN } from "@/lib/quotes/sign-lines";
 import { partsOfLead, type FeasibilityPart } from "@/db/crm-outsource-writer";
 import { approvedPcsOfLead, type ApprovedPcs } from "@/db/quote-pcs-read";
 import { rateKindForQuotation } from "@/db/quote-rate-kind";
 import { readWitnessSettings, trfSaysWitnessed } from "@/db/quote-witness";
 import { pctText, type WitnessBase } from "@/lib/quotes/witness";
 import {
+  activityLog,
   appUsers,
   companyIssues,
   crmCertificates,
@@ -154,7 +156,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
       label: g.label,
       token: g.token,
       signatureFileId: g.signatureFileId,
-      holders: resolveApprovers([g.token], {}, dir).userIds.map((id) => names.get(id) ?? "").filter(Boolean).join(", "),
+      holders: g.token === MAKER_TOKEN ? "whoever made the quotation" : resolveApprovers([g.token], {}, dir).userIds.map((id) => names.get(id) ?? "").filter(Boolean).join(", "),
     })),
     depts: depts.map((d) => ({
       code: d.code,
@@ -176,13 +178,25 @@ export async function sheetOrg(): Promise<SheetOrg> {
 }
 
 /** Created by / Checked by / Approved by: the people come from the roles in Settings; a signature picture shows when one was uploaded. */
-export async function sheetSigns(): Promise<SheetSign[]> {
+export async function sheetSigns(quotationId: string): Promise<SheetSign[]> {
   const rows = await db.select().from(quoteSignoffs).orderBy(asc(quoteSignoffs.position));
   const list = rows.length ? rows : SIGNOFF_DEFAULTS.map((d) => ({ ...d, signatureFileId: null as string | null }));
   const dir = await loadDirectory(db);
   const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const out: SheetSign[] = [];
   for (const g of list) {
+    if (g.token === MAKER_TOKEN) {
+      // Whoever made this quotation. No picture: an uploaded one belongs to one person, and the maker differs from quotation to quotation.
+      const [made] = await db
+        .select({ n: appUsers.fullName })
+        .from(activityLog)
+        .innerJoin(appUsers, eq(appUsers.id, activityLog.userId))
+        .where(and(eq(activityLog.entityType, "quotation"), eq(activityLog.entityId, quotationId), eq(activityLog.action, "created")))
+        .orderBy(asc(activityLog.id))
+        .limit(1);
+      out.push({ label: g.label, name: made?.n ?? "", signature: null });
+      continue;
+    }
     const ids = resolveApprovers([g.token], {}, dir).userIds;
     out.push({ label: g.label, name: ids.map((id) => names.get(id) ?? "").filter(Boolean).join(" / "), signature: g.signatureFileId ? await signatureDataUrl(g.signatureFileId) : null });
   }
@@ -402,7 +416,7 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   if (!q || q.layout !== "ACDRI") return null;
   const { contentOfQuotation } = await import("@/db/quote-acdri-writer");
   const content = await contentOfQuotation(db, id);
-  const [org, signs, labels] = await Promise.all([sheetOrg(), sheetSigns(), discountLabels()]);
+  const [org, signs, labels] = await Promise.all([sheetOrg(), sheetSigns(id), discountLabels()]);
   const revRows = await db.select().from(quoteRevisions).where(eq(quoteRevisions.quotationId, id)).orderBy(asc(quoteRevisions.createdAt));
   const users = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const emailIds = revRows.map((r) => r.emailId).filter(isUuid);

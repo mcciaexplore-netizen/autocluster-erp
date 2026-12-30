@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction, saveWitnessSettingsAction } from "@/lib/actions/quote-settings";
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
+import { MAKER_LABEL, MAKER_TOKEN } from "@/lib/quotes/sign-lines";
 import { formatINR } from "@/lib/pricing";
 import type { FacilityGap } from "@/lib/quotes/facility-gaps";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
@@ -20,7 +21,7 @@ import { isWitnessBase, WITNESS_BASE_LABEL, WITNESS_BASES, witnessPctProblem } f
 import type { BlobEnv } from "@/lib/files";
 import type { QuoteSettingsData } from "@/lib/quotes-data";
 
-const ROLE_TOKENS = ["level:11", "agm", "md", "level:10", "level:4", "level:2", "level:5", "level:3"];
+const ROLE_TOKENS = [MAKER_TOKEN, "level:11", "agm", "md", "level:10", "level:4", "level:2", "level:5", "level:3"];
 
 /** Settings > Quotations: the sheet, numbers, tax, discounts, terms and Test Request Form wording, facility lists and the sign-off lines. */
 export function QuoteSettingsForm({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: BlobEnv }) {
@@ -446,7 +447,7 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
                 <select className={selectCls} value={s.token} onChange={(e) => patch(i, { token: e.target.value })} aria-label={`Role for ${s.label}`}>
                   {[...new Set([...ROLE_TOKENS, s.token])].map((t) => (
                     <option key={t} value={t}>
-                      {tokenLabel(t)}
+                      {t === MAKER_TOKEN ? MAKER_LABEL : tokenLabel(t)}
                     </option>
                   ))}
                 </select>
@@ -454,6 +455,7 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
             </div>
             <div className="mt-3">
               <p className="mb-1 font-medium">Signature picture</p>
+              {s.token === MAKER_TOKEN ? <p className="mb-1 text-sm text-muted-foreground">Not printed on this line: the person differs from quotation to quotation.</p> : null}
               {s.signatureFileId ? (
                 <p className="flex flex-wrap items-center gap-3 text-sm">
                   <a className="text-primary underline" href={`/api/files/${s.signatureFileId}`} target="_blank" rel="noreferrer">
