@@ -53,7 +53,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   /** Tax invoices and notes are tax documents: they carry the e-invoice details; a proforma does not. */
   const taxLike = doc.kind !== "PROFORMA";
   const ship = sameShip ? billTo : shipTo;
-  const preview = previewDocument(lines, data.homeStateCode, place, rounding);
+  const preview = previewDocument(lines, data.homeStateCode, place, rounding, d.rest);
   const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
   const kindWord = KIND_TAG[doc.kind] ?? "Invoice";
   const heading = `${kindWord} ${doc.number ?? "(draft)"}`;
@@ -258,7 +258,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             ) : (
               <p className="mb-3 text-sm text-muted-foreground">Rates are without tax; the tax is added on top. Lower a quantity to bill only part of the sales order. Every line needs its HSN / SAC code before a tax invoice can be raised.</p>
             )}
-            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={note ? {} : d.leftBySoLine} />
+            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={note ? {} : d.leftBySoLine} rest={d.rest} />
             <div className="mt-4">
               <TotalsBox preview={preview} wordsOnly={wordsOnly} />
             </div>

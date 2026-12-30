@@ -7,10 +7,11 @@ import { Labelled, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchHsnAction } from "@/lib/actions/invoicing";
-import { calcDocument, invoiceWords } from "@/lib/invoicing/calc";
-import { DOC_LIMIT, parsePct, parseQty, parseRupees, type RawLine } from "@/lib/invoicing/docs";
+import { invoiceWords } from "@/lib/invoicing/calc";
+import { DOC_LIMIT, parsePct, type RawLine } from "@/lib/invoicing/docs";
 import { PARTY_LIMIT } from "@/lib/invoicing/parties";
-import type { Preview } from "@/lib/invoicing/preview";
+import type { Rest } from "@/lib/invoicing/order-rest";
+import { previewTotals, type Preview } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { INDIAN_STATES } from "@/lib/india";
 import { cn } from "@/lib/utils";
@@ -93,6 +94,7 @@ export function LinesEditor({
   rates,
   mode,
   leftBySoLine,
+  rest,
   allowAdd = true,
 }: {
   lines: RawLine[];
@@ -102,6 +104,8 @@ export function LinesEditor({
   rates: number[];
   mode: "CGST_SGST" | "IGST";
   leftBySoLine?: Record<string, string>;
+  /** What is left of the money of the order this invoice bills. */
+  rest?: Rest | null;
   allowAdd?: boolean;
 }) {
   const [lookup, setLookup] = useState<number | null>(null);
@@ -113,11 +117,7 @@ export function LinesEditor({
   };
   const rateOptions = [...new Set([...rates, ...lines.map((l) => parsePct(l.gstPct)).filter((n): n is number => n != null)])].sort((a, b) => a - b);
   // Each line with its share of the document's discount and tax, as it will be saved.
-  const calcs = calcDocument(
-    lines.map((l) => ({ qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 })),
-    mode,
-    "NONE",
-  ).lines;
+  const calcs = previewTotals(lines, mode, "NONE", rest).lines;
   return (
     <div className="flex flex-col gap-3">
       {lines.map((l, i) => {

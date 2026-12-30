@@ -13,6 +13,7 @@ import { OVERRIDE_HINT, poBalanceNote, poBalanceProblem } from "@/lib/invoicing/
 import { buyerGate } from "@/lib/invoicing/parties";
 import { checkParties, cleanTexts, creditDaysProblem, docDateProblem, isIsoDay, normalizeLines, textsProblem, type DocLine, type HeaderTexts, type RawLine } from "@/lib/invoicing/docs";
 import { einvoiceProviderFor, type EinvoiceInput } from "@/lib/invoicing/einvoice";
+import type { Rest } from "@/lib/invoicing/order-rest";
 import type { Rounding } from "@/lib/invoicing/settings";
 import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
@@ -24,6 +25,7 @@ import { lockOrders, orderScope, sameOrderGroupProblem } from "./invoicing-order
 import { lockPurchaseOrder, overrideColumns, raisedOnPoPaise, type Override } from "./invoicing-po";
 import { loadHome, personName, priceLines, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
+import { orderRest } from "./invoicing-rest";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
@@ -194,11 +196,14 @@ export function headerColumns(c: Checked, priced: ReturnType<typeof priceLines>)
   };
 }
 
-export async function price(tx: Tx | DB, c: Checked) {
+export async function price(tx: Tx | DB, c: Checked, rest: Rest | null) {
   const home = await loadHome(tx);
   const inv = await getInvoiceSettings(tx);
-  return priceLines(c.lines, { homeStateCode: home.homeStateCode, placeOfSupplyCode: c.placeOfSupplyCode, rounding: inv.rounding as Rounding });
+  return priceLines(c.lines, { homeStateCode: home.homeStateCode, placeOfSupplyCode: c.placeOfSupplyCode, rounding: inv.rounding as Rounding, rest });
 }
+
+/** An invoice: when it bills the last of its sales order it takes exactly what is left of the order (lib/invoicing/order-rest.ts). */
+const priceInvoice = async (tx: Tx, c: Checked, docId?: string) => price(tx, c, await orderRest(tx, c.lines.map((l) => l.salesOrderLineId), docId));
 
 /** Makes a draft tax invoice or proforma invoice from a confirmed sales order. Several drafts may be open: a partial invoice bills part of the order. */
 export async function startInvoiceDraft(db: DB, salesOrderId: string, kind: DocKindPlain, userId: string, today: string = todayInIndia()): Promise<{ id: string }> {
@@ -206,7 +211,7 @@ export async function startInvoiceDraft(db: DB, salesOrderId: string, kind: DocK
     await tx.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.id, salesOrderId)).for("update");
     const made = await formFromSalesOrder(tx, salesOrderId, today);
     const c = checkForm(made.form, today, kind === "TAX" ? "invoice" : "proforma invoice");
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c);
     const [row] = await tx
       .insert(invoiceDocs)
       .values({ ...headerColumns(c, priced), kind, status: "DRAFT", salesOrderId, quotationId: made.quotationId, projectId: made.projectId, companyId: made.companyId, deptCode: made.deptCode, createdBy: userId })
@@ -237,7 +242,7 @@ export async function startReplacementDraft(db: DB, cancelledDocId: string, user
       lines: oldLines.map((l) => ({ salesOrderLineId: l.salesOrderLineId, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })),
     };
     const c = checkForm(form, today, "invoice");
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c);
     const [row] = await tx
       .insert(invoiceDocs)
       .values({ ...headerColumns(c, priced), kind: old.kind, status: "DRAFT", salesOrderId: old.salesOrderId, quotationId: old.quotationId, projectId: old.projectId, companyId: old.companyId, deptCode: old.deptCode, replacesId: old.id, createdBy: userId })
@@ -263,7 +268,7 @@ export async function startTaxFromProforma(db: DB, proformaId: string, userId: s
     const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, pi.id)).orderBy(asc(invoiceDocLines.lineNo));
     const form = { ...docForm(pi, rows), docDate: today };
     const c = checkForm(form, today, "invoice");
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c);
     const [row] = await tx
       .insert(invoiceDocs)
       .values({ ...headerColumns(c, priced), kind: "TAX", status: "DRAFT", salesOrderId: pi.salesOrderId, quotationId: pi.quotationId, projectId: pi.projectId, companyId: pi.companyId, deptCode: pi.deptCode, proformaId: pi.id, createdBy: userId })
@@ -285,7 +290,7 @@ export async function saveInvoiceDraft(db: DB, id: string, form: InvoiceForm, us
     const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
     const scope = await orderScope(tx, d, c.lines.map((l) => l.salesOrderLineId));
     if (!scope.ok) throw new UserFacingError(scope.message);
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c, id);
     await tx.update(invoiceDocs).set(headerColumns(c, priced)).where(eq(invoiceDocs.id, id));
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
@@ -326,7 +331,7 @@ export async function addOrderToDraft(db: DB, id: string, otherSalesOrderId: str
     const base = docForm(d, rows);
     const form = { ...base, lines: [...base.lines, ...add] };
     const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c, id);
     // "Our reference" shows every sales order on the invoice, unless someone typed their own text there.
     const refs = main.number && d.internalRef === main.number ? { internalRef: `${main.number}, ${other.number}` } : {};
     await tx.update(invoiceDocs).set({ ...headerColumns(c, priced), ...refs }).where(eq(invoiceDocs.id, id));
@@ -408,7 +413,7 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
         }
       }
     }
-    const priced = await price(tx, c);
+    const priced = await priceInvoice(tx, c, id);
     // An invoice cannot be for more than what is left on its PO, unless someone with invoicing.override says why.
     let overridden: Override | null = null;
     let lockedPo: { id: string; poNumber: string; poAmountPaise: number } | null = null;

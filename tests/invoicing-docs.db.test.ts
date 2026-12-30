@@ -16,7 +16,7 @@
  * - cancelling a confirmed sales order: the same approval, refused while an invoice is raised on it.
  */
 import { renderToBuffer } from "@react-pdf/renderer";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createElement } from "react";
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -26,8 +26,11 @@ import "@/db/flow-hooks";
 import { cancelFlow, decideFlow, mayAsk } from "@/db/flow-writer";
 import { getInvoiceSettings } from "@/db/invoicing-common";
 import { getInvoiceDetail, getSalesOrderDetail, listInvoiceDocs, listSalesOrders, poPositions, waitingQuotations } from "@/db/invoicing-read";
-import { applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, saveRaisedNarration, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { addOrderToDraft, applyInvoiceCancel, askCancelInvoice, billedQtyByLine, cancelProforma, discardInvoiceDraft, formFromSalesOrder, raiseInvoiceDoc, saveEinvoiceDetails, saveInvoiceDraft, saveRaisedNarration, startInvoiceDraft, startReplacementDraft } from "@/db/invoicing-doc-writer";
+import { startNoteDraft } from "@/db/invoicing-note-writer";
+import { toPaise } from "@/lib/invoicing/calc";
 import { DOC_LIMIT } from "@/lib/invoicing/docs";
+import { previewDocument } from "@/lib/invoicing/preview";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
 import { cleanOverride } from "@/db/invoicing-po";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder, type SalesOrderForm } from "@/db/invoicing-so-writer";
@@ -489,6 +492,103 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       await expect(confirmSalesOrder(db, id, rita.id)).rejects.toThrow(/PO/);
       await confirmSalesOrder(db, id, rita.id, { reason: "Demo reason: the PO is a paisa short" });
       expect((await getSo(id)).status).toBe("CONFIRMED");
+    });
+  });
+
+  describe("an order billed in parts, or confirmed before the rounding changed, comes to its own total (Issue #124)", () => {
+    let n = 0;
+    /** A confirmed order with these rates (one each), on a PO for exactly its total. `old`: the amounts the code before 29 Dec 2026 saved. */
+    async function orderOf(rates: number[], opts: { old?: { tax: string; grand: string; lineTax: string }; poNumber?: string; poAmount?: string } = {}) {
+      const { id } = await startSalesOrder(db, (await acceptedQuotation(company, { memberDiscountPct: "0", specialDiscountPct: "0" })).id, rita.id);
+      const f = await soFormOf(id);
+      await saveSalesOrderDraft(db, id, { ...f, lines: rates.map((r, i) => ({ ...f.lines[0], description: `Demo test ${i + 1}`, qty: "1", unitPrice: paiseToRupees(r), discountPct: "0", gstPct: "18" })) }, rita.id);
+      if (opts.old) {
+        await db.update(s.salesOrders).set({ cgst: opts.old.tax, sgst: opts.old.tax, grandTotal: opts.old.grand }).where(eq(s.salesOrders.id, id));
+        await db.update(s.salesOrderLines).set({ tax: opts.old.lineTax, total: sql`${s.salesOrderLines.taxable} + ${opts.old.lineTax}::numeric` }).where(eq(s.salesOrderLines.salesOrderId, id));
+      }
+      const grand = (await getSo(id)).grandTotal;
+      await db.update(s.salesOrders).set({ poNumber: opts.poNumber ?? `DEMO-PARTS-${++n}`, poDate: today, poAmount: opts.poAmount ?? grand }).where(eq(s.salesOrders.id, id));
+      await confirmSalesOrder(db, id, rita.id);
+      return { id, grand };
+    }
+    /** Bills these lines of what is left (all of them when none are named) and gives back the raised invoice. */
+    async function billLines(orderId: string, pick?: number[], change?: Partial<{ unitPrice: string }>) {
+      const { id } = await startInvoiceDraft(db, orderId, "TAX", rita.id);
+      const f = await formOf(id);
+      if (pick) await saveInvoiceDraft(db, id, { ...f, lines: pick.map((i) => ({ ...f.lines[i], ...change })) }, rita.id);
+      const screen = (await getInvoiceDetail(db, id))!;
+      const shown = previewDocument(screen.lines, "27", screen.doc.placeOfSupplyCode, "NONE", screen.rest).totals.grandPaise;
+      await raiseInvoiceDoc(db, id, rita.id);
+      const d = await getDoc(id);
+      expect(toPaise(d.grandTotal)).toBe(shown); // the screen showed what was raised
+      const lines = await docLines(id);
+      expect(lines.reduce((a, l) => a + toPaise(l.total), 0) + toPaise(d.roundOff)).toBe(toPaise(d.grandTotal));
+      expect((await db.select().from(s.invoices).where(eq(s.invoices.id, d.invoiceId!)))[0].amount).toBe(d.grandTotal);
+      return d;
+    }
+
+    it("two lines of 100.06 on a PO of 236.14: 118.08, then 118.06, without an override", async () => {
+      const o = await orderOf([10_006, 10_006]);
+      expect(o.grand).toBe("236.14");
+      expect(await billLines(o.id, [0])).toMatchObject({ grandTotal: "118.08", cgst: "9.01", sgst: "9.01" });
+      const last = await billLines(o.id);
+      expect(last).toMatchObject({ grandTotal: "118.06", cgst: "9.00", sgst: "9.00", roundOff: "0.00", overrideReason: null });
+    });
+
+    it("a cancelled part is billed again and the invoices still come to the order", async () => {
+      const o = await orderOf([10_006, 10_006, 10_006]);
+      const first = await billLines(o.id, [0]);
+      await billLines(o.id, [0]);
+      await db.update(s.invoiceDocs).set({ status: "CANCELLED" }).where(eq(s.invoiceDocs.id, first.id));
+      await billLines(o.id, [0]);
+      await billLines(o.id);
+      const raised = await db.select().from(s.invoiceDocs).where(and(eq(s.invoiceDocs.salesOrderId, o.id), eq(s.invoiceDocs.status, "RAISED")));
+      expect(raised).toHaveLength(3);
+      expect(raised.reduce((a, d) => a + toPaise(d.grandTotal), 0)).toBe(toPaise(o.grand));
+    });
+
+    it("an order confirmed at 236.10 on the old code is proformaed and invoiced at 236.10, whole or in parts", async () => {
+      const old = { tax: "18.00", grand: "236.10", lineTax: "18.00" };
+      const whole = await orderOf([10_005, 10_005], { old });
+      const pf = await startInvoiceDraft(db, whole.id, "PROFORMA", rita.id);
+      expect((await getDoc(pf.id)).grandTotal).toBe("236.10");
+      const inv = await billLines(whole.id);
+      expect(inv).toMatchObject({ grandTotal: "236.10", taxableTotal: "200.10", cgst: "18.00", sgst: "18.00", overrideReason: null });
+      const parts = await orderOf([10_005, 10_005], { old });
+      const a = await billLines(parts.id, [0]);
+      const b = await billLines(parts.id);
+      expect(toPaise(a.grandTotal) + toPaise(b.grandTotal)).toBe(23_610);
+
+      // A credit note for the whole of such an invoice is the invoice's own amount, so it is not refused for a paisa.
+      const cn = await startNoteDraft(db, inv.id, "CREDIT", fiona.id);
+      expect((await getDoc(cn.id)).grandTotal).toBe("236.10");
+    });
+
+    it("two orders of one PO, the last invoice bills what is left of both: together the PO to the paisa", async () => {
+      const poNumber = "DEMO-PARTS-BOTH";
+      const a = await orderOf([10_006, 10_006], { poNumber, poAmount: "472.28" });
+      const b = await orderOf([10_006, 10_006], { poNumber, poAmount: "472.28" });
+      await billLines(a.id, [0]);
+      await billLines(b.id, [0]);
+      const { id } = await startInvoiceDraft(db, a.id, "TAX", rita.id);
+      await addOrderToDraft(db, id, b.id, rita.id);
+      await raiseInvoiceDoc(db, id, rita.id);
+      const all = await db.select().from(s.invoiceDocs).where(and(inArray(s.invoiceDocs.salesOrderId, [a.id, b.id]), eq(s.invoiceDocs.status, "RAISED")));
+      expect(all.reduce((x, d) => x + toPaise(d.grandTotal), 0)).toBe(47_228);
+    });
+
+    it("a part billed at another price is somebody's decision: the last invoice is not used to make up for it", async () => {
+      const o = await orderOf([10_006, 10_006]);
+      expect((await billLines(o.id, [0], { unitPrice: "90.00" })).grandTotal).toBe("106.20");
+      expect((await billLines(o.id)).grandTotal).toBe("118.08");
+    });
+
+    it("an invoice really above what is left on the PO is still refused", async () => {
+      const o = await orderOf([10_006, 10_006]);
+      await db.update(s.purchaseOrders).set({ poAmount: "236.13" }).where(eq(s.purchaseOrders.id, (await getSo(o.id)).purchaseOrderId!));
+      await billLines(o.id, [0]);
+      const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
+      await expect(raiseInvoiceDoc(db, id, rita.id)).rejects.toThrow(/more than what is left on PO/);
     });
   });
 

@@ -5,6 +5,7 @@
 import { and, eq } from "drizzle-orm";
 import { calcDocument, taxModeFor, totalsProblem, toRupeeString, type CalcTotals, type TaxMode } from "@/lib/invoicing/calc";
 import type { DocLine } from "@/lib/invoicing/docs";
+import { lineKey, takeRest, type Rest } from "@/lib/invoicing/order-rest";
 import type { Rounding } from "@/lib/invoicing/settings";
 import type { DB, Tx } from "./client";
 import { invLog } from "./invoicing-common";
@@ -38,11 +39,12 @@ export interface Priced {
   totals: CalcTotals;
 }
 
-/** The tax split and totals of a set of lines, for a place of supply. Refuses what cannot be priced (no state, a huge total). */
-export function priceLines(lines: readonly DocLine[], opts: { homeStateCode: string; placeOfSupplyCode: string; rounding: Rounding }): Priced {
+/** The tax split and totals of a set of lines, for a place of supply. `rest`: what is left of the order they bill (order-rest.ts). Refuses what cannot be priced (no state, a huge total). */
+export function priceLines(lines: readonly DocLine[], opts: { homeStateCode: string; placeOfSupplyCode: string; rounding: Rounding; rest?: Rest | null }): Priced {
   const mode = taxModeFor(opts.homeStateCode, opts.placeOfSupplyCode);
   if (!mode) throw new UserFacingError("The tax cannot be worked out: the institute's own state is not set (Settings) or the place of supply is not chosen.");
-  const totals = calcDocument(lines.map((l) => ({ qty: l.qty, unitPricePaise: l.unitPricePaise, discountPct: l.discountPct, gstPct: l.gstPct })), mode, opts.rounding);
+  const calc = lines.map((l, i) => ({ key: lineKey(l.salesOrderLineId, i), qty: l.qty, unitPricePaise: l.unitPricePaise, discountPct: l.discountPct, gstPct: l.gstPct }));
+  const totals = takeRest(calcDocument(calc, mode, opts.rounding), calc, mode, opts.rest);
   const tooBig = totalsProblem(totals);
   if (tooBig) throw new UserFacingError(tooBig);
   return { mode, totals };

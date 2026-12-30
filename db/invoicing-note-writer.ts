@@ -18,6 +18,7 @@ import { invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
 import { overrideColumns, type Override } from "./invoicing-po";
 import { takeDocNumber } from "./invoicing-numbers";
+import { invoiceRest, restOfInvoice } from "./invoicing-rest";
 import { UserFacingError } from "./quote-writer";
 import { invoiceDocLines, invoiceDocs } from "./schema";
 
@@ -55,7 +56,7 @@ export async function startNoteDraft(db: DB, refDocId: string, kind: NoteKind, u
       lines: lines.map((l) => ({ salesOrderLineId: null, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })),
     };
     const c = checkForm(form, today, WORD[kind]);
-    const priced = await price(tx, c);
+    const priced = await price(tx, c, invoiceRest(ref, lines));
     const [row] = await tx
       .insert(invoiceDocs)
       .values({ ...headerColumns(c, priced), kind, status: "DRAFT", refDocId: ref.id, salesOrderId: ref.salesOrderId, quotationId: ref.quotationId, projectId: ref.projectId, companyId: ref.companyId, customerId: ref.customerId, deptCode: ref.deptCode, createdBy: userId })
@@ -78,7 +79,7 @@ export async function saveNoteDraft(db: DB, id: string, form: InvoiceForm, userI
   await db.transaction(async (tx) => {
     const d = await draftNote(tx, id);
     const c = checkForm({ ...form, creditDays: 0, buyerRefDate: null, internalRefDate: null }, today, WORD[d.kind as NoteKind]);
-    const priced = await price(tx, c);
+    const priced = await price(tx, c, d.refDocId ? await restOfInvoice(tx, d.refDocId) : null);
     await tx.update(invoiceDocs).set(headerColumns(c, priced)).where(eq(invoiceDocs.id, id));
     await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, id));
     await tx.insert(invoiceDocLines).values(lineRows(id, c.lines, priced.totals.lines));
@@ -125,7 +126,7 @@ export async function raiseNote(db: DB, id: string, userId: string, today: strin
     if (!gate.ok) throw new UserFacingError(gate.message);
     const missing = c.lines.findIndex((l) => !l.hsnSac);
     if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A ${WORD[kind]} needs it on every line.`);
-    const priced = await price(tx, c);
+    const priced = await price(tx, c, await restOfInvoice(tx, ref.id));
     let overridden: Override | null = null;
     if (kind === "CREDIT") {
       const so = await notesTotals(tx, ref.id);
