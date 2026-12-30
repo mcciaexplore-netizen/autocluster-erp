@@ -188,9 +188,7 @@ export function RequestForm({ data, uploadEnv }: { data: RequestPageView; upload
             {data.linked && !editable ? (
               <p className="text-sm sm:col-span-2">
                 Linked to{" "}
-                <Link href={data.linked.href} className="font-medium text-primary underline-offset-2 hover:underline">
-                  {data.linked.label}
-                </Link>
+                {data.linked.href ? (<Link href={data.linked.href} className="font-medium text-primary underline-offset-2 hover:underline">{data.linked.label}</Link>) : data.linked.label}
                 .
               </p>
             ) : null}

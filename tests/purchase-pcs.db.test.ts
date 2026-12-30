@@ -30,6 +30,8 @@ import { PcsPdf } from "@/lib/pdf/pcs-pdf";
 import { emptyPcsInput, emptyQuoteInput, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
 import { emptyRequestInput } from "@/lib/purchase/requests";
 import { emptyVendorInput } from "@/lib/purchase/vendors";
+import { buildGrants } from "@/lib/auth/can";
+import type { Permission } from "@/lib/auth/permissions";
 import { testDb } from "./helpers";
 import { clearNumbering, crmFile, historyOf, NEEDS_REASON, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
 
@@ -360,6 +362,13 @@ describe.skipIf(skip)("Purchase: quotations and PCS", () => {
       expect(await titles()).toContain("Demo list env");
       expect(await titles()).not.toContain("Demo list ppf");
       expect(await getPcsPage(ppfReq)).toBeNull();
+      // The enquiry of an outsourced request is a link only for people who can open CRM (Purchase itself cannot).
+      const { linkedTo } = await import("@/lib/purchase-data");
+      const who = (permissions: Permission[]) => ({ grants: buildGrants([{ permissions, scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) });
+      const lead = { id: "demo-lead", leadNo: "DEMO/EN/1" };
+      expect(linkedTo(who(["purchase.view"]), undefined, lead)).toEqual({ label: "Enquiry DEMO/EN/1", href: null });
+      expect(linkedTo(who(["crm.view"]), undefined, lead)?.href).toBe("/crm/enquiries/demo-lead");
+      expect(linkedTo(who(["purchase.view"]), { id: "demo-project", ref: "DEMO-P" }, lead)).toEqual({ label: "Project DEMO-P", href: null });
       expect(await getPcsPage(envReq)).toMatchObject({ can: { quote: false, edit: false, ask: false } });
       current = null;
     });

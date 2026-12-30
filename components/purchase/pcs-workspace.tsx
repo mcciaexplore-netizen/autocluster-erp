@@ -518,9 +518,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
               <div>
                 <dt className="text-muted-foreground">Linked to</dt>
                 <dd>
-                  <Link href={r.linked.href} className="text-primary underline-offset-2 hover:underline">
-                    {r.linked.label}
-                  </Link>
+                  {r.linked.href ? (<Link href={r.linked.href} className="text-primary underline-offset-2 hover:underline">{r.linked.label}</Link>) : r.linked.label}
                 </dd>
               </div>
             ) : null}

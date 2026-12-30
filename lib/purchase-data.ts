@@ -17,7 +17,7 @@ import { adminMayAskUrgent, isUrgentRaiser, lastRequestAnswer, openRequestFlow }
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
 import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purPcsVersions, purQuotes, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
-import { can } from "@/lib/auth/can";
+import { can, type Grants } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { canWriteRequests, mayViewRequest, mayWriteSomeRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
@@ -205,7 +205,7 @@ export async function getRequestPage(id: string): Promise<RequestPageView | null
   const editable = writeRefusal(me, r.deptCode, { adminRaiser, urgency: r.urgency, own: r.requestedBy === me.id }) === null && (r.status === "DRAFT" || r.status === "REJECTED");
   const askable = deptOk && (r.status === "DRAFT" || r.status === "REJECTED");
   const askRight = (await mayAsk(db, "purchase_request", me.id)) || (await adminMayAskUrgent(db, me.id, r.urgency));
-  const link = proj[0] ? { label: `Project ${proj[0].ref}`, href: `/projects/${proj[0].id}` } : lead[0] ? { label: `Enquiry ${lead[0].leadNo}`, href: `/crm/enquiries/${lead[0].id}` } : null;
+  const link = linkedTo(me, proj[0], lead[0]);
   const values: RequestInput = {
     deptCode: r.deptCode, title: r.title, reason: r.reason, urgency: r.urgency, requiredBy: r.requiredBy ?? "",
     estimated: r.estimatedPaise ? String(r.estimatedPaise / 100) : "", link: proj[0]?.ref ?? lead[0]?.leadNo ?? "",
@@ -307,7 +307,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
     request: {
       id: r.id, requestNo: r.requestNo, title: r.title, deptName: row.deptName, status: r.status, urgency: r.urgency, estimatedPaise: r.estimatedPaise, requiredBy: r.requiredBy,
       reason: r.reason, lines: lines.map((l) => ({ description: l.description, quantity: String(l.quantity), unit: l.unit })),
-      linked: proj[0] ? { label: `Project ${proj[0].ref}`, href: `/projects/${proj[0].id}` } : lead[0] ? { label: `Enquiry ${lead[0].leadNo}`, href: `/crm/enquiries/${lead[0].id}` } : null,
+      linked: linkedTo(me, proj[0], lead[0]),
     },
     quotes,
     vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, state: (v.state as VendorStatus | null) ?? "NONE" })),
@@ -706,6 +706,13 @@ async function lastGrnAnswer(grnId: string) {
     .orderBy(desc(flowSteps.id))
     .limit(1);
   return s ?? null;
+}
+
+/** The project or enquiry a request is for. It is a link only for a person who may open it: Purchase itself does not see CRM. */
+export function linkedTo(me: { grants: Grants }, project?: { id: string; ref: string }, lead?: { id: string; leadNo: string }): { label: string; href: string | null } | null {
+  if (project) return { label: `Project ${project.ref}`, href: can(me, "projects.view") ? `/projects/${project.id}` : null };
+  if (lead) return { label: `Enquiry ${lead.leadNo}`, href: can(me, "crm.view") ? `/crm/enquiries/${lead.id}` : null };
+  return null;
 }
 
 /**

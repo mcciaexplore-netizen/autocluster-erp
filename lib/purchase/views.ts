@@ -100,7 +100,7 @@ export interface RequestPageView {
   /** The vendors that can be named as preferred: the active ones, and any already named (even if deactivated since). */
   vendors: { id: string; name: string }[];
   /** The project or enquiry the request links to, shown as a link. */
-  linked: { label: string; href: string } | null;
+  linked: { label: string; href: string | null } | null;
   requestedByName: string | null;
   createdAt: string | null;
   decidedAt: string | null;
@@ -194,7 +194,7 @@ export interface PcsPageView {
     requiredBy: string | null;
     reason: string;
     lines: { description: string; quantity: string; unit: string }[];
-    linked: { label: string; href: string } | null;
+    linked: { label: string; href: string | null } | null;
   };
   quotes: QuoteView[];
   /** Vendors a quotation can be recorded for (active ones). */
