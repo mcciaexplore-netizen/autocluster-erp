@@ -207,13 +207,10 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
     expect(await issueReportAction(first)).toMatchObject({ ok: false });
     // Settings is for those with lab.settings; a Level 5 cannot name themselves.
-    expect(await saveAlternateSignatoryAction("ENV", alternate, "The head is on leave.")).toMatchObject({ ok: false });
+    expect(await saveAlternateSignatoryAction("ENV", alternate)).toMatchObject({ ok: false });
     current = userAs("Admin", { allDepartments: true, departments: [] }, admin);
-    // A one-line reason is needed, for naming and for removing (tests/lab-module6.db.test.ts checks it reaches History).
-    expect(await saveAlternateSignatoryAction("ENV", alternate, "")).toMatchObject({ ok: false, message: expect.stringMatching(/write why/i) });
-    expect(await issuersOf(db, "ENV")).toEqual([hod]);
-    expect(await saveAlternateSignatoryAction("ENV", alternate, "The head travels every other week.")).toMatchObject({ ok: true });
-    expect(await saveAlternateSignatoryAction("ENV", "00000000-0000-4000-8000-000000000000", "A person who does not exist.")).toMatchObject({ ok: false });
+    expect(await saveAlternateSignatoryAction("ENV", alternate)).toMatchObject({ ok: true });
+    expect(await saveAlternateSignatoryAction("ENV", "00000000-0000-4000-8000-000000000000")).toMatchObject({ ok: false });
     expect((await issuersOf(db, "ENV")).sort()).toEqual([hod, alternate].sort());
     expect(await issuersOf(db, "PPF")).toEqual([otherHod]); // named for ENV only
     current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
@@ -221,8 +218,7 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     expect(await reportRow(first)).toMatchObject({ status: "ISSUED", issuedByName: "Vikas Alt-Env" });
     // Removed again: only the head.
     current = userAs("Admin", { allDepartments: true, departments: [] }, admin);
-    expect(await saveAlternateSignatoryAction("ENV", null, "")).toMatchObject({ ok: false });
-    expect(await saveAlternateSignatoryAction("ENV", null, "The head is back.")).toMatchObject({ ok: true });
+    expect(await saveAlternateSignatoryAction("ENV", null)).toMatchObject({ ok: true });
     const second = await authorisedReport("Alternate removed");
     current = userAs("Level 5: Assistant Manager", { allDepartments: false, departments: ["ENV"] }, alternate);
     expect(await issueReportAction(second)).toMatchObject({ ok: false });

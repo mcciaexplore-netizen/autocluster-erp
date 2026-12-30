@@ -2,7 +2,8 @@
 
 /**
  * Settings > Organisation (Foundation): who heads each department, the AGM and MD, who approves what, and the emergency goods
- * receipt limit. All of it needs "org.setup", and every change asks for a reason that is kept in the Activity log (lib/reason.ts).
+ * receipt limit. All of it needs "org.setup", and every change is kept in the Activity log: who, when,
+ * and from whom to whom. The people save straight away; the approval table and the emergency limit also ask for a reason (lib/reason.ts).
  */
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
@@ -25,15 +26,13 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const done = () => revalidatePath("/settings/organisation");
 
 /** A department's head and Assistant Managers (org.setup). */
-export async function saveDeptPeopleAction(input: { deptCode: string; head: string | null; assistants: string[]; reason: string }): Promise<Result> {
+export async function saveDeptPeopleAction(input: { deptCode: string; head: string | null; assistants: string[] }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input) || typeof input.deptCode !== "string") return BAD_INPUT;
-  const why = cleanReason(input.reason);
-  if (!why.ok) return why;
   try {
     const summary = await saveDeptPeople(db, input.deptCode, { head: typeof input.head === "string" ? input.head : null, assistants: strings(input.assistants) });
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "department", entityId: input.deptCode, data: { reason: why.reason } });
+    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "department", entityId: input.deptCode });
     done();
     return { ok: true };
   } catch (e) {
@@ -42,16 +41,14 @@ export async function saveDeptPeopleAction(input: { deptCode: string; head: stri
 }
 
 /** Who the AGM and the MD are (org.setup). */
-export async function saveLeadersAction(input: { agm: string[]; md: string[]; reason: string }): Promise<Result> {
+export async function saveLeadersAction(input: { agm: string[]; md: string[] }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input)) return BAD_INPUT;
-  const why = cleanReason(input.reason);
-  if (!why.ok) return why;
   try {
     const picked: Record<LeaderPosition, string[]> = { AGM: strings(input.agm), MD: strings(input.md) };
     const summary = await saveLeaders(db, picked);
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+"), data: { reason: why.reason } });
+    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+") });
     done();
     return { ok: true };
   } catch (e) {
@@ -60,15 +57,13 @@ export async function saveLeadersAction(input: { agm: string[]; md: string[]; re
 }
 
 /** Who the HR & Admin head is: one person, or nobody (org.setup). Approval-table rows that name this role go to them. */
-export async function saveHrAdminHeadAction(input: { person: string | null; reason: string }): Promise<Result> {
+export async function saveHrAdminHeadAction(input: { person: string | null }): Promise<Result> {
   const g = await allow("org.setup");
   if (!g.ok) return g;
   if (!isObject(input)) return BAD_INPUT;
-  const why = cleanReason(input.reason);
-  if (!why.ok) return why;
   try {
     const summary = await saveHrAdminHead(db, typeof input.person === "string" && input.person ? input.person : null);
-    await logActivity({ area: "Organisation", action: "changed", summary: withReason(summary, why.reason), entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION, data: { reason: why.reason } });
+    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION });
     done();
     return { ok: true };
   } catch (e) {

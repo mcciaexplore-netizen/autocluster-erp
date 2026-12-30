@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { HistoryButton } from "@/components/common/history-button";
-import { useAskReason } from "@/components/common/reason-dialog";
 import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { saveDeptPeopleAction } from "@/lib/actions/org";
@@ -19,16 +18,13 @@ function Row({ d, people }: { d: OrgDepartment; people: People }) {
   const [head, setHead] = useState<string[]>(d.head ? [d.head] : []);
   const [assistants, setAssistants] = useState<string[]>(d.assistants);
   const [pending, start] = useTransition();
-  const [reasonDialog, askReason] = useAskReason();
   const opts = people.map((p) => ({ value: p.id, label: p.name }));
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const dirty = !same(head, d.head ? [d.head] : []) || !same(assistants, d.assistants);
 
-  const save = async () => {
-    const reason = await askReason({ title: `Change the people of ${d.name}`, description: "Say why the head or the Assistant Managers are changing." });
-    if (!reason) return;
+  const save = () => {
     start(async () => {
-      const r = await saveDeptPeopleAction({ deptCode: d.code, head: head[0] ?? null, assistants, reason });
+      const r = await saveDeptPeopleAction({ deptCode: d.code, head: head[0] ?? null, assistants });
       if (!r.ok) return void toast.error(r.message);
       toast.success(`${d.name} saved.`);
       router.refresh();
@@ -61,7 +57,6 @@ function Row({ d, people }: { d: OrgDepartment; people: People }) {
           <span className="text-sm text-muted-foreground">Not saved yet.</span>
         </div>
       ) : null}
-      {reasonDialog}
     </li>
   );
 }
