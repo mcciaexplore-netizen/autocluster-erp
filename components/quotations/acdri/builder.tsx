@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
-import { OutsourcedPanel, OutsourcedPrice } from "@/components/quotations/acdri/outsourced";
+import { PartsPanel, OutsourcedPanel, OutsourcedPrice } from "@/components/quotations/acdri/outsourced";
 import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
@@ -441,6 +441,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         </div>
       </Panel>
 
+      <PartsPanel parts={data.parts} inHouseLines={lines.filter((l) => !l.pcs && l.facility.trim()).length} vendorLines={lines.filter((l) => l.pcs).length} />
       <OutsourcedPanel items={data.outsourced} used={lines.flatMap((l) => (l.pcs ? [l.pcs.id] : []))} onAdd={addOutsourced} />
 
       <Panel

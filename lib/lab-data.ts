@@ -162,7 +162,7 @@ export async function getFeasibilityPage(id: string): Promise<FeasibilityView | 
     decision: f.decision,
     reason: f.reason,
     reasonNote: f.reasonNote,
-    rows: rows.map((r) => ({ scopeOfWork: r.scopeOfWork, technicalRequirement: r.technicalRequirement, capabilityAvailable: r.capabilityAvailable, capabilityDetails: r.capabilityDetails, capabilitySpecification: r.capabilitySpecification, specialRequirements: r.specialRequirements, drawing: r.drawingFileId ? drawings.get(r.drawingFileId) ?? null : null })),
+    rows: rows.map((r) => ({ scopeOfWork: r.scopeOfWork, technicalRequirement: r.technicalRequirement, capabilityAvailable: r.capabilityAvailable, capabilityDetails: r.capabilityDetails, capabilitySpecification: r.capabilitySpecification, specialRequirements: r.specialRequirements, withVendor: r.withVendor, drawing: r.drawingFileId ? drawings.get(r.drawingFileId) ?? null : null })),
     lists,
     departments: depts,
     org,

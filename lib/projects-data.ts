@@ -7,6 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { partsOfLead, type FeasibilityPart } from "@/db/crm-outsource-writer";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { actorOf, getProjectSettings, orderedStepsOf, projectColumnsInOrder, projectDepts } from "@/db/project-writer";
@@ -294,6 +295,8 @@ export interface ProjectPage {
     currentStep: string | null;
     columnName: string | null;
   };
+  /** Who does each part, when the feasibility form said "with vendor help". */
+  parts: FeasibilityPart[];
   steps: StepRow[];
   timeline: TimelineItem[];
   plans: PlanSection[];
@@ -465,6 +468,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
         return k ? colName.get(k) ?? null : null;
       })(),
     },
+    parts: p.isOutsourced ? await partsOfLead(db, p.leadId) : [],
     steps: stepRows,
     timeline: mergeTimeline(crmItems, projItems),
     plans,

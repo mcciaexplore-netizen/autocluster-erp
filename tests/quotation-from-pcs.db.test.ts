@@ -4,6 +4,10 @@
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_pcsquote npx vitest run --project db tests/quotation-from-pcs.db.test.ts
  * Every name and price here is made up.
  */
+import { partsOfLead } from "@/db/crm-outsource-writer";
+import { approveFeasibility } from "@/db/lab-feasibility-writer";
+import { WITH_VENDOR } from "@/lib/lab/feasibility-reason";
+import { openProject, orderedStepsOf } from "@/db/project-writer";
 import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
@@ -134,6 +138,32 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const off = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
     expect("error" in off ? null : off.outsourced).toEqual([]);
+  });
+
+  it("some parts in-house, some by a vendor: one quotation holds both, and the project carries who does each part", async () => {
+    const lead = await newLead();
+    const [f] = await db.update(s.labFeasibility).set({ decision: WITH_VENDOR, reason: "Other", reasonNote: "no shaker here", status: "CHECKED" }).where(eq(s.labFeasibility.leadId, lead)).returning();
+    await db.delete(s.labFeasibilityRows).where(eq(s.labFeasibilityRows.formId, f.id));
+    await db.insert(s.labFeasibilityRows).values([{ formId: f.id, sortOrder: 0, scopeOfWork: "Demo tensile test" }, { formId: f.id, sortOrder: 1, scopeOfWork: "Demo vibration test", withVendor: true }]);
+    expect(await approveFeasibility(db, f.id, c.hod)).toEqual({ enquiry: "VENDOR" });
+    const inHouse = { testDetails: "Demo tensile test", facility: "Demo tensile rig", ratePaise: 50_000, hours: 2 };
+    await expect(createAcdriQuotation(db, sheet(lead, [inHouse]), quoter)).rejects.toThrow(/vendor's answer is still needed/);
+    const w = await approvedWork(lead);
+    as("Admin", c.admin);
+    const data = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
+    if ("error" in data) throw new Error(data.error);
+    const parts = [{ text: "Demo tensile test", withVendor: false }, { text: "Demo vibration test", withVendor: true }];
+    expect([data.parts, data.outsourced.length]).toEqual([parts, 1]);
+    const q = await createAcdriQuotation(db, sheet(lead, [inHouse, job(w.pcsId, 1_100_000)]), quoter);
+    const items = await db.select().from(s.quotationItems).where(eq(s.quotationItems.quotationId, q.id));
+    expect(items.sort((a, b) => a.sortOrder - b.sortOrder).map((i) => [i.facility, i.amount, i.pcsId])).toEqual([["Demo tensile rig", "1000.00", null], ["Testing service", "11000.00", w.pcsId]]);
+    await db.update(s.leads).set({ confirmedAt: new Date(), confirmationKind: "PO", confirmationNote: "Demo PO" }).where(eq(s.leads.id, lead));
+    const p = await openProject(db, lead, c.admin);
+    const [project] = await db.select().from(s.projects).where(eq(s.projects.id, p.id));
+    const steps = (await orderedStepsOf(db, project)).map((x) => x.key);
+    expect(project.isOutsourced).toBe(true);
+    expect(steps).toEqual(expect.arrayContaining(["planning", "execution", "os_vendor_po", "os_material_dispatch", "os_grn"]));
+    expect(await partsOfLead(db, lead)).toEqual(parts);
   });
 
   it("an Outsource enquiry with no vendor answer is quoted once its PCS is approved (Issue #131)", async () => {

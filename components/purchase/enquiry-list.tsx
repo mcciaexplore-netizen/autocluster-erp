@@ -9,7 +9,7 @@ import type { EnquiryListView } from "@/lib/purchase/enquiry-views";
 export function EnquiryList({ data }: { data: EnquiryListView }) {
   return (
     <>
-      <PageHeader title="Vendor enquiries" description="Enquiries the lab cannot do in-house. Ask several vendors at once if they can do the work, and keep what each one answers." />
+      <PageHeader title="Vendor enquiries" description="Enquiries that need a vendor, for the whole job or for some parts. Ask several vendors at once if they can do the work, and keep what each one answers." />
       {data.rows.length ? (
         <ul className="flex flex-col gap-3">
           {data.rows.map((r) => (
@@ -34,7 +34,7 @@ export function EnquiryList({ data }: { data: EnquiryListView }) {
         </ul>
       ) : (
         <p className="rounded-2xl border border-dashed p-6 text-base text-muted-foreground">
-          No enquiry is waiting for vendors. When the head of department moves an enquiry to Outsource (the enquiry page, Outsource box), it appears here and you get a notice.
+          No enquiry is waiting for vendors. When the head of department approves a feasibility form that says “Feasible, with vendor help”, the enquiry appears here and you get a notice.
         </p>
       )}
     </>

@@ -10,6 +10,7 @@ import { ProjectInvoicingPanel } from "@/components/invoicing/project-panel";
 import { ProjectLabPanel } from "@/components/lab/project-lab-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PartsList } from "@/components/common/parts-list";
 import { askCancelProjectAction, holdProjectAction, markStepDoneAction, moveStepBackAction, resumeProjectAction, setOutsourcedAction, setPromiseDateAction } from "@/lib/actions/projects";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { formatDate } from "@/lib/format";
@@ -57,6 +58,13 @@ export function ProjectView({ data }: { data: ProjectPage }) {
         <Timeline data={data} />
       </div>
       <ProjectPlanPanel data={data} />
+      {data.parts.length ? (
+        <section className="rounded-2xl border bg-card p-5" aria-label="Who does each part">
+          <h2 className="mb-1 font-title text-lg text-primary">Who does each part</h2>
+          <p className="mb-3 text-sm text-muted-foreground">In-house parts go through Planning and the lab. The vendor&apos;s parts go through the vendor&apos;s purchase order, challan out and the goods receipt. Both can run at the same time.</p>
+          <PartsList parts={data.parts} />
+        </section>
+      ) : null}
       {data.lab ? <ProjectLabPanel lab={data.lab} projectId={data.project.id} /> : null}
       {data.invoicing ? <ProjectInvoicingPanel data={data.invoicing} projectId={data.project.id} /> : null}
       <ProjectMaterialPanel data={data} />

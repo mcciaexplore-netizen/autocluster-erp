@@ -117,6 +117,9 @@ export function cleanReplyInput(raw: ReplyInput, today: string): CleanReply {
 }
 
 /** What the enquiry shows about its answers: how many vendors were asked, how many answered, how many can do it. */
+/** Every vendor asked has answered, and all of them cannot do it. */
+export const allSaidNo = (vendors: readonly { status: string; feasible: string | null }[]) => vendors.length > 0 && vendors.every((v) => v.status === "REPLIED" && v.feasible === "NO");
+
 export function answerSummary(vendors: readonly { status: string; feasible: string | null }[]): { asked: number; answered: number; canDo: number } {
   return { asked: vendors.length, answered: vendors.filter((v) => v.status === "REPLIED").length, canDo: vendors.filter((v) => v.status === "REPLIED" && (v.feasible === "YES" || v.feasible === "PARTLY")).length };
 }

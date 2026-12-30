@@ -6,7 +6,7 @@ export interface EnquiryListRow {
   leadNo: string;
   title: string;
   companyName: string;
-  /** Why it was moved to Outsource ("Not feasible in-house: ..."). */
+  /** Why it needs a vendor ("Vendor help for some parts: ..."). */
   why: string;
   movedAt: string | null;
   /** Vendor enquiries made (V1, V2, ...), and how many are still open. */
@@ -57,6 +57,8 @@ export interface VendorEnquiryView {
 }
 
 export interface EnquiryPageView {
+  /** Who does each part, from the approved feasibility form (empty for an enquiry sent to a vendor before the parts existed). */
+  parts: { text: string; withVendor: boolean }[];
   lead: {
     id: string;
     leadNo: string;

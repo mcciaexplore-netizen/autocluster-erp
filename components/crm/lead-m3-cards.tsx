@@ -12,9 +12,9 @@ import { Button } from "@/components/ui/button";
 import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction, settlePoQueryAction } from "@/lib/actions/crm";
 import { buildTrfAction, markTrfAction } from "@/lib/actions/trf";
 import { openFeasibilityAction } from "@/lib/actions/lab-feasibility";
-import { moveBackInHouseAction, moveToOutsourceAction } from "@/lib/actions/crm-outsource";
-import { selectCls, textareaCls } from "@/components/quotations/ui";
-import { OTHER_REASON } from "@/lib/lab/feasibility-reason";
+import { decisionLabel } from "@/lib/lab/feasibility-reason";
+import { PartsList } from "@/components/common/parts-list";
+import { loseWithoutVendorAction } from "@/lib/actions/crm-outsource";
 import { openProjectAction } from "@/lib/actions/projects";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -504,12 +504,12 @@ export function FeasibilityCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
           </Link>{" "}
           <span className="text-muted-foreground">
             ({f.status === "APPROVED" ? "approved" : f.status === "CHECKED" ? "checked" : "draft"}
-            {f.decision ? `, ${f.decision}` : ""})
+            {f.decision ? `, ${decisionLabel(f.decision)}` : ""})
           </span>
         </p>
       ) : m3.lab.mayOpen ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>Can the lab do this work? Record it in the feasibility form.</span>
+          <span>Can the lab do this work, alone or with a vendor? Record it in the feasibility form.</span>
           <Button type="button" size="sm" disabled={pending} onClick={open}>
             {pending ? "Opening…" : "Open the feasibility form"}
           </Button>
@@ -549,114 +549,72 @@ export function MaterialCard({ m3 }: { m3: M3 }) {
 }
 
 /**
- * The enquiry moves to the Outsource case: its feasibility form says Not feasible. It stays open and is NOT lost. Whoever signs off the feasibility result of the
- * enquiry's department may move it (or take it back); the Purchase team gets a bell notice and asks the vendors.
+ * Feasible with vendor help: the enquiry stays open and Purchase asks the vendors. The feasibility form decides this; to change it, change the
+ * form. When every vendor asked said no, whoever signs off the feasibility result may mark the enquiry Lost (Not feasible).
  */
 export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
   const router = useRouter();
   const can = useCan();
   const [pending, start] = useTransition();
-  const [reasonDialog, askReason] = useAskReason();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState(false);
   const o = m3.outsource;
-  if (!o || (!o.on && !(o.may && o.formSaysNo))) return null;
-  const submit = () =>
+  if (!o) return null;
+  const lose = () =>
     start(async () => {
-      const r = await moveToOutsourceAction(leadId, reason, note);
+      const r = await loseWithoutVendorAction(leadId);
       if (!r.ok) return void toast.error(r.message);
-      toast.success(r.data.noticed ? "Moved to Outsource. The Purchase team has been told." : "Moved to Outsource.");
-      setOpen(false);
-      setReason("");
-      setNote("");
+      toast.success("Marked as Lost (Not feasible).");
+      setConfirm(false);
       router.refresh();
     });
-  const back = async () => {
-    const why = await askReason({ title: "Take this enquiry back in-house?", description: "It stops being an Outsource enquiry. Vendor enquiries already made are kept. Please say why.", confirmLabel: "Back in-house" });
-    if (!why) return;
-    start(async () => {
-      const r = await moveBackInHouseAction(leadId, why);
-      if (!r.ok) return void toast.error(r.message);
-      toast.success("Back in-house.");
-      router.refresh();
-    });
-  };
   return (
-    <Card title="Outsource" icon={Truck}>
-      {o.on ? (
-        <div className="flex flex-col gap-2 text-sm wrap-anywhere">
-          <p>
-            <span className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-900">Outsource</span>{" "}
-            {o.reason}
-            {o.detail ? <span className="text-muted-foreground"> ({o.detail})</span> : null}
-            {o.at ? <span className="text-muted-foreground">, on {stamp(o.at)}</span> : null}. The enquiry is still open.
+    <Card title="Vendor help" icon={Truck}>
+      <div className="flex flex-col gap-2 text-sm wrap-anywhere">
+        <p>
+          <span className="font-medium">{o.reason ?? "This enquiry needs a vendor"}</span>
+          {o.detail ? <span className="text-muted-foreground"> ({o.detail})</span> : null}
+          {o.at ? <span className="text-muted-foreground">, on {stamp(o.at)}</span> : null}.{o.open ? " The enquiry is still open." : ""}
+        </p>
+        <PartsList parts={o.parts} />
+        <p className="text-muted-foreground">
+          {o.vendors.enquiries
+            ? `Purchase has asked ${o.vendors.asked} vendor${o.vendors.asked === 1 ? "" : "s"}: ${o.vendors.answered} answered, ${o.vendors.canDo} can do it (fully or in part).`
+            : "The Purchase team asks the vendors if they can do it and records their answers."}
+        </p>
+        {o.nobody ? (
+          <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
+            Every vendor asked has said no. Purchase can ask another vendor; if nobody can do it, the enquiry is Lost (Not feasible).
           </p>
-          <p className="text-muted-foreground">
-            {o.vendors && o.vendors.enquiries
-              ? `Purchase has asked ${o.vendors.asked} vendor${o.vendors.asked === 1 ? "" : "s"}: ${o.vendors.answered} answered, ${o.vendors.canDo} can do it (fully or in part).`
-              : "The Purchase team asks the vendors if they can do it and records their answers."}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {can("purchase.view") ? (
-              <Link href={`/purchase/enquiries/${leadId}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                Open the vendor enquiries
-              </Link>
-            ) : null}
-            {o.may ? (
-              <Button type="button" variant="outline" size="sm" disabled={pending} onClick={back}>
-                Back in-house
-              </Button>
-            ) : null}
-          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {can("purchase.view") ? (
+            <Link href={`/purchase/enquiries/${leadId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+              Open the vendor enquiries
+            </Link>
+          ) : null}
+          {o.mayLose ? (
+            <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setConfirm(true)}>
+              Mark as Lost (Not feasible)
+            </Button>
+          ) : null}
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>
-            The feasibility form says Not feasible. If a vendor can do the work, move this enquiry to Outsource. It stays open and is not counted as lost.
-          </span>
-          <Button type="button" size="sm" disabled={pending} onClick={() => setOpen(true)}>
-            Move to Outsource
-          </Button>
-        </div>
-      )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      </div>
+      <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Not feasible in-house</DialogTitle>
-            <DialogDescription>The enquiry stays open and is flagged Outsource. The Purchase team is told and asks the vendors.</DialogDescription>
+            <DialogTitle>Mark as Lost (Not feasible)?</DialogTitle>
+            <DialogDescription>No vendor can do the work. The enquiry can be reopened later if one is found.</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3 text-sm">
-            <label className="flex flex-col gap-1 font-medium">
-              <span className="text-muted-foreground">Why does this go to a vendor?</span>
-              <select className={selectCls} value={reason} onChange={(e) => setReason(e.target.value)}>
-                <option value="">Choose a reason</option>
-                {o.reasons.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-                <option value={OTHER_REASON}>{OTHER_REASON}</option>
-              </select>
-            </label>
-            {reason === OTHER_REASON ? (
-              <label className="flex flex-col gap-1 font-medium">
-                <span className="text-muted-foreground">Write the reason</span>
-                <textarea className={textareaCls} value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} />
-              </label>
-            ) : null}
-          </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setConfirm(false)}>
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={pending || !reason}>
-              {pending ? "Moving…" : "Move to Outsource"}
+            <Button type="button" disabled={pending} onClick={lose}>
+              {pending ? "Saving…" : "Mark as Lost"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {reasonDialog}
     </Card>
   );
 }

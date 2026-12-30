@@ -22,6 +22,7 @@ const row = z.object({
   capabilityDetails: z.string().max(4000),
   capabilitySpecification: z.string().max(4000),
   specialRequirements: z.string().max(4000),
+  withVendor: z.boolean().default(false),
   drawingFileId: uuid.nullable(),
 });
 const form = z.object({
@@ -33,7 +34,6 @@ const form = z.object({
   contactNumber: z.string().max(60),
   email: z.string().max(200),
   technicalRequirement: z.string().max(4000),
-  isOutsourced: z.boolean(),
   decision: z.string().max(60),
   reason: z.string().max(60).default(""),
   reasonNote: z.string().max(500).default(""),
@@ -89,8 +89,7 @@ export async function approveFeasibilityAction(id: string) {
     async (me) => {
       const fid = uuid.parse(id);
       inDept(me, "lab.authorise", await feasibilityDept(db, fid));
-      await approveFeasibility(db, fid, me.id);
-      return {};
+      return approveFeasibility(db, fid, me.id);
     },
     { module: "lab" },
   );

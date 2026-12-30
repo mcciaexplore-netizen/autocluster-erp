@@ -8,8 +8,9 @@
  *   - Several enquiries may be made for one enquiry (V1, V2, ...); each keeps its own question and vendors.
  * Kept free of Next.js imports. Who may call each function is decided by lib/actions/purchase-enquiries.ts.
  */
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
+  allSaidNo,
   cleanEnquiryInput,
   cleanReplyInput,
   enquiryRef,
@@ -86,7 +87,7 @@ export async function createVendorEnquiry(db: DB, leadId: string, raw: NewEnquir
   return db.transaction(async (tx) => {
     const lead = await lockLead(tx, leadId);
     if (lead.stageType !== "OPEN") throw new UserFacingError("This enquiry is already won or lost, so vendors are not asked about it now.");
-    if (!lead.isOutsourced) throw new UserFacingError("This enquiry is not marked Outsource. Ask the head of department to move it to Outsource first.");
+    if (!lead.isOutsourced) throw new UserFacingError("This enquiry does not need a vendor. The head of department decides that on its feasibility form (Feasible, with vendor help).");
     const picked = await activeVendors(tx, v.vendorIds);
     const [last] = await tx.select({ n: sql<number>`coalesce(max(${purEnquiries.no}), 0)::int` }).from(purEnquiries).where(eq(purEnquiries.leadId, leadId));
     const no = (last?.n ?? 0) + 1;
@@ -208,13 +209,14 @@ export async function recordReply(db: DB, rowId: string, raw: ReplyInput, userId
     const what = `${FEASIBLE_LABEL[v.feasible as Feasible].toLowerCase()}${v.pricePaise != null ? `, price ${formatINR(v.pricePaise)}` : ""}${v.leadDays != null ? `, ${v.leadDays} days` : ""}`;
     await purLog(tx, { type: ENQUIRY_ENTITY, id: e.id }, corrected ? "answer corrected" : "answer recorded", `${by} ${corrected ? "corrected" : "recorded"} the answer of ${vendorName} on ${ref}: ${what}.`, v.remark || null);
     await logLeadEvent(tx, e.leadId, "VENDOR_ENQUIRY", `${vendorName} answered the vendor enquiry ${ref}: ${FEASIBLE_LABEL[v.feasible as Feasible].toLowerCase()}.`, { enquiryId: e.id, vendorId: row.vendorId, feasible: v.feasible });
-    // The person who moved the enquiry to Outsource wants to know (the answer itself is for Purchase to read; no price goes in the notice).
+    // The head of department who sent the enquiry to a vendor wants to know (the answer itself is for Purchase to read; no price goes in the notice).
     const tell = [lead.outsourcedBy].filter((id): id is string => !!id && id !== userId);
+    const nobody = tell.length > 0 && allSaidNo(await tx.select({ status: purEnquiryVendors.status, feasible: purEnquiryVendors.feasible }).from(purEnquiryVendors).innerJoin(purEnquiries, eq(purEnquiries.id, purEnquiryVendors.enquiryId)).where(and(eq(purEnquiries.leadId, e.leadId), ne(purEnquiries.status, "CANCELLED"))));
     if (tell.length && !corrected) {
       await sendNotices(
         tx,
         "purchase",
-        tell.map((id) => ({ userId: id, title: `A vendor answered ${ref}`, body: `${vendorName}: ${FEASIBLE_LABEL[v.feasible as Feasible].toLowerCase()}.`, link: `/crm/enquiries/${e.leadId}`, key: `enquiry-reply:${rowId}` })),
+        tell.map((id) => ({ userId: id, title: `A vendor answered ${ref}`, body: `${vendorName}: ${FEASIBLE_LABEL[v.feasible as Feasible].toLowerCase()}.${nobody ? " Every vendor asked has now said no: Purchase can ask another one, or you can mark the enquiry Lost on its page." : ""}`, link: `/crm/enquiries/${e.leadId}`, key: `enquiry-reply:${rowId}` })),
       );
     }
     return { ref, vendorName, corrected };

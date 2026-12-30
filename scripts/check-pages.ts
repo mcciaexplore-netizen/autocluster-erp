@@ -112,6 +112,7 @@ async function main() {
     "/projects/challans/[id]": (await one(sql`select id from project_challans limit 1`)) ?? NONE,
     // The vendor enquiries page is opened by the id of the CRM enquiry (flagged Outsource), which any enquiry can stand in for.
     "/purchase/enquiries/[id]": (await one(sql`select lead_id as id from pur_enquiries limit 1`)) ?? (await one(sql`select id from leads where deleted_at is null limit 1`)) ?? NONE,
+    "/documents/[id]": (await one(sql`select id from doc_documents limit 1`)) ?? NONE,
     "/purchase/grn/[id]": (await one(sql`select id from pur_grns limit 1`)) ?? NONE,
     "/purchase/orders/[id]": (await one(sql`select id from pur_orders limit 1`)) ?? NONE,
     // The quotations page is the price comparison of one purchase request: it is opened by the request's id.

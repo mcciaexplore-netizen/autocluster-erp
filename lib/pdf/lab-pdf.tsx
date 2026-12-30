@@ -1,5 +1,5 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { describeReason } from "@/lib/lab/feasibility-reason";
+import { decisionLabel, describeReason, feasibilityAnswer } from "@/lib/lab/feasibility-reason";
 import { controlCells, type ControlDetails } from "@/lib/lab/forms";
 import { amendLabel, reworkLabel } from "@/lib/lab/jobcard";
 import { calcValues, equipmentIds, rangeState, rangeText } from "@/lib/lab/sheet";
@@ -136,6 +136,7 @@ function Table({ cols, rows, bad }: { cols: { h: string; w: string }[]; rows: st
 
 export function FeasibilityPdf({ d }: { d: FeasibilityView }) {
   registerFonts();
+  const vendor = feasibilityAnswer(d.decision) === "VENDOR";
   const cols = [
     { h: "Scope of work", w: "17%" },
     { h: "Technical requirement", w: "17%" },
@@ -143,7 +144,7 @@ export function FeasibilityPdf({ d }: { d: FeasibilityView }) {
     { h: "Capability details", w: "17%" },
     { h: "Capability specification", w: "16%" },
     { h: "Special requirements", w: "13%" },
-    { h: "Drawing", w: "10%" },
+    { h: vendor ? "Done by" : "Drawing", w: "10%" },
   ];
   return (
     <Document title={`Feasibility ${d.leadNo}`}>
@@ -158,11 +159,10 @@ export function FeasibilityPdf({ d }: { d: FeasibilityView }) {
         <F n="6" l="Contact number" v={d.contactNumber} w={120} />
         <F n="7" l="Email" v={d.email} w={120} />
         <F n="8" l="Technical requirement" v={d.technicalRequirement} w={120} />
-        {d.isOutsourced ? <Text style={s.note}>Outsourced job. The vendors&apos; answers are kept by Purchase (Purchase &gt; Vendor enquiries).</Text> : null}
         <Text style={s.h}>Feasibility</Text>
-        <Table cols={cols} rows={d.rows.map((r) => [r.scopeOfWork, r.technicalRequirement, r.capabilityAvailable, r.capabilityDetails, r.capabilitySpecification, r.specialRequirements, r.drawing?.name ?? ""])} />
-        <F n="" l="Overall feasibility decision" v={d.decision || "Not decided yet"} w={120} />
-        {d.reason ? <F n="" l="Why it is not feasible" v={describeReason(d.reason, d.reasonNote)} w={120} /> : null}
+        <Table cols={cols} rows={d.rows.map((r) => [r.scopeOfWork, r.technicalRequirement, r.capabilityAvailable, r.capabilityDetails, r.capabilitySpecification, r.specialRequirements, vendor ? [r.withVendor ? "Vendor" : "In-house", r.drawing ? `Drawing: ${r.drawing.name}` : ""].filter(Boolean).join("\n") : r.drawing?.name ?? ""])} />
+        <F n="" l="Overall feasibility decision" v={d.decision ? decisionLabel(d.decision) : "Not decided yet"} w={120} />
+        {d.reason ? <F n="" l={vendor ? "Why a vendor is needed" : "Why it is not feasible"} v={describeReason(d.reason, d.reasonNote)} w={120} /> : null}
         <Signs signs={d.signs} preparedBy={d.preparedByName} />
         <Foot control={d.control} org={d.org} office />
       </Page>

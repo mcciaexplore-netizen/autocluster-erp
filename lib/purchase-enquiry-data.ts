@@ -7,6 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { partsOfLead } from "@/db/crm-outsource-writer";
 import { appUsers, crmLeadItems, crmStages, files, leads, vendors } from "@/db/schema";
 import { purEnquiries, purEnquiryFiles, purEnquiryVendors } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
@@ -47,7 +48,7 @@ export async function getEnquiryList(): Promise<EnquiryListView> {
         leadNo: r.leadNo,
         title: r.title,
         companyName: r.companyName,
-        why: [r.reason, r.detail].filter(Boolean).join(": ") || "Outsource",
+        why: [r.reason, r.detail].filter(Boolean).join(": ") || "Vendor help",
         movedAt: iso(r.movedAt),
         enquiries: new Set(mine.map((a) => a.enquiryId)).size,
         openEnquiries: new Set(open.map((a) => a.enquiryId)).size,
@@ -141,11 +142,16 @@ export async function getEnquiryPage(leadId: string): Promise<EnquiryPageView | 
   const open = lead.stageType === "OPEN";
   const items = await db.select({ description: crmLeadItems.description, quantity: crmLeadItems.quantity }).from(crmLeadItems).where(eq(crmLeadItems.leadId, leadId)).orderBy(asc(crmLeadItems.sortOrder));
   const choices = await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.isActive, true)).orderBy(sql`lower(${vendors.name})`);
+  const parts = await partsOfLead(db, leadId);
+  const theirs = parts.filter((p) => p.withVendor);
+  // Only the parts that go to a vendor are asked about; the quantity comes from the item the part was made from.
+  const ask = theirs.length ? theirs.map((p) => ({ description: p.text, quantity: items.find((i) => i.description.trim() === p.text)?.quantity ?? null })) : items.length ? items : [{ description: lead.title, quantity: null }];
   return {
+    parts,
     lead: { id: lead.id, leadNo: lead.leadNo, title: lead.title, companyName: lead.companyName, open, isOutsourced: lead.isOutsourced, why: [lead.reason, lead.detail].filter(Boolean).join(": ") || null, movedAt: iso(lead.movedAt), movedByName: lead.movedBy },
     enquiries,
     vendorChoices: choices,
-    draft: draftQuestion(items.length ? items : [{ description: lead.title, quantity: null }]),
+    draft: draftQuestion(ask),
     canManage: can(me, "purchase.quotes"),
     canStart: open && lead.isOutsourced,
   };

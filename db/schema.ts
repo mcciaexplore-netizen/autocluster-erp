@@ -3365,7 +3365,7 @@ export const labFeasibility = pgTable(
     isOutsourced: boolean("is_outsourced").notNull().default(false),
     /** A value of the feasibility_decision list; empty until decided. */
     decision: text("decision").notNull().default(""),
-    /** When the decision is "not feasible": a value of the feasibility_reason list, or "Other" (then reasonNote says why). */
+    /** When the decision is "not feasible" or "with vendor help": a value of the feasibility_reason list, or "Other" (then reasonNote says why). */
     reason: text("reason").notNull().default(""),
     reasonNote: text("reason_note").notNull().default(""),
     /** DRAFT, CHECKED or APPROVED. */
@@ -3397,6 +3397,8 @@ export const labFeasibilityRows = pgTable(
     capabilityDetails: text("capability_details").notNull().default(""),
     capabilitySpecification: text("capability_specification").notNull().default(""),
     specialRequirements: text("special_requirements").notNull().default(""),
+    /** With "Feasible, with vendor help": this part goes to a vendor (the others are done in the lab). */
+    withVendor: boolean("with_vendor").notNull().default(false),
     /** The drawing (any file the upload box takes, STEP, IGES and STL included). */
     drawingFileId: uuid("drawing_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
   },

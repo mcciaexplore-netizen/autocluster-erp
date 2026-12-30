@@ -1179,6 +1179,7 @@ CREATE TABLE "lab_feasibility_rows" (
 	"capability_details" text DEFAULT '' NOT NULL,
 	"capability_specification" text DEFAULT '' NOT NULL,
 	"special_requirements" text DEFAULT '' NOT NULL,
+	"with_vendor" boolean DEFAULT false NOT NULL,
 	"drawing_file_id" uuid
 );
 

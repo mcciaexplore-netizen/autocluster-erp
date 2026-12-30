@@ -96,6 +96,8 @@ export interface FeasibilityRowView {
   capabilityDetails: string;
   capabilitySpecification: string;
   specialRequirements: string;
+  /** This part goes to a vendor. */
+  withVendor: boolean;
   drawing: FileRef | null;
 }
 export interface FeasibilityView extends DocHead {

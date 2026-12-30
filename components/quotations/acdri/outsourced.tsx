@@ -6,7 +6,29 @@ import { Input } from "@/components/ui/input";
 import { Labelled, Panel, selectCls } from "@/components/quotations/ui";
 import { formatINR } from "@/lib/pricing";
 import { afterDiscount, outsourcedPrice, type AddKind } from "@/lib/quotes/outsourced";
+import type { FeasibilityPart } from "@/db/crm-outsource-writer";
 import type { ApprovedPcs } from "@/db/quote-pcs-read";
+import { PartsList } from "@/components/common/parts-list";
+
+/** Feasible with vendor help: one quotation carries the lab's parts (facility rates) and the vendor's parts (approved PCS plus ACDRI's amount). A reminder, never a block. */
+export function PartsPanel({ parts, inHouseLines, vendorLines }: { parts: FeasibilityPart[]; inHouseLines: number; vendorLines: number }) {
+  if (!parts.length) return null;
+  const missing = [
+    parts.some((p) => !p.withVendor) && !inHouseLines ? "There is no line for the in-house parts yet." : "",
+    parts.some((p) => p.withVendor) && !vendorLines ? "There is no line for the vendor's parts yet. They are added from the approved price comparison (PCS)." : "",
+  ].filter(Boolean);
+  return (
+    <Panel title="What this quotation covers" icon={Truck}>
+      <p className="mb-2 text-sm text-muted-foreground">From the feasibility form. In-house parts are priced from the facility list, the vendor&apos;s parts from the approved PCS. Both go on this one quotation.</p>
+      <PartsList parts={parts} />
+      {missing.length ? (
+        <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {missing.join(" ")}
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
 
 /** Outsourced work of this enquiry whose price comparison (PCS) is approved: each one can be put on the quotation once. */
 export function OutsourcedPanel({ items, used, onAdd }: { items: ApprovedPcs[]; used: readonly string[]; onAdd: (p: ApprovedPcs) => void }) {

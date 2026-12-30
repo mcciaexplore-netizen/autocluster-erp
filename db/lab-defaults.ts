@@ -15,7 +15,7 @@ export type ListKey = (typeof LIST_KEYS)[number];
 export const LIST_LABEL: Record<ListKey, string> = {
   capability_available: "Capability available (in the feasibility form)",
   feasibility_decision: "Overall feasibility decision",
-  feasibility_reason: "Why a job is not feasible (the list starts empty; Other is always offered)",
+  feasibility_reason: "Why a job is not feasible, or needs a vendor (the list starts empty; Other is always offered)",
 };
 
 export const DEFAULT_LIST_VALUES: { listKey: ListKey; value: string; sortOrder: number }[] = [

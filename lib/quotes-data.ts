@@ -11,6 +11,7 @@ import { customerTotals, type CustomerTotals } from "@/db/customer-totals";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
+import { partsOfLead, type FeasibilityPart } from "@/db/crm-outsource-writer";
 import { approvedPcsOfLead, type ApprovedPcs } from "@/db/quote-pcs-read";
 import { rateKindForQuotation } from "@/db/quote-rate-kind";
 import { readWitnessSettings, trfSaysWitnessed } from "@/db/quote-witness";
@@ -220,6 +221,8 @@ export interface BuilderData {
   witness: { pct: number | null; base: WitnessBase; trfWitnessed: boolean };
   /** Outsourced work of the enquiry with an approved PCS (Purchase); empty when there is none or Purchase is switched off. */
   outsourced: ApprovedPcs[];
+  /** Who does each part, when the feasibility form says "with vendor help". */
+  parts: FeasibilityPart[];
   /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
   numberingProblem: string | null;
   today: string;
@@ -360,6 +363,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     },
     alertDays: row.certificateAlertDays,
     witness: { ...(await readWitnessSettings(db)), trfWitnessed: await trfSaysWitnessed(db, leadId) },
+    parts: leadId ? await partsOfLead(db, leadId) : [],
     outsourced: leadId && (await moduleOn("purchase")) ? await approvedPcsOfLead(db, leadId) : [],
     numberingProblem: counterChoiceProblem(row.quoteCounterScope, row.quoteCounterReset),
     today: todayInIndia(),

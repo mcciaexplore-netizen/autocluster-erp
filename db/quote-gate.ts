@@ -1,14 +1,14 @@
 /**
  * May this enquiry be quoted yet (Issue #131)? Decided by ACDRI's project lead on 30 Dec 2026:
  *  - in-house: its feasibility form is approved and says Feasible;
- *  - moved to Outsource: at least one vendor has answered that they can do it, fully or in part (another vendor's "no" does not matter), or the
+ *  - with vendor help (the whole job or some parts; the enquiry is flagged Outsource): at least one vendor has answered that they can do it, fully or in part (another vendor's "no" does not matter), or the
  *    enquiry has an approved Price Comparison Statement (PCS), which counts as the vendor's yes;
  *  - a quotation made without an enquiry is not asked anything, and quotations that already exist are opened and revised as before.
  * A module that is switched off (Settings > Modules) cannot be used to answer, so its question is not asked then.
  * Kept free of Next.js imports.
  */
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { isNotFeasible } from "@/lib/lab/feasibility-reason";
+import { feasibilityAnswer } from "@/lib/lab/feasibility-reason";
 import type { DB, Tx } from "./client";
 import { moduleIsOn } from "./module-switch";
 import { approvedPcsOfLead } from "./quote-pcs-read";
@@ -36,8 +36,8 @@ export async function quoteBlockOf(db: DB | Tx, lead: { id: string; isOutsourced
     if ((await approvedPcsOfLead(db, lead.id)).length) return null;
     return {
       message: answers.length
-        ? "This is an Outsource enquiry, and no vendor has said yet that they can do it. It can be quoted once one answers that they can, fully or in part, or once its price comparison (PCS) is approved."
-        : "This is an Outsource enquiry, and a vendor's answer is still needed. It can be quoted once a vendor answers that they can do it, fully or in part, or once its price comparison (PCS) is approved.",
+        ? "This enquiry needs a vendor, and no vendor has said yet that they can do it. It can be quoted once one answers that they can, fully or in part, or once its price comparison (PCS) is approved."
+        : "This enquiry needs a vendor, and a vendor's answer is still needed. It can be quoted once a vendor answers that they can do it, fully or in part, or once its price comparison (PCS) is approved.",
       ...enquiry,
     };
   }
@@ -45,7 +45,7 @@ export async function quoteBlockOf(db: DB | Tx, lead: { id: string; isOutsourced
   const [form] = await db.select({ id: labFeasibility.id, status: labFeasibility.status, decision: labFeasibility.decision }).from(labFeasibility).where(eq(labFeasibility.leadId, lead.id));
   if (!form) return { message: "This enquiry has no feasibility form yet. It can be quoted once the form is approved as Feasible.", ...enquiry };
   const toForm = { link: `/lab/feasibility/${form.id}`, linkLabel: "Open the feasibility form" };
-  if (isNotFeasible(form.decision)) return { message: "The feasibility form says Not feasible, so this enquiry cannot be quoted. If a vendor can do the work, move the enquiry to Outsource first.", ...toForm };
+  if (feasibilityAnswer(form.decision) === "NO") return { message: "The feasibility form says Not feasible, so this enquiry cannot be quoted. If a vendor can do the work, change the form to “Feasible, with vendor help”.", ...toForm };
   if (form.status !== "APPROVED" || !form.decision.trim()) return { message: "The feasibility form of this enquiry is not approved yet. It can be quoted once the form is approved as Feasible.", ...toForm };
   return null;
 }

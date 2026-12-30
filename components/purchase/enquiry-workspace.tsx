@@ -8,6 +8,7 @@ import { FileDropzone } from "@/components/common/file-dropzone";
 import { HistoryButton } from "@/components/common/history-button";
 import { PageHeader } from "@/components/common/page-header";
 import { useAskReason } from "@/components/common/reason-dialog";
+import { PartsList } from "@/components/common/parts-list";
 import { fieldCls, FormDialog, stamp, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
@@ -369,7 +370,7 @@ export function EnquiryWorkspace({ data, uploadEnv }: { data: EnquiryPageView; u
           <span className="wrap-anywhere">
             {l.title} · {l.companyName}
             {l.why ? ` · ${l.why}` : ""}
-            {l.movedAt ? ` · moved to Outsource ${formatDate(l.movedAt)}${l.movedByName ? ` by ${l.movedByName}` : ""}` : ""}
+            {l.movedAt ? ` · sent to Purchase ${formatDate(l.movedAt)}${l.movedByName ? ` by ${l.movedByName}` : ""}` : ""}
           </span>
         }
         actions={
@@ -386,7 +387,13 @@ export function EnquiryWorkspace({ data, uploadEnv }: { data: EnquiryPageView; u
         <p className="rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-base text-sky-950">
           An answer kept here is not a quotation and needs no approval. Before a quotation uses a vendor&apos;s price, the price comparison statement (PCS) is still approved as usual.
         </p>
-        {!l.isOutsourced ? <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-950">This enquiry is not marked Outsource now (it may have been taken back in-house). The enquiries made earlier are kept below.</p> : null}
+        {data.parts.length ? (
+          <Panel title="Who does each part" icon={FileText}>
+            <p className="mb-2 text-base text-muted-foreground">Ask the vendors only about the parts marked Vendor. The lab does the others.</p>
+            <PartsList parts={data.parts} />
+          </Panel>
+        ) : null}
+        {!l.isOutsourced ? <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-950">This enquiry does not need a vendor now (it may have been taken back in-house). The enquiries made earlier are kept below.</p> : null}
         {!l.open && l.isOutsourced ? <p className="rounded-xl border px-4 py-3 text-base">This enquiry is already won or lost, so no new vendor is asked.</p> : null}
         {data.enquiries.map((e) => (
           <EnquiryBlock key={e.id} e={e} data={data} uploadEnv={uploadEnv} />

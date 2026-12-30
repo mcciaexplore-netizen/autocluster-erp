@@ -64,7 +64,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("an enquiry is quoted only once it 
     await expect(quote(id)).rejects.toThrow(/not approved yet/);
     expect(await quoteBlockOf(db, { id, isOutsourced: false })).toMatchObject({ link: `/lab/feasibility/${f.id}` });
     await set({ status: "APPROVED", decision: "Not feasible", reason: "Other", reasonNote: "No rig" });
-    await expect(quote(id)).rejects.toThrow(/says Not feasible/);
+    await expect(quote(id)).rejects.toThrow(/says Not feasible.*with vendor help/);
     expect(await db.select().from(s.quotations).where(eq(s.quotations.leadId, id))).toHaveLength(0);
     await set({ decision: "Feasible" });
     const q = await quote(id);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanReason, describeReason, isNotFeasible, OTHER_REASON } from "./feasibility-reason";
+import { cleanReason, decisionChoices, decisionLabel, describeReason, feasibilityAnswer, isNotFeasible, OTHER_REASON, WITH_VENDOR } from "./feasibility-reason";
 
 const list = ["Machine not available", "Outside the lab's range"];
 
@@ -41,5 +41,17 @@ describe("the reason a job is not feasible", () => {
     expect(describeReason("", "")).toBe("");
     expect(describeReason("Machine not available", "")).toBe("Machine not available");
     expect(describeReason(OTHER_REASON, "no fixture")).toBe("Other: no fixture");
+  });
+});
+
+describe("the three answers", () => {
+  it("reads a decision in any wording of the Settings list", () => {
+    expect(["", "Feasible", "Feasible with conditions", WITH_VENDOR, "Feasible with a vendor", "Not feasible", "Not feasible, no vendor"].map(feasibilityAnswer)).toEqual(["", "IN_HOUSE", "IN_HOUSE", "VENDOR", "VENDOR", "NO", "NO"]);
+    expect([decisionLabel("Feasible"), decisionLabel("Not feasible"), decisionLabel(WITH_VENDOR)]).toEqual(["Feasible, in-house", "Not feasible", WITH_VENDOR]);
+  });
+  it("always offers the vendor answer, once", () => {
+    expect(decisionChoices(["Feasible", "Not feasible"])).toEqual(["Feasible", WITH_VENDOR, "Not feasible"]);
+    expect(decisionChoices([])).toEqual([WITH_VENDOR]);
+    expect(decisionChoices(["Feasible", "With a vendor"])).toEqual(["Feasible", "With a vendor"]);
   });
 });

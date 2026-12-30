@@ -9,7 +9,9 @@
  */
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveBackInHouse, moveToOutsource } from "@/db/crm-outsource-writer";
+import { applyFeasibility } from "@/db/crm-outsource-writer";
+import { approveFeasibility } from "@/db/lab-feasibility-writer";
+import { WITH_VENDOR } from "@/lib/lab/feasibility-reason";
 import { createLead } from "@/db/lead-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import { addEnquiryFiles, addEnquiryVendors, cancelVendorEnquiry, closeVendorEnquiry, createVendorEnquiry, markSent, recordReply, removeEnquiryFile, vendorsOfEnquiry } from "@/db/purchase-enquiry-writer";
@@ -42,8 +44,9 @@ const newLead = async () => {
 /** An enquiry that is flagged Outsource, ready for the vendors to be asked. */
 const outsourcedLead = async (by: string) => {
   const l = await newLead();
-  await db.insert(s.labFeasibility).values({ leadId: l.id, formDate: "2026-12-30", deptCode: "RPT", decision: "Not feasible" });
-  await moveToOutsource(db, l.id, by, { reason: "Other", note: "no plating line here" });
+  const [f] = await db.insert(s.labFeasibility).values({ leadId: l.id, formDate: "2026-12-30", deptCode: "RPT", decision: WITH_VENDOR, reason: "Other", reasonNote: "no plating line here", status: "CHECKED" }).returning();
+  await db.insert(s.labFeasibilityRows).values([{ formId: f.id, sortOrder: 0, scopeOfWork: "Demo tensile test" }, { formId: f.id, sortOrder: 1, scopeOfWork: "Plating of brackets", withVendor: true }]);
+  await approveFeasibility(db, f.id, by);
   return l;
 };
 const vendor = async (name: string, active = true) => (await db.insert(s.vendors).values({ name, isActive: active }).returning({ id: s.vendors.id }))[0].id;
@@ -101,6 +104,17 @@ describe.skipIf(skip)("Vendor enquiries (database)", () => {
       expect(row.isOutsourced).toBe(true);
     });
 
+    it("the page shows who does each part, and the question starts from the vendor's parts only", async () => {
+      const l = await outsourcedLead(hod);
+      const { getEnquiryPage } = await import("@/lib/purchase-enquiry-data");
+      current = await userFor(db, desk);
+      const page = (await getEnquiryPage(l.id))!;
+      expect(page.parts).toEqual([{ text: "Demo tensile test", withVendor: false }, { text: "Plating of brackets", withVendor: true }]);
+      expect(page.draft).toContain("Plating of brackets");
+      expect(page.draft).not.toContain("tensile");
+      current = null;
+    });
+
     it("a second enquiry for the same job is V2", async () => {
       const l = await outsourcedLead(hod);
       await createVendorEnquiry(db, l.id, { ...asking, vendorIds: [vA] }, desk);
@@ -110,10 +124,12 @@ describe.skipIf(skip)("Vendor enquiries (database)", () => {
 
     it("refuses an enquiry not flagged Outsource, one taken back in-house, a lost one, and bad input", async () => {
       const plain = await newLead();
-      await expect(createVendorEnquiry(db, plain.id, { ...asking, vendorIds: [vA] }, desk)).rejects.toThrow(/not marked Outsource/);
+      await expect(createVendorEnquiry(db, plain.id, { ...asking, vendorIds: [vA] }, desk)).rejects.toThrow(/does not need a vendor/);
       const back = await outsourcedLead(hod);
-      await moveBackInHouse(db, back.id, hod, "the lab found a way");
-      await expect(createVendorEnquiry(db, back.id, { ...asking, vendorIds: [vA] }, desk)).rejects.toThrow(/not marked Outsource/);
+      // The form is changed to in-house and approved again.
+      await db.update(s.labFeasibility).set({ decision: "Feasible", status: "CHECKED", amendNo: 1 }).where(eq(s.labFeasibility.leadId, back.id));
+      await db.transaction((tx) => applyFeasibility(tx, back.id, hod));
+      await expect(createVendorEnquiry(db, back.id, { ...asking, vendorIds: [vA] }, desk)).rejects.toThrow(/does not need a vendor/);
       const lost = await outsourcedLead(hod);
       const [lostStage] = await db.select().from(s.crmStages).where(eq(s.crmStages.type, "LOST"));
       await db.update(s.leads).set({ stageId: lostStage.id }).where(eq(s.leads.id, lost.id));

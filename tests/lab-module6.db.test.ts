@@ -127,7 +127,6 @@ const FEAS: FeasibilityInput = {
   contactNumber: "9000100002",
   email: "asha@lab-test.example",
   technicalRequirement: "Salt spray test, 96 hours",
-  isOutsourced: false,
   decision: "Feasible",
   rows: [{ scopeOfWork: "Salt spray on 3 housings", technicalRequirement: "ASTM B117", capabilityAvailable: "Yes", capabilityDetails: "Chamber 1", capabilitySpecification: "5% NaCl, 35 °C", specialRequirements: "", drawingFileId: null }],
 };

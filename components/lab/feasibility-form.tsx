@@ -11,7 +11,7 @@ import { selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { approveFeasibilityAction, checkFeasibilityAction, saveFeasibilityAction, sendBackFeasibilityAction } from "@/lib/actions/lab-feasibility";
-import { isNotFeasible, OTHER_REASON } from "@/lib/lab/feasibility-reason";
+import { decisionLabel, feasibilityAnswer, OTHER_REASON } from "@/lib/lab/feasibility-reason";
 import { amendLabel } from "@/lib/lab/jobcard";
 import { LIMIT } from "@/lib/lab/limits";
 import type { FeasibilityView } from "@/lib/lab/views";
@@ -26,9 +26,10 @@ interface RowState {
   capabilityDetails: string;
   capabilitySpecification: string;
   specialRequirements: string;
+  withVendor: boolean;
   drawing: { id: string; name: string } | null;
 }
-const blankRow = (): RowState => ({ scopeOfWork: "", technicalRequirement: "", capabilityAvailable: "", capabilityDetails: "", capabilitySpecification: "", specialRequirements: "", drawing: null });
+const blankRow = (): RowState => ({ scopeOfWork: "", technicalRequirement: "", capabilityAvailable: "", capabilityDetails: "", capabilitySpecification: "", specialRequirements: "", withVendor: false, drawing: null });
 
 function Cell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -52,12 +53,17 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
     contactNumber: data.contactNumber,
     email: data.email,
     technicalRequirement: data.technicalRequirement,
-    isOutsourced: data.isOutsourced,
     decision: data.decision,
     reason: data.reason,
     reasonNote: data.reasonNote,
   });
   const [rows, setRows] = useState<RowState[]>(() => (data.rows.length ? data.rows.map((r) => ({ ...r, drawing: r.drawing })) : [blankRow()]));
+  const answer = feasibilityAnswer(f.decision);
+  const decide = (decision: string) => {
+    set("decision", decision);
+    // One part only: with vendor help it is that part.
+    if (feasibilityAnswer(decision) === "VENDOR" && rows.length === 1) setRow(0, { withVendor: true });
+  };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const setRow = (i: number, p: Partial<RowState>) => setRows((l) => l.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
@@ -105,7 +111,7 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
           </Button>
         ) : null}
       </DocBar>
-      {data.status === "CHECKED" ? <Notice>Checked by {data.checkedByName}. The HOD approves it next. Any change now needs a reason and sends it back to a draft.</Notice> : null}
+      {data.status === "CHECKED" ? <Notice>Checked by {data.checkedByName}. The HOD approves it next{data.projectId ? "" : answer === "VENDOR" ? "; Purchase is then told to ask the vendors" : answer === "NO" ? "; the enquiry is then marked Lost (Not feasible)" : ""}. Any change now needs a reason and sends it back to a draft.</Notice> : null}
       {data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason.</Notice> : null}
 
       <article className="rounded-2xl border bg-card p-4 sm:p-6 print:border-0 print:p-0">
@@ -151,18 +157,6 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
             </Cell>
           </div>
         </div>
-
-        <label className="mt-3 flex items-center gap-2 text-base print:hidden">
-          <input type="checkbox" className="size-5" checked={f.isOutsourced} disabled={!editable} onChange={(e) => set("isOutsourced", e.target.checked)} />
-          This job is outsourced (done by a vendor)
-        </label>
-        {f.isOutsourced ? (
-          <div className="mt-2">
-            <Notice>
-              <strong>Vendor feasibility:</strong> for an outsourced job the vendors&apos; answers are kept by Purchase (Purchase &gt; Vendor enquiries), once the enquiry is moved to Outsource. You can also write what a vendor said in the capability details below.
-            </Notice>
-          </div>
-        ) : null}
 
         <h3 className="mt-5 mb-2 text-base font-semibold text-primary">Feasibility</h3>
         <div className="flex flex-col gap-3">
@@ -231,18 +225,32 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
 
         <div className="mt-5 max-w-md">
           <Cell label="Overall feasibility decision">
-            <select className={selectCls} value={f.decision} disabled={!editable} onChange={(e) => set("decision", e.target.value)}>
+            <select className={selectCls} value={f.decision} disabled={!editable} onChange={(e) => decide(e.target.value)}>
               <option value="">Not decided yet</option>
               {[...new Set([...(f.decision ? [f.decision] : []), ...data.lists.decision])].map((v) => (
                 <option key={v} value={v}>
-                  {v}
+                  {decisionLabel(v)}
                 </option>
               ))}
             </select>
           </Cell>
-          {isNotFeasible(f.decision) ? (
+          {answer === "VENDOR" ? (
+            <fieldset className="mt-3 rounded-xl border p-3">
+              <legend className="px-1 text-sm font-semibold">Which parts go to a vendor?</legend>
+              <p className="mb-2 text-sm text-muted-foreground">Tick every part for the whole job. The parts you leave are done in the lab.</p>
+              {rows.map((r, i) => (
+                <label key={i} className="flex min-h-11 items-center gap-3 text-base">
+                  <input type="checkbox" className="size-5 shrink-0" checked={r.withVendor} disabled={!editable} onChange={(e) => setRow(i, { withVendor: e.target.checked })} />
+                  <span className="min-w-0 wrap-anywhere">
+                    Row {i + 1}: {r.scopeOfWork.trim() || <span className="text-muted-foreground">no scope of work yet</span>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+          {answer === "NO" || answer === "VENDOR" ? (
             <div className="mt-3 flex flex-col gap-3">
-              <Cell label="Why is it not feasible?">
+              <Cell label={answer === "VENDOR" ? "Why is a vendor needed?" : "Why is it not feasible?"}>
                 <select className={selectCls} value={f.reason} disabled={!editable} onChange={(e) => set("reason", e.target.value)}>
                   <option value="">Choose a reason</option>
                   {[...new Set([...(f.reason && f.reason !== OTHER_REASON ? [f.reason] : []), ...data.lists.reason])].map((v) => (

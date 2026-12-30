@@ -47,9 +47,10 @@ import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
-import { formSaysNo } from "@/db/crm-outsource-writer";
-import { activeLists } from "@/db/lab-feasibility-writer";
-import { mayMoveToOutsource } from "@/lib/crm/outsource-access";
+import { partsOfLead, vendorAnswersOf } from "@/db/crm-outsource-writer";
+import { approvedPcsOfLead } from "@/db/quote-pcs-read";
+import { allSaidNo } from "@/lib/purchase/enquiries";
+import { mayDecideFeasibility } from "@/lib/crm/outsource-access";
 import { feasibilityOfLead } from "@/lib/lab-data";
 import { moduleOn } from "@/lib/module-switches";
 import { getEnquirySummary } from "@/lib/purchase-enquiry-data";
@@ -391,21 +392,23 @@ export type CompanyMatch = Awaited<ReturnType<typeof searchCompanies>>[number];
 // ---- Extra facts about an enquiry (Module 3) -----------------------------------------------------------------------------------
 
 /** What Module 3 adds to an enquiry's page: items, types, files, emails, NDAs, GST, confirmation and project. Internal. */
-async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof mayMoveToOutsource>[0]) {
+async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof mayDecideFeasibility>[0]) {
+  if (!l.isOutsourced) return null;
   const [stage] = await db.select({ type: crmStages.type }).from(crmStages).where(eq(crmStages.id, l.stageId));
   const depts = (await db.select({ code: leadDepartments.deptCode }).from(leadDepartments).where(eq(leadDepartments.leadId, l.id))).map((d) => d.code);
-  const may = stage?.type === "OPEN" && mayMoveToOutsource(me, depts);
+  const open = stage?.type === "OPEN";
+  const nobody = open && allSaidNo(await vendorAnswersOf(db, l.id)) && !(await approvedPcsOfLead(db, l.id)).length;
   return {
-    on: l.isOutsourced,
+    open,
     reason: l.outsourcedReason,
     detail: l.outsourcedDetail,
     at: iso(l.outsourcedAt),
-    may,
-    /** The feasibility form says Not feasible: only then can the enquiry move to Outsource. */
-    formSaysNo: may && !l.isOutsourced ? await formSaysNo(db, l.id) : false,
-    reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
+    parts: await partsOfLead(db, l.id),
     // Counts only (never a vendor's price): how many vendor enquiries were made and how far the answers are.
-    vendors: l.isOutsourced ? await getEnquirySummary(l.id) : null,
+    vendors: await getEnquirySummary(l.id),
+    /** Every vendor asked said no, and whether this person may mark the enquiry Lost (Not feasible). */
+    nobody,
+    mayLose: nobody && mayDecideFeasibility(me, depts),
   };
 }
 
@@ -458,7 +461,7 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     project: l.projectStageId ? { stageId: l.projectStageId, stageName: projectStage?.name ?? null, outsourced: l.isOutsourced, startedAt: iso(l.projectStartedAt), closedAt: iso(l.projectClosedAt) } : null,
     isOutsourced: l.isOutsourced,
     projectLink: projectLink ?? null,
-    /** Not feasible in-house: the Outsource flag, who may move the enquiry there (or back) and the reasons offered. Null when the enquiry has a project (the project carries the flag then). */
+    /** Feasible with vendor help: which parts a vendor does and how the vendors answered. Null when the lab does all of it, or when there is a project (the project shows it then). */
     outsource: projectLink ? null : await outsourceOf(l, me),
     /** Material received for a feasibility check, before the project (once there is a project, its page has it). */
     material: projectLink || !(await moduleOn("projects")) ? [] : (await db.select().from(leadInwards).where(eq(leadInwards.leadId, leadId)).orderBy(asc(leadInwards.receivedOn), asc(leadInwards.createdAt))).filter((e) => !e.cancelledAt).map((e) => ({ id: e.id, number: e.number, receivedOn: e.receivedOn, receivedByName: e.receivedByName, returnedOn: e.returnedOn, items: e.items.map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })) })),
