@@ -226,7 +226,7 @@ export interface PcsSheet {
   requestNo: string;
   title: string;
   totalParts: number;
-  quotes: { vendorName: string; basePaise: number; paymentDays: number | null; warrantyMonths: number | null; otherPaise: number; landedPaise: number; leadWeeks: string | null; chosen: boolean; lowest: boolean }[];
+  quotes: { vendorName: string; basePaise: number; paymentDays: number | null; warrantyMonths: number | null; otherPaise: number; landedPaise: number; beforeGstPaise: number; /** For reference only: ACDRI claims it back. */ gstPaise: number; leadWeeks: string | null; chosen: boolean; lowest: boolean }[];
   remark: string;
   fewerReason: string | null;
   notLowestReason: string | null;

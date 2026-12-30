@@ -5,7 +5,7 @@
  * minimum, needs a written reason. Free of Next.js imports.
  */
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { cleanPcsInput, cleanQuoteInput, landedCost, MAX_QUOTES, pcsProblem, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
+import { beforeGst, cleanPcsInput, cleanQuoteInput, landedCost, MAX_QUOTES, pcsProblem, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
 import { todayInIndia } from "@/lib/tickets";
 import { formatINR } from "@/lib/pricing";
 import type { DB, Tx } from "./client";
@@ -138,7 +138,7 @@ export async function askPcs(db: DB, requestId: string, userId: string, reason: 
     const chosen = quotes.find((q) => q.id === locked.chosenQuoteId)!;
     const vendorProblem = await vendorOrderProblem(tx, chosen.vendorId);
     if (vendorProblem) throw new UserFacingError(vendorProblem);
-    const stale = await staleVendorCost(tx, locked, landedCost(chosen));
+    const stale = await staleVendorCost(tx, locked, beforeGst(chosen));
     if (stale) throw new UserFacingError(stale);
     const req = await raiseFlow(tx, {
       ruleKey: "pcs",
@@ -174,7 +174,7 @@ export async function applyPcsApproved(tx: Tx, req: FlowRequest) {
   await purLog(tx, { type: PCS_ENTITY, id: p.id }, "approved", `PCS ${p.pcsNo} was approved.`, last?.reason);
   // Quotations to customers that still hold an earlier vendor price: their makers are told.
   const [q] = p.chosenQuoteId ? await tx.select().from(purQuotes).where(eq(purQuotes.id, p.chosenQuoteId)) : [];
-  if (q) await tellQuotersOfNewPrice(tx, p, p.vendorCostPaise ?? landedCost(q));
+  if (q) await tellQuotersOfNewPrice(tx, p, p.vendorCostPaise ?? beforeGst(q));
 }
 
 export async function pcsEnded(tx: Tx, req: FlowRequest, why: "rejected" | "withdrawn") {

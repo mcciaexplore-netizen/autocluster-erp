@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { formatINR } from "@/lib/pricing";
-import { landedCost } from "@/lib/purchase/pcs";
+import { beforeGst } from "@/lib/purchase/pcs";
 import type { DB, Tx } from "./client";
 import { sendNotices, type NoticeInput } from "./notice-writer";
 import { nameOf, needReason, PCS_ENTITY, purLog } from "./purchase-common";
@@ -55,7 +55,7 @@ export async function reopenPcs(db: DB, requestId: string, reason: string, userI
     const [last] = await tx.select({ n: sql<number>`coalesce(max(${purPcsVersions.versionNo}), 0)::int` }).from(purPcsVersions).where(eq(purPcsVersions.pcsId, pcs.id));
     const versionNo = (last?.n ?? 0) + 1;
     const by = await nameOf(tx, userId);
-    const vendorPaise = pcs.vendorCostPaise ?? landedCost(chosen);
+    const vendorPaise = pcs.vendorCostPaise ?? beforeGst(chosen);
     await tx.insert(purPcsVersions).values({ pcsId: pcs.id, versionNo, vendorName: vendor?.name ?? "", vendorPaise, snapshot, approvedAt: pcs.decidedAt, flowRequestId: pcs.flowRequestId, reason: why, byUser: userId, byName: by });
     await tx.update(purPcs).set({ status: "DRAFT", decidedAt: null, updatedAt: new Date() }).where(eq(purPcs.id, pcs.id));
     await purLog(tx, { type: PCS_ENTITY, id: pcs.id }, "opened again", `${by} opened PCS ${pcs.pcsNo} to negotiate with the vendor again. The approved version is kept (${vendor?.name ?? "the vendor"}, ${formatINR(vendorPaise)}).`, why);
@@ -84,13 +84,13 @@ function canonical(v: unknown): string {
 }
 
 /** The vendor cost written on a statement must follow the new price: the customer's quotation is priced from it. A plain sentence, or null. */
-export async function staleVendorCost(tx: Tx, pcs: PurPcs, landedPaise: number): Promise<string | null> {
+export async function staleVendorCost(tx: Tx, pcs: PurPcs, pricePaise: number): Promise<string | null> {
   if (pcs.vendorCostPaise == null) return null;
   const v = await openVersion(tx, pcs);
   if (!v || v.snapshot.vendorCostPaise !== pcs.vendorCostPaise) return null;
   const before = v.snapshot.quotes.find((q) => q.id === v.snapshot.chosenQuoteId);
-  if (before && landedCost(before) === landedPaise) return null;
-  return `The vendor's cost on this PCS is still ${formatINR(pcs.vendorCostPaise)}, but the chosen quotation changed to ${formatINR(landedPaise)}. Please correct "Vendor cost" first.`;
+  if (before && beforeGst(before) === pricePaise) return null;
+  return `The vendor's cost on this PCS is still ${formatINR(pcs.vendorCostPaise)}, but the chosen quotation changed to ${formatINR(pricePaise)} before GST. Please correct "Vendor cost" first.`;
 }
 
 /** After a new approval: whoever made a quotation that still holds the old vendor price is told to revise it. The notice names no price and no vendor. */

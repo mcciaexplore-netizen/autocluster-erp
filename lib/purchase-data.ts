@@ -23,7 +23,7 @@ import { canWriteRequests, mayViewRequest, mayWriteSomeRequest, requestScopeOf, 
 import { DEFAULT_PATTERN, numberProblem, SERIES, SERIES_LABEL } from "@/lib/purchase/numbers";
 import { grnEditable, remainingQty, type GrnInput } from "@/lib/purchase/grn";
 import { lineAmounts, orderEditable, orderTotals, describeChanges, pcsRule, type OrderSnapshot } from "@/lib/purchase/orders";
-import { landedCost, lowestIds, otherCommercial } from "@/lib/purchase/pcs";
+import { beforeGst, landedCost, lowestIds, otherCommercial } from "@/lib/purchase/pcs";
 import { emptyRequestInput, type RequestInput } from "@/lib/purchase/requests";
 import { sheetOrg } from "@/lib/quotes-data";
 import { emptyVendorInput, type VendorState, type VendorStatus } from "@/lib/purchase/vendors";
@@ -378,7 +378,7 @@ export async function getPcsSheet(pcsId: string): Promise<PcsSheet | null> {
   const out = p.customerName || p.projectCostPaise != null || p.vendorCostPaise != null || p.acdriCostPaise != null;
   return {
     id: p.id, pcsNo: p.pcsNo, status: p.status, createdAt: p.createdAt.toISOString(), requestNo: r.requestNo, title: r.title, totalParts: lines.length,
-    quotes: quotes.map(({ q, vendorName }) => ({ vendorName, basePaise: q.basePaise, paymentDays: q.paymentDays, warrantyMonths: q.warrantyMonths, otherPaise: otherCommercial(q), landedPaise: landedCost(q), leadWeeks: q.leadWeeks, chosen: q.id === p.chosenQuoteId, lowest: low.has(q.id) })),
+    quotes: quotes.map(({ q, vendorName }) => ({ vendorName, basePaise: q.basePaise, paymentDays: q.paymentDays, warrantyMonths: q.warrantyMonths, otherPaise: otherCommercial(q), landedPaise: landedCost(q), beforeGstPaise: beforeGst(q), gstPaise: q.taxPaise, leadWeeks: q.leadWeeks, chosen: q.id === p.chosenQuoteId, lowest: low.has(q.id) })),
     remark: p.remark, fewerReason: p.fewerReason, notLowestReason: p.notLowestReason,
     outsourced: out ? { customerName: p.customerName, projectCostPaise: p.projectCostPaise, vendorCostPaise: p.vendorCostPaise, acdriCostPaise: p.acdriCostPaise } : null,
     preparedBy: p.createdByName, headApproval: approved("FIRST"), agmApproval: approved("FINAL"), org,

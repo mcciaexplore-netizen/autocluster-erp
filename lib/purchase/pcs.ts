@@ -27,6 +27,9 @@ export const otherCommercial = (q: QuoteAmounts): number => q.freightPaise + q.t
 /** What the goods really cost to get here: the base price plus the other commercial. */
 export const landedCost = (q: QuoteAmounts): number => q.basePaise + otherCommercial(q);
 
+/** What the vendor charges without GST. ACDRI claims the vendor's GST back, so a customer's price starts from this. */
+export const beforeGst = (q: QuoteAmounts): number => q.basePaise + q.freightPaise + q.packingPaise;
+
 /** The ids of the quotations with the lowest landed cost (more than one when they are equal). */
 export function lowestIds(quotes: readonly (QuoteAmounts & { id: string })[]): string[] {
   if (!quotes.length) return [];

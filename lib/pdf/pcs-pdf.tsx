@@ -48,6 +48,8 @@ export function PcsPdf({ s: d }: { s: PcsSheet }) {
     { label: "Warranty (in months)", cell: (q) => dash(q.warrantyMonths) },
     { label: "Other commercial (freight / tax / packing)", cell: (q) => rs(q.otherPaise) },
     { label: "Landed cost (in Rs)", cell: (q) => rs(q.landedPaise), bold: true },
+    { label: "Price before GST (in Rs)", cell: (q) => rs(q.beforeGstPaise) },
+    { label: "Vendor's GST (in Rs, for reference only)", cell: (q) => rs(q.gstPaise) },
     { label: "Lead time (in weeks)", cell: (q) => dash(q.leadWeeks) },
   ];
   const status = isPcsStatus(d.status) ? PCS_STATUS_LABEL[d.status] : d.status;

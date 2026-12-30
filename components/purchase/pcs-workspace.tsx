@@ -16,7 +16,7 @@ import type { ActionResult } from "@/lib/actions/run-action";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
-import { emptyPcsInput, emptyQuoteInput, landedCost, lowestIds, MARGIN_FORMULA, marginOf, otherCommercial, PCS_STATUS_LABEL, isPcsStatus, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
+import { beforeGst, emptyPcsInput, emptyQuoteInput, landedCost, lowestIds, MARGIN_FORMULA, marginOf, otherCommercial, PCS_STATUS_LABEL, isPcsStatus, type PcsInput, type QuoteInput } from "@/lib/purchase/pcs";
 import { chargeWithMargin, marginLabel } from "@/lib/purchase/margin";
 import { negotiationResult } from "@/lib/purchase/negotiation";
 import { paiseToRupees, rupeesToPaise } from "@/lib/quotes/lines";
@@ -50,7 +50,7 @@ function QuoteDialog({ requestId, vendors, quote, open, onOpenChange, uploadEnv 
       open={open}
       onOpenChange={onOpenChange}
       title={quote ? "Change the quotation" : "Record a quotation"}
-      description="What the vendor quoted for the whole request. The landed cost is the base price plus freight, tax and packing."
+      description="What the vendor quoted for the whole request. The landed cost is the base price plus freight, GST and packing."
       pending={pending}
       wide
       onSubmit={() => run(() => saveQuoteAction(requestId, quote?.id ?? null, { ...v, fileId: file?.id ?? null }), "Saved.", () => onOpenChange(false))}
@@ -76,7 +76,7 @@ function QuoteDialog({ requestId, vendors, quote, open, onOpenChange, uploadEnv 
         <Labelled label="Freight (Rs)">
           <input className={fieldCls} inputMode="decimal" value={v.freight} maxLength={20} onChange={(e) => set("freight", e.target.value)} />
         </Labelled>
-        <Labelled label="Tax (Rs)">
+        <Labelled label="GST (Rs)">
           <input className={fieldCls} inputMode="decimal" value={v.tax} maxLength={20} onChange={(e) => set("tax", e.target.value)} />
         </Labelled>
         <Labelled label="Packing (Rs)">
@@ -176,17 +176,19 @@ function Compare({ quotes, chosenId, lowest, onChoose, canChoose, canEdit, onEdi
     { label: "Payment terms", cell: (q) => dash(q.paymentDays, "days") },
     { label: "Warranty", cell: (q) => dash(q.warrantyMonths, "months") },
     {
-      label: "Other commercial (freight, tax, packing)",
+      label: "Other commercial (freight, GST, packing)",
       cell: (q) => (
         <>
           {rs(otherCommercial(q))}
           <span className="block text-xs text-muted-foreground">
-            Freight {rs(q.freightPaise)}, tax {rs(q.taxPaise)}, packing {rs(q.packingPaise)}
+            Freight {rs(q.freightPaise)}, GST {rs(q.taxPaise)}, packing {rs(q.packingPaise)}
           </span>
         </>
       ),
     },
     { label: "Landed cost", cell: (q) => rs(landedCost(q)), strong: true },
+    { label: "Price before GST", cell: (q) => rs(beforeGst(q)) },
+    { label: "Vendor's GST (for reference only)", cell: (q) => rs(q.taxPaise) },
     { label: "Lead time", cell: (q) => dash(q.leadWeeks, "weeks") },
     { label: "Remark", cell: (q) => q.remark || "-" },
     { label: "Quotation file", cell: (q) => <FileLink q={q} /> },
@@ -602,7 +604,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
                   <Labelled label="Total project cost (Rs)">
                     <input className={fieldCls} inputMode="decimal" maxLength={20} disabled={!edit} value={p.projectCost} onChange={(e) => set("projectCost", e.target.value)} />
                   </Labelled>
-                  <Labelled label="Vendor cost (Rs)">
+                  <Labelled label="Vendor cost (Rs, without the vendor's GST)" hint={chosen ? `Left empty: the chosen quotation before GST, ${rs(beforeGst(chosen))}. Its GST of ${rs(chosen.taxPaise)} is for reference only.` : undefined}>
                     <input className={fieldCls} inputMode="decimal" maxLength={20} disabled={!edit} value={p.vendorCost} onChange={(e) => set("vendorCost", e.target.value)} />
                   </Labelled>
                   <Labelled label="ACDRI cost (Rs)">

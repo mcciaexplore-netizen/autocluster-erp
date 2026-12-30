@@ -27,6 +27,7 @@ import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
 import { getChallanSheet } from "@/lib/projects-data";
+import { getPcsSheet } from "@/lib/purchase-data";
 import { getAcdriDetail, getBuilderData, getCustomerHistory } from "@/lib/quotes-data";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { addDays, todayInIndia } from "@/lib/tickets";
@@ -307,5 +308,29 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const paper = await getChallanSheet(ch.id);
     expect(paper?.ref).toBe("DEMO/CH/1");
     expect(JSON.stringify(paper)).not.toContain(company.name);
+  });
+
+  it("the vendor's price starts without the vendor's GST, which is on the PCS for reference only", async () => {
+    const lead = await newLead();
+    const [r] = await db.insert(purRequests).values({ requestNo: `DEMO-PR-GST${++n}`, deptCode: "ENV", requestedBy: c.hod, requestedByName: "Demo", title: "Demo GST job", status: "APPROVED", leadId: lead }).returning({ id: purRequests.id });
+    const a = await saveQuote(db, r.id, null, { ...emptyQuoteInput(), vendorId: vendorA, base: "10000", freight: "300", packing: "200", tax: "1890" }, c.purchase);
+    await saveQuote(db, r.id, null, { ...emptyQuoteInput(), vendorId: vendorB, base: "99000" }, c.purchase);
+    const p = await savePcs(db, r.id, { ...emptyPcsInput(), chosenQuoteId: a.id }, c.purchase);
+    await askPcs(db, r.id, c.purchase, "The lowest price.");
+    await approve(p.id);
+    // Vendor cost left empty: 10,000 + 300 + 200, not the landed 12,390.
+    expect((await approvedPcsOfLead(db, lead))[0].vendorPaise).toBe(1_050_000);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(p.id, 1_150_000)]), quoter);
+    expect(q.needsAsk).toBe(false); // above the price before GST, though below the landed cost
+    expect(await quote(q.id)).toMatchObject({ taxableValue: "11500.00", grandTotal: "13570.00" }); // ACDRI's own 18%
+    as("Admin", c.admin);
+    expect((await getPcsSheet(p.id))?.quotes.find((x) => x.chosen)).toMatchObject({ beforeGstPaise: 1_050_000, gstPaise: 189_000, landedPaise: 1_239_000 });
+    // Only the vendor's GST changes: approved again, but the price for the customer is the same and nobody is told to revise.
+    await reopenPcs(db, r.id, "The vendor corrected the GST.", c.purchase);
+    await saveQuote(db, r.id, a.id, { ...emptyQuoteInput(), vendorId: vendorA, base: "10000", freight: "300", packing: "200", tax: "525" }, c.purchase);
+    await askPcs(db, r.id, c.purchase, "The GST was corrected.");
+    await approve(p.id);
+    expect((await approvedPcsOfLead(db, lead))[0].vendorPaise).toBe(1_050_000);
+    expect((await db.select().from(hrNotifications).where(eq(hrNotifications.kind, "quote_vendor_price"))).filter((x) => x.link === `/quotations/${q.id}`)).toEqual([]);
   });
 });

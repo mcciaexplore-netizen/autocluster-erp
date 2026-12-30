@@ -20,7 +20,7 @@ export function OutsourcedPanel({ items, used, onAdd }: { items: ApprovedPcs[]; 
             <div className="min-w-0">
               <p className="font-medium wrap-anywhere">{p.title}</p>
               <p className="text-sm text-muted-foreground wrap-anywhere">
-                PCS {p.pcsNo} · {p.vendorName} · vendor&apos;s price {formatINR(p.vendorPaise)}
+                PCS {p.pcsNo} · {p.vendorName} · vendor&apos;s price {formatINR(p.vendorPaise)} before GST
               </p>
             </div>
             {used.includes(p.pcsId) ? (
@@ -45,7 +45,7 @@ export function OutsourcedPrice({ index, vendorPaise, from, addKind, addText, di
       <p className="mb-2 text-sm text-muted-foreground wrap-anywhere">Outsourced work{from ? ` (${from})` : ""}. Only you and other ACDRI staff see this box.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="flex flex-col gap-1.5 text-base font-medium">
-          <span>Vendor&apos;s price</span>
+          <span>Vendor&apos;s price, before GST</span>
           <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(vendorPaise)}</span>
         </div>
         <Labelled label="ACDRI adds">
