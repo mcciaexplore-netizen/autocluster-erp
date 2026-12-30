@@ -151,7 +151,7 @@ function Header({ data, statusLabel, statusTone }: { data: ProjectPage; statusLa
         <Fact label="In-house or outsourced">
           {p.isOutsourced ? (
             <Tag tone="info">
-              <Factory className="mr-1 size-3" aria-hidden /> Outsourced
+              <Factory className="mr-1 size-3" aria-hidden /> {data.parts.some((x) => !x.withVendor) ? "Partly outsourced" : "Outsourced"}
             </Tag>
           ) : (
             "In-house"
