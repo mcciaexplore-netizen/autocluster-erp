@@ -20,6 +20,7 @@ export function AcdriActions({
   autoPrint,
   canAsk,
   pdfBlock,
+  acceptBlock,
 }: {
   id: string;
   quoteNo: string;
@@ -31,6 +32,8 @@ export function AcdriActions({
   canAsk: boolean;
   /** The sentence for why the PDF and the print are not given yet (the rate or discount is not approved), or null (Issue #101). */
   pdfBlock: string | null;
+  /** Why the customer's yes cannot be recorded yet (a revision waits for approval), or null. */
+  acceptBlock: string | null;
 }) {
   const router = useRouter();
   const can = useCan();
@@ -124,6 +127,11 @@ export function AcdriActions({
           </Button>
         ) : null}
       </div>
+      {live && status === "SENT" && acceptBlock && can("quotes.status") ? (
+        <p role="status" className="text-sm text-amber-900">
+          {acceptBlock}
+        </p>
+      ) : null}
       {live ? (
         <div className="flex flex-wrap gap-3">
           {status === "DRAFT" && can("quotes.edit") ? (
@@ -138,7 +146,7 @@ export function AcdriActions({
           ) : null}
           {status === "SENT" && can("quotes.status") ? (
             <>
-              <Button type="button" onClick={() => answer("ACCEPTED")} disabled={pending}>
+              <Button type="button" onClick={() => answer("ACCEPTED")} disabled={pending || !!acceptBlock}>
                 <CheckCircle2 aria-hidden /> Customer accepted
               </Button>
               <Button type="button" variant="outline" onClick={() => answer("REJECTED")} disabled={pending}>

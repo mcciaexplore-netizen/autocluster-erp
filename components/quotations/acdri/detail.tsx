@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { HistoryButton } from "@/components/common/history-button";
 import { OrderEntry } from "@/components/invoicing/order-entry";
+import { acceptBlock } from "@/lib/quotes/revision-open";
 import { AcdriActions } from "@/components/quotations/acdri/actions";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
 import { ApprovalPanel, NegotiationPanel, RevisionList } from "@/components/quotations/acdri/panels";
@@ -52,7 +53,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             <HistoryButton kind="quotation" id={q.id} name={q.quoteNo} />
           </div>
         </div>
-        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint && !pdfBlock} canAsk={d.ask.needed && d.ask.mayAsk} pdfBlock={pdfBlock} />
+        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint && !pdfBlock} canAsk={d.ask.needed && d.ask.mayAsk} pdfBlock={pdfBlock} acceptBlock={acceptBlock(d.revisions)} />
       </div>
 
       {d.company?.redFlag ? (

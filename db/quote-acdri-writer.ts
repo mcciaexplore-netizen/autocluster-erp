@@ -10,6 +10,7 @@
  *
  * Kept free of Next.js imports so scripts and tests can use it.
  */
+import { acceptBlockedText, REVISION_CHANGES, REVISION_OPEN } from "@/lib/quotes/revision-open";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { financialYear, paiseToRupeeString, toPaise } from "@/lib/pricing";
@@ -751,7 +752,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     if (!supplementary) {
       const t = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.quotationId, id)).limit(1);
       if (t.length) throw new UserFacingError("Work has already started on this quotation. Make a supplementary quotation instead.");
-      const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.status, ["WAITING", "TO_ASK"]), inArray(quoteRevisions.kind, ["REVISION", "AMENDMENT"])));
+      const [waiting] = await tx.select({ id: quoteRevisions.id }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.status, [...REVISION_OPEN]), inArray(quoteRevisions.kind, [...REVISION_CHANGES])));
       if (waiting) throw new UserFacingError("A revision of this quotation is already waiting for approval.");
     }
     const current = await contentOfQuotation(tx, id);
@@ -886,6 +887,11 @@ export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId
       if (q.status !== "DRAFT") throw new UserFacingError("Only a draft can be sent.");
     }
     if ((to === "ACCEPTED" || to === "REJECTED") && q.status !== "SENT") throw new UserFacingError("Only a quotation that was sent can be marked accepted or rejected.");
+    if (to === "ACCEPTED") {
+      // The revision would change the price after the customer said yes, so it is decided first. A supplementary quotation is kept beside this one.
+      const [open] = await tx.select({ label: quoteRevisions.label }).from(quoteRevisions).where(and(eq(quoteRevisions.quotationId, id), inArray(quoteRevisions.status, [...REVISION_OPEN]), inArray(quoteRevisions.kind, [...REVISION_CHANGES])));
+      if (open) throw new UserFacingError(acceptBlockedText(open.label));
+    }
     if (to === "DRAFT") throw new UserFacingError("A sent quotation cannot go back to a draft. Make a revision instead.");
     let note = "";
     if (to === "REJECTED" || to === "ACCEPTED") {

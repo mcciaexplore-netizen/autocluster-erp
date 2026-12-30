@@ -523,6 +523,46 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       await cancelFlow(db, asked.id, hod, "The customer changed their mind");
     });
 
+    it("the customer's yes is not recorded while a revision waits; it can be once the revision is approved, refused or withdrawn", async () => {
+      const sent = async () => {
+        const q = await createAcdriQuotation(db, sheet({ lines: line(45_000, 8), paymentTermId: termA }), neha);
+        await setAcdriStatus(db, q.id, "SENT", neha);
+        return q.id;
+      };
+      const lower = (qid: string, over = {}) => reviseAcdriQuotation(db, qid, sheet({ lines: line(40_000, 8), paymentTermId: termA, ...over }), neha, { kind: "REVISION", reason: "Customer asked for a better rate" });
+      const accept = (qid: string) => setAcdriStatus(db, qid, "ACCEPTED", neha, "Accepted by phone");
+
+      const approved = await sent();
+      const r = await lower(approved);
+      await expect(accept(approved)).rejects.toThrow(/Revision R1 is waiting for approval/);
+      await decideFlow(db, r.requestId as string, hod, "APPROVE", "The rate is acceptable");
+      await expect(accept(approved), "the final approval is still to come").rejects.toThrow(/waiting for approval/);
+      expect((await quote(approved)).status).toBe("SENT");
+      await decideFlow(db, r.requestId as string, agm, "APPROVE", "Approved");
+      const before = (await quote(approved)).grandTotal;
+      await accept(approved);
+      expect(await quote(approved)).toMatchObject({ status: "ACCEPTED", revLabel: "R1", grandTotal: before });
+
+      const refused = await sent();
+      const total = (await quote(refused)).grandTotal;
+      await decideFlow(db, (await lower(refused)).requestId as string, hod, "REJECT", "The rate is too low");
+      await accept(refused);
+      expect(await quote(refused)).toMatchObject({ status: "ACCEPTED", grandTotal: total });
+
+      const withdrawn = await sent();
+      const w = await lower(withdrawn);
+      await cancelFlow(db, w.requestId as string, neha, "Not needed any more");
+      await accept(withdrawn);
+      expect((await quote(withdrawn)).status).toBe("ACCEPTED");
+
+      // A special discount the head has not asked for yet waits too. "Customer did not accept" is never blocked.
+      const toAsk = await sent();
+      expect(await lower(toAsk, { lines: line(45_000, 8), specialDiscountPct: 3 })).toMatchObject({ needsAsk: true, requestId: null });
+      await expect(accept(toAsk)).rejects.toThrow(/waiting for approval/);
+      await setAcdriStatus(db, toAsk, "REJECTED", neha, "Too expensive");
+      expect((await quote(toAsk)).status).toBe("REJECTED");
+    });
+
     it("S1: a supplementary quotation is kept beside the quotation and does not change it", async () => {
       // The rig is not on the department's list: the customer's rate card gives its rate, so nothing needs approval (Issue #113).
       await db.insert(s.quoteRates).values({ companyId: company.id, kind: "CARD", deptCode: "ENV", facility: "Vibration rig", ratePerHour: "500.00", validFrom: addDays(today, -1), validTo: null, status: "ACTIVE" });
