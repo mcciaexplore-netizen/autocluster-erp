@@ -517,7 +517,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const f = await formOf(id);
       if (pick) await saveInvoiceDraft(db, id, { ...f, lines: pick.map((i) => ({ ...f.lines[i], ...change })) }, rita.id);
       const screen = (await getInvoiceDetail(db, id))!;
-      const shown = previewDocument(screen.lines, "27", screen.doc.placeOfSupplyCode, "NONE", screen.rest).totals.grandPaise;
+      const shown = previewDocument(screen.lines, "27", screen.doc.placeOfSupplyCode, (await getInvoiceSettings(db)).rounding as never, screen.rest).totals.grandPaise;
       await raiseInvoiceDoc(db, id, rita.id);
       const d = await getDoc(id);
       expect(toPaise(d.grandTotal)).toBe(shown); // the screen showed what was raised
@@ -575,6 +575,24 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       await raiseInvoiceDoc(db, id, rita.id);
       const all = await db.select().from(s.invoiceDocs).where(and(inArray(s.invoiceDocs.salesOrderId, [a.id, b.id]), eq(s.invoiceDocs.status, "RAISED")));
       expect(all.reduce((x, d) => x + toPaise(d.grandTotal), 0)).toBe(47_228);
+    });
+
+    it("rounding to whole rupees: each part stays within a rupee of its own value and together they are the order", async () => {
+      await saveInvoiceSettings(db, { ...BASE_SETTINGS, rounding: "NEAREST" } as never);
+      try {
+        const o = await orderOf([10_036, 10_036, 10_036, 10_036, 10_036, 10_036]); // 118.43 each
+        let sum = 0;
+        for (let i = 0; i < 6; i++) {
+          const d = await billLines(o.id, i < 5 ? [0] : undefined);
+          expect(["118.00", "119.00"]).toContain(d.grandTotal);
+          expect(Math.abs(toPaise(d.roundOff))).toBeLessThanOrEqual(100);
+          expect(d.overrideReason).toBeNull();
+          sum += toPaise(d.grandTotal);
+        }
+        expect(sum).toBe(toPaise(o.grand));
+      } finally {
+        await saveInvoiceSettings(db, { ...BASE_SETTINGS, rounding: "NONE" } as never);
+      }
     });
 
     it("a part billed at another price is somebody's decision: the last invoice is not used to make up for it", async () => {

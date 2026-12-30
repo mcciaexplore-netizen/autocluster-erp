@@ -152,7 +152,7 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     // Saving the AGM and the MD does not touch the HR & Admin head, and the other way round.
     await saveLeaders(db, { AGM: [bhaktiId], MD: [] });
     expect((await loadDirectory(db)).hrAdminHead).toEqual([anilId]);
-    expect(await saveHrAdminHead(db, anilId)).toBe("HR & Admin head: no change.");
+    expect(await saveHrAdminHead(db, anilId), "no change").toBeNull();
     expect(await saveHrAdminHead(db, bhaktiId)).toContain("(was Anil Test)");
     dir = await loadDirectory(db);
     expect(dir.hrAdminHead).toEqual([bhaktiId]);
@@ -273,9 +273,40 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
       expect(await saveLeadersAction({ agm: [anilId], md: [bhaktiId] })).toEqual({ ok: true });
       expect(await saveLeadersAction({ agm: [bhaktiId], md: [bhaktiId] })).toEqual({ ok: true });
       expect((await linesOf("org_leaders", "AGM+MD")).slice(m).map((l) => l.summary)).toEqual(["AGM Anil Test (was nobody); MD Bhakti Test (was nobody).", "AGM Bhakti Test (was Anil Test)."]);
+
+      // Saving again with nothing changed adds no line.
+      await saveDeptPeople(db, "PPF", { head: anilId, assistants: [bhaktiId] });
+      await saveHrAdminHead(db, anilId);
+      const lines = async () => (await linesOf("department", "PPF")).length + (await linesOf("org_leaders", "HR_ADMIN")).length + (await linesOf("org_leaders", "AGM+MD")).length;
+      const had = await lines();
+      expect(await dept(anilId, [bhaktiId])).toEqual({ ok: true });
+      expect(await saveHrAdminHeadAction({ person: anilId })).toEqual({ ok: true });
+      expect(await saveLeadersAction({ agm: [bhaktiId], md: [bhaktiId] })).toEqual({ ok: true });
+      expect(await lines()).toBe(had);
+      await saveHrAdminHead(db, null);
+      await saveDeptPeople(db, "PPF", { head: null, assistants: [] });
       await saveLeaders(db, { AGM: [], MD: [] });
     } finally {
       current = null;
     }
+  });
+
+  it("saves at the same moment leave what one of them chose, never both together; History says whom the second replaced", async () => {
+    for (let i = 0; i < 5; i++) {
+      await saveHrAdminHead(db, null);
+      await saveLeaders(db, { AGM: [], MD: [] });
+      const heads = await Promise.all([saveHrAdminHead(db, anilId), saveHrAdminHead(db, bhaktiId)]);
+      expect((await loadDirectory(db)).hrAdminHead).toHaveLength(1);
+      expect(heads.filter((x) => x?.includes("(was nobody)"))).toHaveLength(1);
+      await Promise.all([saveLeaders(db, { AGM: [anilId], MD: [bhaktiId] }), saveLeaders(db, { AGM: [bhaktiId], MD: [anilId] })]);
+      const d = await loadDirectory(db);
+      expect([[anilId, bhaktiId], [bhaktiId, anilId]]).toContainEqual([...d.agm, ...d.md]);
+      await saveDeptPeople(db, "PPF", { head: null, assistants: [] });
+      await Promise.all([saveDeptPeople(db, "PPF", { head: anilId, assistants: [] }), saveDeptPeople(db, "PPF", { head: bhaktiId, assistants: [] })]);
+      expect((await loadDirectory(db)).heads.get("PPF")).toHaveLength(1);
+    }
+    await saveHrAdminHead(db, null);
+    await saveLeaders(db, { AGM: [], MD: [] });
+    await saveDeptPeople(db, "PPF", { head: null, assistants: [] });
   });
 });

@@ -114,8 +114,8 @@ export interface DeptPeopleInput {
   assistants: string[];
 }
 
-/** Saves a department's head and Assistant Managers. Returns a sentence for the Activity log. */
-export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput): Promise<string> {
+/** Saves a department's head and Assistant Managers. Returns a sentence for the Activity log, or null when nothing changed. */
+export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput): Promise<string | null> {
   return db.transaction(async (tx) => {
     const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode)).for("update");
     if (!dept) throw new UserFacingError("This department could not be found. Please refresh the page.");
@@ -134,7 +134,7 @@ export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeople
     if (beforeHead !== head) parts.push(`head ${nm(head)} (was ${nm(beforeHead)})`);
     const same = beforeAssist.length === assistants.length && beforeAssist.every((id) => assistants.includes(id));
     if (!same) parts.push(`Assistant Managers ${list(assistants.map(nm))} (was ${list(beforeAssist.map(nm))})`);
-    return parts.length ? `${dept.name}: ${parts.join("; ")}.` : `${dept.name}: no change.`;
+    return parts.length ? `${dept.name}: ${parts.join("; ")}.` : null;
   });
 }
 
@@ -142,9 +142,16 @@ export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeople
 
 export type LeadersInput = Record<LeaderPosition, string[]>;
 
-/** Saves who the AGM and the MD are. Returns a sentence for the Activity log. */
-export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> {
+/**
+ * One save of the AGM, the MD or the HR & Admin head at a time, until the transaction ends. Without it two saves at the same moment both saw the
+ * old people and both added theirs, which left two heads that nobody chose (Issue #126). Now the second one replaces the first and says so.
+ */
+const lockLeaders = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('org_leaders'))`);
+
+/** Saves who the AGM and the MD are. Returns a sentence for the Activity log, or null when nothing changed. */
+export async function saveLeaders(db: DB, input: LeadersInput): Promise<string | null> {
   return db.transaction(async (tx) => {
+    await lockLeaders(tx);
     const next: LeadersInput = { AGM: [], MD: [] };
     for (const p of LEADER_POSITIONS) {
       const ids = await checkPeople(tx, input[p] ?? [], `the ${p}`);
@@ -164,18 +171,19 @@ export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> 
     await tx.delete(orgLeaders).where(inArray(orgLeaders.position, [...LEADER_POSITIONS]));
     const rows = LEADER_POSITIONS.flatMap((position) => next[position].map((userId) => ({ position, userId })));
     if (rows.length) await tx.insert(orgLeaders).values(rows);
-    return parts.length ? `${parts.join("; ")}.` : "AGM and MD: no change.";
+    return parts.length ? `${parts.join("; ")}.` : null;
   });
 }
 
-/** Saves who the "HR & Admin head" is: one active person, or nobody (null). Returns a sentence for the Activity log. */
-export async function saveHrAdminHead(db: DB, userId: string | null): Promise<string> {
+/** Saves who the "HR & Admin head" is: one active person, or nobody (null). Returns a sentence for the Activity log, or null when nothing changed. */
+export async function saveHrAdminHead(db: DB, userId: string | null): Promise<string | null> {
   return db.transaction(async (tx) => {
+    await lockLeaders(tx);
     const next = userId ? (await checkPeople(tx, [userId], "the HR & Admin head"))[0] : null;
     const before = (await tx.select({ userId: orgLeaders.userId }).from(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION))).map((b) => b.userId);
     const names = await namesOf(tx, [...new Set([...before, ...(next ? [next] : [])])]);
     const nm = (id: string) => names.get(id) ?? "someone";
-    if (before.length === (next ? 1 : 0) && (!next || before[0] === next)) return "HR & Admin head: no change.";
+    if (before.length === (next ? 1 : 0) && (!next || before[0] === next)) return null;
     await tx.delete(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION));
     if (next) await tx.insert(orgLeaders).values({ position: HR_ADMIN_HEAD_POSITION, userId: next });
     return `HR & Admin head ${next ? nm(next) : "nobody"} (was ${list(before.map(nm))}).`;

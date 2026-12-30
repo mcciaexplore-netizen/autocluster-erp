@@ -513,8 +513,7 @@ export function CustomerWizard({ departments, services, pricing, initial, onSave
                   <Input
                     {...p}
                     inputMode="numeric"
-                    maxLength={3}
-                    {...register("creditDays", { onChange: (e) => setValue("creditDays", e.target.value.replace(/\D/g, "").slice(0, 3)) })}
+                    {...register("creditDays")}
                   />
                 )}
               </Field>

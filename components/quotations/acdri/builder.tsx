@@ -150,6 +150,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     const u = unitOfLine(l);
     return quantityProblem(l.hours, u.twoBoxes ? "The hours" : `The ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}`) ?? (u.twoBoxes ? quantityProblem(l.samples, "The number of samples", 0) : null);
   };
+  /** The rate box says at once when its text cannot be read; an empty one is asked for on saving (Issue #118). */
+  const rateProblem = (l: FormLine): string | null => (!l.pcs && l.rate.trim() && rupeesToPaise(l.rate) == null ? "The rate must be in rupees, like 1500 or 1,500.50." : null);
   const leadTimeProblem = quantityProblem(leadTime, "The lead time", 0);
   const leadDays = leadTime.trim() && !leadTimeProblem ? typedNumber(leadTime) : null;
   const kindUsed = data.rateKind.kind;
@@ -490,7 +492,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                     />
                   </Labelled>
                   <Labelled label={`Rate ${unit.per} (Rs)`}>
-                    <Input inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
+                    <Input inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} aria-invalid={!!rateProblem(l)} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
                   </Labelled>
                   {l.pcs ? (
                     <div className="flex flex-col gap-1.5 text-base font-medium">
@@ -530,6 +532,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                       </select>
                     </Labelled>
                   </div>
+                ) : null}
+                {rateProblem(l) ? (
+                  <p role="alert" className="mt-2 text-sm text-destructive">
+                    {rateProblem(l)}
+                  </p>
                 ) : null}
                 {qtyProblem(l) && !l.pcs ? (
                   <p role="alert" className="mt-2 text-sm text-destructive">

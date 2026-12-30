@@ -50,8 +50,9 @@ export async function orderRest(tx: DB | Tx, soLineIds: (string | null)[], excep
     if (!o || o.unitPricePaise !== toPaise(l.unitPrice) || o.discountPct !== Number(l.discountPct) || o.gstPct !== Number(l.gstPct)) return null;
     o.left = Math.round((o.left - Number(l.qty)) * 1000) / 1000;
   }
-  const amounts = docs.reduce((a, d) => add(a, amountsOf(d), -1), orders.reduce((a, o) => add(a, amountsOf(o), 1), NOTHING));
-  return { mode, lines, amounts };
+  const done = docs.reduce((a, d) => add(a, amountsOf(d), 1), NOTHING);
+  const amounts = add(orders.reduce((a, o) => add(a, amountsOf(o), 1), NOTHING), done, -1);
+  return { mode, lines, amounts, billed: { exactPaise: done.subtotalPaise - done.discountPaise + done.cgstPaise + done.sgstPaise + done.igstPaise, grandPaise: done.grandPaise } };
 }
 
 /** For a credit or debit note: the whole of the invoice it is against. */

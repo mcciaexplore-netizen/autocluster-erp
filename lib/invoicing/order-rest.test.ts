@@ -7,10 +7,11 @@ import type { Rounding } from "./settings";
 type L = { key: string; qty: number; unitPricePaise: number; discountPct: number; gstPct: number };
 const KEYS = ["subtotalPaise", "discountPaise", "cgstPaise", "sgstPaise", "igstPaise", "grandPaise"] as const;
 const amounts = (t: CalcTotals): Rest["amounts"] => Object.fromEntries(KEYS.map((k) => [k, t[k]])) as Rest["amounts"];
-const restOf = (order: L[], saved: Rest["amounts"], mode: TaxMode): Rest => ({ mode, lines: Object.fromEntries(order.map((l) => [l.key, { left: l.qty, unitPricePaise: l.unitPricePaise, discountPct: l.discountPct, gstPct: l.gstPct }])), amounts: { ...saved } });
+const restOf = (order: L[], saved: Rest["amounts"], mode: TaxMode): Rest => ({ mode, lines: Object.fromEntries(order.map((l) => [l.key, { left: l.qty, unitPricePaise: l.unitPricePaise, discountPct: l.discountPct, gstPct: l.gstPct }])), amounts: { ...saved }, billed: { exactPaise: 0, grandPaise: 0 } });
 /** Bills one part and takes it off what is left. */
 function bill(rest: Rest, part: L[], rounding: Rounding = "NONE"): CalcTotals {
-  const t = takeRest(calcDocument(part, rest.mode, rounding), part, rest.mode, rest);
+  const t = takeRest(calcDocument(part, rest.mode, rounding), part, rest.mode, rest, rounding);
+  rest.billed!.exactPaise += t.exactPaise; rest.billed!.grandPaise += t.grandPaise;
   for (const l of part) rest.lines[l.key].left = Math.round((rest.lines[l.key].left - l.qty) * 1000) / 1000;
   for (const k of KEYS) rest.amounts[k] -= t[k];
   return t;
@@ -48,11 +49,43 @@ describe("what is left of an order", () => {
     const rest = restOf(order, { subtotalPaise: 20_010, discountPaise: 0, cgstPaise: 1_800, sgstPaise: 1_800, igstPaise: 0, grandPaise: 23_610 }, "CGST_SGST");
     for (const lines of [[line("a", 10_004), order[1]], [line("a", 10_005, 1, 5), order[1]], [line("a", 10_005, 1, 0, 12), order[1]], [line("a", 10_005, 0.5), order[1]], [line("a", 10_005, 2), order[1]], [...order, line("#2", 500)], [order[0]]]) {
       const own = calcDocument(lines, "CGST_SGST", "NONE");
-      expect(takeRest(own, lines, "CGST_SGST", rest)).toBe(own);
+      expect(takeRest(own, lines, "CGST_SGST", rest, "NONE")).toBe(own);
     }
     const igst = calcDocument(order, "IGST", "NONE");
-    expect(takeRest(igst, order, "IGST", rest)).toBe(igst);
-    expect(takeRest(igst, order, "IGST", null)).toBe(igst);
+    expect(takeRest(igst, order, "IGST", rest, "NONE")).toBe(igst);
+    expect(takeRest(igst, order, "IGST", null, "NONE")).toBe(igst);
+  });
+
+  it("rounding to whole rupees: ten parts of 118.43 each stay within a rupee of their value and make the order's 1184.00", () => {
+    const order = [line("a", 10_036, 10)];
+    const saved = calcDocument(order, "CGST_SGST", "NEAREST");
+    const rest = restOf(order, amounts(saved), "CGST_SGST");
+    const parts = Array.from({ length: 10 }, () => bill(rest, [{ ...order[0], qty: 1 }], "NEAREST"));
+    for (const t of parts) {
+      addsUp(t);
+      expect([11_800, 11_900]).toContain(t.grandPaise); // whole rupees, never 123.00
+    }
+    expect(parts.reduce((a, t) => a + t.grandPaise, 0)).toBe(saved.grandPaise);
+  });
+
+  it("rounding up: the last part is not eaten by the earlier ones, and no part goes past the order", () => {
+    const order = [line("a", 10_005, 3), line("b", 5_000)];
+    const saved = calcDocument(order, "CGST_SGST", "UP");
+    const rest = restOf(order, amounts(saved), "CGST_SGST");
+    const got = [[{ ...order[0], qty: 1 }], [{ ...order[0], qty: 1 }], [{ ...order[0], qty: 1 }], [order[1]]].map((p) => bill(rest, p, "UP"));
+    for (const t of got) expect(Math.abs(t.roundOffPaise)).toBeLessThanOrEqual(100);
+    expect(got.at(-1)!.grandPaise).toBeGreaterThanOrEqual(5_800);
+    expect(got.reduce((a, t) => a + t.grandPaise, 0)).toBe(saved.grandPaise);
+  });
+
+  it("a part at a changed price, or after invoices rounded in another way, is rounded by itself", () => {
+    const order = [line("a", 10_036, 10)];
+    const rest = restOf(order, amounts(calcDocument(order, "CGST_SGST", "NEAREST")), "CGST_SGST");
+    rest.billed = { exactPaise: 11_843, grandPaise: 12_300 };
+    for (const l of [{ ...order[0], qty: 1 }, { ...order[0], qty: 1, unitPricePaise: 10_000 }]) {
+      const own = calcDocument([l], "CGST_SGST", "NEAREST");
+      expect(takeRest(own, [l], "CGST_SGST", rest, "NEAREST")).toBe(own);
+    }
   });
 
   it("4,000 made-up orders in random parts: the invoices are the order to the paisa, no part is ever above what is left, CGST and SGST stay equal", () => {
@@ -75,6 +108,7 @@ describe("what is left of an order", () => {
         const t = bill(rest, part, rounding);
         expect(t.grandPaise, `order ${k}`).toBeLessThanOrEqual(room);
         addsUp(t);
+        expect(Math.abs(t.roundOffPaise), `order ${k}: the round off`).toBeLessThanOrEqual(rounding === "NONE" ? 0 : 100);
         expect(t.cgstPaise).toBe(t.sgstPaise);
         widest = Math.max(widest, Math.abs(t.cgstPaise - part.map((l) => l.gstPct).filter((x, i, a) => a.indexOf(x) === i).reduce((a, g) => a + Math.round((t.lines.reduce((s, l, i) => s + (part[i].gstPct === g ? l.taxablePaise : 0), 0) * g) / 200), 0)) * (mode === "IGST" ? 0 : 1));
         got.grand += t.grandPaise; got.taxable += t.taxablePaise; got.cgst += t.cgstPaise; got.sgst += t.sgstPaise; got.igst += t.igstPaise;

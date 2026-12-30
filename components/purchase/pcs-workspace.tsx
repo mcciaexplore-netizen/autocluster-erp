@@ -127,7 +127,7 @@ interface CompareProps {
   onRemove: (q: QuoteView) => void;
 }
 
-function VendorHead({ q, chosenId, lowest, onChoose, canChoose }: { q: QuoteView; chosenId: string | null; lowest: string[]; onChoose: (id: string) => void; canChoose: boolean }) {
+function VendorHead({ q, group, chosenId, lowest, onChoose, canChoose }: { q: QuoteView; /** The desktop table and the phone cards are both on the page: each needs its own radio group. */ group: string; chosenId: string | null; lowest: string[]; onChoose: (id: string) => void; canChoose: boolean }) {
   const ok = orderable(q);
   return (
     <div className="flex flex-col gap-1.5">
@@ -138,7 +138,7 @@ function VendorHead({ q, chosenId, lowest, onChoose, canChoose }: { q: QuoteView
       </span>
       {canChoose ? (
         <label className={`inline-flex items-center gap-2 text-sm ${ok ? "" : "opacity-60"}`}>
-          <input type="radio" name="chosen-quote" className="size-5" checked={chosenId === q.id} disabled={!ok} onChange={() => onChoose(q.id)} />
+          <input type="radio" name={`chosen-quote-${group}`} className="size-5" checked={chosenId === q.id} disabled={!ok} onChange={() => onChoose(q.id)} />
           {ok ? "Choose this supplier" : "Cannot be chosen: not an approved vendor"}
         </label>
       ) : chosenId === q.id ? (
@@ -202,7 +202,7 @@ function Compare({ quotes, chosenId, lowest, onChoose, canChoose, canEdit, onEdi
               <th className="w-44 px-4 py-3 font-medium text-muted-foreground">Parameter</th>
               {quotes.map((q) => (
                 <th key={q.id} className="px-4 py-3 align-top font-normal">
-                  <VendorHead q={q} chosenId={chosenId} lowest={lowest} onChoose={onChoose} canChoose={canChoose} />
+                  <VendorHead q={q} group="table" chosenId={chosenId} lowest={lowest} onChoose={onChoose} canChoose={canChoose} />
                 </th>
               ))}
             </tr>
@@ -236,7 +236,7 @@ function Compare({ quotes, chosenId, lowest, onChoose, canChoose, canEdit, onEdi
       <ul className="flex flex-col gap-3 md:hidden">
         {quotes.map((q) => (
           <li key={q.id} className={`rounded-2xl border bg-card p-4 ${chosenId === q.id ? "border-primary" : ""}`}>
-            <VendorHead q={q} chosenId={chosenId} lowest={lowest} onChoose={onChoose} canChoose={canChoose} />
+            <VendorHead q={q} group="cards" chosenId={chosenId} lowest={lowest} onChoose={onChoose} canChoose={canChoose} />
             <dl className="mt-3 flex flex-col gap-2 text-sm">
               {rows.map((r) => (
                 <div key={r.label} className={`flex flex-col ${r.strong ? "font-semibold" : ""}`}>

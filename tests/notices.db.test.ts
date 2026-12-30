@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendNotices } from "@/db/notice-writer";
 import * as s from "@/db/schema";
+import { aprNotifications } from "@/db/schema-approvals";
 import { hrNotifications } from "@/db/schema-attendance";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
@@ -48,6 +49,7 @@ describe.skipIf(skip)("the notice bell (database)", () => {
   beforeEach(async () => {
     await off([]);
     await db.delete(hrNotifications);
+    await db.delete(aprNotifications);
     await sendNotices(db, "demo", [
       { userId: asha, title: "A purchase request waits for you", link: "/purchase/requests/1", key: "a1" },
       { userId: asha, title: "Your leave was approved", link: "/attendance/leave", key: "a2" },
@@ -65,6 +67,24 @@ describe.skipIf(skip)("the notice bell (database)", () => {
     // the module that is on opens; the one that is off does not, and says so
     expect(rows.find((n) => n.title.startsWith("A purchase"))).toMatchObject({ link: "/purchase/requests/1", offModule: null });
     expect(rows.find((n) => n.title.startsWith("Your leave"))).toMatchObject({ link: null, offModule: "Attendance" });
+  });
+
+  it("the Approval System's notices are in the same bell: listed by date, counted, opened and marked with the rest", async () => {
+    await db.insert(aprNotifications).values([
+      { userId: asha, title: "Your request was approved", body: "Demo", link: "/approvals/requests/1", createdAt: new Date(Date.now() + 60_000) },
+      { userId: ravi, title: "Approval for Ravi", link: "/approvals/requests/2" },
+    ]);
+    as(asha);
+    expect(await (await count()).json()).toEqual({ count: 3 });
+    const rows = await page();
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({ title: "Your request was approved", link: "/approvals/requests/1", read: false });
+    expect(await mark(rows[0].id)).toEqual({ ok: true });
+    expect(await (await count()).json()).toEqual({ count: 2 });
+    expect(await mark()).toEqual({ ok: true });
+    expect(await (await count()).json()).toEqual({ count: 0 });
+    as(ravi);
+    expect(await (await count()).json()).toEqual({ count: 2 }); // his own two are untouched
   });
 
   it("marks one, then all, as read; never another person's, even by its id", async () => {

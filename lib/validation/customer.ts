@@ -57,7 +57,7 @@ export const customerDetailsSchema = z
     creditDays: z
       .string()
       .trim()
-      .regex(/^\d{1,3}$/, { message: "Please enter the number of days, e.g. 30." })
+      .regex(/^\d{1,3}$/, { message: "Please enter a whole number of days, e.g. 30." })
       .refine((v) => Number(v) <= 365, { message: "Credit period can be at most 365 days." }),
   })
   // `when` makes these cross-field checks run even while other fields still have

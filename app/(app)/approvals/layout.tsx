@@ -14,7 +14,6 @@ import { WATCHING_HREF } from "@/lib/approvals/watching";
 import { MY_APPROVALS_ROLES, REVIEW_KEYS, REVIEW_LABEL, REVIEW_TABS, REVIEW_TAB_LABEL, decidesIn, type ReviewKey } from "@/lib/approvals/approvals.manifest";
 import { requirePage } from "@/lib/approvals/guard";
 import { hasAnyRole, hasRole, type ApprovalsUser } from "@/lib/approvals/host-adapter";
-import { unreadCount } from "@/lib/approvals/notify";
 import { countRequests, reviewItemsFor, type ListFilter } from "@/lib/approvals/request-queries";
 import { WATCHING_SCREEN, reviewScreen, screenFor, type ListScreen } from "@/lib/approvals/screens";
 
@@ -81,11 +80,11 @@ async function sidebarFor(user: ApprovalsUser): Promise<SideLink[]> {
   ];
 }
 
-/** The module's own frame: its sidebar beside the pages and the heading with the bell above them. Everything that reads the session is in here. */
+/** The module's own frame: its sidebar beside the pages and the heading above them. Everything that reads the session is in here. */
 async function Frame({ children }: { children: React.ReactNode }) {
   await connection();
   const user = await requirePage();
-  const [unread, links] = await Promise.all([unreadCount(user.id), sidebarFor(user)]);
+  const links = await sidebarFor(user);
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
       <aside className="w-full shrink-0 lg:sticky lg:top-20 lg:w-72">
@@ -93,7 +92,7 @@ async function Frame({ children }: { children: React.ReactNode }) {
       </aside>
       <div className="min-w-0 flex-1">
         <Suspense fallback={null}>
-          <ModuleHeader roles={user.roles} unread={unread} />
+          <ModuleHeader />
         </Suspense>
         <div className="page-slot mt-6">{children}</div>
       </div>

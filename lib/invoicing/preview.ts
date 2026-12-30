@@ -15,7 +15,7 @@ export interface Preview {
 /** The totals of the lines as typed, each line with its share, as they will be saved. `rest`: what is left of the order an invoice bills. */
 export function previewTotals(lines: readonly RawLine[], mode: TaxMode, rounding: Rounding, rest?: Rest | null): CalcTotals {
   const calc = lines.map((l, i) => ({ key: lineKey(l.salesOrderLineId, i), qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 }));
-  return takeRest(calcDocument(calc, mode, rounding), calc, mode, rest);
+  return takeRest(calcDocument(calc, mode, rounding), calc, mode, rest, rounding);
 }
 
 export function previewDocument(lines: readonly RawLine[], homeStateCode: string, placeOfSupplyCode: string, rounding: Rounding, rest?: Rest | null): Preview {

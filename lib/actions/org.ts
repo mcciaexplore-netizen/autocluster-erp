@@ -3,7 +3,7 @@
 /**
  * Settings > Organisation (Foundation): who heads each department, the AGM and MD, who approves what, and the emergency goods
  * receipt limit. All of it needs "org.setup", and every change is kept in the Activity log: who, when,
- * and from whom to whom. The people save straight away; the approval table and the emergency limit also ask for a reason (lib/reason.ts).
+ * and from whom to whom. Saving with nothing changed adds no line. The people save straight away; the approval table and the emergency limit also ask for a reason (lib/reason.ts).
  */
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
@@ -32,7 +32,7 @@ export async function saveDeptPeopleAction(input: { deptCode: string; head: stri
   if (!isObject(input) || typeof input.deptCode !== "string") return BAD_INPUT;
   try {
     const summary = await saveDeptPeople(db, input.deptCode, { head: typeof input.head === "string" ? input.head : null, assistants: strings(input.assistants) });
-    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "department", entityId: input.deptCode });
+    if (summary) await logActivity({ area: "Organisation", action: "changed", summary, entityType: "department", entityId: input.deptCode });
     done();
     return { ok: true };
   } catch (e) {
@@ -48,7 +48,7 @@ export async function saveLeadersAction(input: { agm: string[]; md: string[] }):
   try {
     const picked: Record<LeaderPosition, string[]> = { AGM: strings(input.agm), MD: strings(input.md) };
     const summary = await saveLeaders(db, picked);
-    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+") });
+    if (summary) await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: LEADER_POSITIONS.join("+") });
     done();
     return { ok: true };
   } catch (e) {
@@ -63,7 +63,7 @@ export async function saveHrAdminHeadAction(input: { person: string | null }): P
   if (!isObject(input)) return BAD_INPUT;
   try {
     const summary = await saveHrAdminHead(db, typeof input.person === "string" && input.person ? input.person : null);
-    await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION });
+    if (summary) await logActivity({ area: "Organisation", action: "changed", summary, entityType: "org_leaders", entityId: HR_ADMIN_HEAD_POSITION });
     done();
     return { ok: true };
   } catch (e) {

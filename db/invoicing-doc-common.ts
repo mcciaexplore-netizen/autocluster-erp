@@ -44,7 +44,7 @@ export function priceLines(lines: readonly DocLine[], opts: { homeStateCode: str
   const mode = taxModeFor(opts.homeStateCode, opts.placeOfSupplyCode);
   if (!mode) throw new UserFacingError("The tax cannot be worked out: the institute's own state is not set (Settings) or the place of supply is not chosen.");
   const calc = lines.map((l, i) => ({ key: lineKey(l.salesOrderLineId, i), qty: l.qty, unitPricePaise: l.unitPricePaise, discountPct: l.discountPct, gstPct: l.gstPct }));
-  const totals = takeRest(calcDocument(calc, mode, opts.rounding), calc, mode, opts.rest);
+  const totals = takeRest(calcDocument(calc, mode, opts.rounding), calc, mode, opts.rest, opts.rounding);
   const tooBig = totalsProblem(totals);
   if (tooBig) throw new UserFacingError(tooBig);
   return { mode, totals };
