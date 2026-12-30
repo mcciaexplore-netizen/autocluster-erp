@@ -19,7 +19,7 @@ import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
-import { OUTSOURCED_FACILITY, outsourcedPrice, type AddKind } from "@/lib/quotes/outsourced";
+import { OUTSOURCED_FACILITY, outsourcedPrice, type AddKind, untouchedLine } from "@/lib/quotes/outsourced";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
 import { parsePercentStrict, percentProblem, quantityProblem, strictDecimal, typedNumber } from "@/lib/quotes/strict-number";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
@@ -298,6 +298,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     setLines((ls) => (ls.length >= 100 ? ls : [...ls, { key, testDetails: "", facility: "", rate: "", hours: "", samples: "", unitCode: "" }]));
   };
 
+  /** Every part goes to a vendor: the line copied from the enquiry has nothing to price in-house. */
+  const wholeJob = data.parts.length > 0 && data.parts.every((p) => p.withVendor);
   /** Puts approved outsourced work on the quotation, in place of a first line that is still empty. */
   const addOutsourced = (p: ApprovedPcs) => {
     const line: FormLine = {
@@ -305,7 +307,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
       pcs: { id: p.pcsId, vendorPaise: p.vendorPaise, ...(p.acdriPaise != null ? { addKind: "RS" as const, addText: paiseToRupees(p.acdriPaise) } : p.marginPct != null ? { addKind: "PCT" as const, addText: String(p.marginPct) } : { addKind: "RS" as const, addText: "" }) },
     };
     setLines((ls) => {
-      const kept = ls.filter((l) => l.pcs || l.testDetails.trim() || l.facility.trim() || l.rate.trim());
+      const kept = ls.filter((l) => l.pcs || !untouchedLine(l, wholeJob));
       return kept.length >= 100 || kept.some((l) => l.pcs?.id === p.pcsId) ? ls : [...kept, line];
     });
   };

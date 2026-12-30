@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDiscount, belowVendorPrice, outsourcedNeedsApproval, outsourcedPrice } from "./outsourced";
+import { afterDiscount, belowVendorPrice, outsourcedNeedsApproval, outsourcedPrice, untouchedLine } from "./outsourced";
 import { quantityText, QUOTE_UNIT_CODES, unitOf } from "./units";
 
 describe("outsourced work on a quotation", () => {
@@ -33,5 +33,18 @@ describe("outsourced work on a quotation", () => {
     expect(unitOf("PER_JOB").per).toBe("for the job");
     expect(quantityText("PER_JOB", 1)).toBe("1 job");
     expect(QUOTE_UNIT_CODES as string[]).not.toContain("PER_JOB");
+  });
+});
+
+describe("the line copied from the enquiry, when the vendor's line is added", () => {
+  const copied = { testDetails: "Vibration test (2 samples)", facility: "", rate: "" };
+  it("goes when the whole job is with a vendor, and stays when a part is done in the lab", () => {
+    expect(untouchedLine(copied, true)).toBe(true);
+    expect(untouchedLine(copied, false)).toBe(false);
+  });
+  it("an empty line always goes; a line with a facility or a rate never does", () => {
+    expect(untouchedLine({ testDetails: " ", facility: "", rate: "" }, false)).toBe(true);
+    expect(untouchedLine({ ...copied, facility: "Salt spray chamber" }, true)).toBe(false);
+    expect(untouchedLine({ ...copied, rate: "100" }, true)).toBe(false);
   });
 });

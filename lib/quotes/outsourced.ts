@@ -43,3 +43,10 @@ export function outsourcedNeedsApproval(line: PricedLine, discountPct: number, l
   if (!belowVendorPrice(line, discountPct)) return false;
   return !(before && before.vendorPaise === line.vendorPaise && afterDiscount(before.ratePaise, liveDiscountPct) <= afterDiscount(line.ratePaise, discountPct));
 }
+
+/**
+ * A line nobody has worked on yet, which the vendor's line can replace: no facility and no rate. The words copied from the enquiry keep it,
+ * unless the whole job goes to a vendor (then there is no in-house work for that line to price).
+ */
+export const untouchedLine = (l: { testDetails: string; facility: string; rate: string }, wholeJobWithVendor: boolean): boolean =>
+  !l.facility.trim() && !l.rate.trim() && (wholeJobWithVendor || !l.testDetails.trim());
