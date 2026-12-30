@@ -5,7 +5,6 @@
  * A person gets ONE notice a day, with everything in it. Kept free of Next.js imports.
  */
 import { and, asc, eq, gte, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { istMinutes } from "@/lib/attendance/time";
 import { formatDate } from "@/lib/format";
 import { followUpDue, followUpNotice } from "@/lib/quotes/follow-up";
 import { todayInIndia } from "@/lib/tickets";
@@ -15,10 +14,11 @@ import { sendNotices } from "./notice-writer";
 import { appUsers, crmActivities, crmStages, leads, quotations } from "./schema";
 
 export const FOLLOW_UP_KIND = "follow_up";
-const NOT_BEFORE_MINUTE = 540;
+const NOT_BEFORE_HOUR = 9;
+const istHour = (now: Date): number => new Date(now.getTime() + 330 * 60_000).getUTCHours();
 
 export async function sendFollowUpNotices(db: DB, now: Date = new Date(), on: { crm: boolean; quotations: boolean } = { crm: true, quotations: true }): Promise<{ quotations: number; people: number }> {
-  if (istMinutes(now) < NOT_BEFORE_MINUTE) return { quotations: 0, people: 0 };
+  if (istHour(now) < NOT_BEFORE_HOUR) return { quotations: 0, people: 0 };
   const today = todayInIndia(now);
   return db.transaction(async (tx) => {
     // Two runs at the same moment: the second waits, and finds the work done.
