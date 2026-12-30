@@ -24,7 +24,6 @@ import { ensureFoundation, saveDeptPeople } from "@/db/org-writer";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
-import { setActorResolver } from "@/lib/auth/actor";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
@@ -210,19 +209,10 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     // Settings is for those with lab.settings; a Level 5 cannot name themselves.
     expect(await saveAlternateSignatoryAction("ENV", alternate, "The head is on leave.")).toMatchObject({ ok: false });
     current = userAs("Admin", { allDepartments: true, departments: [] }, admin);
-    // The first one needs no reason; changing or removing one does (tests/lab-module6.db.test.ts checks what reaches History).
-    await import("@/lib/activity"); // the app's Activity log listens to the writers
-    setActorResolver(async () => ({ userId: admin, name: "Test Admin", teamMemberId: "" }));
-    try {
-      expect(await saveAlternateSignatoryAction("ENV", alternate)).toMatchObject({ ok: true });
-    } finally {
-      setActorResolver(async () => null);
-    }
-    expect(await saveAlternateSignatoryAction("ENV", hod, "")).toMatchObject({ ok: false, message: expect.stringMatching(/write why/i) });
-    const { activityLog } = await import("@/db/schema");
-    const named = (await db.select().from(activityLog)).filter((x) => /^Made Vikas Alt-Env the alternate authorised signatory/.test(x.summary));
-    expect(named).toHaveLength(1);
-    expect(named[0]).toMatchObject({ userId: admin, createdAt: expect.any(Date) });
+    // A one-line reason is needed, for naming and for removing (tests/lab-module6.db.test.ts checks it reaches History).
+    expect(await saveAlternateSignatoryAction("ENV", alternate, "")).toMatchObject({ ok: false, message: expect.stringMatching(/write why/i) });
+    expect(await issuersOf(db, "ENV")).toEqual([hod]);
+    expect(await saveAlternateSignatoryAction("ENV", alternate, "The head travels every other week.")).toMatchObject({ ok: true });
     expect(await saveAlternateSignatoryAction("ENV", "00000000-0000-4000-8000-000000000000", "A person who does not exist.")).toMatchObject({ ok: false });
     expect((await issuersOf(db, "ENV")).sort()).toEqual([hod, alternate].sort());
     expect(await issuersOf(db, "PPF")).toEqual([otherHod]); // named for ENV only

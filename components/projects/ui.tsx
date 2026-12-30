@@ -14,12 +14,11 @@ export const stamp = (iso: string) => new Date(iso).toLocaleString("en-IN", { ti
 export function useAct() {
   const router = useRouter();
   const [pending, start] = useTransition();
-  function run<T>(fn: () => Promise<ActionResult<T>>, okMessage?: string, after?: (data: T) => void, onRefused?: (message: string) => boolean) {
+  function run<T>(fn: () => Promise<ActionResult<T>>, okMessage?: string, after?: (data: T) => void) {
     start(async () => {
       const r = await fn();
       if (!r.ok) {
-        // `onRefused` may deal with a refusal itself (true): then no message is shown.
-        if (!onRefused?.(r.message)) toast.error(r.message);
+        toast.error(r.message);
         return;
       }
       if (okMessage) toast.success(okMessage);

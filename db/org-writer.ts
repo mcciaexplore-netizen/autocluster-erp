@@ -6,9 +6,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APPROVAL_RULES, cleanTokens, fixedFinalProblem, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
 import { ACDRI_DEPARTMENTS } from "../lib/org/departments";
-import { deptPeopleNeedReason } from "../lib/org/dept-people";
 import { EMERGENCY_LIMIT_MAX, EMERGENCY_LIMIT_PROBLEM } from "../lib/org/limits";
-import { reasonIfNeeded } from "../lib/reason";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, approvalRules, departments, deptPeople, orgLeaders, roles, settings, userDepartments, userRoles } from "./schema";
@@ -116,19 +114,10 @@ export interface DeptPeopleInput {
   assistants: string[];
 }
 
-/** Saves a department's head and Assistant Managers. Returns a sentence for the Activity log. (Scripts and tests; a person's change goes through changeDeptPeople.) */
+/** Saves a department's head and Assistant Managers. Returns a sentence for the Activity log. */
 export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput): Promise<string> {
-  return (await writeDeptPeople(db, deptCode, input)).summary;
-}
-
-/** A person's change: refused without a reason when somebody already there is changed or removed; none is needed the first time. */
-export async function changeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, reason: unknown): Promise<{ summary: string; reason: string | null }> {
-  return writeDeptPeople(db, deptCode, input, { reason });
-}
-
-async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, asked?: { reason: unknown }): Promise<{ summary: string; reason: string | null }> {
   return db.transaction(async (tx) => {
-    const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode)).for("update"); // one change at a time: the second sees the first
+    const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode));
     if (!dept) throw new UserFacingError("This department could not be found. Please refresh the page.");
     const head = input.head ? (await checkPeople(tx, [input.head], "the head"))[0] : null;
     const assistants = (await checkPeople(tx, input.assistants ?? [], "the Assistant Managers")).filter((id) => id !== head);
@@ -136,8 +125,6 @@ async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput,
     const before = await tx.select({ userId: deptPeople.userId, position: deptPeople.position }).from(deptPeople).where(eq(deptPeople.deptCode, deptCode));
     const beforeHead = before.find((b) => b.position === "HEAD")?.userId ?? null;
     const beforeAssist = before.filter((b) => b.position === "ASSISTANT").map((b) => b.userId);
-    const why = asked ? reasonIfNeeded(deptPeopleNeedReason({ head: beforeHead, assistants: beforeAssist }, { head, assistants }), asked.reason) : { ok: true as const, reason: null };
-    if (!why.ok) throw new UserFacingError(why.message);
     const names = await namesOf(tx, [...new Set([...(head ? [head] : []), ...assistants, ...(beforeHead ? [beforeHead] : []), ...beforeAssist])]);
     const nm = (id: string | null) => (id ? (names.get(id) ?? "someone") : "nobody");
     await tx.delete(deptPeople).where(eq(deptPeople.deptCode, deptCode));
@@ -147,7 +134,7 @@ async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput,
     if (beforeHead !== head) parts.push(`head ${nm(head)} (was ${nm(beforeHead)})`);
     const same = beforeAssist.length === assistants.length && beforeAssist.every((id) => assistants.includes(id));
     if (!same) parts.push(`Assistant Managers ${list(assistants.map(nm))} (was ${list(beforeAssist.map(nm))})`);
-    return { summary: parts.length ? `${dept.name}: ${parts.join("; ")}.` : `${dept.name}: no change.`, reason: why.reason };
+    return parts.length ? `${dept.name}: ${parts.join("; ")}.` : `${dept.name}: no change.`;
   });
 }
 
