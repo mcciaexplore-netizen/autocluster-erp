@@ -401,7 +401,7 @@ async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof m
     detail: l.outsourcedDetail,
     at: iso(l.outsourcedAt),
     may,
-    /** The feasibility form says Not feasible: the card then says so, else the move goes straight, with no form. */
+    /** The feasibility form says Not feasible: only then can the enquiry move to Outsource. */
     formSaysNo: may && !l.isOutsourced ? await formSaysNo(db, l.id) : false,
     reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
     // Counts only (never a vendor's price): how many vendor enquiries were made and how far the answers are.

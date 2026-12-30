@@ -1,7 +1,6 @@
 /**
- * An enquiry moves to the Outsource case. Two ways: its feasibility form says Not feasible ("Not feasible in-house"), or the head of department
- * already knows a vendor has to do it and moves it straight from any open stage, Contacted included, with no form ("Straight to Outsource").
- * The SAME enquiry stays open and is flagged Outsource with that fixed reason plus the reason the person chose from the
+ * An enquiry moves to the Outsource case once its feasibility form says it cannot be done in-house: feasibility always comes first (#146).
+ * The SAME enquiry stays open and is flagged Outsource with the fixed reason "Not feasible in-house" plus the reason the person chose from the
  * feasibility reason list (or wrote, for Other). It is NOT lost and is not counted as lost. The Purchase desk gets a bell notice and takes it
  * from there (Purchase > Vendor enquiries). The flag is the same one a project carries (leads.is_outsourced), so when the customer confirms the
  * project opens as an outsourced job. Kept free of Next.js imports.
@@ -16,9 +15,8 @@ import { purchaseDesk } from "./purchase-notices";
 import { UserFacingError } from "./quote-writer";
 import { crmStages, labFeasibility, leads, projects } from "./schema";
 
-/** The two fixed reasons (the person adds the detail): the feasibility form said no, or nobody needed to fill one in. */
+/** The one fixed reason (the person adds the detail). */
 export const NOT_FEASIBLE_IN_HOUSE = "Not feasible in-house";
-export const STRAIGHT_TO_OUTSOURCE = "Straight to Outsource";
 const MIN_BACK = 5;
 
 async function openLead(tx: Tx, leadId: string) {
@@ -41,7 +39,7 @@ export async function formSaysNo(db: DB | Tx, leadId: string): Promise<boolean> 
   return forms.some((f) => isNotFeasible(f.decision));
 }
 
-/** Moves an open enquiry to Outsource. The reason comes from the feasibility reason list, or Other with words. No feasibility form is needed. */
+/** Moves an open enquiry to Outsource. The reason comes from the feasibility reason list, or Other with words. The feasibility form has to say no first. */
 export async function moveToOutsource(db: DB, leadId: string, userId: string, input: { reason: string; note: string }) {
   if (!(input.reason ?? "").trim()) throw new UserFacingError("Please say why this goes to Outsource: choose a reason from the list.");
   const lists = await activeLists(db);
@@ -51,7 +49,8 @@ export async function moveToOutsource(db: DB, leadId: string, userId: string, in
   return db.transaction(async (tx) => {
     const lead = await openLead(tx, leadId);
     if (lead.isOutsourced) throw new UserFacingError("This enquiry is already marked Outsource.");
-    const fixed = (await formSaysNo(tx, leadId)) ? NOT_FEASIBLE_IN_HOUSE : STRAIGHT_TO_OUTSOURCE;
+    if (!(await formSaysNo(tx, leadId))) throw new UserFacingError("The feasibility check comes first. Fill in the feasibility form; if it says Not feasible, the enquiry can move to Outsource.");
+    const fixed = NOT_FEASIBLE_IN_HOUSE;
     await tx
       .update(leads)
       .set({ isOutsourced: true, outsourcedReason: fixed, outsourcedDetail: detail, outsourcedAt: new Date(), outsourcedBy: userId })

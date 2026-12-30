@@ -549,7 +549,7 @@ export function MaterialCard({ m3 }: { m3: M3 }) {
 }
 
 /**
- * The enquiry moves to the Outsource case: its feasibility form says Not feasible, or straight from any open stage with no form. It stays open and is NOT lost. Whoever signs off the feasibility result of the
+ * The enquiry moves to the Outsource case: its feasibility form says Not feasible. It stays open and is NOT lost. Whoever signs off the feasibility result of the
  * enquiry's department may move it (or take it back); the Purchase team gets a bell notice and asks the vendors.
  */
 export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
@@ -561,7 +561,7 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const o = m3.outsource;
-  if (!o || (!o.on && !o.may)) return null;
+  if (!o || (!o.on && !(o.may && o.formSaysNo))) return null;
   const submit = () =>
     start(async () => {
       const r = await moveToOutsourceAction(leadId, reason, note);
@@ -613,7 +613,7 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>
-            {o.formSaysNo ? "The feasibility form says Not feasible. If a vendor can do the work, move this enquiry to Outsource." : "Does a vendor have to do this? Move the enquiry to Outsource now. No feasibility form is needed."} It stays open and is not counted as lost.
+            The feasibility form says Not feasible. If a vendor can do the work, move this enquiry to Outsource. It stays open and is not counted as lost.
           </span>
           <Button type="button" size="sm" disabled={pending} onClick={() => setOpen(true)}>
             Move to Outsource
@@ -623,7 +623,7 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{o.formSaysNo ? "Not feasible in-house" : "Straight to Outsource"}</DialogTitle>
+            <DialogTitle>Not feasible in-house</DialogTitle>
             <DialogDescription>The enquiry stays open and is flagged Outsource. The Purchase team is told and asks the vendors.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 text-sm">

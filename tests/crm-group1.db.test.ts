@@ -9,7 +9,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveBackInHouse, moveToOutsource, NOT_FEASIBLE_IN_HOUSE, STRAIGHT_TO_OUTSOURCE } from "@/db/crm-outsource-writer";
+import { moveBackInHouse, moveToOutsource, NOT_FEASIBLE_IN_HOUSE } from "@/db/crm-outsource-writer";
 import { addListItem, updateListItem } from "@/db/crm-lists-writer";
 import { approveFeasibility, openFeasibility, saveFeasibility, type FeasibilityInput } from "@/db/lab-feasibility-writer";
 import { addListValue } from "@/db/lab-settings-writer";
@@ -130,14 +130,22 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
     });
   });
 
+  /** An enquiry whose feasibility form says Not feasible. */
+  const noLead = async () => {
+    const l = await newLead();
+    const { id } = await openFeasibility(db, l.id, hod, "RPT");
+    await db.update(s.labFeasibility).set({ decision: "Not feasible", reason: "Other", reasonNote: "too large" }).where(eq(s.labFeasibility.id, id));
+    return l;
+  };
+
   describe("Move to Outsource: the same enquiry stays open", () => {
     it("flags it, keeps it open and not lost, writes History and tells the Purchase desk only", async () => {
-      const l = await newLead();
+      const l = await noLead();
       await expect(moveToOutsource(db, l.id, hod, { reason: "", note: "" })).rejects.toThrow(/why this goes to Outsource/);
       const r = await moveToOutsource(db, l.id, hod, { reason: "Other", note: "needs a vendor with a larger chamber" });
       expect(r.noticed).toBeGreaterThanOrEqual(1);
       const after = await lead(l.id);
-      expect([after.isOutsourced, after.outsourcedReason, after.outsourcedDetail, after.outsourcedBy]).toEqual([true, STRAIGHT_TO_OUTSOURCE, "Other: needs a vendor with a larger chamber", hod]);
+      expect([after.isOutsourced, after.outsourcedReason, after.outsourcedDetail, after.outsourcedBy]).toEqual([true, NOT_FEASIBLE_IN_HOUSE, "Other: needs a vendor with a larger chamber", hod]);
       expect(after.outsourcedAt).not.toBeNull();
       // Open, not lost.
       const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.id, after.stageId));
@@ -145,7 +153,7 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
       expect([after.lostAt, after.lostReasonId]).toEqual([null, null]);
       const ev = (await events(l.id)).filter((e) => e.type === "OUTSOURCED");
       expect(ev).toHaveLength(1);
-      expect(ev[0].message).toContain("Straight to Outsource");
+      expect(ev[0].message).toContain("Not feasible in-house");
       const notices = await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `purchase:outsource:${l.id}`));
       const to = notices.map((x) => x.userId);
       expect(to).toContain(desk);
@@ -155,31 +163,29 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
       await expect(moveToOutsource(db, l.id, hod, { reason: "Other", note: "again please" })).rejects.toThrow(/already marked Outsource/);
     });
 
-    it("straight from Contacted with no feasibility form; after a form that says Not feasible the old wording stays", async () => {
+    it("feasibility comes first: not from Contacted without a form, nor while the form is undecided or says Feasible (#146)", async () => {
       const [contacted] = await db.select().from(s.crmStages).where(eq(s.crmStages.name, "Contacted"));
       const l = await newLead();
       await db.update(s.leads).set({ stageId: contacted.id }).where(eq(s.leads.id, l.id));
-      await moveToOutsource(db, l.id, assistant, { reason: "Other", note: "a vendor always does this work" });
-      const after = await lead(l.id);
-      expect([after.isOutsourced, after.stageId, after.outsourcedReason]).toEqual([true, contacted.id, STRAIGHT_TO_OUTSOURCE]);
-      expect(await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.leadId, l.id))).toEqual([]);
-      const withForm = await newLead();
-      const { id } = await openFeasibility(db, withForm.id, hod, "RPT");
-      await db.update(s.labFeasibility).set({ decision: "Not feasible", reason: "Other", reasonNote: "too large" }).where(eq(s.labFeasibility.id, id));
-      await moveToOutsource(db, withForm.id, hod, { reason: "Other", note: "too large for our chamber" });
-      expect((await lead(withForm.id)).outsourcedReason).toBe(NOT_FEASIBLE_IN_HOUSE);
+      const move = () => moveToOutsource(db, l.id, assistant, { reason: "Other", note: "a vendor always does this work" });
+      await expect(move()).rejects.toThrow(/feasibility check comes first/);
+      const { id } = await openFeasibility(db, l.id, hod, "RPT");
+      await expect(move()).rejects.toThrow(/feasibility check comes first/);
+      await db.update(s.labFeasibility).set({ decision: "Feasible" }).where(eq(s.labFeasibility.id, id));
+      await expect(move()).rejects.toThrow(/feasibility check comes first/);
+      expect((await lead(l.id)).isOutsourced).toBe(false);
     });
 
     it("takes a reason from the Settings list", async () => {
       await addListValue(db, "feasibility_reason", "Beyond our testing scope");
-      const l = await newLead();
+      const l = await noLead();
       await moveToOutsource(db, l.id, assistant, { reason: "Beyond our testing scope", note: "" });
       expect((await lead(l.id)).outsourcedDetail).toBe("Beyond our testing scope");
-      await expect(moveToOutsource(db, (await newLead()).id, hod, { reason: "Not on the list", note: "" })).rejects.toThrow(/from the list/);
+      await expect(moveToOutsource(db, (await noLead()).id, hod, { reason: "Not on the list", note: "" })).rejects.toThrow(/from the list/);
     });
 
     it("can be taken back in-house with a reason, and the flag and its words are cleared", async () => {
-      const l = await newLead();
+      const l = await noLead();
       await moveToOutsource(db, l.id, hod, { reason: "Other", note: "vendor needed for now" });
       await expect(moveBackInHouse(db, l.id, hod, "no")).rejects.toThrow(/few words/);
       await moveBackInHouse(db, l.id, hod, "the lab found a fixture");
@@ -190,18 +196,18 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
     });
 
     it("refuses a lost enquiry, one that already has a project, and one that is not there", async () => {
-      const lost = await newLead();
+      const lost = await noLead();
       const [lostStage] = await db.select().from(s.crmStages).where(eq(s.crmStages.type, "LOST"));
       await db.update(s.leads).set({ stageId: lostStage.id }).where(eq(s.leads.id, lost.id));
       await expect(moveToOutsource(db, lost.id, hod, { reason: "Other", note: "should not work" })).rejects.toThrow(/open enquiry/);
-      const withProject = await newLead();
+      const withProject = await noLead();
       await db.insert(s.projects).values({ leadId: withProject.id, ref: `DEMO-P-${n}` });
       await expect(moveToOutsource(db, withProject.id, hod, { reason: "Other", note: "should not work" })).rejects.toThrow(/already has a project/);
       await expect(moveToOutsource(db, "00000000-0000-4000-8000-000000000009", hod, { reason: "Other", note: "nothing here" })).rejects.toThrow(/could not be found/);
     });
 
     it("the flag follows the enquiry into its project (an outsourced job)", async () => {
-      const l = await newLead();
+      const l = await noLead();
       await moveToOutsource(db, l.id, hod, { reason: "Other", note: "vendor needed" });
       expect((await lead(l.id)).isOutsourced).toBe(true); // project-writer copies leads.is_outsourced when it opens the project (tests/projects-module5)
     });
@@ -210,7 +216,7 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
   describe("who may move an enquiry, through the real action", () => {
     it("the HOD and the Assistant Manager of the department may; the Execution team, the Quotation person, another department's HOD and the Admin department may not", async () => {
       const { moveToOutsourceAction, moveBackInHouseAction } = await import("@/lib/actions/crm-outsource");
-      const l = await newLead();
+      const l = await noLead();
       for (const who of [execution, quoter, otherHod, outsider]) {
         current = await userFor(db, who);
         const r = await moveToOutsourceAction(l.id, "Other", "should be refused");
@@ -229,7 +235,7 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
 
     it("refuses in plain words, and writes nothing, while CRM is switched off", async () => {
       const { moveToOutsourceAction } = await import("@/lib/actions/crm-outsource");
-      const l = await newLead();
+      const l = await noLead();
       await db.update(s.settings).set({ disabledModules: ["crm"] }).where(eq(s.settings.id, 1));
       current = await userFor(db, hod);
       const r = await moveToOutsourceAction(l.id, "Other", "crm is off");

@@ -42,6 +42,7 @@ const newLead = async () => {
 /** An enquiry that is flagged Outsource, ready for the vendors to be asked. */
 const outsourcedLead = async (by: string) => {
   const l = await newLead();
+  await db.insert(s.labFeasibility).values({ leadId: l.id, formDate: "2026-12-30", deptCode: "RPT", decision: "Not feasible" });
   await moveToOutsource(db, l.id, by, { reason: "Other", note: "no plating line here" });
   return l;
 };
