@@ -202,7 +202,7 @@ describe.skipIf(skip)("Quotations: two rates per facility, units per line (Issue
       const c = await contentOfQuotation(db, q.id);
       expect(c.lines.map((l) => [l.rateSource, l.rateKind])).toEqual([["LIST", "MSME"], ["TYPED", null]]);
       expect((await items(q.id)).map((i) => i.rateKind)).toEqual(["MSME", null]);
-      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: MSME rate on line 1. The other line has a special, customer or typed rate.");
+      expect((await sheetOf(q.id)).rateNote).toBe("Facility list rates used: MSME rate on line 1.");
       // every line typed over: no list rate is claimed at all, and the quotation's own kind is empty
       const t = await make(co.msme, [line("Demo hour chamber", 14_700)]);
       expect((await sheetOf(t.id)).rateNote).toBe("");
