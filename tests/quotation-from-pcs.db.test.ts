@@ -26,6 +26,7 @@ import { saveSeries } from "@/db/purchase-settings-writer";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
+import { getChallanSheet } from "@/lib/projects-data";
 import { getAcdriDetail, getBuilderData, getCustomerHistory } from "@/lib/quotes-data";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { addDays, todayInIndia } from "@/lib/tickets";
@@ -296,5 +297,15 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     expect(off?.payments).toBe("OFF");
     current = { ...current!, grants: buildGrants([{ permissions: ["quotes.view"], scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) } as CurrentUser;
     expect((await getCustomerHistory(company.id))?.payments).toBeNull();
+  });
+
+  it("the challan that goes to the vendor has the project number and never the customer's name", async () => {
+    const lead = await newLead();
+    const [p] = await db.insert(s.projects).values({ leadId: lead, ref: "DEMO/CH/1", deptCode: "ENV", isOutsourced: true } as typeof s.projects.$inferInsert).returning();
+    const [ch] = await db.insert(s.projectChallans).values({ projectId: p.id, direction: "OUT", number: "DEMO/CO/1", challanDate: today, vendorId: vendorA, vendorName: "Demo Shake Lab", purpose: "Vibration test" }).returning();
+    as("Admin", c.admin);
+    const paper = await getChallanSheet(ch.id);
+    expect(paper?.ref).toBe("DEMO/CH/1");
+    expect(JSON.stringify(paper)).not.toContain(company.name);
   });
 });

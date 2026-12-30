@@ -54,7 +54,7 @@ export function ChallanPdf({ c }: { c: ChallanSheet }) {
         {c.vendor.address ? <F l="Address" v={c.vendor.address} /> : null}
         {c.vendor.phone ? <F l="Phone" v={c.vendor.phone} /> : null}
         {c.vendor.email ? <F l="Email" v={c.vendor.email} /> : null}
-        <F l="Project" v={`${c.ref} (${c.company})`} />
+        <F l="Project" v={c.ref} />
         {c.poNo ? <F l="Purchase order" v={c.poNo} /> : null}
         {c.pcsNo ? <F l="PCS" v={c.pcsNo} /> : null}
         {c.purpose ? <F l="Purpose" v={c.purpose} /> : null}

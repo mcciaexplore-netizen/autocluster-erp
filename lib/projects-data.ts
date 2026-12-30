@@ -737,8 +737,8 @@ export interface ChallanSheet {
   challanDate: string;
   status: string;
   projectId: string;
+  /** The project number only: this paper goes to the vendor, so the customer is never named on it. */
   ref: string;
-  company: string;
   vendor: { name: string; phone: string | null; email: string | null; address: string | null };
   purpose: string | null;
   expectedReturnOn: string | null;
@@ -758,10 +758,9 @@ export async function getChallanSheet(id: string): Promise<ChallanSheet | null> 
   await need("projects.view");
   if (!isUuid(id)) return null;
   const [r] = await db
-    .select({ c: projectChallans, ref: projects.ref, company: leads.companyName })
+    .select({ c: projectChallans, ref: projects.ref })
     .from(projectChallans)
     .innerJoin(projects, eq(projects.id, projectChallans.projectId))
-    .innerJoin(leads, eq(leads.id, projects.leadId))
     .where(eq(projectChallans.id, id));
   if (!r) return null;
   const [items, v, out, names, org, links] = await Promise.all([
@@ -784,7 +783,6 @@ export async function getChallanSheet(id: string): Promise<ChallanSheet | null> 
     status: r.c.status,
     projectId: r.c.projectId,
     ref: r.ref,
-    company: r.company,
     vendor: { name: r.c.vendorName, phone: v[0]?.phone ?? null, email: v[0]?.email ?? null, address: v[0]?.address ?? null },
     purpose: r.c.purpose,
     expectedReturnOn: r.c.expectedReturnOn,

@@ -51,7 +51,7 @@ export function ChallanPaper({ c }: { c: ChallanSheet }) {
           {row("Address", c.vendor.address)}
           {row("Phone", c.vendor.phone)}
           {row("Email", c.vendor.email)}
-          {row("Project", `${c.ref} (${c.company})`)}
+          {row("Project", c.ref)}
           {row("Purchase order", c.poNo)}
           {row("PCS", c.pcsNo)}
           {row("Purpose", c.purpose)}
