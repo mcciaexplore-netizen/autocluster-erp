@@ -286,6 +286,9 @@ export const quotations = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelReason: text("cancel_reason"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** The day it was sent to the customer, and the day the follow-up bell notice last went out. */
+    sentOn: date("sent_on"),
+    followUpRemindedOn: date("follow_up_reminded_on"),
     ...timestamps,
   },
   (t): PgTableExtraConfigValue[] => [

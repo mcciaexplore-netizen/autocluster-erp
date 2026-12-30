@@ -2038,6 +2038,8 @@ CREATE TABLE "quotations" (
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
 	"deleted_at" timestamp with time zone,
+	"sent_on" date,
+	"follow_up_reminded_on" date,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

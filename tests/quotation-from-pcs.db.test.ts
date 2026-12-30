@@ -11,6 +11,7 @@ import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
 import { cancelFlow, decideFlow } from "@/db/flow-writer";
+import { sendFollowUpNotices } from "@/db/follow-up-notices";
 import { createLead } from "@/db/lead-writer";
 import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
 import { keepApprovedPcs, reopenPcs } from "@/db/purchase-pcs-reopen";
@@ -233,5 +234,54 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const u = await updateAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 900_000)]), quoter, "The vendor's price went down.");
     expect(u.approvalRequestId).toBeNull();
     expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ vendorPaise: 800_000, ratePaise: 900_000 });
+  });
+
+  it("a sent quotation with no answer reminds the quotation person and the head on the bell: one notice a day, until it is answered or expires", async () => {
+    const lead = await newLead();
+    await db.update(s.quotations).set({ status: "REJECTED" }).where(eq(s.quotations.status, "SENT"));
+    const w = await approvedWork(lead);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    const q2 = await createAcdriQuotation(db, sheet(await newLead(), [job((await approvedWork(lead)).pcsId, 1_100_000)]), quoter).catch(() => null);
+    expect(q2).toBeNull(); // a statement of another enquiry is refused, so the second quotation is made on the first enquiry
+    const second = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_200_000)]), quoter);
+    await setAcdriStatus(db, q.id, "SENT", quoter);
+    await setAcdriStatus(db, second.id, "SENT", quoter);
+    expect((await quote(q.id)).sentOn).toBe(today);
+    const at = (days: number, hour = 10) => new Date(`${addDays(today, days)}T${String(hour).padStart(2, "0")}:00:00+05:30`);
+    const bell = async (u: string) => (await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, u), eq(hrNotifications.kind, "follow_up")))).map((x) => `${x.title}|${x.body}`);
+    const run = (days: number, hour?: number) => sendFollowUpNotices(db, at(days, hour), { crm: false, quotations: true });
+    expect((await run(2)).quotations).toBe(0);
+    expect((await run(3, 8)).quotations).toBe(0); // before 09:00
+    const both = await Promise.all([run(3), run(3)]);
+    expect(both.map((r) => r.quotations).sort()).toEqual([0, 2]);
+    for (const u of [quoter, c.hod]) {
+      const got = await bell(u);
+      expect(got).toHaveLength(1);
+      expect(got[0]).toMatch(/^2 follow-ups with customers today\|/);
+      expect(got[0]).toContain((await quote(q.id)).quoteNo);
+      expect(got[0]).toContain((await quote(second.id)).quoteNo);
+      expect(got[0]).not.toMatch(/₹|vendor|PCS/i); // no price, no vendor
+    }
+    expect(await bell(c.hodOther)).toEqual([]);
+    expect((await run(9)).quotations).toBe(0);
+    await setAcdriStatus(db, second.id, "REJECTED", quoter, "Chose another lab");
+    expect((await run(10)).quotations).toBe(1);
+    expect(await bell(quoter)).toHaveLength(2);
+    expect((await run(31)).quotations).toBe(0); // expired
+    const [lost] = await db.select().from(s.crmStages).where(eq(s.crmStages.type, "LOST"));
+    await db.update(s.leads).set({ stageId: lost.id }).where(eq(s.leads.id, lead));
+    expect((await run(17)).quotations).toBe(0); // the enquiry is lost
+  });
+
+  it("a follow-up planned for today is on the bell of the person it is assigned to, once", async () => {
+    const lead = await newLead();
+    const u = await person(db, "Demo Follower");
+    const [m] = await db.select({ id: s.appUsers.teamMemberId }).from(s.appUsers).where(eq(s.appUsers.id, u));
+    await db.insert(s.crmActivities).values([1, 2].map(() => ({ leadId: lead, type: "FOLLOW_UP" as const, dueDate: today, assignedTo: m.id })));
+    const noon = new Date(`${today}T12:00:00+05:30`);
+    await sendFollowUpNotices(db, noon, { crm: true, quotations: false });
+    await sendFollowUpNotices(db, noon, { crm: true, quotations: false });
+    const got = await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, u), eq(hrNotifications.kind, "follow_up")));
+    expect(got.map((g) => [g.title, g.link])).toEqual([["Follow up with a customer today", `/crm/enquiries/${lead}`]]);
   });
 });

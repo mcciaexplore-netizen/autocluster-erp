@@ -31,21 +31,28 @@ export interface PlanInput {
 
 export { timeLabel };
 
+/** The app users a quotation is followed up by: the quotation person(s) (authority level 2) and the head(s) of these departments. */
+export async function quotationPeople(tx: Tx, depts: string[]): Promise<Map<string, "quotation" | "HOD">> {
+  const dir = await loadDirectory(tx);
+  const out = new Map<string, "quotation" | "HOD">(resolveApprovers(depts.map((c) => `head_of:${c}`), {}, dir).userIds.map((id) => [id, "HOD"]));
+  for (const id of resolveApprovers(["level:2"], {}, dir).userIds) if (!out.has(id)) out.set(id, "quotation");
+  return out;
+}
+
 /** Who gets the reminder of a follow-up: the quotation person(s) and the department head(s), as team members. */
 export async function reminderPeople(tx: Tx, leadId: string): Promise<{ memberId: string; why: "quotation" | "HOD" }[]> {
   const depts = (await tx.select({ code: leadDepartments.deptCode }).from(leadDepartments).where(eq(leadDepartments.leadId, leadId))).map((d) => d.code);
-  const dir = await loadDirectory(tx);
-  const quotation = resolveApprovers(["level:2"], {}, dir).userIds;
-  const heads = resolveApprovers(depts.map((c) => `head_of:${c}`), {}, dir).userIds;
-  const all = [...new Set([...quotation, ...heads])];
-  if (!all.length) return [];
-  const rows = await tx.select({ id: appUsers.id, member: appUsers.teamMemberId }).from(appUsers).where(inArray(appUsers.id, all));
+  const people = await quotationPeople(tx, depts);
+  if (!people.size) return [];
+  const rows = await tx.select({ id: appUsers.id, member: appUsers.teamMemberId }).from(appUsers).where(inArray(appUsers.id, [...people.keys()]));
   const member = new Map(rows.map((r) => [r.id, r.member]));
   const out = new Map<string, "quotation" | "HOD">();
-  for (const id of heads) if (member.get(id)) out.set(member.get(id)!, "HOD");
-  for (const id of quotation) if (member.get(id) && !out.has(member.get(id)!)) out.set(member.get(id)!, "quotation");
+  for (const [id, why] of people) if (member.get(id) && !out.has(member.get(id)!)) out.set(member.get(id)!, why);
   return [...out].map(([memberId, why]) => ({ memberId, why }));
 }
+
+/** A follow-up made by someone else's "also remind" tick. */
+const isReminder = (note: string | null) => /^Reminder \((quotation|HOD)\):/.test(note ?? "");
 
 async function liveLead(tx: Tx, leadId: string) {
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), isNull(leads.deletedAt))).for("update");
@@ -73,6 +80,12 @@ export async function planActivity(db: DB | Tx, input: PlanInput, today: string 
     const lead = await liveLead(tx, input.leadId);
     const assignedTo = input.assignedTo === undefined ? lead.assignedTo : input.assignedTo || null;
     const who = await memberName(tx, assignedTo);
+    // Issue #132: a person has one follow-up for the same enquiry and day. (The enquiry is locked, so two people planning at once are in turn.)
+    const sameDay = input.type === "FOLLOW_UP" ? await tx.select({ id: crmActivities.id, member: crmActivities.assignedTo, note: crmActivities.note }).from(crmActivities).where(and(eq(crmActivities.leadId, lead.id), eq(crmActivities.type, "FOLLOW_UP"), eq(crmActivities.dueDate, input.dueDate), isNull(crmActivities.doneAt))) : [];
+    const theirs = assignedTo ? sameDay.filter((x) => x.member === assignedTo) : [];
+    if (theirs.some((x) => !isReminder(x.note))) throw new UserFacingError(`${who} already has a follow-up on this enquiry for ${formatDate(input.dueDate)}. Please choose another day or another person, or mark that one as done first.`);
+    // They only had the reminder of someone else's follow-up: this one takes its place.
+    if (theirs.length) await tx.delete(crmActivities).where(inArray(crmActivities.id, theirs.map((x) => x.id)));
     const [a] = await tx
       .insert(crmActivities)
       .values({ leadId: lead.id, type: input.type, dueDate: input.dueDate, dueTime: time, note, assignedTo })
@@ -83,7 +96,7 @@ export async function planActivity(db: DB | Tx, input: PlanInput, today: string 
     });
     if (input.remindOthers && input.type === "FOLLOW_UP") {
       for (const p of await reminderPeople(tx, lead.id)) {
-        if (p.memberId === assignedTo) continue;
+        if (p.memberId === assignedTo || sameDay.some((x) => x.member === p.memberId)) continue;
         const name = await memberName(tx, p.memberId);
         const reminder = `Reminder (${p.why}): follow-up due ${formatDate(input.dueDate)}${note ? `. ${note}` : ""}`.slice(0, 1000);
         const [r] = await tx.insert(crmActivities).values({ leadId: lead.id, type: "FOLLOW_UP", dueDate: input.dueDate, dueTime: time, note: reminder, assignedTo: p.memberId }).returning();

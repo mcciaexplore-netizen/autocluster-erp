@@ -6,6 +6,7 @@
  */
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
+import { sendFollowUpNotices } from "@/db/follow-up-notices";
 import { sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
@@ -23,6 +24,11 @@ export async function GET(request: Request) {
   const nudges = (await moduleOn("crm")) ? await sendWebsiteNudges(db, now) : { reminded: 0 };
   // Quotations: the Test Request Form that has not come back after the number of days set in Settings > Quotations.
   const trf = (await moduleOn("quotations")) ? await sendTrfReminders(db, now) : { reminded: 0 };
+  // Follow-ups (from 09:00 India time): sent quotations with no answer, and follow-ups planned for today. One notice a person a day.
+  const followUps = await sendFollowUpNotices(db, now, { crm: await moduleOn("crm"), quotations: await moduleOn("quotations") }).catch((e) => {
+    console.error("[cron] Follow-up reminders failed:", e instanceof Error ? e.message : "unknown error");
+    return null;
+  });
   // Lab work: samples that have reached the end of their retention time (Settings > Lab work).
   const lab = (await moduleOn("lab")) ? await sendDisposalReminders(db, now) : { reminded: 0 };
   // Invoicing: payment reminders before and after an invoice's due date (Settings > Invoicing), once each, from 9 in the morning India time.
@@ -45,5 +51,5 @@ export async function GET(request: Request) {
         console.error("admin job", e);
         return "failed: see the server log";
       }) : "skipped: Admin is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -893,7 +893,7 @@ export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId
       if (!why.ok) throw new UserFacingError(why.message);
       note = why.reason;
     }
-    await tx.update(quotations).set({ status: to }).where(eq(quotations.id, id));
+    await tx.update(quotations).set({ status: to, ...(to === "SENT" ? { sentOn: todayInIndia(), followUpRemindedOn: null } : {}) }).where(eq(quotations.id, id));
     const verb = to === "SENT" ? "sent to the customer" : to.toLowerCase();
     await reportActivity(tx, { area: AREA, action: "status", summary: note ? withReason(`Quotation ${q.quoteNo} marked ${verb}.`, note) : `Quotation ${q.quoteNo} marked ${verb}.`, entityType: QUOTE_ENTITY, entityId: id });
     if (q.leadId) await logLeadEvent(tx, q.leadId, "QUOTATION", `Quotation ${q.quoteNo} ${verb}${note ? `: ${note}` : ""}`, { quotationId: id });

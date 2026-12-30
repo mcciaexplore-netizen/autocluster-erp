@@ -868,6 +868,16 @@ describe.skipIf(skip)("CRM Module 3 (database)", () => {
       const planned = await db.select().from(s.crmActivities).where(eq(s.crmActivities.leadId, l.id));
       expect(planned.map((p) => p.assignedTo).sort()).toEqual([owner.member, head.member, quote.member].sort());
       expect(planned.filter((p) => /^Reminder \(/.test(p.note ?? ""))).toHaveLength(2);
+      // #132: a second follow-up on the same day adds nothing for people who already have one; the HOD's own takes the place of their reminder.
+      await planActivity(db, { leadId: l.id, type: "FOLLOW_UP", dueDate: "2999-01-01", note: "Ask for the PO", assignedTo: head.member, remindOthers: true });
+      const after = await db.select().from(s.crmActivities).where(eq(s.crmActivities.leadId, l.id));
+      expect(after.map((p) => p.assignedTo).sort()).toEqual([owner.member, head.member, quote.member].sort());
+      expect(after.find((p) => p.assignedTo === head.member)?.note).toBe("Ask for the PO");
+      await expect(planActivity(db, { leadId: l.id, type: "FOLLOW_UP", dueDate: "2999-01-01", assignedTo: head.member })).rejects.toThrow(/already has a follow-up on this enquiry/);
+      // Two planned at the same moment still leave one entry each; another day makes its own reminders.
+      await Promise.all([head.member, quote.member].map((m) => planActivity(db, { leadId: l.id, type: "FOLLOW_UP", dueDate: "2999-02-01", assignedTo: m, remindOthers: true })));
+      const next = (await db.select().from(s.crmActivities).where(eq(s.crmActivities.leadId, l.id))).filter((p) => p.dueDate === "2999-02-01");
+      expect(next.map((p) => p.assignedTo).sort()).toEqual([head.member, quote.member].sort());
       // A plain follow-up (no tick), or any other kind of activity, reminds nobody.
       const plain = await createLead(db, { ...base, title: "Plain follow-up", deptCodes: ["RPT"], assignedTo: owner.member });
       await planActivity(db, { leadId: plain.id, type: "FOLLOW_UP", dueDate: "2999-01-01" });
