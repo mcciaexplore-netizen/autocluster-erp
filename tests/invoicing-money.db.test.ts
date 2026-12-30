@@ -21,12 +21,14 @@ import { discardNoteDraft, notesTotals, raiseNote, saveNoteDraft, startNoteDraft
 import { getInvoiceDetail } from "@/db/invoicing-read";
 import { cleanOverride } from "@/db/invoicing-po";
 import { defaultRecipient, getOutboxDetail, issuedReportsFor, listOutbox, markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
+import { customerTotals } from "@/db/customer-totals";
 import { figuresOf, listCredits, listDues, recordReceipt, removeReceipt, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { saveInvoiceSettings } from "@/db/invoicing-settings-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
 import { getInvoicePdfModel } from "@/lib/invoicing-pdf-data";
 import { ageing, creditsOf } from "@/lib/invoicing/dues";
+import { toPaise } from "@/lib/pricing";
 import { addDays } from "@/lib/tickets";
 import { BASE_SETTINGS, makeKit, today } from "./invoicing-fixtures";
 import { testDb } from "./helpers";
@@ -301,6 +303,13 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       expect(credits[0]).toMatchObject({ docId: inv.id, company: company.name, balancePaise: f.balancePaise });
       expect(creditsOf(credits)).toMatchObject({ totalPaise: -f.balancePaise, companies: [{ company: company.name, invoices: 1, creditPaise: -f.balancePaise }] });
       expect(ageing(await listDues(db, { companyId: company.id }), today).totalPaise).toBe(0);
+      // The quotation maker's totals: the credit note is off what was billed, and being in credit is not a negative "due".
+      const billed = toPaise("16994.12") + f.debitPaise - f.creditPaise;
+      expect(f.creditPaise).toBeGreaterThan(0);
+      expect(await customerTotals(db, company.id)).toEqual({ duePaise: 0, billedPaise: billed, quotations: expect.any(Number) });
+      const more = await kit.raisedInvoice({ company });
+      await pay(more.id, { amount: "1000" });
+      expect(await customerTotals(db, company.id)).toMatchObject({ duePaise: GRAND - 100_000, billedPaise: billed + GRAND });
     });
 
     it("the invoice page shows the payments and what is left", async () => {

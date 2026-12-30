@@ -4,7 +4,7 @@
  *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_pcsquote npx vitest run --project db tests/quotation-from-pcs.db.test.ts
  * Every name and price here is made up.
  */
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
@@ -23,9 +23,10 @@ import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
 import { purDeptMargins, purPcs, purPcsVersions, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
 import { saveSeries } from "@/db/purchase-settings-writer";
+import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
-import { getAcdriDetail, getBuilderData } from "@/lib/quotes-data";
+import { getAcdriDetail, getBuilderData, getCustomerHistory } from "@/lib/quotes-data";
 import { buildSheet } from "@/lib/quotes/sheet";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { testDb } from "./helpers";
@@ -283,5 +284,17 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     await sendFollowUpNotices(db, noon, { crm: true, quotations: false });
     const got = await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, u), eq(hrNotifications.kind, "follow_up")));
     expect(got.map((g) => [g.title, g.link])).toEqual([["Follow up with a customer today", `/crm/enquiries/${lead}`]]);
+  });
+
+  it("customer history shows the payment totals only to people who make quotations, and says so when Invoicing is off", async () => {
+    const [{ n: made }] = await db.select({ n: sql<number>`count(*)::int` }).from(s.quotations).where(and(eq(s.quotations.companyId, company.id), isNull(s.quotations.cancelledAt), isNull(s.quotations.deletedAt)));
+    as("Admin", c.admin);
+    expect((await getCustomerHistory(company.id))?.payments).toEqual({ duePaise: 0, billedPaise: 0, quotations: made });
+    await db.update(s.settings).set({ disabledModules: ["invoicing"] }).where(eq(s.settings.id, 1));
+    const off = await getCustomerHistory(company.id);
+    await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+    expect(off?.payments).toBe("OFF");
+    current = { ...current!, grants: buildGrants([{ permissions: ["quotes.view"], scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) } as CurrentUser;
+    expect((await getCustomerHistory(company.id))?.payments).toBeNull();
   });
 });

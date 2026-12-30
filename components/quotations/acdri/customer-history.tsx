@@ -74,7 +74,7 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
         <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Customer history: {companyName}</DialogTitle>
-            <DialogDescription>Earlier quotations, what was said in negotiation, and problems noted before.</DialogDescription>
+            <DialogDescription>Payments due, earlier quotations, what was said in negotiation, and problems noted before.</DialogDescription>
           </DialogHeader>
           {error ? <p className="text-sm text-destructive">{error}</p> : !data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
             <div className="flex flex-col gap-5">
@@ -99,6 +99,30 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                   Something looks wrong with this customer? Note the problem below and tell the head of the department: only they ask for a customer to be marked as suspicious.
                 </p>
               )}
+
+              {data.payments ? (
+                <section>
+                  <h3 className="mb-1 font-semibold text-primary">Payments due</h3>
+                  {data.payments === "OFF" ? (
+                    <p className="text-sm text-muted-foreground">Not shown: Invoicing is switched off.</p>
+                  ) : (
+                    <dl className="grid gap-3 rounded-lg border p-3 text-sm sm:grid-cols-3">
+                      <div>
+                        <dt className="text-muted-foreground">Amount due</dt>
+                        <dd className={data.payments.duePaise > 0 ? "font-semibold tabular-nums text-destructive" : "font-semibold tabular-nums"}>{formatINR(data.payments.duePaise)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Total billed</dt>
+                        <dd className="font-semibold tabular-nums">{formatINR(data.payments.billedPaise)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Quotations made</dt>
+                        <dd className="font-semibold tabular-nums">{data.payments.quotations}</dd>
+                      </div>
+                    </dl>
+                  )}
+                </section>
+              ) : null}
 
               <section>
                 <h3 className="mb-1 font-semibold text-primary">Earlier quotations</h3>
@@ -168,10 +192,6 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                 ) : null}
               </section>
 
-              <section>
-                <h3 className="mb-1 font-semibold text-primary">Payments due</h3>
-                <p className="text-sm text-muted-foreground">Shown here once Accounts is built.</p>
-              </section>
             </div>
           )}
         </DialogContent>

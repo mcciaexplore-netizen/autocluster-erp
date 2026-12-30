@@ -7,6 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { customerTotals, type CustomerTotals } from "@/db/customer-totals";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
@@ -31,7 +32,6 @@ import {
   leadDepartments,
   leads,
   crmLeadItems,
-  quotationItems,
   quotations,
   quoteDeptSettings,
   quoteDiscountKinds,
@@ -476,6 +476,8 @@ export interface CustomerHistory {
   escalation: { id: string; status: string } | null;
   /** Row 23 is asked for by the people the approval table lists (the head of a department). */
   mayEscalate: boolean;
+  /** Totals only, for people who make quotations. "OFF": Invoicing is switched off. Null: this person does not make quotations. */
+  payments: CustomerTotals | "OFF" | null;
 }
 
 export async function getCustomerHistory(companyId: string): Promise<CustomerHistory | null> {
@@ -497,6 +499,7 @@ export async function getCustomerHistory(companyId: string): Promise<CustomerHis
     issues: issues.map((i) => ({ id: i.id, note: i.note, at: i.createdAt.toISOString(), by: i.createdBy ? (users.get(i.createdBy) ?? "") : "" })),
     escalation: esc ?? null,
     mayEscalate: await mayAsk(db, "suspicious_party_escalation", me.id),
+    payments: !can(me, "quotes.edit") ? null : (await moduleOn("invoicing")) ? await customerTotals(db, companyId) : "OFF",
   };
 }
 
