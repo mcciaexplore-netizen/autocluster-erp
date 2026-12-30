@@ -14,7 +14,7 @@ import { UserFacingError } from "./quote-writer";
 import { vendors } from "./schema";
 import { purNegotiations, purPcs, purQuotes } from "./schema-purchase";
 
-const LOCKED = "This PCS is waiting for approval or already approved, so the quotations cannot be changed now. If it is waiting, withdraw it first (My approvals).";
+const LOCKED = "This PCS is waiting for approval or already approved, so the quotations cannot be changed now. If it is waiting, withdraw it first (My approvals). If it is approved, use \"Negotiate again\".";
 
 /** Records one round of negotiating a quotation. Gives the round number. */
 export async function addNegotiationRound(db: DB, quoteId: string, raw: Partial<NegotiationInput>, userId: string): Promise<{ roundNo: number }> {

@@ -11,12 +11,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
+import { OutsourcedPanel, OutsourcedPrice } from "@/components/quotations/acdri/outsourced";
 import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
+import { OUTSOURCED_FACILITY, outsourcedPrice, type AddKind } from "@/lib/quotes/outsourced";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
 import { parsePercentStrict, percentProblem, quantityProblem, strictDecimal, typedNumber } from "@/lib/quotes/strict-number";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
@@ -25,6 +27,7 @@ import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS,
 import { fillTerms, templateFor } from "@/lib/quotes/terms";
 import type { BuilderData } from "@/lib/quotes-data";
 import type { RevisionKind } from "@/db/quote-acdri-writer";
+import type { ApprovedPcs } from "@/db/quote-pcs-read";
 
 /** A file that was uploaded and will be kept with the revision, with a way to take it off again. */
 function AttachedFile({ file, onRemove }: { file: { id: string; name: string }; onRemove: () => void }) {
@@ -51,6 +54,8 @@ interface FormLine {
   samples: string;
   /** The unit of a facility that is not on the list (a list facility has its own). */
   unitCode: string;
+  /** Outsourced work: the approved PCS the line is priced from, the vendor's price, and what ACDRI adds. The rate is then worked out, not typed. */
+  pcs?: { id: string; vendorPaise: number; addKind: AddKind; addText: string };
 }
 
 const RATE_SOURCE_TEXT: Record<Authorised["source"], string> = { SPECIAL: "approved special rate", CARD: "customer rate card", LIST: "facility list" };
@@ -106,6 +111,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         hours: unitOf(l.unitCode).twoBoxes && l.samples ? String(Math.round((l.hours / l.samples) * 1000) / 1000) : String(l.hours),
         samples: l.samples ? String(l.samples) : "",
         unitCode: l.unitCode ?? "",
+        // The vendor's price of now when the statement is approved, else the one the line was saved with; what ACDRI adds stays as it was.
+        ...(l.pcsId && l.vendorPaise != null
+          ? { pcs: { id: l.pcsId, vendorPaise: data.outsourced.find((p) => p.pcsId === l.pcsId)?.vendorPaise ?? l.vendorPaise, addKind: "RS" as const, addText: paiseToRupees(Math.max(0, l.ratePaise - l.vendorPaise)) } }
+          : {}),
       }));
     const fromItems = (lead?.items ?? []).map((it, i) => ({ key: i, testDetails: [it.description, it.quantity ? `(${it.quantity})` : ""].filter(Boolean).join(" "), facility: "", rate: "", hours: "", samples: "", unitCode: "" }));
     return fromItems.length ? fromItems : [{ key: 0, testDetails: "", facility: "", rate: "", hours: "", samples: "", unitCode: "" }];
@@ -126,8 +135,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   };
   /** A list facility has its own unit; one that is only typed takes the unit chosen on the line (Issue #114). */
   const unitOfLine = (l: FormLine) => unitOf(facilityOf(l.facility) ? facilityOf(l.facility)!.unitCode : l.unitCode);
-  const authFor = (l: FormLine): Authorised | null => (l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, listRateOf(l.facility)) : null);
+  const authFor = (l: FormLine): Authorised | null => (!l.pcs && l.facility.trim() ? authorisedRate(l.facility, deptCode || null, quoteDate, data.rateRows, listRateOf(l.facility)) : null);
   const parsed = lines.map((l) => {
+    if (l.pcs) return { ratePaise: outsourcedPrice(l.pcs.vendorPaise, l.pcs.addKind, l.pcs.addText) ?? 0, hours: 1, typed: 1, samples: 0 };
     const u = unitOfLine(l);
     // Typed quantities are read strictly (digits, up to three decimals): "0x10" or "1e1" count as nothing typed, so the line asks for them again.
     const typed = strictDecimal(l.hours, 3) ?? 0;
@@ -136,6 +146,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   });
   /** What is wrong with the quantity boxes of a line, in plain words: "1,5" is refused, never read as 15 (Issue #118). */
   const qtyProblem = (l: FormLine): string | null => {
+    if (l.pcs) return outsourcedPrice(l.pcs.vendorPaise, l.pcs.addKind, l.pcs.addText) == null ? "Please write what ACDRI adds in digits." : null;
     const u = unitOfLine(l);
     return quantityProblem(l.hours, u.twoBoxes ? "The hours" : `The ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}`) ?? (u.twoBoxes ? quantityProblem(l.samples, "The number of samples", 0) : null);
   };
@@ -172,13 +183,13 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   /** Typed rates that nothing authorises: a facility with no list rate at all, or a name not on the department's list. They go to approval too (Issue #113). */
   const noListRate = (l: FormLine) => {
     const f = facilityOf(l.facility);
-    return facilities.length > 0 && !!l.facility.trim() && !authFor(l) && !(f && hasAnyListRate({ rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise }));
+    return !l.pcs && facilities.length > 0 && !!l.facility.trim() && !authFor(l) && !(f && hasAnyListRate({ rateMsmePaise: f.rateMsmePaise, rateOemPaise: f.ratePaise }));
   };
   const unlisted = lines.filter((l, i) => parsed[i].ratePaise > 0 && noListRate(l)).length;
   // On a revision: below the rate the quotation holds now for that facility (already approved), else below the authorised rate.
   const below = lines.some((l, i) => {
     const p = parsed[i].ratePaise;
-    if (!(p > 0)) return false;
+    if (!(p > 0) || l.pcs) return false;
     const live = (ex?.lines ?? []).filter((x) => sameFacility(x.facility, l.facility)).map((x) => x.ratePaise);
     return live.length ? p < Math.min(...live) : isBelow(p, authFor(l));
   });
@@ -220,7 +231,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     contactEmail,
     refEmailSubject,
     refEmailDate: refEmailDate || null,
-    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, unitCode: unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null })),
+    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, pcsId: l.pcs?.id ?? null, unitCode: l.pcs ? null : unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null })),
     discountKinds: ticked,
     specialDiscountPct: specialPct,
     witness: witness && witnessTerms != null,
@@ -282,6 +293,18 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const addLine = () => {
     const key = nextKey.current++;
     setLines((ls) => (ls.length >= 100 ? ls : [...ls, { key, testDetails: "", facility: "", rate: "", hours: "", samples: "", unitCode: "" }]));
+  };
+
+  /** Puts approved outsourced work on the quotation, in place of a first line that is still empty. */
+  const addOutsourced = (p: ApprovedPcs) => {
+    const line: FormLine = {
+      key: nextKey.current++, testDetails: p.title, facility: OUTSOURCED_FACILITY, rate: "", hours: "1", samples: "", unitCode: "",
+      pcs: { id: p.pcsId, vendorPaise: p.vendorPaise, ...(p.acdriPaise != null ? { addKind: "RS" as const, addText: paiseToRupees(p.acdriPaise) } : p.marginPct != null ? { addKind: "PCT" as const, addText: String(p.marginPct) } : { addKind: "RS" as const, addText: "" }) },
+    };
+    setLines((ls) => {
+      const kept = ls.filter((l) => l.pcs || l.testDetails.trim() || l.facility.trim() || l.rate.trim());
+      return kept.length >= 100 || kept.some((l) => l.pcs?.id === p.pcsId) ? ls : [...kept, line];
+    });
   };
 
   return (
@@ -404,6 +427,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         </div>
       </Panel>
 
+      <OutsourcedPanel items={data.outsourced} used={lines.flatMap((l) => (l.pcs ? [l.pcs.id] : []))} onAdd={addOutsourced} />
+
       <Panel
         title="Lines"
         action={
@@ -430,8 +455,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         <ol className="flex flex-col gap-4">
           {lines.map((l, i) => {
             const a = authFor(l);
-            const unit = unitOfLine(l);
-            const onList = !!facilityOf(l.facility);
+            const unit = l.pcs ? QUOTE_UNITS.PER_JOB : unitOfLine(l);
+            const statement = l.pcs ? data.outsourced.find((p) => p.pcsId === l.pcs!.id) : undefined;
+            const onList = !l.pcs && !!facilityOf(l.facility);
             /** The customer's kind is known, the facility has list rates but none of that kind (Issue #113): said in plain words, nothing is filled in. */
             const noKindRate = onList ? missingKindRateProblem(kindUsed, l.facility, { rateMsmePaise: facilityOf(l.facility)!.rateMsmePaise, rateOemPaise: facilityOf(l.facility)!.ratePaise }) : "";
             const rateP = parsed[i].ratePaise;
@@ -452,10 +478,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   </Labelled>
                   <Labelled label="Facility used">
                     <Input
-                      list="facility-list"
+                      list={l.pcs ? undefined : "facility-list"}
                       value={l.facility}
                       onChange={(e) => {
                         const v = e.target.value;
+                        if (l.pcs) return setLine(l.key, { facility: v });
                         const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, listRateOf(v)) : null;
                         setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
                       }}
@@ -463,9 +490,14 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                     />
                   </Labelled>
                   <Labelled label={`Rate ${unit.per} (Rs)`}>
-                    <Input inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
+                    <Input inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
                   </Labelled>
-                  {unit.twoBoxes ? (
+                  {l.pcs ? (
+                    <div className="flex flex-col gap-1.5 text-base font-medium">
+                      <span>Jobs</span>
+                      <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5">1</span>
+                    </div>
+                  ) : unit.twoBoxes ? (
                     <div className="grid grid-cols-2 gap-2">
                       <Labelled label="Hours">
                         <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
@@ -484,7 +516,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                     <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(lineValuePaise(parsed[i]))}</span>
                   </div>
                 </div>
-                {l.facility.trim() && !onList ? (
+                {l.pcs ? <OutsourcedPrice index={i} vendorPaise={l.pcs.vendorPaise} from={statement ? `PCS ${statement.pcsNo}, ${statement.vendorName}` : ""} addKind={l.pcs.addKind} addText={l.pcs.addText} discountPct={tickedPct + (specialPct ?? 0)} onChange={(patch) => setLine(l.key, { pcs: { ...l.pcs!, ...patch } })} /> : null}
+                {l.facility.trim() && !onList && !l.pcs ? (
                   <div className="mt-2 max-w-xs">
                     <Labelled label="Unit of this line" hint="A facility that is not on the list is charged per hour unless you choose another unit.">
                       <select className={selectCls} value={l.unitCode} onChange={(e) => setLine(l.key, { unitCode: e.target.value })} aria-label={`Unit of line ${i + 1}`}>
@@ -498,7 +531,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                     </Labelled>
                   </div>
                 ) : null}
-                {qtyProblem(l) ? (
+                {qtyProblem(l) && !l.pcs ? (
                   <p role="alert" className="mt-2 text-sm text-destructive">
                     {qtyProblem(l)}
                   </p>
@@ -513,7 +546,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   <p className="mt-2 text-sm font-medium text-amber-800">{data.rateKind.problem}</p>
                 ) : l.facility.trim() && noKindRate ? (
                   <p className="mt-2 text-sm font-medium text-amber-800">{noKindRate}</p>
-                ) : l.facility.trim() ? (
+                ) : l.facility.trim() && !l.pcs ? (
                   <p className="mt-2 text-sm text-muted-foreground">{facilities.length && !facilityOf(l.facility) ? "This facility is not on the department's list, so type the rate." : "No authorised rate is set for this facility yet, so type the rate."}{noListRate(l) ? " It needs approval before the quotation is sent." : ""}</p>
                 ) : null}
               </li>

@@ -11,6 +11,7 @@ import { formatINR } from "@/lib/pricing";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
 import { checkPurchaseFiles, getPurSettings, nameOf, needReason, PCS_ENTITY, PCS_SUBJECT, plain, purLog, REQUEST_ENTITY } from "./purchase-common";
+import { staleVendorCost, tellQuotersOfNewPrice } from "./purchase-pcs-reopen";
 import { takeNumber } from "./purchase-numbers";
 import { lockRequest } from "./purchase-request-writer";
 import { vendorOrderProblem } from "./purchase-vendor-writer";
@@ -19,7 +20,7 @@ import { flowRequests, flowSteps, vendors, type FlowRequest } from "./schema";
 import { purPcs, purQuotes, type PurPcs } from "./schema-purchase";
 
 const link = (requestId: string) => `/purchase/quotations/${requestId}`;
-const LOCKED = "This PCS is waiting for approval or already approved, so the quotations cannot be changed now. If it is waiting, withdraw it first (My approvals).";
+const LOCKED = "This PCS is waiting for approval or already approved, so the quotations cannot be changed now. If it is waiting, withdraw it first (My approvals). If it is approved, use \"Negotiate again\".";
 
 export async function pcsOfRequest(db: DB | Tx, requestId: string): Promise<PurPcs | null> {
   const [p] = await db.select().from(purPcs).where(eq(purPcs.requestId, requestId));
@@ -137,6 +138,8 @@ export async function askPcs(db: DB, requestId: string, userId: string, reason: 
     const chosen = quotes.find((q) => q.id === locked.chosenQuoteId)!;
     const vendorProblem = await vendorOrderProblem(tx, chosen.vendorId);
     if (vendorProblem) throw new UserFacingError(vendorProblem);
+    const stale = await staleVendorCost(tx, locked, landedCost(chosen));
+    if (stale) throw new UserFacingError(stale);
     const req = await raiseFlow(tx, {
       ruleKey: "pcs",
       subjectKind: PCS_SUBJECT,
@@ -169,6 +172,9 @@ export async function applyPcsApproved(tx: Tx, req: FlowRequest) {
   await tx.update(purPcs).set({ status: "APPROVED", decidedAt: new Date(), updatedAt: new Date() }).where(eq(purPcs.id, p.id));
   const last = await lastDecision(tx, req.id);
   await purLog(tx, { type: PCS_ENTITY, id: p.id }, "approved", `PCS ${p.pcsNo} was approved.`, last?.reason);
+  // Quotations to customers that still hold an earlier vendor price: their makers are told.
+  const [q] = p.chosenQuoteId ? await tx.select().from(purQuotes).where(eq(purQuotes.id, p.chosenQuoteId)) : [];
+  if (q) await tellQuotersOfNewPrice(tx, p, p.vendorCostPaise ?? landedCost(q));
 }
 
 export async function pcsEnded(tx: Tx, req: FlowRequest, why: "rejected" | "withdrawn") {

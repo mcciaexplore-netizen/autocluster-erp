@@ -18,12 +18,14 @@ import { counterChoiceProblem, counterKey, formatQuoteNumber, isCounterReset, is
 import { halvesMode, lineProblem, lineValuePaise, combinedTickedPct, sheetTotals, type Totals } from "@/lib/quotes/lines";
 import { rateKindForQuotation } from "./quote-rate-kind";
 import { hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
+import { belowVendorPrice, outsourcedNeedsApproval } from "@/lib/quotes/outsourced";
 import { hoursTimesSamples, unitOf } from "@/lib/quotes/units";
 import { pctText, witnessOf, type WitnessTerms } from "@/lib/quotes/witness";
 import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProblem, type QuoteTaxMode, type TaxSplit } from "@/lib/quotes/tax";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
+import { approvedPcsOfLead } from "./quote-pcs-read";
 import { mayAsk, raiseFlow, tellAskers } from "./flow-writer";
 import { syncLeadValueFromQuotation } from "./lead-links";
 import { logLeadEvent, moveLead } from "./lead-writer";
@@ -101,7 +103,7 @@ export interface QuoteSheetInput {
    * `hours` is the quantity in the line's unit, or for hours x samples the hours. `unitCode` is only read for a facility that is not on
    * the list (a list facility has its own unit); `samples` only for an hours x samples line.
    */
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null }[];
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null; /** Outsourced work: the approved PCS this line is priced from; the rate is then for the whole job. */ pcsId?: string | null }[];
   discountKinds: string[];
   specialDiscountPct: number | null;
   /** Issue #112: the "Witness charges" tick box. Left out = not ticked. */
@@ -116,7 +118,7 @@ interface Built {
   content: QuoteContent;
   totals: Totals;
   /** Lines whose rate differs from the authorised one (row 1). */
-  deviations: { facility: string; ratePaise: number; /** Null: nothing authorises a rate for this facility (no list rate, or not on the department's list), so the typed rate itself is what is approved (Issue #113). */ authorisedPaise: number | null; /** What the rates are per, in words ("per hour", "per sample"). */ per: string }[];
+  deviations: { facility: string; ratePaise: number; /** Null: nothing authorises a rate for this facility (no list rate, or not on the department's list), so the typed rate itself is what is approved (Issue #113). */ authorisedPaise: number | null; /** What the rates are per, in words ("per hour", "per sample"). */ per: string; /** Outsourced work quoted below the vendor's price (authorisedPaise is then that price). */ outsourced?: boolean }[];
   specialPct: number | null;
   /** CGST + SGST or IGST (Issue #100), as saved with the content. */
   tax: TaxSplit;
@@ -179,9 +181,23 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
   const listKinds = new Set<"MSME" | "OEM">();
   const matchedPrior = new Set<number>();
 
+  // Outsourced work: the approved statements of this enquiry. A line already on the quotation keeps its vendor price while its statement is being changed.
+  const wanted = input.lines.map((l) => l.pcsId).filter((x): x is string => !!x);
+  if (new Set(wanted).size !== wanted.length) throw new UserFacingError("The same outsourced work is on the quotation twice. Please remove one of the lines.");
+  const statements = wanted.length && input.leadId ? await approvedPcsOfLead(tx, input.leadId) : [];
+
   const deviations: Built["deviations"] = [];
   const lines: QuoteContent["lines"] = [];
   for (const [i, l] of input.lines.entries()) {
+    if (l.pcsId) {
+      const vendorPaise = statements.find((p) => p.pcsId === l.pcsId)?.vendorPaise ?? prior?.lines?.find((p) => p.pcsId === l.pcsId)?.vendorPaise;
+      if (vendorPaise == null) throw new UserFacingError(`Line ${i + 1}: the price comparison (PCS) for this work is not approved for this enquiry, so its price cannot be used yet.`);
+      const problem = lineProblem({ testDetails: l.testDetails, facility: l.facility, ratePaise: l.ratePaise, hours: 1, unitCode: "PER_JOB" });
+      if (problem) throw new UserFacingError(`Line ${i + 1}: ${problem}`);
+      lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: 1, unitCode: "PER_JOB", samples: null, authorisedRatePaise: null, rateSource: "PCS", rateKind: null, pcsId: l.pcsId, vendorPaise });
+      continue;
+    }
+    if (l.unitCode === "PER_JOB") throw new UserFacingError(`Line ${i + 1}: a price for the whole job is only for outsourced work with an approved PCS. Please choose another unit.`);
     const fac = facilities.find((f) => f.name.trim().toLowerCase() === l.facility.trim().toLowerCase());
     // A facility on the list has its own unit; one that is only typed takes the unit chosen on the line (per hour when none).
     const unit = unitOf(fac ? fac.unitCode : l.unitCode);
@@ -226,6 +242,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
   const tickedPct = combinedTickedPct(ticked, values, max);
   const special = input.specialDiscountPct != null && input.specialDiscountPct > 0 ? input.specialDiscountPct : null;
   if (special != null && special > 100) throw new UserFacingError("A discount cannot be more than 100%.");
+  // After the discounts, so a discount cannot take outsourced work below what the vendor charges without anyone seeing it.
+  for (const l of lines) if (belowVendorPrice(l, tickedPct + (special ?? 0))) deviations.push({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.vendorPaise ?? null, per: "for the job", outsourced: true });
 
   // The rate is Settings > Quotations "Tax rate", else the standard GST rate in Settings; the split follows the customer's state (Issue #100).
   const taxRate = effectiveTaxRate(s.quoteTaxRate, s.gstPct);
@@ -402,6 +420,8 @@ function itemRows(content: QuoteContent, quotationId: string) {
     rateSource: l.rateSource,
     rateKind: l.rateKind ?? null,
     authorisedRate: l.authorisedRatePaise != null ? money(l.authorisedRatePaise) : null,
+    pcsId: l.pcsId ?? null,
+    vendorPrice: l.vendorPaise != null ? money(l.vendorPaise) : null,
   }));
 }
 
@@ -445,6 +465,7 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
       authorisedRatePaise: it.authorisedRate != null ? toPaise(it.authorisedRate) : null,
       rateSource: it.rateSource ?? "TYPED",
       rateKind: it.rateKind === "MSME" || it.rateKind === "OEM" ? it.rateKind : null,
+      ...(it.pcsId ? { pcsId: it.pcsId, vendorPaise: it.vendorPrice != null ? toPaise(it.vendorPrice) : null } : {}),
     })),
     rateKind: q.rateKind === "MSME" || q.rateKind === "OEM" ? q.rateKind : null,
     discountKinds: q.discountKinds,
@@ -474,10 +495,13 @@ function witnessNote(before: WitnessTerms | null, b: Pick<Built, "content" | "to
 /** What the HOD, AGM and MD are asked to approve, in plain words. */
 function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "specialPct">): string {
   const parts: string[] = [];
-  const differ = b.deviations.filter((d) => d.authorisedPaise != null);
+  const differ = b.deviations.filter((d) => d.authorisedPaise != null && !d.outsourced);
+  // The vendor's price is not written here: everyone who can open the quotation sees this sentence.
+  const belowVendor = b.deviations.filter((d) => d.outsourced);
   const noRate = b.deviations.filter((d) => d.authorisedPaise == null);
   if (differ.length) parts.push(`${differ.length} rate${differ.length === 1 ? "" : "s"} differ${differ.length === 1 ? "s" : ""} from the authorised rate (${differ.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} instead of ${moneyText(d.authorisedPaise as number)} ${d.per}`).join("; ")})`);
   if (noRate.length) parts.push(`${noRate.length} typed rate${noRate.length === 1 ? "" : "s"} for a facility with no list rate, or not on the department's list (${noRate.map((d) => `${d.facility}: ${moneyText(d.ratePaise)} ${d.per}`).join("; ")})`);
+  if (belowVendor.length) parts.push(`outsourced work that comes to less than the vendor's approved price after the discounts (${belowVendor.map((d) => `${d.facility}: ${moneyText(d.ratePaise)}`).join("; ")})`);
   if (b.specialPct != null) parts.push(`a special discount of ${b.specialPct}%`);
   return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
 }
@@ -592,9 +616,9 @@ async function deviationsOf(tx: Tx | DB, id: string): Promise<Pick<Built, "devia
   const c = await contentOfQuotation(tx, id);
   // A line saved with no authorised rate needs approval when the department has a facility list (as buildContent decides).
   const listed = await tx.select({ id: quoteFacilities.id }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, c.deptCode), eq(quoteFacilities.isActive, true))).limit(1);
-  const needs = (l: QuoteContent["lines"][number]) => (l.authorisedRatePaise != null ? l.ratePaise !== l.authorisedRatePaise : listed.length > 0);
+  const needs = (l: QuoteContent["lines"][number]) => (l.pcsId ? belowVendorPrice(l, c.discountPct + (c.specialDiscountPct ?? 0)) : l.authorisedRatePaise != null ? l.ratePaise !== l.authorisedRatePaise : listed.length > 0);
   return {
-    deviations: c.lines.filter(needs).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.authorisedRatePaise, per: unitOf(l.unitCode).per })),
+    deviations: c.lines.filter(needs).map((l) => ({ facility: l.facility, ratePaise: l.ratePaise, authorisedPaise: l.pcsId ? (l.vendorPaise ?? null) : l.authorisedRatePaise, per: unitOf(l.unitCode).per, ...(l.pcsId ? { outsourced: true } : {}) })),
     specialPct: c.specialDiscountPct,
   };
 }
@@ -738,7 +762,8 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     // is compared with the rate it has now; a facility that is new to it is compared with the authorised rate. A revision that keeps an
     // already approved rate does not ask for approval again.
     const belowApproved = b.content.lines.some((l) => {
-      const live = current.lines.filter((x) => sameFacility(x.facility, l.facility)).map((x) => x.ratePaise);
+      if (l.pcsId) return outsourcedNeedsApproval(l, b.content.discountPct + (b.content.specialDiscountPct ?? 0), current.lines, current.discountPct + (current.specialDiscountPct ?? 0));
+      const live = current.lines.filter((x) => !x.pcsId && sameFacility(x.facility, l.facility)).map((x) => x.ratePaise);
       const base = live.length ? Math.min(...live) : l.authorisedRatePaise;
       return base != null && l.ratePaise < base;
     });

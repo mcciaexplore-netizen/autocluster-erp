@@ -200,6 +200,8 @@ export interface PcsPageView {
   /** Vendors a quotation can be recorded for (active ones). */
   vendors: { id: string; name: string; state: import("./vendors").VendorState }[];
   pcs: { id: string; pcsNo: string; status: string; values: import("./pcs").PcsInput; createdByName: string; decidedAt: string | null } | null;
+  /** The versions approved before, newest first (kept when an approved PCS is opened again). `open`: the one being negotiated again now. */
+  versions: { versionNo: number; status: string; vendorName: string; vendorPaise: number; approvedAt: string | null; reason: string; byName: string; at: string; open: boolean }[];
   /** The margin (percent) set for the request's department for outsourced work, as text; null when none is set (Settings > Purchase). */
   marginPct: string | null;
   /** Fixed-rate contracts in force today that cover this request's department: an order to those vendors needs no new quotation or PCS. */
@@ -211,7 +213,7 @@ export interface PcsPageView {
   answer: { action: string; reason: string; by: string; at: string } | null;
   /** A plain notice when the PCS cannot be numbered yet (Settings > Purchase), else null. */
   numberNotice: string | null;
-  can: { quote: boolean; edit: boolean; ask: boolean; askNote: string | null; /** May make a purchase order from it. */ order: boolean };
+  can: { quote: boolean; edit: boolean; ask: boolean; askNote: string | null; /** May open the approved PCS to negotiate again. */ reopen: boolean; /** May make a purchase order from it. */ order: boolean };
 }
 
 /** Everything the printed PCS shows. */

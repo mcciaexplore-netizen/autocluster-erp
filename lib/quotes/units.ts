@@ -6,7 +6,8 @@
  */
 import type { UnitType } from "@/lib/pricing";
 
-export type QuoteUnitCode = UnitType;
+/** PER_JOB is only for outsourced work priced from an approved PCS (one price for the whole job); it is not offered for a facility or the Rate Card. */
+export type QuoteUnitCode = UnitType | "PER_JOB";
 
 export interface QuoteUnit {
   code: QuoteUnitCode;
@@ -34,12 +35,14 @@ export const QUOTE_UNITS: Record<QuoteUnitCode, QuoteUnit> = {
   PER_MONTH: { code: "PER_MONTH", per: "per month", qtyWord: "months", qtyHeader: "Number of months", qtyBox: "Months", uom: "Months" },
   FULL_CHAMBER: { code: "FULL_CHAMBER", per: "per full chamber", qtyWord: "chambers", qtyHeader: "Number of chambers", qtyBox: "Chambers", uom: "Chambers" },
   PER_HOUR_SAMPLES: { code: "PER_HOUR_SAMPLES", per: "per hour per sample", qtyWord: "hours x samples", qtyHeader: "Hours x samples", qtyBox: "Hours x samples", uom: "Hour-samples", twoBoxes: true },
+  PER_JOB: { code: "PER_JOB", per: "for the job", qtyWord: "jobs", qtyHeader: "Number of jobs", qtyBox: "Jobs", uom: "Job" },
 };
 
 /** What a line saved before units existed was charged in. */
 export const DEFAULT_QUOTE_UNIT: QuoteUnitCode = "PER_HOUR";
 
-export const QUOTE_UNIT_CODES = Object.keys(QUOTE_UNITS) as QuoteUnitCode[];
+/** The units a person can choose. */
+export const QUOTE_UNIT_CODES = (Object.keys(QUOTE_UNITS) as QuoteUnitCode[]).filter((c): c is UnitType => c !== "PER_JOB");
 
 export const isQuoteUnitCode = (v: unknown): v is QuoteUnitCode => typeof v === "string" && v in QUOTE_UNITS;
 
@@ -63,7 +66,7 @@ export function columnHeaders(codes: readonly (string | null | undefined)[]): { 
 /** The unit's word for a quantity: "hours", but "hour" for one (a word with no plural, such as cc or kg, is always the same). */
 export function qtyWordFor(code: string | null | undefined, qty: number): string {
   const u = unitOf(code);
-  const one: Partial<Record<QuoteUnitCode, string>> = { PER_HOUR: "hour", PER_SAMPLE: "sample", PER_HOUR_3_SAMPLES: "hour", PER_DAY: "day", PER_MONTH: "month", FULL_CHAMBER: "chamber" };
+  const one: Partial<Record<QuoteUnitCode, string>> = { PER_HOUR: "hour", PER_SAMPLE: "sample", PER_HOUR_3_SAMPLES: "hour", PER_DAY: "day", PER_MONTH: "month", FULL_CHAMBER: "chamber", PER_JOB: "job" };
   return qty === 1 && one[u.code] ? (one[u.code] as string) : u.qtyWord;
 }
 

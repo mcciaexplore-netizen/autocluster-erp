@@ -8,6 +8,7 @@ import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
 import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
+import { keepApprovedPcs, reopenPcs } from "@/db/purchase-pcs-reopen";
 import { askPcs, removeQuote, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import type { NegotiationInput } from "@/lib/purchase/negotiation";
@@ -57,6 +58,16 @@ export async function removeQuoteAction(quoteId: string, reason: string) {
 /** Saves the statement (the chosen supplier, the reasons, the outsourced-work figures). */
 export async function savePcsAction(requestId: string, input: z.input<typeof pcsInput>) {
   return runAction("purchase.quotes", async (me) => savePcs(db, uuid.parse(requestId), pcsInput.parse(input) as Partial<PcsInput>, me.id), { module: "purchase" });
+}
+
+/** Opens an approved statement again to negotiate with the vendor (a reason); the approved version is kept. */
+export async function reopenPcsAction(requestId: string, reason: string) {
+  return runAction("purchase.quotes", async (me) => reopenPcs(db, uuid.parse(requestId), why.parse(reason), me.id), { module: "purchase" });
+}
+
+/** The vendor did not move: the approved statement stays, when nothing on it was changed. */
+export async function keepApprovedPcsAction(requestId: string) {
+  return runAction("purchase.quotes", async (me) => keepApprovedPcs(db, uuid.parse(requestId), me.id), { module: "purchase" });
 }
 
 /** Sends the statement for approval (row 13). */

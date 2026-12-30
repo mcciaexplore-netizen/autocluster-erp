@@ -12,6 +12,7 @@ import { raiseFlow } from "@/db/flow-writer";
 import { addCompanyIssue, addNegotiation, askQuotationApproval, cancelAcdriQuotation, createAcdriQuotation, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { can } from "@/lib/auth/can";
+import { moduleOn } from "@/lib/module-switches";
 import { runAction, uuid, day } from "@/lib/actions/run-action";
 import { parseSheet } from "@/lib/quotes/sheet-schema";
 import { UserFacingError } from "@/db/quote-writer";
@@ -29,6 +30,7 @@ export async function createQuotationAction(input: QuoteSheetInput, backdatedRea
   return runAction("quotes.edit", async (me) => {
     const v = parseSheet(input);
     await leadAllowed(me, v.leadId);
+    if (v.lines.some((l) => l.pcsId) && !(await moduleOn("purchase"))) throw new UserFacingError("Purchase is switched off, so a price from it cannot be used on a new quotation.");
     return createAcdriQuotation(db, v, me.id, backdatedReason);
   });
 }

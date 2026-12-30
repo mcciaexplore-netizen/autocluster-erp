@@ -11,7 +11,7 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { fieldCls, FormDialog, stamp, Tag, useAct } from "@/components/projects/ui";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
-import { addPurchaseNegotiationAction, askPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
+import { addPurchaseNegotiationAction, askPcsAction, keepApprovedPcsAction, reopenPcsAction, removeQuoteAction, saveQuoteAction, savePcsAction } from "@/lib/actions/purchase-quotes";
 import type { ActionResult } from "@/lib/actions/run-action";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
@@ -378,6 +378,13 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
     }, "Sent for approval.");
   }
 
+  async function negotiateAgain() {
+    const reason = await askReason({ title: "Negotiate with the vendor again?", description: "Say why. The approved PCS is kept as an earlier version. The new price needs approval again, and no order can be made until then.", confirmLabel: "Negotiate again" });
+    if (!reason) return;
+    run(() => reopenPcsAction(r.id, reason), "The PCS can be changed now.");
+  }
+  const again = data.versions.find((v) => v.open);
+
   return (
     <>
       {reasonDialog}
@@ -438,6 +445,26 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
           ) : null}
         </p>
       ) : null}
+      {data.can.reopen ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
+          <p className="min-w-0 text-sm text-muted-foreground">Is the vendor&apos;s price changing? Open the PCS again: this approved version is kept.</p>
+          <Button type="button" variant="outline" disabled={pending} onClick={negotiateAgain}>
+            Negotiate again
+          </Button>
+        </div>
+      ) : null}
+      {again ? (
+        <div className={`${NOTE} mb-4 border-amber-300 bg-amber-50 text-amber-950`} role="status">
+          <p>
+            The price is being negotiated again. The last approved price is {rs(again.vendorPaise)} from {again.vendorName}. Any change needs approval again; quotations to the customer keep the approved price until then.
+          </p>
+          {edit ? (
+            <Button type="button" variant="outline" size="sm" className="mt-3" disabled={pending} onClick={() => run(() => keepApprovedPcsAction(r.id), "The approved price stays.")}>
+              Nothing changed, keep the approved price
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {r.status === "CONVERTED" ? <p className={`${NOTE} mb-4 bg-secondary/50`}>An order was made from this request, so its quotations and PCS are closed.</p> : null}
       {data.pcsAbovePaise != null ? (
         <p className="mb-4 text-sm text-muted-foreground">
@@ -446,6 +473,24 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
       ) : null}
 
       <div className="flex flex-col gap-5">
+        {data.versions.length ? (
+          <Panel title="Earlier approved versions">
+            <ul className="divide-y rounded-lg border">
+              {data.versions.map((v) => (
+                <li key={v.versionNo} className="px-3 py-2.5">
+                  <p className="font-medium wrap-anywhere">
+                    Version {v.versionNo}: {rs(v.vendorPaise)} from {v.vendorName}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {v.approvedAt ? `Approved on ${formatDate(v.approvedAt)}. ` : ""}Opened again on {stamp(v.at)} by {v.byName}
+                    {v.status === "KEPT" ? "; nothing changed, so the approved price stayed" : ""}.
+                  </p>
+                  <p className="text-sm wrap-anywhere">Reason: {v.reason}</p>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
         <Panel
           title="The request"
           action={

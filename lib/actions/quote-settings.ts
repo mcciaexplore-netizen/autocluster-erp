@@ -17,7 +17,7 @@ import { logActivity } from "@/lib/activity";
 import { isApproverToken } from "@/lib/org/approval-table";
 import { DISCOUNT_KINDS } from "@/lib/quotes/rates";
 import { facilityHistoryLine } from "@/lib/quotes/facility-history";
-import { isQuoteUnitCode } from "@/lib/quotes/units";
+import { QUOTE_UNIT_CODES } from "@/lib/quotes/units";
 import { counterPatternProblem, isCounterReset, isCounterScope, patternProblem } from "@/lib/quotes/number";
 import { parseRupeesStrict, parseWholeStrict, strictDecimal } from "@/lib/quotes/strict-number";
 
@@ -139,7 +139,7 @@ const facility = z.object({
   /** Left out (not sent at all) = leave what is stored as it is; sent empty = empty it. */
   rateMsme: z.string().trim().optional().transform((x) => (x === undefined ? undefined : x === "" ? null : rupeesNumber(x))).refine((x) => x === undefined || x === null || (Number.isFinite(x) && x >= 0 && x <= 100_000_000), { message: "The MSME rate must be a number, or empty until ACDRI gives it." }),
   /** The unit both rates are per (Issue #114); empty is per hour. Left out (not sent at all) = leave what is stored as it is. */
-  unitCode: z.string().trim().optional().refine((x) => x === undefined || x === "" || isQuoteUnitCode(x), { message: "Please choose the unit from the list." }),
+  unitCode: z.string().trim().optional().refine((x) => x === undefined || x === "" || (QUOTE_UNIT_CODES as readonly string[]).includes(x), { message: "Please choose the unit from the list." }),
   active: z.boolean(),
 });
 

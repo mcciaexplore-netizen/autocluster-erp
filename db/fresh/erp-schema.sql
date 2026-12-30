@@ -1947,7 +1947,9 @@ CREATE TABLE "quotation_items" (
 	"unit_code" text,
 	"rate_source" text,
 	"rate_kind" text,
-	"authorised_rate" numeric(14, 2)
+	"authorised_rate" numeric(14, 2),
+	"pcs_id" uuid,
+	"vendor_price" numeric(14, 2)
 );
 
 CREATE TABLE "quotations" (
@@ -3995,6 +3997,23 @@ CREATE TABLE "pur_pcs" (
 	CONSTRAINT "pur_pcs_costs_ck" CHECK (("pur_pcs"."project_cost_paise" is null or "pur_pcs"."project_cost_paise" >= 0) and ("pur_pcs"."vendor_cost_paise" is null or "pur_pcs"."vendor_cost_paise" >= 0) and ("pur_pcs"."acdri_cost_paise" is null or "pur_pcs"."acdri_cost_paise" >= 0))
 );
 
+CREATE TABLE "pur_pcs_versions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"pcs_id" uuid NOT NULL,
+	"version_no" integer NOT NULL,
+	"status" text DEFAULT 'REPLACED' NOT NULL,
+	"vendor_name" text NOT NULL,
+	"vendor_paise" bigint NOT NULL,
+	"snapshot" jsonb NOT NULL,
+	"approved_at" timestamp with time zone,
+	"flow_request_id" uuid,
+	"reason" text NOT NULL,
+	"by_user" uuid,
+	"by_name" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pur_pcs_versions_status_ck" CHECK ("pur_pcs_versions"."status" in ('REPLACED', 'KEPT'))
+);
+
 CREATE TABLE "pur_quotes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"request_id" uuid NOT NULL,
@@ -4807,6 +4826,8 @@ ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_request_id_pur_requests_id_fk" FOR
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_chosen_quote_id_pur_quotes_id_fk" FOREIGN KEY ("chosen_quote_id") REFERENCES "public"."pur_quotes"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_pcs" ADD CONSTRAINT "pur_pcs_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "pur_pcs_versions" ADD CONSTRAINT "pur_pcs_versions_pcs_id_pur_pcs_id_fk" FOREIGN KEY ("pcs_id") REFERENCES "public"."pur_pcs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pur_pcs_versions" ADD CONSTRAINT "pur_pcs_versions_by_user_app_users_id_fk" FOREIGN KEY ("by_user") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "pur_quotes" ADD CONSTRAINT "pur_quotes_request_id_pur_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."pur_requests"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_quotes" ADD CONSTRAINT "pur_quotes_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "pur_quotes" ADD CONSTRAINT "pur_quotes_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
@@ -5145,6 +5166,7 @@ CREATE INDEX "pur_payment_links_order_idx" ON "pur_payment_links" USING btree ("
 CREATE INDEX "pur_payment_links_grn_idx" ON "pur_payment_links" USING btree ("grn_id");
 CREATE UNIQUE INDEX "pur_pcs_no_uq" ON "pur_pcs" USING btree ("pcs_no");
 CREATE UNIQUE INDEX "pur_pcs_request_uq" ON "pur_pcs" USING btree ("request_id");
+CREATE UNIQUE INDEX "pur_pcs_versions_no_uq" ON "pur_pcs_versions" USING btree ("pcs_id","version_no");
 CREATE UNIQUE INDEX "pur_quotes_request_vendor_uq" ON "pur_quotes" USING btree ("request_id","vendor_id");
 CREATE UNIQUE INDEX "pur_request_lines_no_uq" ON "pur_request_lines" USING btree ("request_id","line_no");
 CREATE INDEX "pur_request_vendors_vendor_idx" ON "pur_request_vendors" USING btree ("vendor_id");

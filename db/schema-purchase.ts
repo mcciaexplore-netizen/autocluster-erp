@@ -298,6 +298,42 @@ export const purPcs = pgTable(
   ],
 );
 
+/** What an approved statement held, kept when it is opened again to negotiate with the vendor. */
+export interface PcsSnapshot {
+  chosenQuoteId: string | null;
+  fewerReason: string | null;
+  notLowestReason: string | null;
+  customerName: string | null;
+  projectCostPaise: number | null;
+  vendorCostPaise: number | null;
+  acdriCostPaise: number | null;
+  remark: string;
+  quotes: { id: string; vendorId: string; basePaise: number; freightPaise: number; taxPaise: number; packingPaise: number; paymentDays: number | null; warrantyMonths: number | null; leadWeeks: string | null; remark: string; fileId: string | null }[];
+}
+
+/** The earlier approved versions of a statement: one each time an approved PCS is opened again. */
+export const purPcsVersions = pgTable(
+  "pur_pcs_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pcsId: uuid("pcs_id").notNull().references(() => purPcs.id, { onDelete: "cascade" }),
+    versionNo: integer("version_no").notNull(),
+    /** REPLACED (a new price was negotiated, or still is) or KEPT (the vendor did not move, so the approval stayed). */
+    status: text("status").notNull().default("REPLACED"),
+    vendorName: text("vendor_name").notNull(),
+    vendorPaise: bigint("vendor_paise", { mode: "number" }).notNull(),
+    snapshot: jsonb("snapshot").$type<PcsSnapshot>().notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    flowRequestId: uuid("flow_request_id"),
+    /** Why it was opened again. */
+    reason: text("reason").notNull(),
+    byUser: uuid("by_user").references(() => appUsers.id, { onDelete: "set null" }),
+    byName: text("by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("pur_pcs_versions_no_uq").on(t.pcsId, t.versionNo), check("pur_pcs_versions_status_ck", sql`${t.status} in ('REPLACED', 'KEPT')`)],
+);
+
 // ---- Outsourced pricing and vendor rate contracts (Pratik's answer 2) -------------------------------------------------------------------
 
 /**

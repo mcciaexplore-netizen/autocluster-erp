@@ -1,0 +1,237 @@
+/**
+ * Outsourced work on a customer's quotation (30 Dec 2026), against a real database: the approved PCS and the vendor's price reach the quotation with
+ * ACDRI's amount on top, and the price can be negotiated with the vendor again after approval. Run it on its OWN test database:
+ *     TEST_DATABASE_URL=postgres://postgres@localhost:54329/acdri_test_pcsquote npx vitest run --project db tests/quotation-from-pcs.db.test.ts
+ * Every name and price here is made up.
+ */
+import { and, eq, like } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createCompany } from "@/db/crm-company-writer";
+import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
+import { applyAcdriStages } from "@/db/crm-stage-setup";
+import "@/db/flow-hooks";
+import { cancelFlow, decideFlow } from "@/db/flow-writer";
+import { createLead } from "@/db/lead-writer";
+import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
+import { keepApprovedPcs, reopenPcs } from "@/db/purchase-pcs-reopen";
+import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
+import { createOrder } from "@/db/purchase-order-writer";
+import { approvedPcsOfLead } from "@/db/quote-pcs-read";
+import { contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import * as s from "@/db/schema";
+import { hrNotifications } from "@/db/schema-attendance";
+import { purDeptMargins, purPcs, purPcsVersions, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
+import { saveSeries } from "@/db/purchase-settings-writer";
+import type { CurrentUser } from "@/lib/auth/current-user";
+import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
+import { getAcdriDetail, getBuilderData } from "@/lib/quotes-data";
+import { buildSheet } from "@/lib/quotes/sheet";
+import { addDays, todayInIndia } from "@/lib/tickets";
+import { testDb } from "./helpers";
+import { giveLevel } from "./maintenance-helpers";
+import { person, setupPurchase, userAs, type PurchaseCast } from "./purchase-helpers";
+
+const skip = !!process.env.SKIP_DB_TESTS;
+const { db, pool } = testDb();
+let current: CurrentUser | null = null;
+vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));
+vi.mock("@/db", () => ({ get db() { return db; } }));
+vi.mock("next/server", async (o) => ({ ...(await o<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, updateTag: () => {}, unstable_cache: <T,>(fn: T) => fn, cacheLife: () => {}, cacheTag: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
+vi.mock("@/lib/auth/server", () => ({ auth: { api: {} } }));
+
+const today = todayInIndia();
+let c: PurchaseCast;
+let quoter = "";
+let company: { id: string; name: string };
+let term = "";
+let vendorA = "";
+let vendorB = "";
+let n = 0;
+
+const SERIES = { pattern: "{prefix}/{fy}/{seq4}", prefix: "PCS", scope: "INSTITUTE", reset: "YEAR" };
+const newLead = async () => {
+  const lead = await createLead(db, { title: `Demo job ${++n}`, companyId: company.id, companyName: company.name, contactName: "Demo Contact", phone: "9000100001", email: "demo@pcs-quote.example", deptCodes: ["ENV"] });
+  const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "quotation"));
+  await db.update(s.leads).set({ stageId: stage.id }).where(eq(s.leads.id, lead.id));
+  return lead.id;
+};
+const flow = async (subjectId: string) => (await db.select().from(s.flowRequests).where(and(eq(s.flowRequests.subjectId, subjectId), eq(s.flowRequests.status, "WAITING"))))[0];
+const approve = async (pcsId: string) => {
+  const f = await flow(pcsId);
+  await decideFlow(db, f.id, c.hod, "APPROVE", "The price looks right.");
+  await decideFlow(db, f.id, c.agm, "APPROVE", "Go ahead with this vendor.");
+};
+/** A request for this enquiry with two vendors' prices and an approved PCS: vendor A at `rupees`. */
+async function approvedWork(leadId: string, rupees = "10000", pcsOver = {}, ask = true) {
+  const [r] = await db.insert(purRequests).values({ requestNo: `DEMO-PR-Q${++n}`, deptCode: "ENV", requestedBy: c.hod, requestedByName: "Demo", title: `Demo vibration test ${n}`, status: "APPROVED", leadId }).returning({ id: purRequests.id });
+  const a = await saveQuote(db, r.id, null, { ...emptyQuoteInput(), vendorId: vendorA, base: rupees }, c.purchase);
+  await saveQuote(db, r.id, null, { ...emptyQuoteInput(), vendorId: vendorB, base: "99000" }, c.purchase);
+  const p = await savePcs(db, r.id, { ...emptyPcsInput(), chosenQuoteId: a.id, ...pcsOver }, c.purchase);
+  if (ask) {
+    await askPcs(db, r.id, c.purchase, "The lowest price.");
+    await approve(p.id);
+  }
+  return { requestId: r.id, quoteId: a.id, pcsId: p.id, pcsNo: p.pcsNo };
+}
+const sheet = (leadId: string, lines: QuoteSheetInput["lines"], over: Partial<QuoteSheetInput> = {}): QuoteSheetInput => ({
+  leadId, companyId: company.id, contactId: null, deptCode: "ENV", subject: "Demo vibration quotation", quoteDate: today, validUntil: addDays(today, 30), sacCode: "", leadTimeDays: null, kindAttention: "", contactDetails: "",
+  contactEmail: "", refEmailSubject: "", refEmailDate: null, lines, discountKinds: [], specialDiscountPct: null, paymentTermId: term, terms: "1) Test terms.", termsOverridden: false, ...over,
+});
+const job = (pcsId: string, ratePaise: number) => ({ testDetails: "Demo vibration test", facility: "Testing service", ratePaise, hours: 1, pcsId });
+const quote = async (id: string) => (await db.select().from(s.quotations).where(eq(s.quotations.id, id)))[0];
+const pcsRow = async (id: string) => (await db.select().from(purPcs).where(eq(purPcs.id, id)))[0];
+const as = (role: string, id: string) => { current = userAs(role, id); };
+
+describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quotation", () => {
+  beforeAll(async () => {
+    c = await setupPurchase(db);
+    await db.update(s.settings).set({ crmM3DefaultsAt: null }).where(eq(s.settings.id, 1));
+    await ensureCrmModule3Defaults(db);
+    await applyAcdriStages(db);
+    await ensureQuoteDefaults(db);
+    await db.update(s.settings).set({ quoteCreatedMoveToStageId: null, quoteNumberPrefix: "TST", quoteTaxRate: null, gstPct: "18", homeStateCode: "27", quoteMaxDiscountPct: null, quoteCounterScope: "INSTITUTE", quoteCounterReset: "YEAR" }).where(eq(s.settings.id, 1));
+    await saveSeries(db, "PCS", SERIES as never, c.admin);
+    await db.insert(purSettings).values({ id: 1, minSuppliers: 2 }).onConflictDoUpdate({ target: purSettings.id, set: { minSuppliers: 2 } });
+    quoter = await person(db, "Demo Quoter");
+    await giveLevel(db, quoter, 2);
+    const [t] = await db.select().from(s.crmCustomerTypes).where(eq(s.crmCustomerTypes.name, "MSME"));
+    company = await createCompany(db, { name: "Demo Customer Works", addressLine1: "Plot 9, Demo Estate", city: "Pune", pincode: "411019", stateCode: "27", typeIds: [t.id] });
+    term = (await db.select().from(s.crmPaymentTerms).limit(1))[0].id;
+    const vendor = async (name: string) => {
+      const [v] = await db.insert(s.vendors).values({ name }).returning({ id: s.vendors.id });
+      await db.insert(purVendorProfiles).values({ vendorId: v.id, status: "APPROVED" });
+      return v.id;
+    };
+    vendorA = await vendor("Demo Shake Lab");
+    vendorB = await vendor("Demo Costly Lab");
+  }, 240_000);
+  afterAll(async () => {
+    current = null;
+    await pool.end();
+  });
+
+  it("the form gets only approved statements of its own enquiry, with the vendor's price and the department's margin", async () => {
+    const lead = await newLead();
+    const other = await newLead();
+    await db.insert(purDeptMargins).values({ deptCode: "ENV", marginPct: "15" }).onConflictDoUpdate({ target: purDeptMargins.deptCode, set: { marginPct: "15" } });
+    const w = await approvedWork(lead);
+    await approvedWork(lead, "5000", {}, false); // still a draft
+    await approvedWork(other);
+    as("Admin", c.admin);
+    const data = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
+    if ("error" in data) throw new Error(data.error);
+    expect(data.outsourced).toEqual([expect.objectContaining({ pcsId: w.pcsId, pcsNo: w.pcsNo, vendorName: "Demo Shake Lab", vendorPaise: 1_000_000, acdriPaise: null, marginPct: 15 })]);
+    await db.update(s.settings).set({ disabledModules: ["purchase"] }).where(eq(s.settings.id, 1));
+    const off = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
+    await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
+    expect("error" in off ? null : off.outsourced).toEqual([]);
+  });
+
+  it("a line from the PCS keeps the vendor's price for staff, and the customer's copy shows only the total", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead, "10000", { vendorCost: "9500", acdriCost: "1500" }); // the figure on the statement wins
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    expect(q.approvalRequestId).toBeNull();
+    expect(q.needsAsk).toBe(false);
+    const [it0] = await db.select().from(s.quotationItems).where(eq(s.quotationItems.quotationId, q.id));
+    expect(it0).toMatchObject({ pcsId: w.pcsId, vendorPrice: "9500.00", finalRate: "11000.00", unitCode: "PER_JOB", billableQty: "1.000", rateSource: "PCS", hours: null });
+    expect((await quote(q.id)).grandTotal).toBe("12980.00");
+    const printed = JSON.stringify(buildSheet({ content: await contentOfQuotation(db, q.id), quoteNo: q.quoteNo, revLabel: "", org: { name: "Demo" } as never, signs: [], discountLabels: {} }));
+    for (const secret of ["Shake", w.pcsNo, "950000", "9500", "vendor", "PCS", "utsourc"]) expect(printed, secret).not.toContain(secret);
+    as("Admin", c.admin);
+    const detail = await getAcdriDetail(q.id);
+    expect(JSON.stringify(detail!.content)).not.toContain("950000");
+    expect(detail!.vendorPriceChanged).toEqual([]);
+  });
+
+  it("refuses a PCS that is not approved or belongs to another enquiry, the same work twice, and a typed price for the job", async () => {
+    const lead = await newLead();
+    const draft = await approvedWork(lead, "5000", {}, false);
+    const elsewhere = await approvedWork(await newLead());
+    const ok = await approvedWork(lead);
+    await expect(createAcdriQuotation(db, sheet(lead, [job(draft.pcsId, 900_000)]), quoter)).rejects.toThrow(/not approved for this enquiry/);
+    await expect(createAcdriQuotation(db, sheet(lead, [job(elsewhere.pcsId, 1_100_000)]), quoter)).rejects.toThrow(/not approved for this enquiry/);
+    await expect(createAcdriQuotation(db, sheet(lead, [job(ok.pcsId, 1_100_000), job(ok.pcsId, 1_100_000)]), quoter)).rejects.toThrow(/twice/);
+    await expect(createAcdriQuotation(db, sheet(lead, [{ ...job(ok.pcsId, 1_100_000), pcsId: null, unitCode: "PER_JOB" }]), quoter)).rejects.toThrow(/only for outsourced work/);
+  });
+
+  it("below the vendor's price, also through a discount, it needs approval, and the summary does not name the vendor's price", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    const low = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 990_000)]), quoter);
+    expect(low.needsAsk || !!low.approvalRequestId).toBe(true);
+    await expect(setAcdriStatus(db, low.id, "SENT", quoter)).rejects.toThrow(/approval/);
+    const cut = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_050_000)], { specialDiscountPct: 10 }), c.hod);
+    const f = await flow(cut.id);
+    expect(f.summary).toMatch(/less than the vendor's approved price/);
+    expect(f.summary).not.toContain("10,000");
+  });
+
+  it("negotiating again: the old PCS is kept, the quotation keeps its price until the new one is approved, then its maker is told and revises it", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    await setAcdriStatus(db, q.id, "SENT", quoter);
+    await expect(addNegotiationRound(db, w.quoteId, { offered: "12000", note: "", applyToQuote: true }, c.purchase)).rejects.toThrow(/Negotiate again/);
+    await expect(reopenPcs(db, w.requestId, "", c.purchase)).rejects.toThrow(/reason|why/i);
+    expect(await reopenPcs(db, w.requestId, "The vendor asked for more.", c.purchase)).toEqual({ versionNo: 1 });
+    await expect(reopenPcs(db, w.requestId, "The vendor asked for more.", c.purchase)).rejects.toThrow(/Only an approved PCS/);
+    expect(await approvedPcsOfLead(db, lead)).toEqual([]);
+    // No order from a PCS that is open again.
+    await expect(createOrder(db, w.requestId, { vendorId: vendorA } as never, c.purchase)).rejects.toThrow(/not approved yet/);
+    await addNegotiationRound(db, w.quoteId, { offered: "12000", note: "Material got costlier.", applyToQuote: true }, c.purchase);
+    // While it is open, a change of the quotation keeps the approved vendor price.
+    const mid = await reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_100_000)], { subject: "Demo, new subject" }), quoter, { kind: "REVISION", reason: "The customer asked for another subject." });
+    expect(mid.applied).toBe(true);
+    expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ vendorPaise: 1_000_000, ratePaise: 1_100_000 });
+    await expect(keepApprovedPcs(db, w.requestId, c.purchase)).rejects.toThrow(/changed since the approval/);
+    await askPcs(db, w.requestId, c.purchase, "The new price after talking.");
+    await approve(w.pcsId);
+    const [v] = await db.select().from(purPcsVersions).where(eq(purPcsVersions.pcsId, w.pcsId));
+    expect(v).toMatchObject({ versionNo: 1, status: "REPLACED", vendorName: "Demo Shake Lab", vendorPaise: 1_000_000, reason: "The vendor asked for more." });
+    expect(v.snapshot.quotes.find((x) => x.id === w.quoteId)?.basePaise).toBe(1_000_000);
+    const [bell] = await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, quoter), like(hrNotifications.dedupeKey, `quote_vendor_price:${q.id}%`)));
+    expect(bell.link).toBe(`/quotations/${q.id}`);
+    expect(`${bell.title} ${bell.body}`).not.toMatch(/Shake|12,?000|10,?000/);
+    as("Admin", c.admin);
+    expect((await getAcdriDetail(q.id))!.vendorPriceChanged).toEqual([w.pcsNo]);
+    // The old customer price is now below what the vendor charges: it cannot pass without approval; the new one can.
+    const r = await reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter, { kind: "REVISION", reason: "Trying the old price." });
+    expect(r.applied).toBe(false);
+    await cancelFlow(db, r.requestId!, quoter, "Not this one after all.");
+    const good = await reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_300_000)]), quoter, { kind: "REVISION", reason: "The vendor's price changed." });
+    expect(good.applied).toBe(true);
+    expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ vendorPaise: 1_200_000, ratePaise: 1_300_000 });
+    expect((await getAcdriDetail(q.id))!.vendorPriceChanged).toEqual([]);
+  });
+
+  it("the vendor did not move: the approval is put back without asking anyone, and nothing else can be kept that way", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    const before = await pcsRow(w.pcsId);
+    await expect(keepApprovedPcs(db, w.requestId, c.purchase)).rejects.toThrow(/not being negotiated/);
+    await reopenPcs(db, w.requestId, "Trying for a better price.", c.purchase);
+    await addNegotiationRound(db, w.quoteId, { offered: "9900", note: "Only an idea.", applyToQuote: false }, c.purchase);
+    await keepApprovedPcs(db, w.requestId, c.purchase);
+    const after = await pcsRow(w.pcsId);
+    expect({ ...after, updatedAt: null }).toEqual({ ...before, updatedAt: null });
+    expect((await db.select().from(purPcsVersions).where(eq(purPcsVersions.pcsId, w.pcsId)))[0].status).toBe("KEPT");
+  });
+
+  it("a vendor cost written on the PCS must follow the new price; a draft quotation takes it when it is saved again", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead, "10000", { vendorCost: "10000", acdriCost: "1000" });
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    await reopenPcs(db, w.requestId, "A lower price was offered.", c.purchase);
+    await addNegotiationRound(db, w.quoteId, { offered: "8000", note: "", applyToQuote: true }, c.purchase);
+    await expect(askPcs(db, w.requestId, c.purchase, "The lower price.")).rejects.toThrow(/Vendor cost/);
+    await savePcs(db, w.requestId, { ...emptyPcsInput(), chosenQuoteId: w.quoteId, vendorCost: "8000", acdriCost: "1000" }, c.purchase);
+    await askPcs(db, w.requestId, c.purchase, "The lower price.");
+    await approve(w.pcsId);
+    const u = await updateAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 900_000)]), quoter, "The vendor's price went down.");
+    expect(u.approvalRequestId).toBeNull();
+    expect((await contentOfQuotation(db, q.id)).lines[0]).toMatchObject({ vendorPaise: 800_000, ratePaise: 900_000 });
+  });
+});

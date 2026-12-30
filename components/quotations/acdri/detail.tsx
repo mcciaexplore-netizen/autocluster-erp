@@ -73,6 +73,12 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
           <OrderEntry quotationId={q.id} />
         </Suspense>
       ) : null}
+      {d.vendorPriceChanged.length ? (
+        <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 print:hidden">
+          The vendor&apos;s approved price for the outsourced work changed since this quotation was saved (PCS {d.vendorPriceChanged.join(", ")}).{" "}
+          {q.status === "DRAFT" ? "Edit the quotation" : d.hasTickets ? "Make a supplementary quotation" : "Make a revision"} to use the new price. The earlier version stays in the history.
+        </div>
+      ) : null}
       {q.approvalState === "WAITING" ? (
         <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 print:hidden">
           A rate or discount on this quotation is waiting for approval. It can be sent once it is approved.

@@ -16,7 +16,7 @@ import { masterChoices } from "@/db/purchase-item-writer";
 import { adminMayAskUrgent, isUrgentRaiser, lastRequestAnswer, openRequestFlow } from "@/db/purchase-request-writer";
 import { openVendorRequest } from "@/db/purchase-vendor-writer";
 import { appUsers, departments, files, flowRequests, flowSteps, invCategories, invDocuments, invItems, invSuppliers, invUnits, leads, projects, settings, vendors } from "@/db/schema";
-import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purQuotes, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
+import { purBands, purDeptMargins, purGrnLines, purGrns, purNegotiations, purNumberSeries, purOrderAmendments, purOrderLines, purOrderVersions, purOrders, purOutbox, purPcs, purPcsVersions, purQuotes, purRequestFiles, purRequestLines, purRequestVendors, purRequests, purSettings, purVendorContracts, purVendorProfiles, purVendorServices } from "@/db/schema-purchase";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { canWriteRequests, mayViewRequest, mayWriteSomeRequest, requestScopeOf, writeRefusal } from "@/lib/purchase/access";
@@ -292,6 +292,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
   const pcs = pcsRow[0] ?? null;
   const [open, answer] = pcs ? await Promise.all([openPcsFlow(db, pcs.id), lastPcsAnswer(pcs.id)]) : [null, null];
   const line = open ? await flowLineFor(db, open.id, me.id) : null;
+  const versionRows = pcs ? await db.select().from(purPcsVersions).where(eq(purPcsVersions.pcsId, pcs.id)).orderBy(desc(purPcsVersions.versionNo)) : [];
   const canQuote = can(me, "purchase.quotes");
   const editable = canQuote && r.status === "APPROVED" && (!pcs || pcs.status === "DRAFT" || pcs.status === "REJECTED");
   const askRight = canQuote && (await mayAsk(db, "pcs", me.id));
@@ -316,6 +317,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
           values: { chosenQuoteId: pcs.chosenQuoteId, fewerReason: pcs.fewerReason ?? "", notLowestReason: pcs.notLowestReason ?? "", customerName: pcs.customerName ?? "", projectCost: money(pcs.projectCostPaise), vendorCost: money(pcs.vendorCostPaise), acdriCost: money(pcs.acdriCostPaise), remark: pcs.remark },
         }
       : null,
+    versions: versionRows.map((v, i) => ({ versionNo: v.versionNo, status: v.status, vendorName: v.vendorName, vendorPaise: v.vendorPaise, approvedAt: iso(v.approvedAt), reason: v.reason, byName: v.byName, at: v.createdAt.toISOString(), open: i === 0 && v.status === "REPLACED" && pcs?.status !== "APPROVED" })),
     marginPct: marginRow[0] ? String(Number(marginRow[0].pct)) : null,
     contracts: contractRows.map((c) => ({ id: c.id, vendorName: c.vendorName, title: c.title, validTo: c.validTo, rate: c.rate == null ? null : String(Number(c.rate)), unit: c.unit })),
     minSuppliers: settingsRow[0]?.minSuppliers ?? 3,
@@ -328,6 +330,7 @@ export async function getPcsPage(requestId: string): Promise<PcsPageView | null>
       edit: editable,
       ask: editable && !!pcs && pcs.status === "DRAFT" && askRight,
       askNote: editable && !!pcs && pcs.status === "DRAFT" && !askRight ? "The approval table lets Purchase send a PCS for approval." : null,
+      reopen: canQuote && r.status === "APPROVED" && pcs?.status === "APPROVED",
       order: can(me, "purchase.po"),
     },
   };

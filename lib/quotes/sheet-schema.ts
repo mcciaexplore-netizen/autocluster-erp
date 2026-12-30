@@ -31,6 +31,8 @@ export const sheetSchema = z.object({
         hours: num.min(0).max(100_000),
         unitCode: z.string().max(30).nullable().optional(),
         samples: num.min(0).max(100_000).nullable().optional(),
+        /** Outsourced work: the approved PCS the line is priced from. The vendor's price is read again on the server, never taken from the form. */
+        pcsId: uuid.nullable().optional(),
       }),
     )
     .min(1, { message: "Please add at least one line." })

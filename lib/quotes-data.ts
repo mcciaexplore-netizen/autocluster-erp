@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
+import { approvedPcsOfLead, type ApprovedPcs } from "@/db/quote-pcs-read";
 import { rateKindForQuotation } from "@/db/quote-rate-kind";
 import { readWitnessSettings, trfSaysWitnessed } from "@/db/quote-witness";
 import { pctText, type WitnessBase } from "@/lib/quotes/witness";
@@ -48,6 +49,7 @@ import {
 } from "@/db/schema";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { moduleOn } from "@/lib/module-switches";
 import { toPaise } from "@/lib/pricing";
 import { customerPlace, effectiveTaxRate } from "@/lib/quotes/tax";
 import { DISCOUNT_KINDS, type RateRow } from "@/lib/quotes/rates";
@@ -215,6 +217,8 @@ export interface BuilderData {
    * enquiry's Test Request Form says the test is witnessed (the box is then ticked to begin with on a new quotation).
    */
   witness: { pct: number | null; base: WitnessBase; trfWitnessed: boolean };
+  /** Outsourced work of the enquiry with an approved PCS (Purchase); empty when there is none or Purchase is switched off. */
+  outsourced: ApprovedPcs[];
   /** Why a new quotation cannot be numbered yet (the running number is not set up in Settings), or null. */
   numberingProblem: string | null;
   today: string;
@@ -353,6 +357,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     },
     alertDays: row.certificateAlertDays,
     witness: { ...(await readWitnessSettings(db)), trfWitnessed: await trfSaysWitnessed(db, leadId) },
+    outsourced: leadId && (await moduleOn("purchase")) ? await approvedPcsOfLead(db, leadId) : [],
     numberingProblem: counterChoiceProblem(row.quoteCounterScope, row.quoteCounterReset),
     today: todayInIndia(),
     existing,
@@ -378,6 +383,8 @@ export interface AcdriDetail {
    * waiting for it; "mayAsk" when the signed-in person is one the approval table lists.
    */
   ask: { needed: boolean; mayAsk: boolean };
+  /** Outsourced work whose approved vendor price is not the one on this quotation any more (only for people who quote): the PCS numbers. */
+  vendorPriceChanged: string[];
 }
 
 export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
@@ -423,7 +430,8 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   const make = (c: QuoteContent, label: string) => buildSheet({ content: c, quoteNo: q.quoteNo, revLabel: label, org, signs, discountLabels: labels });
   return {
     q,
-    content,
+    // The vendor's price of outsourced work stays on the server: only the quotation form (for people who quote) shows it.
+    content: { ...content, lines: content.lines.map((l) => ({ ...l, vendorPaise: undefined })) },
     sheet: make(content, q.revLabel),
     revisions: revRows.map((r) => ({
       id: r.id,
@@ -444,6 +452,11 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
     lead,
     company: company ?? null,
     hasTickets: !!t,
+    vendorPriceChanged: await (async () => {
+      if (!q.leadId || q.cancelledAt || !can(me, "quotes.edit") || !content.lines.some((l) => l.pcsId) || !(await moduleOn("purchase"))) return [];
+      const now = await approvedPcsOfLead(db, q.leadId);
+      return now.filter((p) => content.lines.some((l) => l.pcsId === p.pcsId && l.vendorPaise !== p.vendorPaise)).map((p) => p.pcsNo);
+    })(),
     trf: trf ?? null,
     ask: await (async () => {
       const needed = !q.cancelledAt && ((q.status === "DRAFT" && (q.approvalState === "TO_ASK" || q.approvalState === "REJECTED")) || revRows.some((r) => r.status === "TO_ASK"));
