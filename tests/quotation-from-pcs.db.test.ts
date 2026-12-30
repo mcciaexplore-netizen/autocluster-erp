@@ -20,6 +20,7 @@ import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
 import { createOrder } from "@/db/purchase-order-writer";
 import { approvedPcsOfLead } from "@/db/quote-pcs-read";
 import { contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import { quoteBlockOf } from "@/db/quote-gate";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
 import { purDeptMargins, purPcs, purPcsVersions, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
@@ -133,6 +134,20 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const off = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));
     expect("error" in off ? null : off.outsourced).toEqual([]);
+  });
+
+  it("an Outsource enquiry with no vendor answer is quoted once its PCS is approved (Issue #131)", async () => {
+    const lead = await newLead();
+    await db.update(s.leads).set({ isOutsourced: true }).where(eq(s.leads.id, lead));
+    const out = { id: lead, isOutsourced: true };
+    expect((await quoteBlockOf(db, out))?.message).toMatch(/vendor's answer is still needed/);
+    const w = await approvedWork(lead, "10000", {}, false);
+    expect(await quoteBlockOf(db, out)).not.toBeNull(); // a statement nobody approved yet does not count
+    await askPcs(db, w.requestId, c.purchase, "The lowest price.");
+    expect(await quoteBlockOf(db, out)).not.toBeNull();
+    await approve(w.pcsId);
+    expect(await quoteBlockOf(db, out)).toBeNull();
+    expect((await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter)).quoteNo).toBeTruthy();
   });
 
   it("a line from the PCS keeps the vendor's price for staff, and the customer's copy shows only the total", async () => {
