@@ -1,6 +1,6 @@
 /**
  * Vendor quotations and the Price Comparison Statement, PCS (Module 8, part D). For an approved request, Purchase records what each vendor
- * quoted; the PCS puts them side by side, works out the landed cost and shows the lowest. The chosen supplier is sent for approval through
+ * quoted; the PCS puts them side by side, compares them without GST and shows the lowest. The chosen supplier is sent for approval through
  * the approval table's row 13 (the head of department, then the AGM). A supplier that is not the lowest, or fewer suppliers than the
  * minimum, needs a written reason. Free of Next.js imports.
  */
@@ -63,11 +63,11 @@ export async function saveQuote(db: DB, requestId: string, quoteId: string | nul
     if (mine) {
       await tx.update(purQuotes).set({ ...row, updatedAt: new Date() }).where(eq(purQuotes.id, mine.id));
       id = mine.id;
-      await purLog(tx, { type: REQUEST_ENTITY, id: requestId }, "quotation changed", `${by} changed the quotation from ${vendor.name} on ${r.requestNo}: landed cost ${formatINR(landedCost(v))}.`);
+      await purLog(tx, { type: REQUEST_ENTITY, id: requestId }, "quotation changed", `${by} changed the quotation from ${vendor.name} on ${r.requestNo}: ${formatINR(beforeGst(v))} before GST, ${formatINR(landedCost(v))} with GST.`);
     } else {
       const [made] = await tx.insert(purQuotes).values({ ...row, requestId, createdBy: userId }).returning({ id: purQuotes.id });
       id = made.id;
-      await purLog(tx, { type: REQUEST_ENTITY, id: requestId }, "quotation recorded", `${by} recorded a quotation from ${vendor.name} on ${r.requestNo}: landed cost ${formatINR(landedCost(v))}.`);
+      await purLog(tx, { type: REQUEST_ENTITY, id: requestId }, "quotation recorded", `${by} recorded a quotation from ${vendor.name} on ${r.requestNo}: ${formatINR(beforeGst(v))} before GST, ${formatINR(landedCost(v))} with GST.`);
     }
     await reopenIfRejected(tx, pcs);
     return { id };

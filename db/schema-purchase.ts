@@ -276,7 +276,7 @@ export const purPcs = pgTable(
     chosenQuoteId: uuid("chosen_quote_id").references(() => purQuotes.id, { onDelete: "set null" }),
     /** Written when fewer suppliers than the minimum were compared. */
     fewerReason: text("fewer_reason"),
-    /** Written when the chosen supplier is not the lowest landed cost. */
+    /** Written when the chosen supplier is not the lowest price before GST. */
     notLowestReason: text("not_lowest_reason"),
     /** Outsourced work: what the customer pays, what the vendor charges and what ACDRI charges (paise). */
     customerName: text("customer_name"),

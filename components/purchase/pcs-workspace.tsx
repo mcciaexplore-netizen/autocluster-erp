@@ -50,7 +50,7 @@ function QuoteDialog({ requestId, vendors, quote, open, onOpenChange, uploadEnv 
       open={open}
       onOpenChange={onOpenChange}
       title={quote ? "Change the quotation" : "Record a quotation"}
-      description="What the vendor quoted for the whole request. The landed cost is the base price plus freight, GST and packing."
+      description="What the vendor quoted for the whole request. Suppliers are compared without GST: the base price plus freight and packing."
       pending={pending}
       wide
       onSubmit={() => run(() => saveQuoteAction(requestId, quote?.id ?? null, { ...v, fileId: file?.id ?? null }), "Saved.", () => onOpenChange(false))}
@@ -133,7 +133,7 @@ function VendorHead({ q, chosenId, lowest, onChoose, canChoose }: { q: QuoteView
     <div className="flex flex-col gap-1.5">
       <p className="font-semibold wrap-anywhere">{q.vendorName}</p>
       <span className="flex flex-wrap gap-1.5">
-        {lowest.includes(q.id) ? <Tag tone="ok">Lowest landed cost</Tag> : null}
+        {lowest.includes(q.id) ? <Tag tone="ok">Lowest price before GST</Tag> : null}
         {ok ? null : <Tag tone="soon">{q.vendorActive ? VENDOR_STATE_LABEL[q.vendorState] : "Inactive"}</Tag>}
       </span>
       {canChoose ? (
@@ -186,9 +186,9 @@ function Compare({ quotes, chosenId, lowest, onChoose, canChoose, canEdit, onEdi
         </>
       ),
     },
-    { label: "Landed cost", cell: (q) => rs(landedCost(q)), strong: true },
-    { label: "Price before GST", cell: (q) => rs(beforeGst(q)) },
+    { label: "Price before GST", cell: (q) => rs(beforeGst(q)), strong: true },
     { label: "Vendor's GST (for reference only)", cell: (q) => rs(q.taxPaise) },
+    { label: "Price with GST (for reference only)", cell: (q) => rs(landedCost(q)) },
     { label: "Lead time", cell: (q) => dash(q.leadWeeks, "weeks") },
     { label: "Remark", cell: (q) => q.remark || "-" },
     { label: "Quotation file", cell: (q) => <FileLink q={q} /> },
@@ -582,7 +582,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
             <div className="flex flex-col gap-4">
               <p className="text-base">
                 Chosen supplier: <strong>{chosen ? chosen.vendorName : "not chosen yet"}</strong>
-                {chosen ? ` (landed cost ${rs(landedCost(chosen))})` : ""}
+                {chosen ? ` (${rs(beforeGst(chosen))} before GST, ${rs(landedCost(chosen))} with GST)` : ""}
               </p>
               {fewer ? (
                 <Labelled label={`Why fewer than ${data.minSuppliers} suppliers were compared`} hint={`Only ${quotes.length} quotation${quotes.length === 1 ? " is" : "s are"} recorded and the minimum is ${data.minSuppliers}. A written reason is needed.`}>
@@ -590,7 +590,7 @@ export function PcsWorkspace({ data, uploadEnv }: { data: PcsPageView; uploadEnv
                 </Labelled>
               ) : null}
               {notLowest ? (
-                <Labelled label="Why this supplier is chosen although it is not the lowest landed cost" hint="A written reason is needed.">
+                <Labelled label="Why this supplier is chosen although it is not the lowest price before GST" hint="A written reason is needed.">
                   <textarea className={textareaCls} rows={2} maxLength={LIMIT.reason} disabled={!edit} value={p.notLowestReason} onChange={(e) => set("notLowestReason", e.target.value)} />
                 </Labelled>
               ) : null}

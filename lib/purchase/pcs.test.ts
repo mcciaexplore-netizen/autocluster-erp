@@ -15,6 +15,13 @@ describe("landed cost", () => {
     expect(lowestIds([{ id: "a", ...amounts(1000) }, { id: "b", ...amounts(900, 100) }])).toEqual(["a", "b"]);
     expect(lowestIds([])).toEqual([]);
   });
+  it("compares without GST: a vendor who charges no GST is not the lowest because of it", () => {
+    // With GST: a 1180, b 1100. Without: a 1000, b 1100.
+    expect(lowestIds([{ id: "a", ...amounts(1000, 0, 180) }, { id: "b", ...amounts(1100) }])).toEqual(["a"]);
+    // Freight and packing still count, and the same price before GST is a tie whatever the GST.
+    expect(lowestIds([{ id: "a", ...amounts(1000, 50, 0, 60) }, { id: "b", ...amounts(1100, 0, 198) }])).toEqual(["b"]);
+    expect(lowestIds([{ id: "a", ...amounts(1000, 0, 180) }, { id: "b", ...amounts(1000, 0, 50) }])).toEqual(["a", "b"]);
+  });
   it("a PCS compares up to three suppliers", () => expect(MAX_QUOTES).toBe(3));
 });
 
@@ -80,8 +87,8 @@ describe("pcsProblem: what is missing before the statement is sent", () => {
     expect(pcsProblem({ ...base, quotes: quotes.slice(0, 1), chosenQuoteId: "a" })).toMatch(/Only 1 supplier is compared/);
     expect(pcsProblem({ ...base, quotes: quotes.slice(0, 1), chosenQuoteId: "a", minSuppliers: 1 })).toBeNull();
   });
-  it("needs a written reason when the chosen supplier is not the lowest landed cost", () => {
-    expect(pcsProblem({ ...base, chosenQuoteId: "b" })).toMatch(/not the lowest landed cost/);
+  it("needs a written reason when the chosen supplier is not the lowest before GST", () => {
+    expect(pcsProblem({ ...base, chosenQuoteId: "b" })).toMatch(/not the lowest price before GST/);
     expect(pcsProblem({ ...base, chosenQuoteId: "b", notLowestReason: "Longer warranty." })).toBeNull();
     // Equal lowest costs: either is fine.
     const tie = [{ id: "a", ...amounts(1000) }, { id: "b", ...amounts(700, 300) }, { id: "c", ...amounts(2000) }];

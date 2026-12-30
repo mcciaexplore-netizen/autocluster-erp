@@ -127,7 +127,7 @@ describe.skipIf(skip)("Purchase: quotations and PCS", () => {
       expect(q).toMatchObject({ vendorId: v1, basePaise: 1000000, freightPaise: 50000, taxPaise: 180000, packingPaise: 20000, paymentDays: 30, warrantyMonths: 12, leadWeeks: "4.0", remark: "includes delivery", fileId: file, createdBy: c.purchase });
       const log = await historyOf(db, "pur_request", req);
       expect(log.at(-1)?.action).toBe("quotation recorded");
-      expect(log.at(-1)?.summary).toMatch(/Demo Alpha Supplies.*landed cost/);
+      expect(log.at(-1)?.summary).toMatch(/Demo Alpha Supplies.*before GST.*with GST/);
     });
 
     it("checks what is typed in plain words, and saves nothing when something is wrong", async () => {
@@ -224,11 +224,25 @@ describe.skipIf(skip)("Purchase: quotations and PCS", () => {
       await expect(askPcs(db, req, c.purchase, "Please approve.")).rejects.toThrow(/Only 2 suppliers.*minimum is 3/);
       // Beta is cheaper (9000 + 2000 = 11000 against 10000)? No: Alpha is the lowest, so choosing Beta needs a reason too.
       await savePcs(db, req, pcsForm({ chosenQuoteId: qb.id, fewerReason: "Only two vendors make it." }), c.purchase);
-      await expect(askPcs(db, req, c.purchase, "Please approve.")).rejects.toThrow(/not the lowest landed cost/);
+      await expect(askPcs(db, req, c.purchase, "Please approve.")).rejects.toThrow(/not the lowest price before GST/);
       await savePcs(db, req, pcsForm({ chosenQuoteId: qb.id, fewerReason: "Only two vendors make it.", notLowestReason: "Beta has the longer warranty." }), c.purchase);
       await askPcs(db, req, c.purchase, "Beta has the better warranty.");
       expect((await pcsOf(req)).status).toBe("ASKED");
       void qa;
+    });
+
+    it("compares suppliers without GST: the lowest before GST needs no reason, the lowest with GST does", async () => {
+      const req = await approvedRequest();
+      const qa = await saveQuote(db, req, null, quoteForm(v1, { base: "10000", tax: "1800" }), c.purchase);
+      const qb = await saveQuote(db, req, null, quoteForm(v2, { base: "11000" }), c.purchase); // lower with GST, higher without
+      const few = "Only two vendors make it.";
+      await savePcs(db, req, pcsForm({ chosenQuoteId: qb.id, fewerReason: few }), c.purchase);
+      await expect(askPcs(db, req, c.purchase, "Please approve.")).rejects.toThrow(/not the lowest price before GST/);
+      const pcs = await savePcs(db, req, pcsForm({ chosenQuoteId: qa.id, fewerReason: few }), c.purchase);
+      await askPcs(db, req, c.purchase, "Alpha is the lowest.");
+      current = userAs("Level 9: Purchase", c.purchase);
+      const { getPcsSheet } = await import("@/lib/purchase-data");
+      expect((await getPcsSheet(pcs.id))?.quotes.map((q) => [q.vendorName, q.beforeGstPaise, q.landedPaise, q.lowest])).toEqual([["Demo Alpha Supplies", 1000000, 1180000, true], ["Demo Beta Traders", 1100000, 1100000, false]]);
     });
 
     it("goes to the head of the department, then the AGM (row 13); only Purchase asks", async () => {

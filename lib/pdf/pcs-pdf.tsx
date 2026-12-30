@@ -35,7 +35,7 @@ const rs = (p: number | null) => (p == null ? "-" : formatINR(p));
 
 /**
  * The price comparison statement as a PDF, in the layout of ACDRI's printed form: the letterhead, the number and date, the suppliers side
- * by side (base price, payment terms, warranty, other commercial, landed cost, lead time), the outsourced-work details with the margin, and
+ * by side (base price, payment terms, warranty, other commercial, price before and with GST, lead time), the outsourced-work details with the margin, and
  * the approval boxes. Only the layout of the form is followed; every value comes from the statement.
  */
 export function PcsPdf({ s: d }: { s: PcsSheet }) {
@@ -47,9 +47,9 @@ export function PcsPdf({ s: d }: { s: PcsSheet }) {
     { label: "Payment terms (in days)", cell: (q) => dash(q.paymentDays) },
     { label: "Warranty (in months)", cell: (q) => dash(q.warrantyMonths) },
     { label: "Other commercial (freight / tax / packing)", cell: (q) => rs(q.otherPaise) },
-    { label: "Landed cost (in Rs)", cell: (q) => rs(q.landedPaise), bold: true },
-    { label: "Price before GST (in Rs)", cell: (q) => rs(q.beforeGstPaise) },
+    { label: "Price before GST (in Rs)", cell: (q) => rs(q.beforeGstPaise), bold: true },
     { label: "Vendor's GST (in Rs, for reference only)", cell: (q) => rs(q.gstPaise) },
+    { label: "Price with GST (in Rs, for reference only)", cell: (q) => rs(q.landedPaise) },
     { label: "Lead time (in weeks)", cell: (q) => dash(q.leadWeeks) },
   ];
   const status = isPcsStatus(d.status) ? PCS_STATUS_LABEL[d.status] : d.status;
@@ -125,7 +125,7 @@ export function PcsPdf({ s: d }: { s: PcsSheet }) {
         {d.fewerReason || d.notLowestReason ? (
           <View style={{ marginTop: 6 }}>
             {d.fewerReason ? <Text>Why fewer suppliers were compared: {d.fewerReason}</Text> : null}
-            {d.notLowestReason ? <Text>Why the chosen supplier is not the lowest landed cost: {d.notLowestReason}</Text> : null}
+            {d.notLowestReason ? <Text>Why the chosen supplier is not the lowest price before GST: {d.notLowestReason}</Text> : null}
           </View>
         ) : null}
 

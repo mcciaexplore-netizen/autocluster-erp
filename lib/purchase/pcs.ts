@@ -1,5 +1,5 @@
 /**
- * Vendor quotations and the Price Comparison Statement, PCS (Module 8, part D). What is typed on a quotation, the landed cost, which
+ * Vendor quotations and the Price Comparison Statement, PCS (Module 8, part D). What is typed on a quotation, its price with and without GST, which
  * quotation is the lowest, the margin of outsourced work, and what is still missing before a PCS can be sent for approval. Plain data and
  * functions, safe in the browser, the server, the PDF and the tests.
  */
@@ -24,17 +24,17 @@ export interface QuoteAmounts {
 
 /** Freight, tax and packing together: the "other commercial" line of the statement. */
 export const otherCommercial = (q: QuoteAmounts): number => q.freightPaise + q.taxPaise + q.packingPaise;
-/** What the goods really cost to get here: the base price plus the other commercial. */
+/** The price with GST: the base price plus the other commercial. Shown for reference; suppliers are compared without GST (beforeGst). */
 export const landedCost = (q: QuoteAmounts): number => q.basePaise + otherCommercial(q);
 
-/** What the vendor charges without GST. ACDRI claims the vendor's GST back, so a customer's price starts from this. */
+/** What the vendor charges without GST. ACDRI claims the vendor's GST back, so suppliers are compared on this and a customer's price starts from it. */
 export const beforeGst = (q: QuoteAmounts): number => q.basePaise + q.freightPaise + q.packingPaise;
 
-/** The ids of the quotations with the lowest landed cost (more than one when they are equal). */
+/** The ids of the quotations with the lowest price before GST (more than one when they are equal). */
 export function lowestIds(quotes: readonly (QuoteAmounts & { id: string })[]): string[] {
   if (!quotes.length) return [];
-  const min = Math.min(...quotes.map(landedCost));
-  return quotes.filter((q) => landedCost(q) === min).map((q) => q.id);
+  const min = Math.min(...quotes.map(beforeGst));
+  return quotes.filter((q) => beforeGst(q) === min).map((q) => q.id);
 }
 
 /** What is typed on a quotation (text, nothing here is trusted). Amounts are rupees. */
@@ -170,7 +170,7 @@ export const hasOutsourced = (v: Pick<PcsValues, "customerName" | "projectCostPa
 /**
  * What is still missing before the statement can be sent for approval, in plain words (null when it is ready): at least one quotation, a
  * chosen supplier, a written reason when fewer suppliers than the minimum were compared, and a written reason when the chosen supplier is
- * not the lowest landed cost.
+ * not the lowest before GST.
  */
 export function pcsProblem(p: { quotes: readonly (QuoteAmounts & { id: string })[]; chosenQuoteId: string | null; minSuppliers: number; fewerReason: string | null; notLowestReason: string | null }): string | null {
   if (!p.quotes.length) return "Please record at least one vendor quotation first.";
@@ -180,7 +180,7 @@ export function pcsProblem(p: { quotes: readonly (QuoteAmounts & { id: string })
     if (!cleanReason(p.fewerReason ?? "").ok) return `Only ${p.quotes.length} supplier${p.quotes.length === 1 ? " is" : "s are"} compared, and the minimum is ${p.minSuppliers}. Please write why fewer were compared, in at least ${REASON_MIN} letters.`;
   }
   if (!lowestIds(p.quotes).includes(chosen.id)) {
-    if (!cleanReason(p.notLowestReason ?? "").ok) return `The chosen supplier is not the lowest landed cost. Please write why this one is chosen, in at least ${REASON_MIN} letters.`;
+    if (!cleanReason(p.notLowestReason ?? "").ok) return `The chosen supplier is not the lowest price before GST. Please write why this one is chosen, in at least ${REASON_MIN} letters.`;
   }
   return null;
 }

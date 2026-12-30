@@ -167,7 +167,7 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
   await request("rejected", R.rejected, "45000", [{ description: "Demo office chairs", quantity: "6", unit: "nos" }], "REJECT");
   await request("draft", R.draft, "8000", [{ description: "Demo storage shelves", quantity: "2", unit: "nos" }], "NONE");
 
-  // ---- A PCS that compares three suppliers; the lowest landed cost is chosen -------------------------------------------------------------
+  // ---- A PCS that compares three suppliers; the lowest price before GST is chosen -------------------------------------------------------------
   const quoted = [
     { v: V.bright, base: "9500", freight: "300", days: "30" },
     { v: V.metro, base: "10200", freight: "0", days: "45" },
@@ -185,8 +185,8 @@ export async function loadPurchaseDemo(db: DB, log: (m: string) => void, run?: D
       const req = (await requestId(R.converted))!;
       const made: string[] = [];
       for (const q of quoted) made.push((await saveQuote(db, req, null, { ...emptyQuoteInput(), vendorId: (await vendorId(q.v))!, base: q.base, freight: q.freight, paymentDays: q.days, warrantyMonths: "12", leadWeeks: "2", remark: "Demo quotation" }, purchase)).id);
-      const pcs = await savePcs(db, req, { ...emptyPcsInput(), chosenQuoteId: made[0], remark: "The first supplier has the lowest landed cost." }, purchase);
-      await askPcs(db, req, purchase, "Three quotations compared; the lowest landed cost is chosen.");
+      const pcs = await savePcs(db, req, { ...emptyPcsInput(), chosenQuoteId: made[0], remark: "The first supplier has the lowest price before GST." }, purchase);
+      await askPcs(db, req, purchase, "Three quotations compared; the lowest price before GST is chosen.");
       const r = await openFlow(db, "purchase_pcs", pcs.id);
       await decideFlow(db, r.id, hod, "APPROVE", "The comparison looks right.");
       await decideFlow(db, r.id, agm, "APPROVE", "Go ahead with this supplier.");
