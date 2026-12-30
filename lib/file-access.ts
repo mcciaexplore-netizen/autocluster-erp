@@ -7,6 +7,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
+import { docSettings } from "@/db/schema-documents";
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
@@ -112,6 +113,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onVendorReport.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Maintenance: a machine's photo and a calibration certificate (maintenance.view), an AMC contract and a visit report (maintenance.amc).
   if (onMaintenance.some((perm) => can(me, perm))) return true;
+  // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
+  if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
   if (!can(me, "crm.view")) return false;
   const [onLead] = await db
     .select({ id: leadFiles.leadId })

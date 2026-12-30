@@ -39,6 +39,8 @@ describe("db/manual/2026-12-foundation.sql", () => {
   // This file was applied before these permissions existed (or were given to these levels). A later file gives each one to existing databases,
   // and on a new database the files run in ORDER.txt's order, so foundation + these files = what the app gives each level (issue #37).
   const LATER: { permission: string; file: string; levels: number[] | "all"; statement: RegExp }[] = [
+    // Module 11: every role opens Documents & NABL
+    { permission: "documents.view", file: "2026-12-documents-permissions.sql", levels: "all", statement: /SELECT r\.id, 'documents\.view' FROM "roles" r\s+ON CONFLICT/ },
     { permission: "org.requests", file: "2026-12-quotations-permissions.sql", levels: "all", statement: /SELECT r\.id, 'org\.requests' FROM "roles" r\s+ON CONFLICT/ },
     { permission: "quotes.rates", file: "2026-12-quotations-permissions.sql", levels: [2, 4], statement: /'quotes\.rates' FROM "roles" r WHERE .*authority_level IN \(2, 4\)/ },
     { permission: "quotes.trf", file: "2026-12-quotations-permissions.sql", levels: [1, 2], statement: /'quotes\.trf' FROM "roles" r WHERE .*authority_level IN \(1, 2\)/ },

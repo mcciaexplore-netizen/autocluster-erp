@@ -21,7 +21,8 @@ import { checklistAnnexures, retentionDueOn, withLayoutParts } from "@/lib/lab/r
 import { asLayoutChoice, FORMAT_SHORT, reportFormatFor } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
 import { equipmentIds } from "@/lib/lab/sheet";
-import { deptReportSettings } from "./lab-report-format";
+import { nablOfReport } from "./documents-nabl";
+import { deptReportSettings, getReportLayout } from "./lab-report-format";
 import { methodOf, readSheet, testFromReading, trfFactsOf } from "./lab-report-sheet";
 import { emptyObsTable, emptyReportContent, normaliseReportContent, type ReportContent, type ReportEquipment, type ReportTest } from "@/lib/lab/types";
 import { formatDate } from "@/lib/format";
@@ -476,7 +477,11 @@ export async function issueReport(db: DB, id: string, userId: string) {
           return { inwardNo: inward.numbers, inwardOn: inward.firstOn, outwardOn: out?.d ?? null };
         })();
     await tx.update(labReports).set({ status: "ISSUED", issuedAt: now, issuedBy: userId, issuedByName: by, issuedAmendNo: r.amendNo, ...moved, updatedAt: now }).where(eq(labReports.id, id));
-    await tx.update(labReportVersions).set({ issuedAt: now }).where(and(eq(labReportVersions.reportId, id), eq(labReportVersions.amendNo, r.amendNo)));
+    // Module 11: whether the lab's NABL scope covers the tests, as it stands on this day. It never blocks; an issued version keeps its answer.
+    const { format } = await getReportLayout(tx, r.deptCode, r.content.layout);
+    const nabl = await nablOfReport(tx, r.deptCode, withLayoutParts(normaliseReportContent(r.content), format, false), format);
+    if (nabl && !nabl.covered) await labLog(tx, { type: REPORT_ENTITY, id }, "outside the NABL scope", `Test report ${r.number} is issued without the NABL mark. Not covered by the NABL scope: ${nabl.missing.join(", ")}.`);
+    await tx.update(labReportVersions).set({ issuedAt: now, nabl }).where(and(eq(labReportVersions.reportId, id), eq(labReportVersions.amendNo, r.amendNo)));
     if (again) {
       await tx.update(labReportVersions).set({ supersededAt: now }).where(and(eq(labReportVersions.reportId, id), lt(labReportVersions.amendNo, r.amendNo), isNull(labReportVersions.supersededAt)));
       await tx.update(labOutbox).set({ status: "SUPERSEDED" }).where(and(eq(labOutbox.reportId, id), eq(labOutbox.status, "WAITING"), lt(labOutbox.amendNo, r.amendNo)));

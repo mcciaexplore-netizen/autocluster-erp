@@ -1,5 +1,6 @@
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { ComponentProps } from "react";
+import { notCoveredLine } from "@/lib/documents/nabl";
 import { checklistOf, PHOTOS_PER_PAGE, replacesText, supersededText } from "@/lib/lab/report";
 import { annexureHeading, boldParts, coverLabel, dotDate, equipmentRows, PAGES_SUFFIX, signBlocks, testBoxGrid, type BoxCell, type CoverKey, type ReportFormat } from "@/lib/lab/report-format";
 import type { ObsTable, ReportTest } from "@/lib/lab/types";
@@ -89,6 +90,7 @@ function Watermark({ on }: { on: boolean }) {
 export interface ReportImages {
   logo: string | null;
   seal: string | null;
+  nabl?: string | null;
 }
 
 function Header({ r, images }: { r: ReportView; images: ReportImages }) {
@@ -108,10 +110,16 @@ function Header({ r, images }: { r: ReportView; images: ReportImages }) {
           {l.supportLine ? <Text style={s.support}>{fit(l.supportLine, 8, ORG_W)}</Text> : null}
           {l.website || l.email ? <Text style={s.contact}>{fit([l.website ? `Web Site: ${l.website}` : "", l.email ? `Email: ${l.email}` : ""].filter(Boolean).join("   "), 8, ORG_W)}</Text> : null}
         </View>
-        <View style={{ width: 86 }} />
+        <View style={s.logoCol}>
+          {/* The NABL mark: only on a report whose tests are all on the lab's scope. */}
+          {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+          {r.nabl?.covered && images.nabl ? <Image src={images.nabl} style={{ width: 56, height: 56, objectFit: "contain" }} /> : null}
+          {r.nabl?.covered && images.nabl ? <Text style={s.iso}>{fit(r.nabl.certificateNos.join(", "), 6.5, 84)}</Text> : null}
+        </View>
       </View>
       <View style={s.rule} />
       {c.formNo || detail ? <Text style={s.docNo}>{fit([c.formNo ? `Document No. ${c.formNo}` : "", detail].filter(Boolean).join("      "), 8, PAGE_W)}</Text> : null}
+      {r.nabl && !r.nabl.covered ? <Text style={[s.docNo, { fontWeight: 600 }]}>{fit(notCoveredLine(r.nabl), 8, PAGE_W - 6)}</Text> : null}
       {r.replaces ? <Text style={[s.docNo, { fontWeight: 600 }]}>{fit(replacesText(r.number, r.replaces, dotDate), 8, PAGE_W - 6)}</Text> : null}
       {r.supersededOn ? <Text style={[s.docNo, { fontWeight: 600, color: "#b91c1c" }]}>{fit(`SUPERSEDED. ${supersededText(r.supersededOn, dotDate)}`, 8, PAGE_W - 6)}</Text> : null}
     </View>

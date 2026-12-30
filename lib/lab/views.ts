@@ -2,6 +2,7 @@
  * What the Lab work screens are given: plain, serialisable shapes read by lib/lab-data.ts. No imports from the database, so the client
  * components and the PDFs can use the types.
  */
+import type { NablResult } from "@/lib/documents/nabl";
 import type { ControlDetails } from "./forms";
 import type { RowView } from "./jobcard";
 import type { CoverKey, ReportFormat } from "./report-format";
@@ -271,6 +272,10 @@ export interface ReportView {
   replaces: { amendNo: number; issuedOn: string | null } | null;
   /** The version shown was replaced by a later amendment that was issued: kept, but not sent any more. */
   supersededOn: string | null;
+  /** The lab's NABL scope against this report's tests (Module 11): as it stood when the version was issued, else as it stands now. Null: nothing about it is printed. */
+  nabl: NablResult | null;
+  /** The NABL mark of Settings > Documents, when every test is covered. */
+  nablMarkFileId: string | null;
   flow: FlowLine | null;
   outbox: ReportOutboxRow[];
   retentionOn: string | null;

@@ -102,3 +102,5 @@
 2026-12-crm-po-check.sql
 2026-12-follow-up-popup.sql
 2026-12-project-vendor-reports.sql
+2026-12-documents-module.sql
+2026-12-documents-permissions.sql

@@ -23,6 +23,7 @@ import {
   withdrawReportRequestAction,
 } from "@/lib/actions/lab-report";
 import type { ActionResult } from "@/lib/actions/run-action";
+import { notCoveredLine } from "@/lib/documents/nabl";
 import { calibrationWarnings } from "@/lib/lab/calibration";
 import { FORMAT_SHORT, REPORT_FORMATS } from "@/lib/lab/report-format";
 import { LIMIT } from "@/lib/lab/limits";
@@ -61,6 +62,9 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
   const amendingIssued = data.issuedAmendNo !== null && data.status !== "ISSUED" && data.viewingVersion === null;
 
   const save = () => (data.can.amend ? run(() => saveAmendmentAction(data.id, c), "The amendment is saved. Send it for review when it is ready.", () => setSaved(JSON.stringify(c))) : run(() => saveReportAction(data.id, c), "Saved.", () => setSaved(JSON.stringify(c))));
+
+  const [issueOpen, setIssueOpen] = useState(false);
+  const issue = () => run(() => issueReportAction(data.id), data.issuedAmendNo !== null ? `Amendment ${data.amendNo} is issued. The earlier version is superseded.` : "The report is issued. The PDF can be downloaded now.", () => setIssueOpen(false));
 
   /** The review is of the saved report, so what is on the screen is saved first. */
   const sendForReview = () =>
@@ -155,6 +159,12 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           )}
         </Notice>
       ) : null}
+      {data.nabl && !data.nabl.covered && data.viewingVersion === null && status !== "ISSUED" && status !== "CANCELLED" ? (
+        <Notice tone="warn">
+          <strong>Not covered by the NABL scope:</strong> {data.nabl.missing.join(", ")}. The report can still be issued. It is printed without the NABL mark and says so.
+          {data.content.ulrNo.trim() ? " It has a ULR number: please check that this report should carry one." : ""}
+        </Notice>
+      ) : null}
       {noteHere ? (
         <Notice>
           <strong>Calibration reason recorded by {data.calibrationNoteBy}:</strong> {data.calibrationNote}
@@ -234,7 +244,7 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           </Button>
         ) : null}
         {data.can.issue ? (
-          <Button type="button" disabled={pending} onClick={() => run(() => issueReportAction(data.id), data.issuedAmendNo !== null ? `Amendment ${data.amendNo} is issued. The earlier version is superseded.` : "The report is issued. The PDF can be downloaded now.")}>
+          <Button type="button" disabled={pending} onClick={() => (data.nabl && !data.nabl.covered ? setIssueOpen(true) : issue())}>
             {data.issuedAmendNo !== null ? `Issue amendment ${data.amendNo}` : "Issue the report"}
           </Button>
         ) : null}
@@ -265,6 +275,13 @@ export function ReportForm({ data, uploadEnv }: { data: ReportView; uploadEnv: B
           />
         </span>
       </div>
+
+      <FormDialog open={issueOpen} onOpenChange={setIssueOpen} title="Issue without the NABL mark?" submitLabel="Issue without the NABL mark" pending={pending} onSubmit={issue}>
+        <p className="wrap-anywhere">
+          Not covered by the lab&apos;s NABL scope: <strong>{data.nabl?.missing.join(", ")}</strong>.
+        </p>
+        <p className="text-sm text-muted-foreground wrap-anywhere">The report prints without the NABL mark, with this sentence: “{data.nabl ? notCoveredLine(data.nabl) : ""}” If the test is accredited, add it under Documents &amp; NABL &gt; NABL scope first.</p>
+      </FormDialog>
 
       <ReportSheet data={data} c={c} setC={setC} readOnly={readOnly} uploadEnv={uploadEnv} testDate={testDate} status={data.status} />
 

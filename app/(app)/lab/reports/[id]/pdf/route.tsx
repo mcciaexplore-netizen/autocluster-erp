@@ -25,7 +25,7 @@ export async function GET(request: Request, ctx: RouteContext<"/lab/reports/[id]
   const r = first && !preview && version === null && first.pdfVersion !== null ? await getReportPage(id, String(first.pdfVersion)) : first;
   if (!r) return new Response("This report could not be found.", { status: 404 });
   const photos = await photoDataUrls(r.content);
-  const images = await layoutImages(r.layout);
+  const images = await layoutImages(r.layout, r.nablMarkFileId);
   let pages = estimatedPages(r);
   let pdf = new Uint8Array(await renderToBuffer(<ReportPdf r={r} photos={photos} images={images} pages={pages} />));
   const real = await pagesOf(pdf);

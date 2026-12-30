@@ -45,9 +45,9 @@ export async function pagesOf(pdf: Uint8Array): Promise<number> {
 export const estimatedPages = (r: ReportView) => reportPageCount(r.content, r.layout.format);
 
 /** The logo and the seal of Settings > Lab work as data addresses (PNG or JPEG), read after the route has checked the permission. */
-export async function layoutImages(layout: ReportView["layout"]): Promise<{ logo: string | null; seal: string | null }> {
-  const [logo, seal] = await Promise.all([layout.logoFileId ? signatureDataUrl(layout.logoFileId) : null, layout.sealFileId ? signatureDataUrl(layout.sealFileId) : null]);
-  return { logo, seal };
+export async function layoutImages(layout: ReportView["layout"], nablMarkFileId: string | null = null): Promise<{ logo: string | null; seal: string | null; nabl: string | null }> {
+  const [logo, seal, nabl] = await Promise.all([layout.logoFileId ? signatureDataUrl(layout.logoFileId) : null, layout.sealFileId ? signatureDataUrl(layout.sealFileId) : null, nablMarkFileId ? signatureDataUrl(nablMarkFileId) : null]);
+  return { logo, seal, nabl };
 }
 
 /** A name that is safe in a download header. */

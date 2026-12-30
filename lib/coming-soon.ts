@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { FileCheck2, GraduationCap, Rocket, type LucideIcon } from "lucide-react";
+import { GraduationCap, Rocket, type LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -22,18 +22,8 @@ export interface ComingSoonModule {
 const PLANNING = { label: "Planning", href: "/planning" };
 const CRM = { label: "CRM", href: "/crm" };
 const CUSTOMERS = { label: "Customers", href: "/customers" };
-const LAB = { label: "Lab work", href: "/lab" };
 
 export const COMING_SOON: ComingSoonModule[] = [
-  {
-    slug: "documents",
-    name: "Documents & NABL",
-    icon: FileCheck2,
-    summary: "Audit-ready, always.",
-    bullets: ["SOPs and forms with version control", "Who read and approved each document", "Audit checklists and findings", "Ready for NABL / ISO 17025 audits"],
-    worksWith: [LAB, { label: "Maintenance", href: "/maintenance" }],
-    sketch: "documents",
-  },
   {
     slug: "training",
     name: "Training Programmes",

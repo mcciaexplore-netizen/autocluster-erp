@@ -46,7 +46,7 @@ const AUDIO: Permission = "audio.use";
 // Every role fills in approval forms and opens HR Studio (their own profile); the module roles above that come from approvals.* and hr.*.
 // Every role may see the events (Admin and Manager also register them). Attendance: every default role uses it (HR and Admin also run it).
 // org.requests: raising and deciding approval requests (My approvals); what a person may ask for or approve comes from the approval table.
-const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use", "org.requests"];
+const DOORS: Permission[] = ["approvals.use", "hr.use", "events.view", "attendance.use", "org.requests", "documents.view"];
 // What all 13 authority levels have on top of their own work: the doors, the Payment Desk door, Audio Translation, and seeing prices and costs.
 const EVERY_LEVEL: Permission[] = ["money.sale_prices", "money.stock_costs", ...PAYDESK, AUDIO, ...DOORS];
 const LEVEL_SEES_ALL: Permission[] = ["projects.view", "lab.view", "invoicing.view", "maintenance.view", "crm.view", "customers.view", "quotes.view", "orders.view", "planning.view", "inventory.view", "ratecard.view", "venues.view", "crm.routing.view", ...INSIGHTS, "approvals.view_all", "purchase.view"];
@@ -222,6 +222,11 @@ const NEEDS: Record<string, Need[]> = {
   raiseRequestAction: p("maintenance.request"), cancelRequestAction: p("maintenance.manage", "maintenance.request"),
   assignRequestAction: p("maintenance.manage"), saveRequestActionAction: p("maintenance.manage"), completeRequestAction: p("maintenance.manage"),
   startDowntimeAction: p("maintenance.manage"), endDowntimeAction: p("maintenance.manage"), savePmScheduleAction: p("maintenance.manage"),
+  // Documents and NABL (Module 11): opening the module is the right checked here; the writers then ask who the person is (owner, HOD, Quality Manager), tested in documents.db.test.ts.
+  createDocumentAction: p("documents.view"), updateDocumentAction: p("documents.view"), setDocumentWithdrawnAction: p("documents.view"), saveDocumentDraftAction: p("documents.view"), stepDocumentVersionAction: p("documents.view"),
+  saveNablCertificateAction: p("documents.view"), removeNablCertificateAction: p("documents.view"), addNablTestsAction: p("documents.view"), removeNablTestAction: p("documents.view"),
+  saveAuditAction: p("documents.view"), finishAuditAction: p("documents.view"), addFindingAction: p("documents.view"), saveCorrectiveActionAction: p("documents.view"), closeFindingAction: p("documents.view"),
+  saveDocumentSettingsAction: p("documents.settings"), saveDocumentTypeAction: p("documents.settings"),
   // AMC contracts: the contract carries the amount, so every change is maintenance.amc
   saveAmcAction: p("maintenance.amc"), cancelAmcAction: p("maintenance.amc"), addAmcVisitAction: p("maintenance.amc"),
   // Admin (Module 10): Settings > Admin

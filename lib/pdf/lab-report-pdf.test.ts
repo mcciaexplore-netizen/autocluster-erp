@@ -97,6 +97,28 @@ describe("the test report PDF", () => {
     expect(await toUnicodeMaps(await draw(r, 2))).not.toContain("<0074 0074>");
   });
 
+  it("says which test is not on the NABL scope and prints no mark; a covered report prints the mark and no sentence; without a scope nothing changes (Module 11)", async () => {
+    const mark = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const print = async (format: ReportFormat, nabl: ReportView["nabl"]) => {
+      const r = { ...view(format), nabl };
+      const pdf = new Uint8Array(await renderToBuffer(ReportPdf({ r, photos: {}, images: { logo: null, seal: null, nabl: mark }, pages: 2 })));
+      return { text: JSON.stringify(await readPdf(pdf)).replace(/\s+/g, " "), pictures: (Buffer.from(pdf).toString("latin1").match(/\/Subtype\s*\/Image/g) ?? []).length, pages: pagesOf(pdf) };
+    };
+    for (const format of ["SAMPLE_WISE", "CONSOLIDATED"] as const) {
+      const plain = await print(format, null);
+      const outside = await print(format, { covered: false, missing: ["Demo test 2"], certificateNos: [], text: "This test is not covered by the NABL scope." });
+      const covered = await print(format, { covered: true, missing: [], certificateNos: ["TC-DEMO-77"], text: "This test is not covered by the NABL scope." });
+      expect(plain.text).not.toContain("NABL");
+      expect(plain.pictures).toBe(0);
+      expect(outside.text).toContain("NABL");
+      expect(outside.pictures).toBe(0);
+      expect(covered.text).toContain("TC-DEMO-77");
+      expect(covered.text).not.toContain("NABL");
+      expect(covered.pictures).toBeGreaterThan(0);
+      expect([outside.pages, covered.pages]).toEqual([plain.pages, plain.pages]);
+    }
+  });
+
   it("a sample-wise report with two tests is two pages: the sign-off and End of Report stay together on the results page", async () => {
     const pdf = await draw(view("SAMPLE_WISE"), 2);
     expect(Buffer.from(pdf).subarray(0, 4).toString()).toBe("%PDF");

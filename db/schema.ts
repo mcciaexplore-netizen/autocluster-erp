@@ -3579,6 +3579,8 @@ export const labReportVersions = pgTable(
     issuedAt: timestamp("issued_at", { withTimezone: true }),
     /** When a later amendment was issued in its place: a superseded version is kept, but it is not sent any more. */
     supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    /** Whether the lab's NABL scope covered the tests on the day this version was issued (Module 11). Empty: the scope was not looked at, and nothing about it is printed. */
+    nabl: jsonb("nabl").$type<{ covered: boolean; missing: string[]; certificateNos: string[]; text: string }>(),
   },
   (t) => [index("lab_report_versions_report_idx").on(t.reportId)],
 );

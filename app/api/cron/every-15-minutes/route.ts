@@ -11,6 +11,7 @@ import { sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
 import { adminEvery15Minutes } from "@/db/admin-jobs";
+import { documentsEvery15Minutes } from "@/db/documents-jobs";
 import { maintenanceEvery15Minutes } from "@/db/maintenance-jobs";
 import { sendTrfReminders } from "@/db/trf-writer";
 import { sendWebsiteNudges } from "@/lib/crm/website-notify";
@@ -51,5 +52,10 @@ export async function GET(request: Request) {
         console.error("admin job", e);
         return "failed: see the server log";
       }) : "skipped: Admin is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin }, { headers: { "Cache-Control": "no-store" } });
+  // Documents and NABL (from 09:00 India time): certificates about to end and documents due for review, once each.
+  const documents = (await moduleOn("documents")) ? await documentsEvery15Minutes(db, now).catch((e) => {
+        console.error("documents job", e);
+        return "failed: see the server log";
+      }) : "skipped: Documents is switched off";
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
 }

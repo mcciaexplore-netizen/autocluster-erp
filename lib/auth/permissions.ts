@@ -87,6 +87,11 @@ export const PERMISSIONS = {
   "admin.manage": { area: "Admin", label: "Add and change tenants, spaces and agreements, record meter readings and space-wise expenses", scoped: true },
   "admin.rates": { area: "Admin", label: "Ask to change a rent or electricity rate (it goes through the approval table: Admin asks, the HR and Admin head approves, then the MD)" },
   "admin.settings": { area: "Admin", label: "Set up Admin: when agreement-expiry reminders go out and the yearly rent increase (Settings > Admin)" },
+  // Documents and NABL (Module 11). What a person sees is decided in db/documents-access.ts: their own departments' documents and the common ones. The
+  // Quality Manager named in Settings > Documents manages the module without needing a right of their own.
+  "documents.view": { area: "Documents & NABL", label: "Open Documents & NABL: the current documents of their own departments and the common ones, and the NABL scope" },
+  "documents.manage": { area: "Documents & NABL", label: "Manage Documents & NABL like the Quality Manager: register and withdraw documents, see every version, the NABL scope, audits and the usage page" },
+  "documents.settings": { area: "Documents & NABL", label: "Set up Documents & NABL: the Quality Manager, document types, the printed words and the reminder days (Settings > Documents)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -197,7 +202,9 @@ const ATTENDANCE_DOOR: Permission = "attendance.use";
 /** The doors to the modules every role opens. */
 /** Every role opens My approvals (the approval table decides what a person may approve). */
 const FLOW_DOOR: Permission = "org.requests";
-const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR, FLOW_DOOR];
+/** Every member of staff reads the documents of their own department and the common ones (Module 11). */
+const DOCUMENTS_DOOR: Permission = "documents.view";
+const MODULE_DOORS: Permission[] = [PAYDESK_DOOR, AUDIO_DOOR, APPROVALS_DOOR, HR_DOOR, EVENTS_SEE, ATTENDANCE_DOOR, FLOW_DOOR, DOCUMENTS_DOOR];
 const pick = (prefix: string) => ALL_PERMISSIONS.filter((p) => p.startsWith(prefix));
 
 export interface DefaultRole {

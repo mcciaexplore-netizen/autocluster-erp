@@ -24,6 +24,7 @@ import { ensureFoundation, saveDeptPeople } from "@/db/org-writer";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { docNablCertificates, docNablTests } from "@/db/schema-documents";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
@@ -333,6 +334,31 @@ describe.skipIf(skip)("Test reports: issuing and sending are checked against the
     expect(old.versions.map((v) => [v.amendNo, !!v.issuedAt, !!v.supersededAt])).toEqual([[0, true, true], [1, true, false]]);
     current = null;
   });
+
+  it("the NABL scope (Module 11): it never blocks issuing, and an issued report keeps the answer of its day whatever happens to the scope later", async () => {
+    const { getReportPage } = await import("@/lib/lab-report-data");
+    current = userAs("Level 4: HOD", { allDepartments: false, departments: ["ENV"] }, hod);
+    const nabl = async (id: string, v?: string) => (await getReportPage(id, v))!.nabl;
+    // No scope entered for the lab: nothing is said, before or after issuing.
+    const before = await authorisedReport("Issued before any scope");
+    expect(await nabl(before)).toBeNull();
+    await issueReport(db, before, hod);
+    const [cert] = await db.insert(docNablCertificates).values({ deptCode: "ENV", certificateNo: "TC-DEMO-ENV", validUntil: "2099-12-31" }).returning();
+    await db.insert(docNablTests).values({ certificateId: cert.id, testName: "Another demo test" });
+    expect(await nabl(before)).toBeNull();
+    const outside = await authorisedReport("Outside the scope");
+    expect(await nabl(outside)).toMatchObject({ covered: false, missing: ["Salt spray"] });
+    await issueReport(db, outside, hod);
+    // The test is accredited afterwards: the next report is covered, the issued one still says what was true.
+    await db.insert(docNablTests).values({ certificateId: cert.id, testName: "SALT SPRAY" });
+    expect(await nabl(outside)).toMatchObject({ covered: false, missing: ["Salt spray"] });
+    const inside = await authorisedReport("On the scope");
+    expect(await nabl(inside)).toMatchObject({ covered: true, certificateNos: ["TC-DEMO-ENV"] });
+    await issueReport(db, inside, hod);
+    await db.delete(docNablCertificates);
+    expect(await nabl(inside)).toMatchObject({ covered: true });
+    current = null;
+  }, 120_000);
 
   it("db/manual/2026-12-lab-issue-and-amendments.sql fills reports issued before the change, adds nothing else, and a second run changes nothing", async () => {
     const order = readFileSync("db/manual/ORDER.txt", "utf8").split("\n").map((l) => l.trim());

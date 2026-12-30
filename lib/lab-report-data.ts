@@ -6,6 +6,8 @@ import "server-only";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { getDocSettings } from "@/db/documents-common";
+import { nablOfReport } from "@/db/documents-nabl";
 import { flowLineFor } from "@/db/flow-writer";
 import { ensureLabDefaults } from "@/db/lab-defaults";
 import { getLabSettings } from "@/db/lab-common";
@@ -127,6 +129,10 @@ export async function getReportPage(id: string, version?: string | null): Promis
   const before = versions.filter((v) => v.amendNo < printedNo && v.issuedAt).at(-1);
   // While an amendment is being prepared, reviewed or waits to be issued, the PDF and the email are of the version the customer holds.
   const pdfVersion = shown ? shown.amendNo : r.status !== "ISSUED" && r.issuedAmendNo !== null ? r.issuedAmendNo : null;
+  // Module 11: an issued version keeps what was true on the day it was issued; anything not issued is checked against the scope as it is now.
+  const printedVersion = versions.find((v) => v.amendNo === printedNo);
+  const issuedAlready = shown ? !!shown.issuedAt : r.status === "ISSUED";
+  const nabl = issuedAlready ? (printedVersion?.nabl ?? null) : await nablOfReport(db, r.deptCode, content, layout.format);
   return {
     id,
     cardId: r.cardId,
@@ -164,6 +170,8 @@ export async function getReportPage(id: string, version?: string | null): Promis
     pdfNotIssued: shown ? !shown.issuedAt : r.issuedAmendNo === null,
     replaces: printedNo > 0 && before ? { amendNo: before.amendNo, issuedOn: before.issuedAt ? todayInIndia(before.issuedAt) : null } : null,
     supersededOn: shown?.supersededAt ? todayInIndia(shown.supersededAt) : null,
+    nabl,
+    nablMarkFileId: nabl?.covered ? (await getDocSettings(db)).nablMarkFileId : null,
     flow,
     outbox: outbox.map((o) => ({ id: o.id, toEmail: o.toEmail, subject: o.subject, body: o.body, status: o.status, createdAt: o.createdAt.toISOString(), amendNo: o.amendNo })),
     retentionOn: content.reportDate ? retentionDueOn(content.reportDate, (await getLabSettings(db)).sampleRetentionMonths) : null,
