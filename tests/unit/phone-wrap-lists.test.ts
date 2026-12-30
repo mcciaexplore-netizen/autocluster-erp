@@ -16,7 +16,7 @@ describe("lists that must not run sideways on a phone (Issue #105)", () => {
   it("the Inward register's cards break long words", async () => {
     const { InwardView } = await import("@/components/projects/inward-view");
     const data = {
-      rows: [{ id: "1", number: "IN/2026-27/0001", projectId: "p1", leadId: null, returnedOn: null, ref: "PRJ/0007", company: `Demo ${LONG}`, deptCode: "ENV", receivedOn: "2026-12-22", receivedByName: `Demo${LONG}`, note: LONG, cancelled: false, cancelReason: null, items: [{ description: LONG, quantity: "12", unit: "nos", returnable: true }] }],
+      rows: [{ id: "1", number: "IN/2026-27/0001", projectId: "p1", leadId: null, returnedOn: null, ref: "PRJ/0007", company: `Demo ${LONG}`, deptCode: "ENV", receivedOn: "2026-12-22", receivedByName: `Demo${LONG}`, note: LONG, cancelled: false, cancelReason: null, items: [{ description: LONG, quantity: "12", unit: "nos", id: "i1", returned: null, returnable: true }] }],
       notice: null,
       projects: [],
       enquiries: [],

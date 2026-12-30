@@ -164,6 +164,7 @@ const NEEDS: Record<string, Need[]> = {
   setQuotationStatus: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   // Quotations (Module 4): the ACDRI quotation sheet, rates, the Test Request Form, Settings > Quotations, the customer history, and the approval flow
   createQuotationAction: p("quotes.edit"), updateQuotationAction: p("quotes.edit"), reviseQuotationAction: p("quotes.edit"), cancelQuotationAction: p("quotes.edit"),
+  reopenPcsAction: p("purchase.quotes"), keepApprovedPcsAction: p("purchase.quotes"),
   addNegotiationAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
   setQuotationStatusAction: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
@@ -176,7 +177,8 @@ const NEEDS: Record<string, Need[]> = {
   setOutsourcedAction: p("projects.edit"), askCancelProjectAction: p("projects.edit"), markStepDoneAction: p("projects.steps"), moveStepBackAction: p("projects.steps"),
   changePlanAction: p("projects.plan"), askPlanChangeAction: p("projects.run"), startTestAction: p("projects.run"), addPlanNoteAction: p("projects.plan", "projects.run"),
   recordInwardAction: p("projects.material"), cancelInwardAction: p("projects.material"), createChallanOutAction: p("projects.material"), createChallanInAction: p("projects.material"),
-  cancelChallanAction: p("projects.material"), recordDeliveryAction: p("projects.material"),
+  recordLeadInwardAction: p("projects.material"), returnLeadInwardAction: p("projects.material"), cancelLeadInwardAction: p("projects.material"),
+  undoReturnsAction: p("projects.material"), cancelChallanAction: p("projects.material"), recordDeliveryAction: p("projects.material"),
   saveProjectNumbersAction: p("settings.edit"), addProjectColumnAction: p("settings.edit"), renameProjectColumnAction: p("settings.edit"), moveProjectColumnAction: p("settings.edit"),
   deleteProjectColumnAction: p("settings.edit"), setStageColumnAction: p("settings.edit"), addStandardStepsAction: p("settings.edit"), saveFacilityMachineAction: p("settings.edit"),
   saveVendorAction: p("settings.edit"),

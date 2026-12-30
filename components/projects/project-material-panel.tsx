@@ -8,10 +8,9 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction } from "@/lib/actions/project-material";
-import { challanStatusLabel } from "@/lib/projects/challan";
+import { cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction, undoReturnsAction } from "@/lib/actions/project-material";
 import { formatDate } from "@/lib/format";
-import type { ChallanRow, ProjectPage } from "@/lib/projects-data";
+import type { ChallanRow, InwardItemRow, ProjectPage } from "@/lib/projects-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
 import { FormDialog, Tag, useAct } from "./ui";
 
@@ -60,6 +59,19 @@ const NoticeBox = ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>
   </p>
 );
+
+/** Whether a line comes back to the customer, and how much of it has. */
+export function ReturnTag({ item }: { item: InwardItemRow }) {
+  if (!item.returnable) return <span className="text-muted-foreground">(not returned)</span>;
+  if (!item.returned) return <Tag tone="info">Returnable</Tag>;
+  const all = item.returned.quantity >= Number(item.quantity);
+  return (
+    <>
+      <Tag tone={all ? "ok" : "hold"}>{all ? "Returned" : `${item.returned.quantity} returned`}</Tag>{" "}
+      <span className="text-muted-foreground">{item.returned.deliveries.map((d) => `${formatDate(d.on)}, delivery challan ${d.number}`).join("; ")}</span>
+    </>
+  );
+}
 
 /** Material in (the inward register), challans for an outsourced job, and material out (delivery) of one project. */
 export function ProjectMaterialPanel({ data }: { data: ProjectPage }) {
@@ -121,7 +133,7 @@ function InwardPanel({ data }: { data: ProjectPage }) {
               <ul className="mt-1 list-disc pl-5">
                 {e.items.map((i, k) => (
                   <li key={k}>
-                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} {i.returnable ? <Tag tone="info">Returnable</Tag> : <span className="text-muted-foreground">(not returned)</span>}
+                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} <ReturnTag item={i} />
                   </li>
                 ))}
               </ul>
@@ -186,11 +198,23 @@ function InwardPanel({ data }: { data: ProjectPage }) {
 
 function DeliveryPanel({ data }: { data: ProjectPage }) {
   const { pending, run } = useAct();
+  const [dialog, askReason] = useAskReason();
+  const undo = async (id: string, number: string) => {
+    const reason = await askReason({ title: `Material of ${number} was not returned`, description: "The customer's material counts as still here again. The delivery challan stays.", confirmLabel: "Mark as not returned" });
+    if (reason) run(() => undoReturnsAction(id, reason), "Marked as not returned.");
+  };
   const [open, setOpen] = useState(false);
   const [deliveredOn, setDeliveredOn] = useState(data.today);
   const [sentBy, setSentBy] = useState("");
   const [itemsNote, setItemsNote] = useState("");
   const [note, setNote] = useState("");
+  // The customer's returnable material still here: ticked, with all of it, until someone says otherwise.
+  const here = data.inward.filter((e) => !e.cancelled).flatMap((e) => e.items.flatMap((i) => {
+    const left = Math.round((Number(i.quantity) - (i.returned?.quantity ?? 0)) * 1000) / 1000;
+    return i.id && i.returnable && left > 0 ? [{ id: i.id, number: e.number, description: i.description, unit: i.unit, left }] : [];
+  }));
+  const [back, setBack] = useState<Record<string, { on: boolean; quantity: string }>>({});
+  const backOf = (i: { id: string; left: number }) => back[i.id] ?? { on: true, quantity: String(i.left) };
   const p = data.project;
   const canRecord = data.can.material && p.status !== "CANCELLED";
   const shown = (v: boolean | null) => (v === null ? "Not a step on this board" : v ? "Shared" : "Not shared yet");
@@ -206,6 +230,7 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
         ) : null
       }
     >
+      {dialog}
       {data.notices.delivery ? <NoticeBox>{data.notices.delivery}</NoticeBox> : null}
       <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
         <div>
@@ -245,6 +270,11 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
               {d.itemsNote ? <p>{d.itemsNote}</p> : null}
               {d.note ? <p className="text-muted-foreground">{d.note}</p> : null}
               <HistoryButton kind="project_delivery" id={d.id} name={`Delivery ${d.number}`} />
+              {canRecord && d.returned ? (
+                <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => undo(d.id, d.number)}>
+                  Material was not returned
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -258,8 +288,9 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
         submitLabel={data.notices.delivery ? "Not set up yet" : "Save and give a challan number"}
         onSubmit={() => {
           if (data.notices.delivery) return;
-          run(() => recordDeliveryAction({ projectId: p.id, deliveredOn, sentBy: sentBy || null, itemsNote, note }), "Delivery recorded.", () => {
+          run(() => recordDeliveryAction({ projectId: p.id, deliveredOn, sentBy: sentBy || null, itemsNote, note, returns: here.filter((i) => backOf(i).on).map((i) => ({ itemId: i.id, quantity: typedNumber(backOf(i).quantity, 3) })) }), "Delivery recorded.", () => {
             setOpen(false);
+            setBack({});
             setItemsNote("");
             setNote("");
           });
@@ -281,8 +312,24 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
             </select>
           </Labelled>
         </div>
-        <Labelled label="What was sent">
-          <textarea className={textareaCls} value={itemsNote} maxLength={1000} onChange={(e) => setItemsNote(e.target.value)} required />
+        {here.length ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">The customer&apos;s material going back</legend>
+            {here.map((i) => (
+              <div key={i.id} className="grid items-center gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_8rem]">
+                <label className="flex min-h-11 min-w-0 items-center gap-3 text-sm wrap-anywhere">
+                  <input type="checkbox" className="size-4 shrink-0 accent-[var(--primary)]" checked={backOf(i).on} onChange={(e) => setBack({ ...back, [i.id]: { ...backOf(i), on: e.target.checked } })} />
+                  <span className="min-w-0">
+                    {i.description} <span className="text-muted-foreground">({i.number}, {i.left} {i.unit ?? ""} still here)</span>
+                  </span>
+                </label>
+                {backOf(i).on ? <Input aria-label={`Quantity going back: ${i.description}`} inputMode="decimal" value={backOf(i).quantity} onChange={(e) => setBack({ ...back, [i.id]: { on: true, quantity: e.target.value } })} className="h-11" /> : <span className="text-sm text-muted-foreground">Stays here</span>}
+              </div>
+            ))}
+          </fieldset>
+        ) : null}
+        <Labelled label={here.some((i) => backOf(i).on) ? "What else was sent (optional)" : "What was sent"}>
+          <textarea className={textareaCls} value={itemsNote} maxLength={1000} onChange={(e) => setItemsNote(e.target.value)} required={!here.some((i) => backOf(i).on)} />
         </Labelled>
         <Labelled label="A note (optional)">
           <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className="h-11" />
@@ -298,6 +345,10 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
   const [outOpen, setOutOpen] = useState(false);
   const [inFor, setInFor] = useState<ChallanRow | null>(null);
   const [vendorId, setVendorId] = useState("");
+  // The purchase order the items go out under; "NONE" = there is none, with the reason. One order: already chosen.
+  const [orderId, setOrderId] = useState(data.orders.length === 1 ? data.orders[0].id : data.orders.length ? "" : "NONE");
+  const [noOrderReason, setNoOrderReason] = useState("");
+  const order = data.orders.find((o) => o.id === orderId);
   const [challanDate, setChallanDate] = useState(data.today);
   const [purpose, setPurpose] = useState("");
   const [expected, setExpected] = useState("");
@@ -329,7 +380,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
       {notice ? <NoticeBox>{notice}</NoticeBox> : null}
       {inNotice && inNotice !== notice ? <NoticeBox>{inNotice}</NoticeBox> : null}
       <p className="mt-2 text-sm text-muted-foreground">
-        Vendor PO, vendor feasibility and GRN belong to Purchase (Module 8). Their steps are marked done on the Steps list by Purchase for now. The vendor list is in Settings &gt; Projects.
+        A challan out made under a purchase order closes when everything is back and Purchase has accepted the goods receipt (GRN). The vendor list is in Settings &gt; Projects.
       </p>
       {!data.challans.length ? (
         <p className="mt-3 text-sm text-muted-foreground">No challans yet.</p>
@@ -340,7 +391,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
               <p className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-primary">
                   Challan {c.direction === "OUT" ? "out" : "in"} {c.number}{" "}
-                  <Tag tone={c.status === "CANCELLED" ? "cancelled" : c.status === "RETURNED" || c.status === "RECEIVED" ? "ok" : "hold"}>{challanStatusLabel(c.direction, c.status)}</Tag>{" "}
+                  <Tag tone={c.state.tone}>{c.state.label}</Tag>{" "}
                   {c.late ? <Tag tone="late">{c.late} {c.late === 1 ? "day" : "days"} late</Tag> : null}
                 </span>
                 <span className="text-muted-foreground">
@@ -349,6 +400,8 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
                 </span>
               </p>
               {c.purpose ? <p>Purpose: {c.purpose}</p> : null}
+              {c.poNo ? <p>Purchase order {c.poNo}{c.pcsNo ? `, PCS ${c.pcsNo}` : ""}{c.grnNo ? `, GRN ${c.grnNo}` : ""}</p> : null}
+              {c.noOrderReason ? <p className="text-muted-foreground">No purchase order: {c.noOrderReason}</p> : null}
               {c.outNumber ? <p className="text-muted-foreground">Against challan out {c.outNumber}</p> : null}
               <ul className="mt-1 list-disc pl-5">
                 {c.items.map((i) => (
@@ -402,29 +455,46 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
         onSubmit={() => {
           if (notice) return;
           run(
-            () => createChallanOutAction({ projectId: p.id, vendorId, challanDate, purpose, expectedReturnOn: expected || null, note, items: toLines(items).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit })) }),
+            () => createChallanOutAction({ projectId: p.id, orderId: order?.id ?? null, vendorId: order ? null : vendorId || null, noOrderReason: order ? "" : noOrderReason, challanDate, purpose, expectedReturnOn: expected || null, note, items: toLines(items).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit })) }),
             "Challan saved.",
             () => {
               setOutOpen(false);
               setItems([blankItem()]);
               setPurpose("");
+              setNoOrderReason("");
               setNote("");
             },
           );
         }}
       >
         {notice ? <NoticeBox>{notice}</NoticeBox> : null}
-        {!data.vendors.length ? <NoticeBox>There are no vendors yet. An admin adds them in Settings &gt; Projects.</NoticeBox> : null}
+        {!order && !data.vendors.length ? <NoticeBox>There are no vendors yet. An admin adds them in Settings &gt; Projects.</NoticeBox> : null}
+        <Labelled label="Vendor's purchase order" hint={order ? `Sent to ${order.vendorName}${order.pcsNo ? `, PCS ${order.pcsNo}` : ""}.` : data.orders.length ? undefined : "No approved purchase order has been made for this job yet."}>
+          <select className={selectCls} value={orderId} onChange={(e) => setOrderId(e.target.value)} required>
+            <option value="">Choose the purchase order</option>
+            {data.orders.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.poNo} - {o.vendorName}
+              </option>
+            ))}
+            <option value="NONE">No purchase order</option>
+          </select>
+        </Labelled>
+        {orderId === "NONE" ? (
+          <Labelled label="Why is there no purchase order?">
+            <Input value={noOrderReason} maxLength={500} onChange={(e) => setNoOrderReason(e.target.value)} className="h-11" required />
+          </Labelled>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-3">
           <Labelled label="Vendor">
-            <select className={selectCls} value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
+            {order ? <p className="flex min-h-11 items-center text-sm wrap-anywhere">{order.vendorName}</p> : <select className={selectCls} value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
               <option value="">Choose the vendor</option>
               {data.vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
                 </option>
               ))}
-            </select>
+            </select>}
           </Labelled>
           <Labelled label="Challan date">
             <Input type="date" value={challanDate} max={data.today} onChange={(e) => setChallanDate(e.target.value)} className="h-11" required />

@@ -14,7 +14,7 @@ import { cancelInwardAction, cancelLeadInwardAction, recordInwardAction, recordL
 import { inRange, type DateRange } from "@/lib/date-ranges";
 import { formatDate } from "@/lib/format";
 import type { InwardData, InwardRow } from "@/lib/projects-data";
-import { blankItem, ItemsEditor, toLines, type ItemDraft } from "./project-material-panel";
+import { blankItem, ItemsEditor, toLines, type ItemDraft, ReturnTag } from "./project-material-panel";
 import { FormDialog, Tag, useAct } from "./ui";
 
 /** The inward register: everything received for projects, newest first, with its inward number. Material Planning and Store record it. */
@@ -93,7 +93,7 @@ export function InwardView({ data }: { data: InwardData }) {
               <ul className="mt-1 list-disc pl-5">
                 {r.items.map((i, k) => (
                   <li key={k}>
-                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} {i.returnable ? <Tag tone="info">Returnable</Tag> : <span className="text-muted-foreground">(not returned)</span>}
+                    {i.description} - {Number(i.quantity)} {i.unit ?? ""} <ReturnTag item={i} />
                   </li>
                 ))}
               </ul>

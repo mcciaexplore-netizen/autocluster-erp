@@ -3039,6 +3039,10 @@ export const projectChallans = pgTable(
     purpose: text("purpose"),
     expectedReturnOn: date("expected_return_on"),
     outChallanId: uuid("out_challan_id"),
+    /** OUT: the vendor's purchase order (pur_orders) and its PCS (pur_pcs), or why there is none. No foreign key: the Purchase tables are in another file. */
+    orderId: uuid("order_id"),
+    pcsId: uuid("pcs_id"),
+    noOrderReason: text("no_order_reason"),
     /** OUT: OPEN, PARTLY_RETURNED, RETURNED or CANCELLED. IN: RECEIVED or CANCELLED. */
     status: text("status").notNull().default("OPEN"),
     note: text("note"),
@@ -3051,6 +3055,7 @@ export const projectChallans = pgTable(
     uniqueIndex("project_challans_number_uq").on(t.number),
     index("project_challans_project_idx").on(t.projectId),
     index("project_challans_status_idx").on(t.direction, t.status),
+    index("project_challans_order_idx").on(t.orderId),
     foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "project_challans_created_by_fkey" }).onDelete("set null"),
     foreignKey({ columns: [t.outChallanId], foreignColumns: [t.id], name: "project_challans_out_challan_id_fkey" }).onDelete("set null"),
     foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_challans_project_id_fkey" }).onDelete("cascade"),
@@ -3096,6 +3101,27 @@ export const projectDeliveries = pgTable(
     index("project_deliveries_project_idx").on(t.projectId),
     foreignKey({ columns: [t.projectId], foreignColumns: [projects.id], name: "project_deliveries_project_id_fkey" }).onDelete("cascade"),
     foreignKey({ columns: [t.sentBy], foreignColumns: [appUsers.id], name: "project_deliveries_sent_by_fkey" }).onDelete("set null"),
+  ],
+);
+
+/** The customer's returnable material that went back with a delivery (Issue #133). */
+export const inwardReturns = pgTable(
+  "inward_returns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    inwardItemId: uuid("inward_item_id").notNull(),
+    deliveryId: uuid("delivery_id").notNull(),
+    quantity: qty("quantity").notNull(),
+    /** Marked as returned by mistake: the line counts as still here again. */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    index("inward_returns_item_idx").on(t.inwardItemId),
+    index("inward_returns_delivery_idx").on(t.deliveryId),
+    foreignKey({ columns: [t.inwardItemId], foreignColumns: [inwardItems.id], name: "inward_returns_inward_item_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.deliveryId], foreignColumns: [projectDeliveries.id], name: "inward_returns_delivery_id_fkey" }).onDelete("cascade"),
   ],
 );
 

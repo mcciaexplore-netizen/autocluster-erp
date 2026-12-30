@@ -3,11 +3,12 @@
  * and when. Each entry has an inward number (ACDRI/ENV/1220/36 style) from the pattern and counting choices in Settings > Projects; until those
  * are chosen nothing is saved. A number is never reused, even when an entry is cancelled. Kept free of Next.js imports.
  */
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { lineProblem } from "@/lib/projects/challan";
 import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB } from "./client";
+import { returnedInward } from "./inward-return-read";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
 import { UserFacingError } from "./quote-writer";
@@ -89,6 +90,9 @@ export async function cancelInward(db: DB, entryId: string, userId: string, reas
     const [e] = await tx.select().from(inwardEntries).where(eq(inwardEntries.id, entryId)).for("update");
     if (!e) throw new UserFacingError("This entry could not be found.");
     if (e.cancelledAt) throw new UserFacingError("This entry is already cancelled.");
+    const items = await tx.select({ id: inwardItems.id }).from(inwardItems).where(eq(inwardItems.entryId, entryId)).orderBy(asc(inwardItems.id));
+    const back = [...(await returnedInward(tx, items.map((i) => i.id))).values()].flatMap((r) => r.deliveries.map((d) => d.number));
+    if (back.length) throw new UserFacingError(`Material of this entry has already gone back to the customer (delivery challan ${[...new Set(back)].join(", ")}), so the entry can't be cancelled.`);
     await tx.update(inwardEntries).set({ cancelledAt: new Date(), cancelReason: why.reason }).where(and(eq(inwardEntries.id, entryId)));
     const by = await doerOf(tx, userId);
     await recordEvent(tx, e.projectId, { kind: "INWARD", summary: `Inward entry ${e.number} was cancelled. Its number will not be used again.`, reason: why.reason, by, entity: { type: INWARD_ENTITY, id: entryId }, data: { inwardId: entryId } });

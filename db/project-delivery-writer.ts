@@ -2,13 +2,15 @@
  * Material out / delivery (Module 5, step 26): the delivery challan, its date and who sent it. Whether the report and the invoice were shared
  * is shown from their own steps (Modules 6 and 7 fill them in later). Numbers come from the pattern in Settings > Projects. Kept free of Next.js imports.
  */
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB } from "./client";
+import { returnedInward, stillHere } from "./inward-return-read";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, projectDeliveries, projects } from "./schema";
+import { appUsers, inwardEntries, inwardItems, inwardReturns, projectDeliveries, projects } from "./schema";
 
 export const DELIVERY_ENTITY = "project_delivery";
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
@@ -20,13 +22,17 @@ export interface DeliveryInput {
   sentBy: string | null;
   itemsNote: string;
   note: string;
+  /** The customer's returnable material that goes back with this delivery (inward_items.id and how much). */
+  returns?: { itemId: string; quantity: number }[];
 }
 
 export async function recordDelivery(db: DB, input: DeliveryInput, userId: string, today: string = todayInIndia()) {
   if (!isoDay.test(input.deliveredOn)) throw new UserFacingError("Please choose the delivery date.");
   if (input.deliveredOn > today) throw new UserFacingError("The delivery date can't be in the future.");
-  const itemsNote = input.itemsNote.replace(/\s+/g, " ").trim().slice(0, 1000);
-  if (itemsNote.length < 3) throw new UserFacingError("Please write what was sent.");
+  const returns = input.returns ?? [];
+  if (new Set(returns.map((r) => r.itemId)).size !== returns.length) throw new UserFacingError("The same returned item is listed twice.");
+  const typedNote = input.itemsNote.replace(/\s+/g, " ").trim().slice(0, 1000);
+  if (typedNote.length < 3 && !returns.length) throw new UserFacingError("Please write what was sent.");
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for("update");
     if (!p) throw new UserFacingError("This project could not be found.");
@@ -38,13 +44,53 @@ export async function recordDelivery(db: DB, input: DeliveryInput, userId: strin
       if (!u) throw new UserFacingError("The person who sent it could not be found.");
       sender = { id: u.id, name: u.n };
     }
+    // The entries are locked, so an entry can't be cancelled while its material goes out.
+    const ids = returns.map((r) => r.itemId);
+    const lines = ids.length
+      ? await tx
+          .select({ i: inwardItems, on: inwardEntries.receivedOn, number: inwardEntries.number, cancelledAt: inwardEntries.cancelledAt })
+          .from(inwardItems)
+          .innerJoin(inwardEntries, eq(inwardEntries.id, inwardItems.entryId))
+          .where(and(inArray(inwardItems.id, ids), eq(inwardEntries.projectId, p.id)))
+          .orderBy(asc(inwardItems.id))
+          .for("update")
+      : [];
+    const gone = await returnedInward(tx, ids);
+    const said: string[] = [];
+    for (const r of returns) {
+      const l = lines.find((x) => x.i.id === r.itemId);
+      if (!l || l.cancelledAt || !l.i.returnable) throw new UserFacingError("One of the returned items is not returnable material of this project.");
+      const what = `${l.i.description} (${l.number})`;
+      if (!Number.isFinite(r.quantity) || r.quantity <= 0 || Math.round(r.quantity * 1000) / 1000 !== r.quantity) throw new UserFacingError(`${what}: please enter the quantity as a number above zero (at most 3 decimals).`);
+      const left = stillHere(l.i.quantity, gone.get(r.itemId)?.quantity ?? 0);
+      if (r.quantity > left) throw new UserFacingError(left > 0 ? `${what}: only ${left} is still here.` : `${what}: all of it has already gone back.`);
+      if (input.deliveredOn < l.on) throw new UserFacingError(`${what}: it can't go back before it was received (${l.on}).`);
+      said.push(`${r.quantity}${l.i.unit ? ` ${l.i.unit}` : ""} ${l.i.description} (${l.number})`);
+    }
+    const itemsNote = (typedNote.length < 3 ? `Returned: ${said.join(", ")}` : typedNote).slice(0, 1000);
     const number = await takeProjectNumber(tx, "DELIVERY", p.deptCode, input.deliveredOn);
     const [d] = await tx
       .insert(projectDeliveries)
       .values({ projectId: p.id, number, deliveredOn: input.deliveredOn, sentBy: sender.id, sentByName: sender.name, itemsNote, note: input.note.replace(/\s+/g, " ").trim().slice(0, 1000) || null })
       .returning();
-    await recordEvent(tx, p.id, { kind: "DELIVERY", summary: `Material out: delivery challan ${number} on ${input.deliveredOn}, sent by ${sender.name}.`, by, entity: { type: DELIVERY_ENTITY, id: d.id }, data: { deliveryId: d.id, number } });
+    if (returns.length) await tx.insert(inwardReturns).values(returns.map((r) => ({ inwardItemId: r.itemId, deliveryId: d.id, quantity: String(r.quantity) })));
+    await recordEvent(tx, p.id, { kind: "DELIVERY", summary: `Material out: delivery challan ${number} on ${input.deliveredOn}, sent by ${sender.name}.${said.length ? ` Returned to the customer: ${said.join(", ")}.` : ""}`, by, entity: { type: DELIVERY_ENTITY, id: d.id }, data: { deliveryId: d.id, number } });
     await completeStepsByKey(tx, p.id, ["material_out"], by, `Delivery challan ${number}.`);
     return { id: d.id, number };
+  });
+}
+
+/** Material was marked as returned by mistake: it counts as still here again. The delivery challan and its number stay. Needs a reason. */
+export async function undoReturns(db: DB, deliveryId: string, userId: string, reason: string) {
+  const why = cleanReason(reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return db.transaction(async (tx) => {
+    const [d] = await tx.select().from(projectDeliveries).where(eq(projectDeliveries.id, deliveryId)).for("update");
+    if (!d) throw new UserFacingError("This delivery could not be found.");
+    const undone = await tx.update(inwardReturns).set({ cancelledAt: new Date(), cancelReason: why.reason }).where(and(eq(inwardReturns.deliveryId, d.id), isNull(inwardReturns.cancelledAt))).returning({ id: inwardReturns.id });
+    if (!undone.length) throw new UserFacingError("No material is marked as returned with this delivery.");
+    const by = await doerOf(tx, userId);
+    await recordEvent(tx, d.projectId, { kind: "DELIVERY", summary: `Delivery challan ${d.number}: the customer's material is marked as not returned again.`, reason: why.reason, by, entity: { type: DELIVERY_ENTITY, id: d.id }, data: { deliveryId: d.id, number: d.number } });
+    return { number: d.number };
   });
 }

@@ -20,7 +20,9 @@ export const leadInwardInput = inwardInput.omit({ projectId: true }).extend({ le
 
 export const challanOutInput = z.object({
   projectId: uuid,
-  vendorId: uuid,
+  vendorId: uuid.nullable(),
+  orderId: uuid.nullable().optional(),
+  noOrderReason: z.string().max(500).optional(),
   challanDate: day,
   purpose: z.string().max(300),
   expectedReturnOn: day.nullable(),
@@ -30,11 +32,25 @@ export const challanOutInput = z.object({
 
 export const challanInInput = z.object({ outChallanId: uuid, challanDate: day, note: z.string().max(1000), items: z.array(z.object({ outItemId: uuid, quantity: qty })).max(100) });
 
+export const deliveryInput = z.object({
+  projectId: uuid,
+  deliveredOn: day,
+  sentBy: uuid.nullable(),
+  itemsNote: z.string().max(1000),
+  note: z.string().max(1000),
+  returns: z.array(z.object({ itemId: uuid, quantity: qty })).max(300).optional(),
+});
+
 /** How each field reads in a sentence. */
 export const MATERIAL_NAMES: PlainNames = {
-  rows: { items: "Item" },
+  rows: { items: "Item", returns: "Returned item" },
   fields: {
     items: "the items",
+    returns: "the returned items",
+    itemsNote: "what was sent",
+    deliveredOn: "the delivery date",
+    orderId: "the purchase order",
+    noOrderReason: "the reason",
     description: "the description",
     quantity: "the quantity",
     unit: "the unit",
@@ -52,3 +68,4 @@ export const parseInward = (input: unknown) => parsePlain(inwardInput, input, MA
 export const parseLeadInward = (input: unknown) => parsePlain(leadInwardInput, input, MATERIAL_NAMES);
 export const parseChallanOut = (input: unknown) => parsePlain(challanOutInput, input, MATERIAL_NAMES);
 export const parseChallanIn = (input: unknown) => parsePlain(challanInInput, input, MATERIAL_NAMES);
+export const parseDelivery = (input: unknown) => parsePlain(deliveryInput, input, MATERIAL_NAMES);

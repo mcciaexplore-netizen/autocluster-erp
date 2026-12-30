@@ -8,6 +8,7 @@ import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { lineProblem, outStatusFrom, returnedByItem } from "@/lib/projects/challan";
 import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
+import { ordersForChallan } from "./challan-order-read";
 import type { DB, Tx } from "./client";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
@@ -27,7 +28,12 @@ export interface ChallanLineInput {
 
 export interface ChallanOutInput {
   projectId: string;
-  vendorId: string;
+  /** Only without a purchase order; with one, the vendor is the order's. */
+  vendorId: string | null;
+  /** The vendor's approved purchase order for this job. */
+  orderId?: string | null;
+  /** Why the items go out without a purchase order (needed when there is none). */
+  noOrderReason?: string;
   challanDate: string;
   purpose: string;
   expectedReturnOn: string | null;
@@ -70,16 +76,21 @@ export async function createChallanOut(db: DB, input: ChallanOutInput, userId: s
     if (!p) throw new UserFacingError("This project could not be found.");
     if (!p.isOutsourced) throw new UserFacingError("Challans are for outsourced jobs. Mark the project as outsourced first.");
     if (p.status === "CANCELLED") throw new UserFacingError("This project was cancelled.");
-    const [v] = await tx.select().from(vendors).where(eq(vendors.id, input.vendorId));
+    const [order] = input.orderId ? await ordersForChallan(tx, p, input.orderId) : [];
+    if (input.orderId && !order) throw new UserFacingError("Please choose an approved purchase order made for this job.");
+    const noOrder = order ? null : clean(input.noOrderReason ?? "", 500);
+    if (noOrder !== null && noOrder.length < 5) throw new UserFacingError("Please choose the vendor's purchase order, or write why there is none (at least 5 letters).");
+    const vendorId = order?.vendorId ?? input.vendorId;
+    const [v] = vendorId ? await tx.select().from(vendors).where(eq(vendors.id, vendorId)) : [];
     if (!v || !v.isActive) throw new UserFacingError("Please choose the vendor from the list (Settings > Projects holds the vendor list).");
     const number = await takeProjectNumber(tx, "CHALLAN_OUT", p.deptCode, input.challanDate);
     const [c] = await tx
       .insert(projectChallans)
-      .values({ projectId: p.id, direction: "OUT", number, challanDate: input.challanDate, vendorId: v.id, vendorName: v.name, purpose, expectedReturnOn: input.expectedReturnOn, status: "OPEN", note: clean(input.note, 1000) || null, createdBy: userId })
+      .values({ projectId: p.id, direction: "OUT", number, challanDate: input.challanDate, vendorId: v.id, vendorName: v.name, purpose, expectedReturnOn: input.expectedReturnOn, orderId: order?.id ?? null, pcsId: order?.pcsId ?? null, noOrderReason: noOrder, status: "OPEN", note: clean(input.note, 1000) || null, createdBy: userId })
       .returning();
     await tx.insert(projectChallanItems).values(input.items.map((it, i) => ({ challanId: c.id, description: clean(it.description, 300), quantity: String(it.quantity), unit: it.unit.trim() || null, sortOrder: i })));
     const by = await doerOf(tx, userId);
-    await recordEvent(tx, p.id, { kind: "CHALLAN", summary: `Challan out ${number}: ${input.items.length} ${input.items.length === 1 ? "item" : "items"} sent to ${v.name} (${purpose}).`, by, entity: { type: CHALLAN_ENTITY, id: c.id }, data: { challanId: c.id, number } });
+    await recordEvent(tx, p.id, { kind: "CHALLAN", summary: `Challan out ${number}: ${input.items.length} ${input.items.length === 1 ? "item" : "items"} sent to ${v.name} (${purpose}), ${order ? `purchase order ${order.poNo}${order.pcsNo ? `, PCS ${order.pcsNo}` : ""}` : `no purchase order: ${noOrder}`}.`, by, entity: { type: CHALLAN_ENTITY, id: c.id }, data: { challanId: c.id, number } });
     await completeStepsByKey(tx, p.id, ["os_material_dispatch"], by, `Challan out ${number}.`);
     return { id: c.id, number };
   });

@@ -1,6 +1,5 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { formatDate } from "@/lib/format";
-import { challanStatusLabel } from "@/lib/projects/challan";
 import type { ChallanSheet } from "@/lib/projects-data";
 import { registerFonts } from "./quotation-pdf";
 
@@ -50,12 +49,14 @@ export function ChallanPdf({ c }: { c: ChallanSheet }) {
         <Text style={s.title}>{out ? "RETURNABLE CHALLAN (OUT)" : "CHALLAN (IN): MATERIAL RECEIVED BACK"}</Text>
         <F l="Challan number" v={c.number} />
         <F l="Date" v={formatDate(c.challanDate)} />
-        <F l="Status" v={challanStatusLabel(c.direction, c.status)} />
+        <F l="Status" v={c.state.label} />
         <F l={out ? "Sent to" : "Received from"} v={c.vendor.name} />
         {c.vendor.address ? <F l="Address" v={c.vendor.address} /> : null}
         {c.vendor.phone ? <F l="Phone" v={c.vendor.phone} /> : null}
         {c.vendor.email ? <F l="Email" v={c.vendor.email} /> : null}
         <F l="Project" v={`${c.ref} (${c.company})`} />
+        {c.poNo ? <F l="Purchase order" v={c.poNo} /> : null}
+        {c.pcsNo ? <F l="PCS" v={c.pcsNo} /> : null}
         {c.purpose ? <F l="Purpose" v={c.purpose} /> : null}
         {out && c.expectedReturnOn ? <F l="Expected back by" v={formatDate(c.expectedReturnOn)} /> : null}
         {c.outNumber ? <F l="Against challan out" v={c.outNumber} /> : null}

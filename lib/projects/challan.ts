@@ -10,6 +10,14 @@ export const OUT_STATUS_LABEL: Record<string, string> = { OPEN: "With the vendor
 export const IN_STATUS_LABEL: Record<string, string> = { RECEIVED: "Received", CANCELLED: "Cancelled" };
 export const challanStatusLabel = (direction: string, status: string): string => (direction === "OUT" ? OUT_STATUS_LABEL : IN_STATUS_LABEL)[status] ?? status;
 
+/** What a challan shows. One tied to a purchase order is closed only when everything is back AND the goods receipt (GRN) is accepted. */
+export function challanState(c: { direction: string; status: string; ordered: boolean; grnNo: string | null }): { label: string; tone: "cancelled" | "ok" | "hold" } {
+  const label = challanStatusLabel(c.direction, c.status);
+  if (c.status === "CANCELLED") return { label, tone: "cancelled" };
+  if (c.direction === "OUT" && c.status === "RETURNED" && c.ordered) return c.grnNo ? { label: "Closed", tone: "ok" } : { label: "All returned, waiting for the GRN", tone: "hold" };
+  return { label, tone: c.status === "RETURNED" || c.status === "RECEIVED" ? "ok" : "hold" };
+}
+
 export interface OutItem {
   id: string;
   quantity: number;

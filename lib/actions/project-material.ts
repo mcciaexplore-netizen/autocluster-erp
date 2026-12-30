@@ -7,11 +7,11 @@
 import { z } from "zod";
 import { db } from "@/db";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
-import { recordDelivery } from "@/db/project-delivery-writer";
+import { recordDelivery, undoReturns } from "@/db/project-delivery-writer";
 import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
-import { parseChallanIn, parseChallanOut, parseInward, parseLeadInward } from "@/lib/projects/material-schemas";
+import { parseChallanIn, parseChallanOut, parseDelivery, parseInward, parseLeadInward } from "@/lib/projects/material-schemas";
 
 export async function recordInwardAction(input: unknown) {
   return runAction("projects.material", async (me) => recordInward(db, parseInward(input), me.id));
@@ -46,8 +46,10 @@ export async function cancelChallanAction(challanId: string, reason: string) {
   return runAction("projects.material", async (me) => cancelChallan(db, uuid.parse(challanId), me.id, reason));
 }
 
-const deliveryInput = z.object({ projectId: uuid, deliveredOn: day, sentBy: uuid.nullable(), itemsNote: z.string().max(1000), note: z.string().max(1000) });
-
 export async function recordDeliveryAction(input: unknown) {
-  return runAction("projects.material", async (me) => recordDelivery(db, deliveryInput.parse(input), me.id));
+  return runAction("projects.material", async (me) => recordDelivery(db, parseDelivery(input), me.id));
+}
+
+export async function undoReturnsAction(deliveryId: string, reason: string) {
+  return runAction("projects.material", async (me) => undoReturns(db, uuid.parse(deliveryId), me.id, z.string().max(2000).parse(reason)));
 }

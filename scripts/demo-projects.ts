@@ -205,7 +205,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void, run?: D
     const p9 = await make("Anodising of 60 machined plates", "PPF", { outsourced: true, promiseInDays: 8 });
     await received(p9, 9, [{ description: "Machined plates", quantity: 60, unit: "nos", returnable: true }]);
     await doneBefore(p9, "os_material_dispatch");
-    await createChallanOut(db, { projectId: p9.id, vendorId: (await vendor("Demo Anodising"))!, challanDate: addDays(today, -8), purpose: "Hard anodising, 25 micron", expectedReturnOn: addDays(today, -3), note: "Packed in two crates", items: [{ description: "Machined plates", quantity: 60, unit: "nos" }] }, P["Sanjay More"], today);
+    await createChallanOut(db, { projectId: p9.id, vendorId: (await vendor("Demo Anodising"))!, challanDate: addDays(today, -8), purpose: "Hard anodising, 25 micron", noOrderReason: "Demo job made before Purchase", expectedReturnOn: addDays(today, -3), note: "Packed in two crates", items: [{ description: "Machined plates", quantity: 60, unit: "nos" }] }, P["Sanjay More"], today);
   });
 
   // 10. Outsourced, partly returned: waiting for the rest and the GRN.
@@ -213,7 +213,7 @@ export async function loadProjectsDemo(db: DB, log: (m: string) => void, run?: D
     const p10 = await make("Coating of 25 gauges", "MET", { outsourced: true, promiseInDays: 6 });
     await received(p10, 12, [{ description: "Gauges", quantity: 25, unit: "nos", returnable: true }]);
     await doneBefore(p10, "os_material_dispatch");
-    const out10 = await createChallanOut(db, { projectId: p10.id, vendorId: (await vendor("Kothrud"))!, challanDate: addDays(today, -9), purpose: "Hard chrome coating", expectedReturnOn: addDays(today, 3), note: "", items: [{ description: "Gauges", quantity: 25, unit: "nos" }, { description: "Gauge holders", quantity: 5, unit: "nos" }] }, P["Sanjay More"], today);
+    const out10 = await createChallanOut(db, { projectId: p10.id, vendorId: (await vendor("Kothrud"))!, challanDate: addDays(today, -9), purpose: "Hard chrome coating", noOrderReason: "Demo job made before Purchase", expectedReturnOn: addDays(today, 3), note: "", items: [{ description: "Gauges", quantity: 25, unit: "nos" }, { description: "Gauge holders", quantity: 5, unit: "nos" }] }, P["Sanjay More"], today);
     const lines10 = await db.select().from(s.projectChallanItems).where(eq(s.projectChallanItems.challanId, out10.id)).orderBy(asc(s.projectChallanItems.sortOrder));
     await createChallanIn(db, { outChallanId: out10.id, challanDate: addDays(today, -2), note: "First lot back", items: [{ outItemId: lines10[0].id, quantity: 15 }] }, P["Sanjay More"], today);
     await markStepDone(db, p10.id, await stageId("os_work_at_vendor"), P["Arjun Mehta"], "Coating finished at the vendor");

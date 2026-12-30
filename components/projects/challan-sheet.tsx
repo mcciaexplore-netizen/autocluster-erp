@@ -3,7 +3,6 @@
 import { ArrowLeft, Download, Printer } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { challanStatusLabel } from "@/lib/projects/challan";
 import { formatDate } from "@/lib/format";
 import type { ChallanSheet } from "@/lib/projects-data";
 
@@ -47,12 +46,14 @@ export function ChallanPaper({ c }: { c: ChallanSheet }) {
         <dl className="text-sm">
           {row("Challan number", c.number)}
           {row("Date", formatDate(c.challanDate))}
-          {row("Status", challanStatusLabel(c.direction, c.status))}
+          {row("Status", c.state.label)}
           {row(out ? "Sent to" : "Received from", c.vendor.name)}
           {row("Address", c.vendor.address)}
           {row("Phone", c.vendor.phone)}
           {row("Email", c.vendor.email)}
           {row("Project", `${c.ref} (${c.company})`)}
+          {row("Purchase order", c.poNo)}
+          {row("PCS", c.pcsNo)}
           {row("Purpose", c.purpose)}
           {out ? row("Expected back by", c.expectedReturnOn ? formatDate(c.expectedReturnOn) : null) : null}
           {row("Against challan out", c.outNumber)}

@@ -23,7 +23,11 @@ import { decideFlow, cancelFlow, mayAsk } from "@/db/flow-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
-import { recordDelivery } from "@/db/project-delivery-writer";
+import { returnedInward } from "@/db/inward-return-read";
+import { challanState } from "@/lib/projects/challan";
+import { recordDelivery, undoReturns } from "@/db/project-delivery-writer";
+import { challanLinks } from "@/db/challan-order-read";
+import { purGrns, purOrders, purPcs, purRequests } from "@/db/schema-purchase";
 import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { addPlanNote, askPlanChange, changePlanDirect, startTest } from "@/db/project-plan-writer";
@@ -395,7 +399,7 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       const input = { projectId: main.projectId, receivedOn: today, receivedBy: null, note: "", items: [item("Test housing", 12)] };
       await expect(recordInward(db, input, mat)).rejects.toThrow(/not set up yet/);
       expect(await db.select().from(s.inwardEntries)).toHaveLength(0);
-      await expect(createChallanOut(db, { projectId: main.projectId, vendorId, challanDate: today, purpose: "Plating", expectedReturnOn: null, note: "", items: [item("Bracket", 4)] }, mat)).rejects.toThrow();
+      await expect(createChallanOut(db, { projectId: main.projectId, vendorId, challanDate: today, purpose: "Plating", noOrderReason: "Small urgent job", expectedReturnOn: null, note: "", items: [item("Bracket", 4)] }, mat)).rejects.toThrow();
       await expect(recordDelivery(db, { projectId: main.projectId, deliveredOn: today, sentBy: null, itemsNote: "Test housings", note: "" }, mat)).rejects.toThrow(/not set up yet/);
     });
 
@@ -472,7 +476,7 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
 
     it("challans are for outsourced jobs only, with a vendor from the list; the status follows what came back", async () => {
       const made = await confirmedProject("Plating job with a vendor");
-      const out = (n = 10) => ({ projectId: made.project.id, vendorId, challanDate: today, purpose: "Nickel plating", expectedReturnOn: addDays(today, 7), note: "", items: [item("Bracket", n), item("Clamp", 2)] });
+      const out = (n = 10) => ({ projectId: made.project.id, vendorId, challanDate: today, purpose: "Nickel plating", noOrderReason: "Small urgent job", expectedReturnOn: addDays(today, 7), note: "", items: [item("Bracket", n), item("Clamp", 2)] });
       await expect(createChallanOut(db, out(), mat)).rejects.toThrow(/outsourced/);
       await setProjectOutsourced(db, made.project.id, true, support, "The plating is done by a vendor");
       await expect(createChallanOut(db, { ...out(), vendorId: "00000000-0000-4000-8000-000000000000" }, mat)).rejects.toThrow(/vendor from the list/);
@@ -497,6 +501,43 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       await expect(cancelChallan(db, c.id, mat, "Sent by mistake")).rejects.toThrow(/Cancel those first/);
     });
 
+    it("a challan out is tied to the vendor's approved purchase order and its PCS; without one it needs a reason; it closes with the GRN", async () => {
+      const made = await confirmedProject("Coating job under a purchase order");
+      await setProjectOutsourced(db, made.project.id, true, support, "The coating is done by a vendor");
+      const other = await confirmedProject("Another job");
+      const order = async (over: { projectId?: string; leadId?: string }, no: string, status = "APPROVED") => {
+        const [r] = await db.insert(purRequests).values({ requestNo: `PR-${no}`, deptCode: "ENV", title: "Coating", status: "CONVERTED", ...over }).returning();
+        const [pcs] = await db.insert(purPcs).values({ pcsNo: `PCS-${no}`, requestId: r.id, status: "APPROVED" } as typeof purPcs.$inferInsert).returning();
+        return (await db.insert(purOrders).values({ poNo: `PO-${no}`, requestId: r.id, pcsId: pcs.id, vendorId, deptCode: "ENV", status }).returning())[0];
+      };
+      const po = await order({ leadId: made.project.leadId }, "CH1"); // made for the enquiry, before the project
+      const draft = await order({ projectId: made.project.id }, "CH2", "DRAFT");
+      const foreign = await order({ projectId: other.project.id }, "CH3");
+      const out = (over = {}) => createChallanOut(db, { projectId: made.project.id, vendorId: null, challanDate: today, purpose: "Coating", expectedReturnOn: null, note: "", items: [item("Plate", 2)], ...over }, mat);
+      await expect(out({ vendorId })).rejects.toThrow(/purchase order, or write why/);
+      await expect(out({ vendorId, noOrderReason: "no" })).rejects.toThrow(/at least 5 letters/);
+      await expect(out({ orderId: draft.id })).rejects.toThrow(/approved purchase order made for this job/);
+      await expect(out({ orderId: foreign.id })).rejects.toThrow(/approved purchase order made for this job/);
+      const c = await out({ orderId: po.id });
+      const row = async () => (await db.select().from(s.projectChallans).where(eq(s.projectChallans.id, c.id)))[0];
+      expect(await row()).toMatchObject({ orderId: po.id, pcsId: po.pcsId, vendorId, noOrderReason: null });
+      const shown = async () => {
+        const r = await row();
+        const link = (await challanLinks(db, [r])).get(r.id);
+        expect(link).toMatchObject({ poNo: "PO-CH1", pcsNo: "PCS-CH1" });
+        return challanState({ direction: "OUT", status: r.status, ordered: true, grnNo: link!.grnNo }).label;
+      };
+      expect(await shown()).toBe("With the vendor");
+      const [line] = await db.select().from(s.projectChallanItems).where(eq(s.projectChallanItems.challanId, c.id));
+      await createChallanIn(db, { outChallanId: c.id, challanDate: today, note: "", items: [{ outItemId: line.id, quantity: 2 }] }, mat);
+      const grn = (no: string, receivedOn: string, status: string) => db.insert(purGrns).values({ grnNo: no, orderId: po.id, vendorId, deptCode: "ENV", receivedOn, status });
+      await grn("GRN-CH-OLD", yesterday, "ACCEPTED"); // before the items went out
+      await grn("GRN-CH-DRAFT", today, "DRAFT");
+      expect(await shown()).toBe("All returned, waiting for the GRN");
+      await grn("GRN-CH-OK", today, "ACCEPTED");
+      expect(await shown()).toBe("Closed");
+    });
+
     it("a delivery marks Material Out done and takes the next delivery number", async () => {
       const made = await confirmedProject("Delivery of reports");
       const d = await recordDelivery(db, { projectId: made.project.id, deliveredOn: today, sentBy: null, itemsNote: "12 housings and the sample fixture", note: "Handed over at the gate" }, mat);
@@ -504,6 +545,40 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect(await stepStatus(made.project.id, "material_out")).toBe("DONE");
       await expect(recordDelivery(db, { projectId: made.project.id, deliveredOn: tomorrow, sentBy: null, itemsNote: "Things", note: "" }, mat)).rejects.toThrow(/future/);
       await expect(recordDelivery(db, { projectId: made.project.id, deliveredOn: today, sentBy: null, itemsNote: "", note: "" }, mat)).rejects.toThrow(/what was sent/);
+    });
+
+    it("Material Out marks the customer's returnable material as returned, in parts too, never more than is here (#133)", async () => {
+      const made = await confirmedProject("Returnable samples");
+      const e = await recordInward(db, { projectId: made.project.id, receivedOn: yesterday, receivedBy: null, note: "", items: [item("Sample", 3, true), item("Drawing", 1)] }, mat);
+      const lines = await db.select().from(s.inwardItems).where(eq(s.inwardItems.entryId, e.id)).orderBy(s.inwardItems.sortOrder);
+      const [sample, drawing] = lines;
+      const send = (returns: { itemId: string; quantity: number }[], over = {}) => recordDelivery(db, { projectId: made.project.id, deliveredOn: today, sentBy: null, itemsNote: "", note: "", returns, ...over }, mat);
+      await expect(send([])).rejects.toThrow(/what was sent/);
+      await expect(send([{ itemId: drawing.id, quantity: 1 }])).rejects.toThrow(/not returnable material/);
+      await expect(send([{ itemId: sample.id, quantity: 4 }])).rejects.toThrow(/only 3 is still here/);
+      await expect(send([{ itemId: sample.id, quantity: Number.NaN }])).rejects.toThrow(/as a number/);
+      await expect(send([{ itemId: sample.id, quantity: 1 }, { itemId: sample.id, quantity: 1 }])).rejects.toThrow(/listed twice/);
+      await expect(send([{ itemId: sample.id, quantity: 1 }], { deliveredOn: addDays(today, -5) })).rejects.toThrow(/before it was received/);
+      const other = await confirmedProject("Not its material");
+      await expect(send([{ itemId: sample.id, quantity: 1 }], { projectId: other.project.id })).rejects.toThrow(/not returnable material of this project/);
+      const d1 = await send([{ itemId: sample.id, quantity: 1 }]);
+      const [saved] = await db.select().from(s.projectDeliveries).where(eq(s.projectDeliveries.id, d1.id));
+      expect(saved.itemsNote).toMatch(/^Returned: 1 .*Sample/);
+      const back = async () => (await returnedInward(db, [sample.id])).get(sample.id);
+      expect((await back())?.quantity).toBe(1);
+      await expect(cancelInward(db, e.id, mat, "Entered by mistake")).rejects.toThrow(/already gone back/);
+      // Two people sending the rest at the same moment: only one goes through.
+      const two = await Promise.allSettled([send([{ itemId: sample.id, quantity: 2 }]), send([{ itemId: sample.id, quantity: 2 }])]);
+      expect(two.filter((t) => t.status === "fulfilled")).toHaveLength(1);
+      expect(await back()).toMatchObject({ quantity: 3, deliveries: [{ number: d1.number }, {}] });
+      await expect(send([{ itemId: sample.id, quantity: 1 }])).rejects.toThrow(/already gone back/);
+      // Marked by mistake: the material is here again, and can go back later.
+      await expect(undoReturns(db, d1.id, mat, "no")).rejects.toThrow(/at least 5 letters/);
+      await undoReturns(db, d1.id, mat, "Wrong box was ticked");
+      expect((await back())?.quantity).toBe(2);
+      await expect(undoReturns(db, d1.id, mat, "Wrong box was ticked")).rejects.toThrow(/No material is marked/);
+      await send([{ itemId: sample.id, quantity: 1 }]);
+      expect((await back())?.quantity).toBe(3);
     });
 
     it("every step done closes the project, and moving a step back opens it again", async () => {

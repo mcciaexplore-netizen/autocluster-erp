@@ -986,6 +986,16 @@ CREATE TABLE "inward_items" (
 	"sort_order" integer DEFAULT 0 NOT NULL
 );
 
+CREATE TABLE "inward_returns" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"inward_item_id" uuid NOT NULL,
+	"delivery_id" uuid NOT NULL,
+	"quantity" numeric(14, 3) NOT NULL,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "job_application_counters" (
 	"fy" text PRIMARY KEY NOT NULL,
 	"last_seq" integer DEFAULT 0 NOT NULL
@@ -1775,6 +1785,9 @@ CREATE TABLE "project_challans" (
 	"purpose" text,
 	"expected_return_on" date,
 	"out_challan_id" uuid,
+	"order_id" uuid,
+	"pcs_id" uuid,
+	"no_order_reason" text,
 	"status" text DEFAULT 'OPEN' NOT NULL,
 	"note" text,
 	"cancelled_at" timestamp with time zone,
@@ -4477,6 +4490,8 @@ ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_created_by_fkey" FOR
 ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "inward_entries" ADD CONSTRAINT "inward_entries_received_by_fkey" FOREIGN KEY ("received_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "inward_items" ADD CONSTRAINT "inward_items_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "public"."inward_entries"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "inward_returns" ADD CONSTRAINT "inward_returns_inward_item_id_fkey" FOREIGN KEY ("inward_item_id") REFERENCES "public"."inward_items"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "inward_returns" ADD CONSTRAINT "inward_returns_delivery_id_fkey" FOREIGN KEY ("delivery_id") REFERENCES "public"."project_deliveries"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_opening_id_job_openings_id_fk" FOREIGN KEY ("opening_id") REFERENCES "public"."job_openings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "job_applications" ADD CONSTRAINT "job_applications_cv_file_id_files_id_fk" FOREIGN KEY ("cv_file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "job_bookings" ADD CONSTRAINT "job_bookings_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE no action ON UPDATE no action;
@@ -4970,6 +4985,8 @@ CREATE UNIQUE INDEX "inward_entries_number_uq" ON "inward_entries" USING btree (
 CREATE INDEX "inward_entries_project_idx" ON "inward_entries" USING btree ("project_id");
 CREATE INDEX "inward_entries_date_idx" ON "inward_entries" USING btree ("received_on");
 CREATE INDEX "inward_items_entry_idx" ON "inward_items" USING btree ("entry_id");
+CREATE INDEX "inward_returns_item_idx" ON "inward_returns" USING btree ("inward_item_id");
+CREATE INDEX "inward_returns_delivery_idx" ON "inward_returns" USING btree ("delivery_id");
 CREATE UNIQUE INDEX "job_applications_no_idx" ON "job_applications" USING btree ("application_no");
 CREATE UNIQUE INDEX "job_applications_fy_seq_idx" ON "job_applications" USING btree ("fy","seq");
 CREATE INDEX "job_applications_opening_idx" ON "job_applications" USING btree ("opening_id");
@@ -5035,6 +5052,7 @@ CREATE INDEX "project_challan_items_challan_idx" ON "project_challan_items" USIN
 CREATE UNIQUE INDEX "project_challans_number_uq" ON "project_challans" USING btree ("number");
 CREATE INDEX "project_challans_project_idx" ON "project_challans" USING btree ("project_id");
 CREATE INDEX "project_challans_status_idx" ON "project_challans" USING btree ("direction","status");
+CREATE INDEX "project_challans_order_idx" ON "project_challans" USING btree ("order_id");
 CREATE UNIQUE INDEX "project_deliveries_number_uq" ON "project_deliveries" USING btree ("number");
 CREATE INDEX "project_deliveries_project_idx" ON "project_deliveries" USING btree ("project_id");
 CREATE INDEX "project_events_project_idx" ON "project_events" USING btree ("project_id","at");

@@ -46,7 +46,9 @@ import { isInvoicingStepKey } from "@/lib/invoicing/steps";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { moduleOn } from "@/lib/module-switches";
 import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, ownerLabel, peopleOfStep, stepsFor } from "@/lib/projects/board";
-import { daysLate, returnedByItem } from "@/lib/projects/challan";
+import { challanLinks, ordersForChallan, type ChallanOrder } from "@/db/challan-order-read";
+import { returnedInward, type ReturnedItem } from "@/db/inward-return-read";
+import { challanState, daysLate, returnedByItem } from "@/lib/projects/challan";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
 import { CRM_TIMELINE_TYPES, mergeTimeline, promiseState, skippedAheadFrom, type TimelineItem } from "@/lib/projects/timeline";
@@ -225,6 +227,17 @@ export interface PlanSection {
   waiting: { id: string; summary: string; special: boolean }[];
 }
 
+/** One line of an inward entry; `returned` is what has gone back to the customer. */
+export interface InwardItemRow {
+  /** Empty for material on an enquiry (no project yet). */
+  id: string | null;
+  description: string;
+  quantity: string;
+  unit: string | null;
+  returnable: boolean;
+  returned: ReturnedItem | null;
+}
+
 export interface ChallanRow {
   id: string;
   direction: string;
@@ -235,6 +248,11 @@ export interface ChallanRow {
   expectedReturnOn: string | null;
   status: string;
   late: number;
+  poNo: string | null;
+  pcsNo: string | null;
+  grnNo: string | null;
+  noOrderReason: string | null;
+  state: ReturnType<typeof challanState>;
   outNumber: string | null;
   note: string | null;
   cancelReason: string | null;
@@ -271,10 +289,12 @@ export interface ProjectPage {
   plans: PlanSection[];
   notes: { id: string; roundNo: number; heldOn: string; note: string; emailSubject: string | null; by: string }[];
   emails: { id: string; subject: string }[];
-  inward: { id: string; number: string; receivedOn: string; receivedByName: string; note: string | null; cancelled: boolean; items: { description: string; quantity: string; unit: string | null; returnable: boolean }[] }[];
+  inward: { id: string; number: string; receivedOn: string; receivedByName: string; note: string | null; cancelled: boolean; items: InwardItemRow[] }[];
   challans: ChallanRow[];
-  deliveries: { id: string; number: string; deliveredOn: string; sentByName: string; itemsNote: string | null; note: string | null }[];
+  deliveries: { id: string; number: string; deliveredOn: string; sentByName: string; itemsNote: string | null; note: string | null; /** It took back returnable material. */ returned: boolean }[];
   vendors: { id: string; name: string }[];
+  /** The vendors' approved purchase orders for this job, for a challan out. */
+  orders: ChallanOrder[];
   people: { id: string; name: string }[];
   notices: { inward: string | null; challanOut: string | null; challanIn: string | null; delivery: string | null };
   cancelRequest: { id: string; summary: string } | null;
@@ -376,6 +396,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
   }
   const emailSubject = new Map(emails.map((e) => [e.id, e.subject]));
   const inwardItemRows = inwardRows.length ? await db.select().from(inwardItems).where(inArray(inwardItems.entryId, inwardRows.map((r) => r.id))).orderBy(asc(inwardItems.sortOrder)) : [];
+  const [returnedRows, links, orders] = await Promise.all([returnedInward(db, inwardItemRows.map((i) => i.id)), challanLinks(db, challanRows), p.isOutsourced ? ordersForChallan(db, p) : Promise.resolve([])]);
   const challanItemRows = challanRows.length ? await db.select().from(projectChallanItems).where(inArray(projectChallanItems.challanId, challanRows.map((r) => r.id))).orderBy(asc(projectChallanItems.sortOrder)) : [];
   const liveIn = challanRows.filter((c) => c.direction === "IN" && c.status !== "CANCELLED");
   const back = returnedByItem(challanItemRows.filter((i) => liveIn.some((c) => c.id === i.challanId)).map((i) => ({ outItemId: i.outItemId, quantity: Number(i.quantity) })));
@@ -427,7 +448,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
       receivedByName: e.receivedByName,
       note: e.note,
       cancelled: !!e.cancelledAt,
-      items: inwardItemRows.filter((i) => i.entryId === e.id).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
+      items: inwardItemRows.filter((i) => i.entryId === e.id).map((i) => ({ id: i.id, returned: returnedRows.get(i.id) ?? null, description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
     })),
     challans: challanRows.map((c) => {
       const items = challanItemRows.filter((i) => i.challanId === c.id);
@@ -441,14 +462,20 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
         expectedReturnOn: c.expectedReturnOn,
         status: c.status,
         late: c.direction === "OUT" ? daysLate(today, c.expectedReturnOn, c.status) : 0,
+        poNo: links.get(c.id)?.poNo ?? null,
+        pcsNo: links.get(c.id)?.pcsNo ?? null,
+        grnNo: links.get(c.id)?.grnNo ?? null,
+        noOrderReason: c.noOrderReason,
+        state: challanState({ direction: c.direction, status: c.status, ordered: !!c.orderId, grnNo: links.get(c.id)?.grnNo ?? null }),
         outNumber: c.outChallanId ? numberOf.get(c.outChallanId) ?? null : null,
         note: c.note,
         cancelReason: c.cancelReason,
         items: items.map((i) => ({ id: i.id, description: i.description, quantity: i.quantity, unit: i.unit, returned: back.get(i.id) ?? 0 })),
       };
     }),
-    deliveries: deliveryRows.map((d) => ({ id: d.id, number: d.number, deliveredOn: d.deliveredOn, sentByName: d.sentByName, itemsNote: d.itemsNote, note: d.note })),
+    deliveries: deliveryRows.map((d) => ({ id: d.id, number: d.number, deliveredOn: d.deliveredOn, sentByName: d.sentByName, itemsNote: d.itemsNote, note: d.note, returned: [...returnedRows.values()].some((r) => r.deliveries.some((x) => x.number === d.number)) })),
     vendors: vendorRows,
+    orders,
     people: [...names].map(([uid, name]) => ({ id: uid, name })).sort((a, b) => a.name.localeCompare(b.name)),
     notices: {
       inward: (seriesNotices(pset, ["INWARD"])[0] ?? null),
@@ -560,7 +587,7 @@ export interface InwardRow {
   note: string | null;
   cancelled: boolean;
   cancelReason: string | null;
-  items: { description: string; quantity: string; unit: string | null; returnable: boolean }[];
+  items: InwardItemRow[];
 }
 
 export interface InwardData {
@@ -609,6 +636,7 @@ export async function getInwardRegister(): Promise<InwardData> {
           .limit(500)
       : Promise.resolve([]),
   ]);
+  const returnedRows = await returnedInward(db, items.filter((i) => i.returnable).map((i) => i.id));
   const byEntry = new Map<string, typeof items>();
   for (const i of items) byEntry.set(i.entryId, [...(byEntry.get(i.entryId) ?? []), i]);
   return {
@@ -626,7 +654,7 @@ export async function getInwardRegister(): Promise<InwardData> {
       note: r.e.note,
       cancelled: !!r.e.cancelledAt,
       cancelReason: r.e.cancelReason,
-      items: (byEntry.get(r.e.id) ?? []).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
+      items: (byEntry.get(r.e.id) ?? []).map((i) => ({ id: i.id as string | null, returned: returnedRows.get(i.id) ?? null, description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
     })), ...forLeads.map((r) => ({
       id: r.e.id,
       number: r.e.number,
@@ -641,7 +669,7 @@ export async function getInwardRegister(): Promise<InwardData> {
       note: r.e.note,
       cancelled: !!r.e.cancelledAt,
       cancelReason: r.e.cancelReason,
-      items: r.e.items.map((i) => ({ description: i.description, quantity: String(i.quantity), unit: i.unit, returnable: i.returnable })),
+      items: r.e.items.map((i) => ({ id: null, returned: null, description: i.description, quantity: String(i.quantity), unit: i.unit, returnable: i.returnable })),
     }))].sort((a, b) => b.receivedOn.localeCompare(a.receivedOn)),
     notice,
     projects: open,
@@ -666,6 +694,7 @@ export interface ChallanListRow {
   expectedReturnOn: string | null;
   status: string;
   late: number;
+  state: ReturnType<typeof challanState>;
   itemCount: number;
 }
 
@@ -680,6 +709,7 @@ export async function getChallanList(): Promise<{ rows: ChallanListRow[]; today:
     .innerJoin(leads, eq(leads.id, projects.leadId))
     .orderBy(desc(projectChallans.challanDate), desc(projectChallans.createdAt))
     .limit(1000);
+  const links = await challanLinks(db, rows.map((r) => r.c));
   return {
     today,
     rows: rows.map((r) => ({
@@ -694,6 +724,7 @@ export async function getChallanList(): Promise<{ rows: ChallanListRow[]; today:
       expectedReturnOn: r.c.expectedReturnOn,
       status: r.c.status,
       late: r.c.direction === "OUT" ? daysLate(today, r.c.expectedReturnOn, r.c.status) : 0,
+      state: challanState({ direction: r.c.direction, status: r.c.status, ordered: !!r.c.orderId, grnNo: links.get(r.c.id)?.grnNo ?? null }),
       itemCount: r.n,
     })),
   };
@@ -711,6 +742,9 @@ export interface ChallanSheet {
   vendor: { name: string; phone: string | null; email: string | null; address: string | null };
   purpose: string | null;
   expectedReturnOn: string | null;
+  poNo: string | null;
+  pcsNo: string | null;
+  state: ReturnType<typeof challanState>;
   outNumber: string | null;
   note: string | null;
   cancelReason: string | null;
@@ -730,15 +764,20 @@ export async function getChallanSheet(id: string): Promise<ChallanSheet | null> 
     .innerJoin(leads, eq(leads.id, projects.leadId))
     .where(eq(projectChallans.id, id));
   if (!r) return null;
-  const [items, v, out, names, org] = await Promise.all([
+  const [items, v, out, names, org, links] = await Promise.all([
     db.select().from(projectChallanItems).where(eq(projectChallanItems.challanId, id)).orderBy(asc(projectChallanItems.sortOrder)),
     r.c.vendorId ? db.select().from(vendors).where(eq(vendors.id, r.c.vendorId)) : Promise.resolve([]),
     r.c.outChallanId ? db.select({ n: projectChallans.number }).from(projectChallans).where(eq(projectChallans.id, r.c.outChallanId)) : Promise.resolve([]),
     userNames(),
     sheetOrg(),
+    challanLinks(db, [r.c]),
   ]);
+  const link = links.get(r.c.id);
   return {
     id: r.c.id,
+    poNo: link?.poNo ?? null,
+    pcsNo: link?.pcsNo ?? null,
+    state: challanState({ direction: r.c.direction, status: r.c.status, ordered: !!r.c.orderId, grnNo: link?.grnNo ?? null }),
     direction: r.c.direction,
     number: r.c.number,
     challanDate: r.c.challanDate,

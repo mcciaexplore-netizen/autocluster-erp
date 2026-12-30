@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
-import { challanStatusLabel } from "@/lib/projects/challan";
 import { formatDate } from "@/lib/format";
 import type { ChallanListRow } from "@/lib/projects-data";
 import { Tag } from "./ui";
@@ -61,7 +60,7 @@ export function ChallansView({ rows }: { rows: ChallanListRow[] }) {
                   <td className="p-3">{r.vendorName}</td>
                   <td className="p-3 whitespace-nowrap">{r.expectedReturnOn ? formatDate(r.expectedReturnOn) : "-"}</td>
                   <td className="p-3">
-                    <Tag tone={r.status === "CANCELLED" ? "cancelled" : r.status === "RETURNED" || r.status === "RECEIVED" ? "ok" : "hold"}>{challanStatusLabel(r.direction, r.status)}</Tag>{" "}
+                    <Tag tone={r.state.tone}>{r.state.label}</Tag>{" "}
                     {r.late ? <Tag tone="late">{r.late} {r.late === 1 ? "day" : "days"} late</Tag> : null}
                   </td>
                   <td className="p-3 text-right">
