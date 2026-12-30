@@ -832,6 +832,13 @@ export const leads = pgTable(
     confirmationKind: text("confirmation_kind"),
     confirmationNote: text("confirmation_note"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /** The customer's PO as typed when they confirmed by PO, and the query it raised when it does not match the quotation (empty: none). */
+    poNumber: text("po_number"),
+    poDate: date("po_date"),
+    poAmount: money("po_amount"),
+    poQuery: text("po_query"),
+    poQuerySettledAt: timestamp("po_query_settled_at", { withTimezone: true }),
+    poQueryNote: text("po_query_note"),
     /** An outsourced (OS) job adds the vendor steps on the Project board. */
     isOutsourced: boolean("is_outsourced").notNull().default(false),
     /** Why the enquiry was moved to Outsource before it had a project ("Not feasible in-house"), the detail the person chose or wrote, when and by whom. */
@@ -3110,6 +3117,31 @@ export const projectDeliveries = pgTable(
 );
 
 /** The customer's returnable material that went back with a delivery (Issue #133). */
+/** The report a vendor sent with an outsourced job: attached when the material comes back (a challan in, a goods receipt) or later. Taken off with a reason, never deleted. */
+export const projectVendorReports = pgTable(
+  "project_vendor_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").notNull().references(() => files.id, { onDelete: "restrict" }),
+    challanId: uuid("challan_id").references((): AnyPgColumn => projectChallans.id, { onDelete: "set null" }),
+    /** pur_grns.id, when it came with a goods receipt. */
+    grnId: uuid("grn_id"),
+    addedBy: uuid("added_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
+    addedByName: text("added_by_name").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedReason: text("removed_reason"),
+  },
+  (t) => [index("project_vendor_reports_project_idx").on(t.projectId), index("project_vendor_reports_file_idx").on(t.fileId)],
+);
+
+/** The last day a person closed the "follow-ups for today" pop-up: it shows once a day. */
+export const followUpPopupSeen = pgTable("follow_up_popup_seen", {
+  userId: uuid("user_id").primaryKey().references((): AnyPgColumn => appUsers.id, { onDelete: "cascade" }),
+  seenOn: date("seen_on").notNull(),
+});
+
 export const inwardReturns = pgTable(
   "inward_returns",
   {

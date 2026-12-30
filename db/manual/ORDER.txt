@@ -99,3 +99,6 @@
 2026-12-projects-challan-links.sql
 2026-12-quotation-follow-up.sql
 2026-12-crm-customer-type-other.sql
+2026-12-crm-po-check.sql
+2026-12-follow-up-popup.sql
+2026-12-project-vendor-reports.sql

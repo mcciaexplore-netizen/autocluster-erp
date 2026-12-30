@@ -30,7 +30,7 @@ export const challanOutInput = z.object({
   items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20) })).max(100),
 });
 
-export const challanInInput = z.object({ outChallanId: uuid, challanDate: day, note: z.string().max(1000), items: z.array(z.object({ outItemId: uuid, quantity: qty })).max(100) });
+export const challanInInput = z.object({ outChallanId: uuid, challanDate: day, note: z.string().max(1000), items: z.array(z.object({ outItemId: uuid, quantity: qty })).max(100), reportFileIds: z.array(uuid).max(20).optional() });
 
 export const deliveryInput = z.object({
   projectId: uuid,

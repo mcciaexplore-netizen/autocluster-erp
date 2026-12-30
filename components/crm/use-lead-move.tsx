@@ -63,6 +63,7 @@ export function useLeadMove({ stages, lostReasons, onMoved }: { stages: StageLit
       } else if (d.toType === "LOST") toast.success(`“${l.title}” marked as lost`);
       else if (d.fromType !== "OPEN") toast.success(`“${l.title}” reopened in ${d.toName}`);
       else toast.success(`Moved to ${d.toName}`);
+      if (d.poQuery) toast.warning(`${d.poQuery} The quotation team and the head of department have been told.`, { duration: 15000 });
       // Quotations (Module 4): a Test Request Form made by this move, and the offer of a quotation at the quotation steps.
       if (d.trfBuilt && d.trfMessage) toast.success(d.trfMessage, { action: { label: "Open enquiry", onClick: () => router.push(`/crm/enquiries/${d.leadId}`) }, duration: 10000 });
       else if (d.trfMessage) toast(d.trfMessage, { duration: 10000 });

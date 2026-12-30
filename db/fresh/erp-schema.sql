@@ -551,6 +551,11 @@ CREATE TABLE "flow_steps" (
 	"at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "follow_up_popup_seen" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"seen_on" date NOT NULL
+);
+
 CREATE TABLE "follow_ups" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"invoice_id" uuid NOT NULL,
@@ -1511,6 +1516,12 @@ CREATE TABLE "leads" (
 	"confirmation_kind" text,
 	"confirmation_note" text,
 	"confirmed_at" timestamp with time zone,
+	"po_number" text,
+	"po_date" date,
+	"po_amount" numeric(14, 2),
+	"po_query" text,
+	"po_query_settled_at" timestamp with time zone,
+	"po_query_note" text,
 	"is_outsourced" boolean DEFAULT false NOT NULL,
 	"outsourced_reason" text,
 	"outsourced_detail" text,
@@ -1914,6 +1925,19 @@ CREATE TABLE "project_steps" (
 	"done_at" timestamp with time zone,
 	"note" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "project_vendor_reports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"file_id" uuid NOT NULL,
+	"challan_id" uuid,
+	"grn_id" uuid,
+	"added_by" uuid,
+	"added_by_name" text NOT NULL,
+	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"removed_at" timestamp with time zone,
+	"removed_reason" text
 );
 
 CREATE TABLE "projects" (
@@ -4431,6 +4455,7 @@ ALTER TABLE "events" ADD CONSTRAINT "events_created_by_id_app_users_id_fk" FOREI
 ALTER TABLE "flow_requests" ADD CONSTRAINT "flow_requests_requested_by_fkey" FOREIGN KEY ("requested_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "flow_steps" ADD CONSTRAINT "flow_steps_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."flow_requests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "flow_steps" ADD CONSTRAINT "flow_steps_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "follow_up_popup_seen" ADD CONSTRAINT "follow_up_popup_seen_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "follow_ups" ADD CONSTRAINT "follow_ups_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_batches" ADD CONSTRAINT "inv_batches_item_id_inv_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."inv_items"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "inv_count_lines" ADD CONSTRAINT "inv_count_lines_count_id_inv_counts_id_fk" FOREIGN KEY ("count_id") REFERENCES "public"."inv_counts"("id") ON DELETE cascade ON UPDATE no action;
@@ -4633,6 +4658,10 @@ ALTER TABLE "project_stages" ADD CONSTRAINT "project_stages_owner_user_id_app_us
 ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_done_by_fkey" FOREIGN KEY ("done_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "project_steps" ADD CONSTRAINT "project_steps_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."project_stages"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "project_vendor_reports" ADD CONSTRAINT "project_vendor_reports_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "project_vendor_reports" ADD CONSTRAINT "project_vendor_reports_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "project_vendor_reports" ADD CONSTRAINT "project_vendor_reports_challan_id_project_challans_id_fk" FOREIGN KEY ("challan_id") REFERENCES "public"."project_challans"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "project_vendor_reports" ADD CONSTRAINT "project_vendor_reports_added_by_app_users_id_fk" FOREIGN KEY ("added_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "projects" ADD CONSTRAINT "projects_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "projects" ADD CONSTRAINT "projects_current_stage_id_fkey" FOREIGN KEY ("current_stage_id") REFERENCES "public"."project_stages"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "projects" ADD CONSTRAINT "projects_dept_code_fkey" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
@@ -5067,6 +5096,8 @@ CREATE INDEX "project_stages_sort_idx" ON "project_stages" USING btree ("sort_or
 CREATE UNIQUE INDEX "project_stages_key_uq" ON "project_stages" USING btree ("key") WHERE "project_stages"."key" is not null;
 CREATE UNIQUE INDEX "project_steps_project_stage_uq" ON "project_steps" USING btree ("project_id","stage_id");
 CREATE INDEX "project_steps_stage_idx" ON "project_steps" USING btree ("stage_id");
+CREATE INDEX "project_vendor_reports_project_idx" ON "project_vendor_reports" USING btree ("project_id");
+CREATE INDEX "project_vendor_reports_file_idx" ON "project_vendor_reports" USING btree ("file_id");
 CREATE UNIQUE INDEX "projects_lead_uq" ON "projects" USING btree ("lead_id");
 CREATE INDEX "projects_status_idx" ON "projects" USING btree ("status");
 CREATE INDEX "projects_promise_idx" ON "projects" USING btree ("promise_date");

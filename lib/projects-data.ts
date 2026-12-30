@@ -55,6 +55,9 @@ import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayAc
 import { challanLinks, ordersForChallan, type ChallanOrder } from "@/db/challan-order-read";
 import { returnedInward, type ReturnedItem } from "@/db/inward-return-read";
 import { challanState, daysLate, returnedByItem } from "@/lib/projects/challan";
+import { vendorReportsOf, type VendorReportFile } from "@/db/vendor-report-writer";
+import { blobEnv } from "@/lib/blob";
+import type { BlobEnv } from "@/lib/files";
 import { sharedState, type SharedState } from "@/lib/projects/shared";
 import { seriesNotices, type Series } from "@/lib/projects/numbers";
 import { isSpecialSummary } from "@/lib/projects/plan";
@@ -308,6 +311,9 @@ export interface ProjectPage {
   /** The customer feedback link and whether the report and invoice have been shared (their own steps; Modules 6 and 7 fill them in). */
   feedbackLink: string | null;
   shared: { report: SharedState; invoice: SharedState };
+  /** The vendor's report(s) of an outsourced job. */
+  vendorReports: VendorReportFile[];
+  uploadEnv: BlobEnv;
   /** Lab work (Module 6): the job card, data sheets and reports of this project; null when the module is off or the person may not see it. */
   lab: LabPanel | null;
   /** Invoicing (Module 7): the sales orders and invoices of this project and the steps it can help to tick; null when the module is off or the person may not see it. */
@@ -509,6 +515,8 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     cancelRequest: cancelReq ? { id: cancelReq.id, summary: cancelReq.summary } : null,
     feedbackLink: pset.feedbackLink,
     shared,
+    vendorReports: p.isOutsourced ? await vendorReportsOf(db, id) : [],
+    uploadEnv: blobEnv(),
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? await getLabPanel(id) : null,
     // The panel is for a person who may open Invoicing for this project's departments (a head of department: their own), and for the owner of
     // a step that is ticked from here (without the orders, invoices and amounts when they may not open Invoicing).

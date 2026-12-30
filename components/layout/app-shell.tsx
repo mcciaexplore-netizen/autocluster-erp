@@ -15,7 +15,10 @@ import { isDemoMode } from "@/lib/auth/demo-mode";
 import { LogoMark, Wordmark } from "@/components/brand/brand";
 import { NoticeBell } from "@/components/notices/notice-bell";
 import { db } from "@/db";
+import { followUpsToShow } from "@/db/follow-up-notices";
 import { unreadNotices } from "@/db/notice-reader";
+import { FollowUpPopup } from "@/components/notices/follow-up-popup";
+import { can } from "@/lib/auth/can";
 import { getOrgName } from "@/lib/data";
 
 /** The product (ERPOne) with the organisation using it underneath, so the two stay clearly separate. */
@@ -75,6 +78,14 @@ async function LiveUserMenu() {
   );
 }
 
+/** Today's follow-ups, for a quotation person or a head of department, once a day. A problem here never stops a page. */
+async function LiveFollowUps() {
+  const me = await getCurrentUser();
+  if (!me || me.floor || me.mustChangePassword) return null;
+  const items = await followUpsToShow(db, me.id, { crm: can(me, "crm.view"), quotations: can(me, "quotes.view") }).catch(() => []);
+  return items.length ? <FollowUpPopup items={items} /> : null;
+}
+
 /** Only the areas the signed-in person can view. */
 async function LiveNav({ variant }: { variant: "side" | "bottom" }) {
   const me = await getCurrentUser();
@@ -106,6 +117,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Logo />
         <Suspense fallback={<UserMenu name={null} roles={[]} />}>
           <LiveUserMenu />
+        </Suspense>
+        <Suspense fallback={null}>
+          <LiveFollowUps />
         </Suspense>
       </header>
 

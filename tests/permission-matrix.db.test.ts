@@ -103,7 +103,7 @@ const p = (...any: Permission[]): Need[] => [{ any }];
 
 const NEEDS: Record<string, Need[]> = {
   // CRM
-  quickAddLeadAction: p("crm.edit"), moveLeadAction: p("crm.edit"), setLeadPriorityAction: p("crm.edit"), bulkMoveAction: p("crm.edit"),
+  quickAddLeadAction: p("crm.edit"), moveLeadAction: p("crm.edit"), settlePoQueryAction: p("crm.edit"), setLeadPriorityAction: p("crm.edit"), bulkMoveAction: p("crm.edit"),
   bulkAddTagAction: p("crm.edit"), deleteLeadsAction: p("crm.delete"), restoreLeadsAction: p("crm.delete"), loadLeadDetail: p("crm.view"), createLeadAction: p("crm.edit"),
   updateLeadAction: p("crm.edit"), addLeadNoteAction: p("crm.edit"), logLeadContactAction: p("crm.edit"), findDuplicatesAction: p("crm.view"), createTagAction: p("crm.edit"),
   planActivityAction: p("crm.edit"), markActivityDoneAction: p("crm.edit"), cancelActivityAction: p("crm.edit"), linkLeadToCustomerAction: p("crm.edit"),
@@ -176,7 +176,7 @@ const NEEDS: Record<string, Need[]> = {
   openProjectAction: p("projects.edit"), setPromiseDateAction: p("projects.edit"), holdProjectAction: p("projects.edit"), resumeProjectAction: p("projects.edit"),
   setOutsourcedAction: p("projects.edit"), askCancelProjectAction: p("projects.edit"), markStepDoneAction: p("projects.steps"), moveStepBackAction: p("projects.steps"),
   changePlanAction: p("projects.plan"), askPlanChangeAction: p("projects.run"), startTestAction: p("projects.run"), addPlanNoteAction: p("projects.plan", "projects.run"),
-  recordInwardAction: p("projects.material"), cancelInwardAction: p("projects.material"), createChallanOutAction: p("projects.material"), createChallanInAction: p("projects.material"),
+  recordInwardAction: p("projects.material"), cancelInwardAction: p("projects.material"), createChallanOutAction: p("projects.material"), createChallanInAction: p("projects.material"), addVendorReportsAction: p("projects.material"), removeVendorReportAction: p("projects.material"),
   recordLeadInwardAction: p("projects.material"), returnLeadInwardAction: p("projects.material"), cancelLeadInwardAction: p("projects.material"),
   undoReturnsAction: p("projects.material"), cancelChallanAction: p("projects.material"), recordDeliveryAction: p("projects.material"),
   saveProjectNumbersAction: p("settings.edit"), addProjectColumnAction: p("settings.edit"), renameProjectColumnAction: p("settings.edit"), moveProjectColumnAction: p("settings.edit"),
@@ -273,7 +273,7 @@ args: [{ kind: "CRM" }] },
   createOrderAction: p("purchase.po"), saveOrderAction: p("purchase.po"), askOrderAction: p("purchase.po"), cancelOrderAction: p("purchase.po"), closeOrderAction: p("purchase.po"),
   queueOrderEmailAction: p("purchase.po"), askAmendmentAction: p("purchase.request"),
   createGrnAction: p("purchase.grn", "purchase.emergency"), saveGrnAction: p("purchase.grn", "purchase.emergency"), cancelGrnAction: p("purchase.grn", "purchase.emergency"),
-  acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),
+  addGrnReportAction: p("purchase.grn"), acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),
   // Purchase: Pratik's answers (negotiation rounds, fixed-rate contracts and margins, Payment Desk links)
   addPurchaseNegotiationAction: p("purchase.quotes"), addPurchaseContractAction: p("purchase.vendors"), endPurchaseContractAction: p("purchase.vendors"), saveMarginsAction: p("purchase.settings"),
   linkPaymentToOrderAction: p("purchase.po"), linkPaymentToGrnAction: p("purchase.grn"), unlinkPaymentAction: p("purchase.po", "purchase.grn"),
@@ -288,6 +288,7 @@ args: [{ kind: "CRM" }] },
 
 /** Actions every signed-in person (or nobody) may use; they check their own credentials. */
 const EXEMPT: Record<string, string> = {
+  followUpsSeenAction: "closing their own follow-ups pop-up (tested in follow-ups-popup.db.test.ts)",
   markNoticesReadAction: "their own notices (tested in notices.db.test.ts)",
   signIn: "the demo password gate, before anyone signs in",
   signInWithPassword: "signing in", signOutAction: "signing out", chooseNewPassword: "their own first password", changePassword: "their own password",

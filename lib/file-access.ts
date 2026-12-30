@@ -4,9 +4,9 @@
  * website upload: only when it is attached to a CRM enquiry the person may see (an HOD: their departments' enquiries).
  * A company's NDA and certificate files are narrower still (mayOpenCompanyDocuments below).
  */
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
@@ -88,13 +88,14 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onMaintenance] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onVendorReport, onMaintenance] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
     labFilePermissions(db, fileId),
     invoicingFilePermissions(db, me, fileId),
     mayOpenPurchaseFile(db, me, fileId),
+    vendorReportPermissions(db, fileId),
     maintenanceFilePermissions(db, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
@@ -107,6 +108,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onInvoicing.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Purchase (a vendor agreement, a request's files, ...): the Purchase rule decides (lib/purchase/file-access.ts).
   if (onPurchase === true) return true;
+  // Uploaded with the same box but kept by a project: the vendor's report of an outsourced job.
+  if (onVendorReport.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Maintenance: a machine's photo and a calibration certificate (maintenance.view), an AMC contract and a visit report (maintenance.amc).
   if (onMaintenance.some((perm) => can(me, perm))) return true;
   if (!can(me, "crm.view")) return false;
@@ -151,6 +154,12 @@ async function invoicingFilePermissions(db: DB, me: Me, fileId: string): Promise
   // The customer PO follows the sales order, so a head of department opens only the POs of their own departments' orders.
   const mayPo = pos.some((o) => seesDept(viewDepts(me), o.dept));
   return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(mayPo ? (["invoicing.view"] as const) : [])];
+}
+
+/** The vendor's report of an outsourced project follows the project ("projects.view"); one that came with a goods receipt opens for Purchase too. */
+async function vendorReportPermissions(db: DB, fileId: string): Promise<("projects.view" | "purchase.view")[]> {
+  const rows = await db.select({ grnId: projectVendorReports.grnId }).from(projectVendorReports).where(and(eq(projectVendorReports.fileId, fileId), isNull(projectVendorReports.removedAt)));
+  return rows.length ? ["projects.view", ...(rows.some((r) => r.grnId) ? (["purchase.view"] as const) : [])] : [];
 }
 
 /**

@@ -19,6 +19,7 @@ import { START_ASKS, startWithOfStage } from "@/lib/crm/start-with";
 import { decidesRate, NEED_CUSTOMER_TYPE } from "@/lib/quotes/rate-kind";
 import { MOBILE_REGEX, stateByCode } from "@/lib/india";
 import { customerPlace } from "@/lib/quotes/tax";
+import { parseRupeesStrict } from "@/lib/quotes/strict-number";
 import { financialYear, formatINRShort, formatQuoteNo } from "@/lib/pricing";
 import { tooLongMessage } from "@/lib/plain-limits";
 import { todayInIndia } from "@/lib/tickets";
@@ -450,6 +451,8 @@ export interface MoveResult {
   toType: CrmStage["type"];
   toName: string;
   changed: boolean;
+  /** The customer's PO recorded with this move does not match the quotation: the query, in plain words. */
+  poQuery?: string | null;
   /** Module 4: the enquiry is now at a step it can be quoted from, and a Test Request Form was made by this move. */
   quoteStage?: boolean;
   /** The quotation the enquiry already has, so a new one is never offered beside it (Issue #134). */
@@ -467,6 +470,14 @@ async function lockLead(tx: Tx, leadId: string) {
 }
 
 /** What the person answered when a stage asks something (Settings > CRM > Stages: "asks"). */
+/** The customer's PO as typed: its amount is compared with the quotation (db/po-check.ts). */
+export interface PoInput {
+  number: string;
+  date: string;
+  /** Rupees as typed. */
+  amount: string;
+}
+
 export interface MoveOpts {
   lostReasonId?: string | null;
   lostNote?: string | null;
@@ -476,7 +487,7 @@ export interface MoveOpts {
   /** What is still pending from the customer for the project. */
   pending?: string | null;
   /** How the customer confirmed: PO, email or advance payment, with a narration. */
-  confirmation?: { kind: string; note: string };
+  confirmation?: { kind: string; note: string; po?: PoInput | null };
   /** The full screens: "Other" as the lost reason needs a note. */
   requireOtherNote?: boolean;
 }
@@ -537,6 +548,17 @@ async function applyAsks(tx: Tx, lead: typeof leads.$inferSelect, to: CrmStage, 
       if (note.length > 1000) throw new UserFacingError("Please keep the confirmation note under 1,000 characters.");
       Object.assign(patch, { confirmationKind: c.kind, confirmationNote: note, confirmedAt: new Date() });
       lines.push(["CONFIRMED", `Order confirmed: ${CONFIRMATION_KINDS[c.kind]}. ${note}`]);
+      if (c.kind === "PO" && c.po) {
+        const number = clean(c.po.number);
+        const amountPaise = parseRupeesStrict(c.po.amount);
+        if (!number || number.length > 60) throw new UserFacingError("Please enter the PO number (up to 60 characters).");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(c.po.date) || Number.isNaN(Date.parse(c.po.date)) || new Date(c.po.date).toISOString().slice(0, 10) !== c.po.date) throw new UserFacingError("Please choose the date on the PO.");
+        if (c.po.date > todayInIndia()) throw new UserFacingError("The PO date can't be in the future.");
+        if (!amountPaise) throw new UserFacingError("Please enter the PO amount in rupees, for example 85000 or 85,000.50.");
+        const { poQueryOf } = await import("./po-check");
+        const poQuery = await poQueryOf(tx, lead.id, { number, amountPaise });
+        Object.assign(patch, { poNumber: number, poDate: c.po.date, poAmount: (amountPaise / 100).toFixed(2), poQuery, poQuerySettledAt: null, poQueryNote: null });
+      }
     } else if (!lead.confirmedAt) needs.push("confirmation");
   }
   if (needs.length) {
@@ -601,6 +623,10 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
     await tx.update(leads).set(patch).where(eq(leads.id, leadId));
     for (const [t, m] of asked) await logLeadEvent(tx, leadId, t, m);
     await logLeadEvent(tx, leadId, type, message, data);
+    if (patch.poQuery) {
+      const [{ tellPoQuery }, { currentActor }] = await Promise.all([import("./po-check"), import("../lib/auth/actor")]);
+      await tellPoQuery(tx, lead, patch.poQuery, (await currentActor())?.userId ?? null);
+    }
     // The customer's confirmation was just recorded: the project opens by itself (Module 5), unless Projects is switched off in Settings >
     // Modules (then nothing is made in a module that is off). It never stops the move: if it can't open (no project steps set up yet,
     // say), the "Open project" button on the enquiry does it later.
@@ -613,7 +639,7 @@ export async function moveLead(db: DB | Tx, leadId: string, toStageId: string, o
         /* the enquiry moved; the project can be opened from its page */
       }
     }
-    return { ...base, changed: true };
+    return { ...base, changed: true, poQuery: patch.poQuery ?? null };
   });
 }
 

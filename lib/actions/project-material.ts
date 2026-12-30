@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
 import { recordDelivery, undoReturns } from "@/db/project-delivery-writer";
+import { addVendorReports, removeVendorReport } from "@/db/vendor-report-writer";
 import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
@@ -40,6 +41,15 @@ export async function createChallanOutAction(input: unknown) {
 
 export async function createChallanInAction(input: unknown) {
   return runAction("projects.material", async (me) => createChallanIn(db, parseChallanIn(input), me.id));
+}
+
+/** The vendor's report of an outsourced project: with a goods receipt it is Store's or Purchase's to add, on the project it is Store's. */
+export async function addVendorReportsAction(projectId: string, fileIds: string[]) {
+  return runAction("projects.material", async (me) => addVendorReports(db, { projectId: uuid.parse(projectId), fileIds: z.array(uuid).max(20).parse(fileIds) }, me.id), { module: "projects" });
+}
+
+export async function removeVendorReportAction(id: string, reason: string) {
+  return runAction("projects.material", async (me) => removeVendorReport(db, uuid.parse(id), me.id, z.string().max(2000).parse(reason)), { module: "projects" });
 }
 
 export async function cancelChallanAction(challanId: string, reason: string) {

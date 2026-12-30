@@ -12,6 +12,8 @@ import { paOrganizations, paRequests } from "@/db/schema-payadv";
 import { purDeptMargins, purGrnLines, purGrns, purOrders, purPaymentLinks, purVendorContracts, purVendorProfiles } from "@/db/schema-purchase";
 import { can, canAny } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { projectOfGrn, vendorReportsOf } from "@/db/vendor-report-writer";
+import { moduleOn } from "@/lib/module-switches";
 import { isUuid } from "@/lib/purchase-data";
 import { TEAM_PERMISSIONS } from "@/lib/purchase/access";
 import { paymentState } from "@/lib/purchase/payments";
@@ -237,4 +239,13 @@ export async function getMarginRows(): Promise<MarginRow[] | null> {
 export async function marginFor(deptCode: string): Promise<string | null> {
   const [m] = await db.select({ pct: purDeptMargins.marginPct }).from(purDeptMargins).where(eq(purDeptMargins.deptCode, deptCode));
   return m ? String(Number(m.pct)) : null;
+}
+
+/** The vendor's report on a goods receipt: null unless its order was made for an outsourced project. Call it only after getGrnPage has let the person in. */
+export async function getGrnVendorReport(grnId: string) {
+  const me = await need("purchase.view");
+  if (!(await moduleOn("projects"))) return null;
+  const project = await projectOfGrn(db, grnId);
+  if (!project) return null;
+  return { project, files: await vendorReportsOf(db, project.id), canAdd: can(me, "purchase.grn"), seesProject: can(me, "projects.view") };
 }

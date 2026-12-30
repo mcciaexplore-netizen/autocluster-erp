@@ -9,7 +9,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveBackInHouse, moveToOutsource, NOT_FEASIBLE_IN_HOUSE } from "@/db/crm-outsource-writer";
+import { moveBackInHouse, moveToOutsource, NOT_FEASIBLE_IN_HOUSE, STRAIGHT_TO_OUTSOURCE } from "@/db/crm-outsource-writer";
 import { addListItem, updateListItem } from "@/db/crm-lists-writer";
 import { approveFeasibility, openFeasibility, saveFeasibility, type FeasibilityInput } from "@/db/lab-feasibility-writer";
 import { addListValue } from "@/db/lab-settings-writer";
@@ -133,11 +133,11 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
   describe("Move to Outsource: the same enquiry stays open", () => {
     it("flags it, keeps it open and not lost, writes History and tells the Purchase desk only", async () => {
       const l = await newLead();
-      await expect(moveToOutsource(db, l.id, hod, { reason: "", note: "" })).rejects.toThrow(/why this is not feasible/);
+      await expect(moveToOutsource(db, l.id, hod, { reason: "", note: "" })).rejects.toThrow(/why this goes to Outsource/);
       const r = await moveToOutsource(db, l.id, hod, { reason: "Other", note: "needs a vendor with a larger chamber" });
       expect(r.noticed).toBeGreaterThanOrEqual(1);
       const after = await lead(l.id);
-      expect([after.isOutsourced, after.outsourcedReason, after.outsourcedDetail, after.outsourcedBy]).toEqual([true, NOT_FEASIBLE_IN_HOUSE, "Other: needs a vendor with a larger chamber", hod]);
+      expect([after.isOutsourced, after.outsourcedReason, after.outsourcedDetail, after.outsourcedBy]).toEqual([true, STRAIGHT_TO_OUTSOURCE, "Other: needs a vendor with a larger chamber", hod]);
       expect(after.outsourcedAt).not.toBeNull();
       // Open, not lost.
       const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.id, after.stageId));
@@ -145,7 +145,7 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
       expect([after.lostAt, after.lostReasonId]).toEqual([null, null]);
       const ev = (await events(l.id)).filter((e) => e.type === "OUTSOURCED");
       expect(ev).toHaveLength(1);
-      expect(ev[0].message).toContain("Not feasible in-house");
+      expect(ev[0].message).toContain("Straight to Outsource");
       const notices = await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `purchase:outsource:${l.id}`));
       const to = notices.map((x) => x.userId);
       expect(to).toContain(desk);
@@ -153,6 +153,21 @@ describe.skipIf(skip)("CRM workflow Group 1 (database)", () => {
       expect(to).not.toContain(hod);
       expect(notices[0].link).toBe(`/purchase/enquiries/${l.id}`);
       await expect(moveToOutsource(db, l.id, hod, { reason: "Other", note: "again please" })).rejects.toThrow(/already marked Outsource/);
+    });
+
+    it("straight from Contacted with no feasibility form; after a form that says Not feasible the old wording stays", async () => {
+      const [contacted] = await db.select().from(s.crmStages).where(eq(s.crmStages.name, "Contacted"));
+      const l = await newLead();
+      await db.update(s.leads).set({ stageId: contacted.id }).where(eq(s.leads.id, l.id));
+      await moveToOutsource(db, l.id, assistant, { reason: "Other", note: "a vendor always does this work" });
+      const after = await lead(l.id);
+      expect([after.isOutsourced, after.stageId, after.outsourcedReason]).toEqual([true, contacted.id, STRAIGHT_TO_OUTSOURCE]);
+      expect(await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.leadId, l.id))).toEqual([]);
+      const withForm = await newLead();
+      const { id } = await openFeasibility(db, withForm.id, hod, "RPT");
+      await db.update(s.labFeasibility).set({ decision: "Not feasible", reason: "Other", reasonNote: "too large" }).where(eq(s.labFeasibility.id, id));
+      await moveToOutsource(db, withForm.id, hod, { reason: "Other", note: "too large for our chamber" });
+      expect((await lead(withForm.id)).outsourcedReason).toBe(NOT_FEASIBLE_IN_HOUSE);
     });
 
     it("takes a reason from the Settings list", async () => {

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { acceptGrn, askEmergencyGrn, askReversal, cancelGrn, createGrn, grnInfo, saveGrn } from "@/db/purchase-grn-writer";
 import { UserFacingError } from "@/db/quote-writer";
+import { addVendorReports, projectOfGrn } from "@/db/vendor-report-writer";
 import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { runAction, uuid } from "@/lib/actions/run-action";
@@ -44,6 +45,17 @@ const grnInput = z.object({
   lines: z.array(line).max(300),
 });
 const why = z.string().max(2000);
+
+/** The vendor's report that came with the goods: kept on the outsourced project the order was made for. */
+export async function addGrnReportAction(grnId: string, fileIds: string[]) {
+  return runAction("purchase.grn", async (me) => {
+    const id = await existing(me, uuid.parse(grnId));
+    const project = await projectOfGrn(db, id);
+    if (!project) throw new UserFacingError("This receipt does not belong to an outsourced project.");
+    return addVendorReports(db, { projectId: project.id, fileIds: z.array(uuid).max(20).parse(fileIds), grnId: id }, me.id);
+  }, { module: "purchase" });
+}
+
 
 const BOTH = ["purchase.grn", "purchase.emergency"] as const;
 

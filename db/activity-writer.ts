@@ -32,7 +32,7 @@ export interface PlanInput {
 export { timeLabel };
 
 /** The app users a quotation is followed up by: the quotation person(s) (authority level 2) and the head(s) of these departments. */
-export async function quotationPeople(tx: Tx, depts: string[]): Promise<Map<string, "quotation" | "HOD">> {
+export async function quotationPeople(tx: DB | Tx, depts: string[]): Promise<Map<string, "quotation" | "HOD">> {
   const dir = await loadDirectory(tx);
   const out = new Map<string, "quotation" | "HOD">(resolveApprovers(depts.map((c) => `head_of:${c}`), {}, dir).userIds.map((id) => [id, "HOD"]));
   for (const id of resolveApprovers(["level:2"], {}, dir).userIds) if (!out.has(id)) out.set(id, "quotation");

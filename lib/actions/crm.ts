@@ -34,6 +34,7 @@ import {
   setLeadPriority,
   type MoveResult,
 } from "@/db/lead-writer";
+import { settlePoQuery } from "@/db/po-check";
 import { UserFacingError } from "@/db/quote-writer";
 import { afterMoveForQuotes } from "@/db/trf-writer";
 import { allow, signedInUser } from "@/lib/auth/guard";
@@ -124,7 +125,11 @@ const answersSchema = z
   .object({
     gst: z.object({ registered: z.boolean(), gstin: z.string().max(20).nullish(), stateCode: z.string().max(2).nullish() }).optional(),
     pending: z.string().max(2000).nullish(),
-    confirmation: z.object({ kind: z.string().max(20), note: z.string().max(1000) }).optional(),
+    confirmation: z
+      .object({ kind: z.string().max(20), note: z.string().max(1000), po: z.object({ number: z.string().max(60), date: z.string().max(10), amount: z.string().max(30) }).nullish() })
+      // Confirmed by PO: its number, date and amount are asked, so that it can be compared with the quotation.
+      .refine((c) => c.kind !== "PO" || !!c.po, { message: "Please enter the PO number, date and amount." })
+      .optional(),
   })
   .optional();
 export type StageAnswers = z.input<typeof answersSchema>;
@@ -138,6 +143,14 @@ export async function moveLeadAction(leadId: string, stageId: string, lost?: { r
     // Quotations (Module 4): the Test Request Form step builds the form; the quotation steps offer a quotation.
     if (r.changed) return { ...r, ...(await afterMoveForQuotes(db, r.leadId, id.parse(stageId), (await signedInUser())?.id ?? null)) };
     return r;
+  });
+}
+
+/** The PO did not match the quotation, and it has been sorted out with the customer. */
+export async function settlePoQueryAction(leadId: string, note: string) {
+  return run("crm.edit", async () => {
+    await inScope([id.parse(leadId)]);
+    await settlePoQuery(db, id.parse(leadId), z.string().max(2000).parse(note));
   });
 }
 

@@ -50,6 +50,10 @@ import * as s from "@/db/schema";
 import { columnOfProject, columnOfStage } from "@/lib/projects/board";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
+import { addVendorReports, projectOfGrn, removeVendorReport, vendorReportsOf } from "@/db/vendor-report-writer";
+import { buildGrants } from "@/lib/auth/can";
+import type { Permission } from "@/lib/auth/permissions";
+import { mayOpenFile } from "@/lib/file-access";
 import { testDb } from "./helpers";
 
 const skip = !!process.env.SKIP_DB_TESTS;
@@ -493,6 +497,22 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       const in1 = await back([{ outItemId: bracket.id, quantity: 6 }]);
       expect(in1.number).toMatch(/^TST\/CI\/\d{4}-\d{2}\/001$/);
       expect(await status()).toBe("PARTLY_RETURNED");
+      // The vendor's report came with the items: it is on the project, opens for who sees projects, and is taken off with a reason.
+      const upload = async (kind: "CRM" | "PO" = "CRM") => (await db.insert(s.files).values({ kind, fileName: "demo-vendor-report.pdf", mime: "application/pdf", size: 10, blobPath: `local/demo-${Math.random()}` }).returning())[0].id;
+      const report = await upload();
+      await expect(createChallanIn(db, { outChallanId: c.id, challanDate: today, note: "", items: [{ outItemId: bracket.id, quantity: 1 }], reportFileIds: [await upload("PO")] }, mat)).rejects.toThrow(/could not be found/);
+      const withReport = await createChallanIn(db, { outChallanId: c.id, challanDate: today, note: "", items: [{ outItemId: bracket.id, quantity: 1 }], reportFileIds: [report] }, mat);
+      const [kept] = await vendorReportsOf(db, made.project.id);
+      expect(kept).toMatchObject({ fileId: report, name: "demo-vendor-report.pdf", cameWith: `challan in ${withReport.number}` });
+      await expect(addVendorReports(db, { projectId: made.project.id, fileIds: [report] }, mat)).rejects.toThrow(/already with the project/);
+      const sees = (permissions: Permission[]) => ({ id: mat, teamMemberId: mat, grants: buildGrants([{ permissions, scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) });
+      expect(await mayOpenFile(db, sees(["projects.view"]), { id: report, kind: "CRM" })).toBe(true);
+      expect(await mayOpenFile(db, sees(["purchase.view"]), { id: report, kind: "CRM" })).toBe(false);
+      await expect(removeVendorReport(db, kept.id, mat, "")).rejects.toThrow();
+      await removeVendorReport(db, kept.id, mat, "The wrong file was added");
+      expect(await vendorReportsOf(db, made.project.id)).toEqual([]);
+      expect(await mayOpenFile(db, sees(["projects.view"]), { id: report, kind: "CRM" })).toBe(false);
+      await cancelChallan(db, withReport.id, mat, "Entered by mistake here");
       const in2 = await back([{ outItemId: bracket.id, quantity: 4 }, { outItemId: clamp.id, quantity: 2 }]);
       expect(await status()).toBe("RETURNED");
       // cancelling a challan in puts the items back with the vendor; a challan out with returns against it cannot be cancelled
@@ -536,6 +556,13 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect(await shown()).toBe("All returned, waiting for the GRN");
       await grn("GRN-CH-OK", today, "ACCEPTED");
       expect(await shown()).toBe("Closed");
+      // The vendor's report can come with the goods receipt too: it lands on the same project, and Purchase can open it.
+      const [ok] = await db.select().from(purGrns).where(eq(purGrns.grnNo, "GRN-CH-OK"));
+      expect((await projectOfGrn(db, ok.id))?.id).toBe((await row()).projectId);
+      const [f] = await db.insert(s.files).values({ kind: "CRM", fileName: "demo-grn-report.pdf", mime: "application/pdf", size: 10, blobPath: "local/demo-grn-report" }).returning();
+      await addVendorReports(db, { projectId: (await row()).projectId, fileIds: [f.id], grnId: ok.id }, mat);
+      expect(await vendorReportsOf(db, (await row()).projectId)).toMatchObject([{ fileId: f.id, cameWith: "GRN GRN-CH-OK" }]);
+      expect(await mayOpenFile(db, { id: mat, teamMemberId: mat, grants: buildGrants([{ permissions: ["purchase.view"], scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) }, { id: f.id, kind: "CRM" })).toBe(true);
     });
 
     it("a delivery marks Material Out done and takes the next delivery number", async () => {

@@ -12,6 +12,8 @@ import type { StageAnswers } from "@/lib/actions/crm";
 import { gstinProblem } from "@/lib/validation/customer";
 import { CONFIRMATION_KINDS, CONFIRMATION_NOTE_MIN, STATE_NEEDED, type AsksPrefill, type StageAsk } from "@/lib/crm/stage-asks";
 import { stateByCode } from "@/lib/india";
+import { parseRupeesStrict } from "@/lib/quotes/strict-number";
+import { todayInIndia } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { StateSelect } from "./state-select";
 
@@ -41,6 +43,10 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
   const [pend, setPend] = useState(prefill?.pending ?? "");
   const [kind, setKind] = useState("");
   const [note, setNote] = useState("");
+  const [poNumber, setPoNumber] = useState("");
+  const [poDate, setPoDate] = useState("");
+  const [poAmount, setPoAmount] = useState("");
+  const isPo = needs.includes("confirmation") && kind === "PO";
   const [touched, setTouched] = useState(false);
 
   const askState = needs.includes("gst") && registered === "no" && !prefill?.outsideIndia;
@@ -50,7 +56,10 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
     gst: !needs.includes("gst") ? undefined : !registered ? "Please say whether the company is registered under GST." : registered === "yes" ? (gstinProblem(gstin.trim().toUpperCase()) ?? undefined) : undefined,
     pending: needs.includes("pending") && pend.trim().length < 3 ? "Please write what is still pending, or “Nothing pending”." : undefined,
     kind: needs.includes("confirmation") && !kind ? "Please choose how the customer confirmed." : undefined,
-    note: needs.includes("confirmation") && note.trim().length < CONFIRMATION_NOTE_MIN ? "Please write a few words, e.g. the PO number and date." : undefined,
+    note: needs.includes("confirmation") && note.trim().length < CONFIRMATION_NOTE_MIN ? "Please write a few words, e.g. what was agreed or who sent it." : undefined,
+    poNumber: isPo && !poNumber.trim() ? "Please enter the PO number." : undefined,
+    poDate: isPo && !poDate ? "Please choose the date on the PO." : undefined,
+    poAmount: isPo && !parseRupeesStrict(poAmount) ? "Please enter the PO amount in rupees, e.g. 85000." : undefined,
   };
   const bad = Object.values(errors).some(Boolean);
   const show = touched;
@@ -66,7 +75,7 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
         const a: NonNullable<StageAnswers> = {};
         if (needs.includes("gst")) a.gst = { registered: registered === "yes", gstin: registered === "yes" ? gstin.trim().toUpperCase() : null, stateCode: askState ? stateCode : null };
         if (needs.includes("pending")) a.pending = pend.trim();
-        if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim() };
+        if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim(), po: isPo ? { number: poNumber.trim(), date: poDate, amount: poAmount.trim() } : null };
         onConfirm(a);
       }}
     >
@@ -132,7 +141,22 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
               </Select>
             )}
           </Field>
-          <Field label="Narration" required error={show ? errors.note : undefined} helper="e.g. PO 4500123 dated 12 Dec 2026 for Rs 85,000">
+          {isPo ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="PO number" required error={show ? errors.poNumber : undefined}>
+                  {(p) => <Input {...p} value={poNumber} maxLength={60} onChange={(e) => setPoNumber(e.target.value)} />}
+                </Field>
+                <Field label="PO date" required error={show ? errors.poDate : undefined}>
+                  {(p) => <Input {...p} type="date" value={poDate} max={todayInIndia()} onChange={(e) => setPoDate(e.target.value)} />}
+                </Field>
+              </div>
+              <Field label="PO amount (Rs)" required error={show ? errors.poAmount : undefined} helper="As written on the PO. It is compared with the quotation; a difference is noted and does not stop you.">
+                {(p) => <Input {...p} inputMode="decimal" value={poAmount} maxLength={30} onChange={(e) => setPoAmount(e.target.value)} />}
+              </Field>
+            </>
+          ) : null}
+          <Field label="Narration" required error={show ? errors.note : undefined} helper="e.g. sent by email by the purchase manager, 50% advance to follow">
             {(p) => <Textarea {...p} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />}
           </Field>
         </div>

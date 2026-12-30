@@ -11,8 +11,9 @@ import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
 import { cancelFlow, decideFlow } from "@/db/flow-writer";
-import { sendFollowUpNotices } from "@/db/follow-up-notices";
-import { createLead } from "@/db/lead-writer";
+import { followUpsToShow, markFollowUpsSeen, sendFollowUpNotices } from "@/db/follow-up-notices";
+import { createLead, moveLead } from "@/db/lead-writer";
+import { settlePoQuery } from "@/db/po-check";
 import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
 import { keepApprovedPcs, reopenPcs } from "@/db/purchase-pcs-reopen";
 import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
@@ -287,6 +288,67 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     await sendFollowUpNotices(db, noon, { crm: true, quotations: false });
     const got = await db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, u), eq(hrNotifications.kind, "follow_up")));
     expect(got.map((g) => [g.title, g.link])).toEqual([["Follow up with a customer today", `/crm/enquiries/${lead}`]]);
+  });
+
+  it("the pop-up shows today's follow-ups to a quotation person and the head, once a day, without waiting for the bell's job", async () => {
+    await db.update(s.quotations).set({ status: "REJECTED" }).where(eq(s.quotations.status, "SENT"));
+    const lead = await newLead();
+    const q = await createAcdriQuotation(db, sheet(lead, [job((await approvedWork(lead)).pcsId, 1_100_000)]), quoter);
+    await setAcdriStatus(db, q.id, "SENT", quoter);
+    const [m] = await db.select({ id: s.appUsers.teamMemberId }).from(s.appUsers).where(eq(s.appUsers.id, quoter));
+    const day = addDays(today, 3);
+    await db.insert(s.crmActivities).values({ leadId: lead, type: "FOLLOW_UP" as const, dueDate: day, assignedTo: m.id });
+    const on = { crm: true, quotations: true };
+    expect(await followUpsToShow(db, quoter, on, addDays(today, 2))).toEqual([]);
+    expect((await followUpsToShow(db, quoter, on, day)).map((i) => i.link)).toEqual([`/quotations/${q.id}`, `/crm/enquiries/${lead}`]);
+    expect((await followUpsToShow(db, c.hod, on, day)).map((i) => i.link)).toEqual([`/quotations/${q.id}`]);
+    for (const u of [c.hodOther, c.purchase]) expect(await followUpsToShow(db, u, on, day)).toEqual([]);
+    expect(await followUpsToShow(db, quoter, { crm: false, quotations: false }, day)).toEqual([]);
+    await sendFollowUpNotices(db, new Date(`${day}T10:00:00+05:30`), on); // the bell's job has run: the pop-up still has it
+    expect(await followUpsToShow(db, quoter, on, day)).toHaveLength(2);
+    await markFollowUpsSeen(db, quoter, day);
+    await markFollowUpsSeen(db, quoter, day);
+    expect(await followUpsToShow(db, quoter, on, day)).toEqual([]);
+    expect(await followUpsToShow(db, c.hod, on, day)).toHaveLength(1);
+    expect((await followUpsToShow(db, quoter, on, addDays(day, 7))).map((i) => i.link)).toEqual([`/quotations/${q.id}`]);
+  });
+
+  it("a PO that does not match the quotation is a query with a bell notice; it never stops the move, and a matching PO raises none", async () => {
+    const [stage] = await db.select().from(s.crmStages).where(eq(s.crmStages.key, "receipt_of_po"));
+    const [set] = await db.select().from(s.settings).where(eq(s.settings.id, 1));
+    await db.update(s.settings).set({ disabledModules: ["projects"] }).where(eq(s.settings.id, 1));
+    const start = async (accept = true) => {
+      const lead = await newLead();
+      const q = await createAcdriQuotation(db, sheet(lead, [job((await approvedWork(lead)).pcsId, 1_100_000)]), quoter);
+      await setAcdriStatus(db, q.id, "SENT", quoter);
+      if (accept) await setAcdriStatus(db, q.id, "ACCEPTED", quoter, "The customer agreed by email");
+      return { lead, q: await quote(q.id) };
+    };
+    const move = (lead: string, amount: string, po = {}) => moveLead(db, lead, stage.id, { gst: { registered: false, stateCode: "27" }, pending: "Nothing pending", confirmation: { kind: "PO", note: "Demo PO by email", po: { number: "DEMO-PO-7", date: today, amount, ...po } } });
+    const row = async (id: string) => (await db.select().from(s.leads).where(eq(s.leads.id, id)))[0];
+    const told = async (id: string) => (await db.select().from(hrNotifications).where(like(hrNotifications.dedupeKey, `crm:po-query:${id}:%`))).map((x) => x.userId).sort();
+    const a = await start();
+    await expect(move(a.lead, "0x10")).rejects.toThrow(/PO amount/);
+    await expect(move(a.lead, "100", { date: addDays(today, 1) })).rejects.toThrow(/future/);
+    await expect(move(a.lead, "100", { number: " " })).rejects.toThrow(/PO number/);
+    expect((await row(a.lead)).poNumber).toBeNull();
+    const r = await move(a.lead, "9,000");
+    expect(r.changed).toBe(true);
+    expect(r.poQuery).toContain(a.q.quoteNo);
+    expect(await row(a.lead)).toMatchObject({ stageId: stage.id, poNumber: "DEMO-PO-7", poDate: today, poAmount: "9000.00", poQuery: r.poQuery, poQuerySettledAt: null });
+    expect(await told(a.lead)).toEqual([c.hod, quoter].sort());
+    await expect(settlePoQuery(db, a.lead, "ok")).rejects.toThrow(/few words/);
+    await settlePoQuery(db, a.lead, "The customer sent a corrected PO");
+    expect((await row(a.lead)).poQueryNote).toBe("The customer sent a corrected PO");
+    await expect(settlePoQuery(db, a.lead, "The customer sent another")).rejects.toThrow(/no open PO query/);
+    for (const [accept, pick] of [[true, "grandTotal"], [false, "taxableValue"]] as const) {
+      const b = await start(accept);
+      expect((await move(b.lead, b.q[pick])).poQuery ?? null).toBeNull();
+      expect(await told(b.lead)).toEqual([]);
+    }
+    const none = await newLead(); // nothing sent: nothing to compare
+    expect((await move(none, "500")).poQuery ?? null).toBeNull();
+    await db.update(s.settings).set({ disabledModules: set.disabledModules }).where(eq(s.settings.id, 1));
   });
 
   it("customer history shows the payment totals only to people who make quotations, and says so when Invoicing is off", async () => {

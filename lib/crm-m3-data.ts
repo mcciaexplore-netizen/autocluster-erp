@@ -47,6 +47,7 @@ import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { mayOpenCompanyDocuments } from "@/lib/file-access";
 import { demoInbox, fetchInbox, missingOutlookSettings, outlookConfig, OutlookError, type InboxEmail } from "@/lib/crm/outlook";
 import { cleanAsks } from "@/lib/crm/stage-asks";
+import { formSaysNo } from "@/db/crm-outsource-writer";
 import { activeLists } from "@/db/lab-feasibility-writer";
 import { mayMoveToOutsource } from "@/lib/crm/outsource-access";
 import { feasibilityOfLead } from "@/lib/lab-data";
@@ -400,6 +401,8 @@ async function outsourceOf(l: typeof leads.$inferSelect, me: Parameters<typeof m
     detail: l.outsourcedDetail,
     at: iso(l.outsourcedAt),
     may,
+    /** The feasibility form says Not feasible: the card then says so, else the move goes straight, with no form. */
+    formSaysNo: may && !l.isOutsourced ? await formSaysNo(db, l.id) : false,
     reasons: may && !l.isOutsourced ? (await activeLists(db)).reason : [],
     // Counts only (never a vendor's price): how many vendor enquiries were made and how far the answers are.
     vendors: l.isOutsourced ? await getEnquirySummary(l.id) : null,
@@ -434,12 +437,15 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
   // Projects (Module 5): the project of this enquiry, if one has opened.
   const [projectLink] = await db.select({ id: projects.id, ref: projects.ref, status: projects.status }).from(projects).where(eq(projects.leadId, leadId));
   const c = company[0];
+  const seesAmounts = can(me, "quotes.view") || can(me, "crm.edit");
   return {
     enquiryDate: l.enquiryDate,
     sourceOtherReason: l.sourceOtherReason,
     customerTypeOther: l.customerTypeOther,
     pendingDetails: l.pendingDetails,
     confirmation: l.confirmedAt ? { kind: l.confirmationKind, note: l.confirmationNote, at: l.confirmedAt.toISOString() } : null,
+    /** The customer's PO typed at the confirmation, and the query it raised when it did not match the quotation. */
+    po: l.poNumber ? { number: l.poNumber, date: l.poDate, amount: seesAmounts ? l.poAmount : null, query: l.poQuery && !seesAmounts ? "The quotation team has the amounts." : l.poQuery, settledAt: iso(l.poQuerySettledAt), note: l.poQueryNote } : null,
     companyId: l.companyId,
     contactId: l.contactId,
     seniorContactId: l.seniorContactId,

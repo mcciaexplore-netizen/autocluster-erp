@@ -8,13 +8,15 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction, undoReturnsAction } from "@/lib/actions/project-material";
+import { addVendorReportsAction, cancelChallanAction, cancelInwardAction, createChallanInAction, createChallanOutAction, recordDeliveryAction, recordInwardAction, removeVendorReportAction, undoReturnsAction } from "@/lib/actions/project-material";
 import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { SHARED_WORDS, type SharedState } from "@/lib/projects/shared";
 import type { ChallanRow, InwardItemRow, ProjectPage } from "@/lib/projects-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
+import { FileDropzone } from "@/components/common/file-dropzone";
 import { FormDialog, Tag, useAct } from "./ui";
+import { VendorReportList } from "./vendor-report-list";
 
 export interface ItemDraft {
   description: string;
@@ -256,6 +258,12 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
           </dd>
         </div>
       </dl>
+      {p.isOutsourced ? (
+        <div className="mt-3">
+          <p className="mb-1 text-sm text-muted-foreground">Vendor&apos;s report, to send with the invoice and the feedback link</p>
+          {data.vendorReports.length ? <VendorReportList files={data.vendorReports} /> : <p className="text-sm font-medium">None yet. It is added below, or with the challan in or the GRN.</p>}
+        </div>
+      ) : null}
       <p className="mt-1 text-xs text-muted-foreground">“Sent” follows the outbox of Lab work and Invoicing: it shows once the email has gone, or after “I sent it”.</p>
       {!data.deliveries.length ? (
         <p className="mt-3 text-sm text-muted-foreground">Nothing has been delivered yet.</p>
@@ -314,6 +322,13 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
             </select>
           </Labelled>
         </div>
+        {p.isOutsourced && data.vendorReports.length ? (
+          <div className="flex flex-col gap-1 text-sm">
+            <p className="font-medium">Send with it: the vendor&apos;s report</p>
+            <VendorReportList files={data.vendorReports} />
+            <p className="text-muted-foreground">Open it first: check that you want the customer to see the vendor&apos;s name. The invoice and the feedback link are on this page too.</p>
+          </div>
+        ) : null}
         {here.length ? (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium">The customer&apos;s material going back</legend>
@@ -362,6 +377,12 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
   const canRecord = data.can.material && p.status !== "CANCELLED";
   const notice = data.notices.challanOut;
   const inNotice = data.notices.challanIn;
+  // The vendor's report that came with the items of this challan in.
+  const [reports, setReports] = useState<{ id: string; name: string }[]>([]);
+  const removeReport = async (f: { id: string; name: string }) => {
+    const reason = await askReason({ title: `Remove ${f.name}?`, description: "It is no longer offered when the material goes out. History keeps its name.", confirmLabel: "Remove the file" });
+    if (reason) run(() => removeVendorReportAction(f.id, reason), "The file is removed.");
+  };
   const cancel = async (c: ChallanRow) => {
     const reason = await askReason({ title: `Cancel challan ${c.number}`, description: "The number stays used and is never given again.", confirmLabel: "Cancel challan" });
     if (reason) run(() => cancelChallanAction(c.id, reason), "The challan was cancelled.");
@@ -384,6 +405,11 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
       <p className="mt-2 text-sm text-muted-foreground">
         A challan out made under a purchase order closes when everything is back and Purchase has accepted the goods receipt (GRN). The vendor list is in Settings &gt; Projects.
       </p>
+      <div className="mt-3 flex flex-col gap-2">
+        <p className="text-sm font-medium">Vendor&apos;s report</p>
+        {data.vendorReports.length ? <VendorReportList files={data.vendorReports} pending={pending} onRemove={canRecord ? removeReport : undefined} /> : <p className="text-sm text-muted-foreground">No report has been added yet.</p>}
+        {canRecord ? <FileDropzone env={data.uploadEnv} disabled={pending} onUploaded={(f) => f.length && run(() => addVendorReportsAction(p.id, f.map((x) => x.id)), "The vendor's report is added.")} /> : null}
+      </div>
       {!data.challans.length ? (
         <p className="mt-3 text-sm text-muted-foreground">No challans yet.</p>
       ) : (
@@ -430,6 +456,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
                       setBack({});
                       setInDate(data.today);
                       setNote("");
+                      setReports([]);
                       setInFor(c);
                     }}
                   >
@@ -524,7 +551,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
         onSubmit={() => {
           if (!inFor || inNotice) return;
           run(
-            () => createChallanInAction({ outChallanId: inFor.id, challanDate: inDate, note, items: inFor.items.map((i) => ({ outItemId: i.id, quantity: (back[i.id] ?? "").trim() ? typedNumber(back[i.id], 3) : 0 })) }),
+            () => createChallanInAction({ outChallanId: inFor.id, challanDate: inDate, note, items: inFor.items.map((i) => ({ outItemId: i.id, quantity: (back[i.id] ?? "").trim() ? typedNumber(back[i.id], 3) : 0 })), reportFileIds: reports.map((f) => f.id) }),
             "Challan in saved.",
             () => setInFor(null),
           );
@@ -543,6 +570,11 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
               <Input aria-label={`Quantity back: ${i.description}`} inputMode="decimal" placeholder="Back now" value={back[i.id] ?? ""} onChange={(e) => setBack({ ...back, [i.id]: e.target.value })} className="h-11" />
             </div>
           ))}
+        </div>
+        <div className="flex flex-col gap-2 text-sm">
+          <p className="font-medium">The vendor&apos;s report (optional)</p>
+          {reports.length ? <p className="wrap-anywhere">{reports.map((f) => f.name).join(", ")}</p> : null}
+          <FileDropzone env={data.uploadEnv} disabled={pending} onUploaded={(f) => setReports((x) => [...x, ...f.map((y) => ({ id: y.id, name: y.name }))])} />
         </div>
         <Labelled label="A note (optional)">
           <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} className="h-11" />

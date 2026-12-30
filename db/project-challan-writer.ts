@@ -13,6 +13,7 @@ import type { DB, Tx } from "./client";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
 import { UserFacingError } from "./quote-writer";
+import { addVendorReports } from "./vendor-report-writer";
 import { projectChallanItems, projectChallans, projects, vendors } from "./schema";
 
 export const CHALLAN_ENTITY = "project_challan";
@@ -101,6 +102,8 @@ export interface ChallanInInput {
   challanDate: string;
   note: string;
   items: { outItemId: string; quantity: number }[];
+  /** The vendor's report that came with the items (uploaded file ids). */
+  reportFileIds?: string[];
 }
 
 export async function createChallanIn(db: DB, input: ChallanInInput, userId: string, today: string = todayInIndia()) {
@@ -139,6 +142,7 @@ export async function createChallanIn(db: DB, input: ChallanInInput, userId: str
     await refreshOutStatus(tx, out.id);
     const by = await doerOf(tx, userId);
     await recordEvent(tx, out.projectId, { kind: "CHALLAN", summary: `Challan in ${number}: ${items.length} ${items.length === 1 ? "item" : "items"} came back from ${out.vendorName} (against challan out ${out.number}).`, by, entity: { type: CHALLAN_ENTITY, id: c.id }, data: { challanId: c.id, number, outId: out.id } });
+    if (input.reportFileIds?.length) await addVendorReports(tx, { projectId: out.projectId, fileIds: input.reportFileIds, challanId: c.id }, userId);
     return { id: c.id, number };
   });
 }

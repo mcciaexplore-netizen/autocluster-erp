@@ -77,6 +77,7 @@ const EVENT_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   LOST: XCircle,
   REOPENED: RotateCcw,
   OUTSOURCED: Truck,
+  PO_QUERY: ShieldCheck,
   FIELD: PencilLine,
   EDITED: Pencil,
   NOTE: NotebookPen,
@@ -453,7 +454,7 @@ export function LeadDetailView({
         </section>
       ) : null}
 
-      <EnquiryFacts m3={detail.m3} sourceName={l.sourceName} />
+      <EnquiryFacts leadId={l.id} m3={detail.m3} sourceName={l.sourceName} />
       <NdaCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <FilesCard leadId={l.id} m3={detail.m3} onChanged={onChanged} />
       <EmailsCard m3={detail.m3} onChanged={onChanged} />

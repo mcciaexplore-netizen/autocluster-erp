@@ -9,7 +9,7 @@ import { Can, useCan } from "@/components/auth/permissions-provider";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
-import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction } from "@/lib/actions/crm";
+import { attachFilesToLeadAction, removeEmailAction, removeLeadFileAction, settlePoQueryAction } from "@/lib/actions/crm";
 import { buildTrfAction, markTrfAction } from "@/lib/actions/trf";
 import { openFeasibilityAction } from "@/lib/actions/lab-feasibility";
 import { moveBackInHouseAction, moveToOutsourceAction } from "@/lib/actions/crm-outsource";
@@ -22,6 +22,7 @@ import type { LeadDetail } from "@/lib/crm-data";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { isOtherName, NDA_KINDS, NDA_STATUSES } from "@/lib/crm/companies";
 import { formatDate } from "@/lib/format";
+import { formatINR } from "@/lib/pricing";
 import { todayInIndia } from "@/lib/tickets";
 import { formatFileSize, type UploadedFile } from "@/lib/files";
 import { NdaDialog, type Nda } from "./companies/company-dialogs";
@@ -67,7 +68,7 @@ export function CertificateNotice({ m3 }: { m3: M3 }) {
 }
 
 /** Date, customer types, the items asked for, and what was filled in at the Contacted and confirmation steps. */
-export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string }) {
+export function EnquiryFacts({ leadId, m3, sourceName }: { leadId: string; m3: M3; sourceName: string }) {
   const kind = m3.confirmation ? CONFIRMATION_KINDS[m3.confirmation.kind as ConfirmationKind] : null;
   const hasAny = m3.enquiryDate || m3.customerTypes.length || m3.items.length || m3.pendingDetails || m3.confirmation || m3.gst?.registered != null;
   if (!hasAny) return null;
@@ -116,10 +117,18 @@ export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string })
             <dd>
               <span className="font-medium">{kind ?? m3.confirmation.kind}</span> · {stamp(m3.confirmation.at)}
               {m3.confirmation.note ? <span className="block whitespace-pre-wrap text-muted-foreground">{m3.confirmation.note}</span> : null}
+              {m3.po ? (
+                <span className="block">
+                  PO {m3.po.number}
+                  {m3.po.date ? ` dated ${formatDate(m3.po.date)}` : ""}
+                  {m3.po.amount ? ` for ${formatINR(Math.round(Number(m3.po.amount) * 100))}` : ""}
+                </span>
+              ) : null}
             </dd>
           </>
         ) : null}
       </dl>
+      {m3.po?.query ? <PoQuery leadId={leadId} po={{ query: m3.po.query, settledAt: m3.po.settledAt, note: m3.po.note }} /> : null}
       {m3.items.length ? (
         <>
           <p className="mt-3 mb-1 text-sm font-medium">Asked for</p>
@@ -136,6 +145,43 @@ export function EnquiryFacts({ m3, sourceName }: { m3: M3; sourceName: string })
         </>
       ) : null}
     </Card>
+  );
+}
+
+/** The customer's PO does not match the quotation: an open query until someone writes how it was settled. It never stops the enquiry. */
+function PoQuery({ leadId, po }: { leadId: string; po: { query: string; settledAt: string | null; note: string | null } }) {
+  const router = useRouter();
+  const can = useCan();
+  const [pending, start] = useTransition();
+  const [dialog, askReason] = useAskReason();
+  const settle = async () => {
+    const note = await askReason({ title: "How was the PO query settled?", description: "For example: the customer sent a corrected PO, or the quotation was revised.", confirmLabel: "Mark as settled" });
+    if (!note) return;
+    start(async () => {
+      const r = await settlePoQueryAction(leadId, note);
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("The PO query is settled.");
+      router.refresh();
+    });
+  };
+  if (po.settledAt)
+    return (
+      <p className="mt-3 text-sm text-muted-foreground wrap-anywhere">
+        PO query settled on {stamp(po.settledAt)}: {po.note} ({po.query})
+      </p>
+    );
+  return (
+    <div role="status" className="mt-3 flex flex-col items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 wrap-anywhere">
+      {dialog}
+      <p>
+        <strong>The PO does not match the quotation.</strong> {po.query}
+      </p>
+      {can("crm.edit") ? (
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={settle}>
+          Mark as settled
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -503,7 +549,7 @@ export function MaterialCard({ m3 }: { m3: M3 }) {
 }
 
 /**
- * Not feasible in-house: the enquiry moves to the Outsource case. It stays open and is NOT lost. Whoever signs off the feasibility result of the
+ * The enquiry moves to the Outsource case: its feasibility form says Not feasible, or straight from any open stage with no form. It stays open and is NOT lost. Whoever signs off the feasibility result of the
  * enquiry's department may move it (or take it back); the Purchase team gets a bell notice and asks the vendors.
  */
 export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
@@ -566,7 +612,9 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>Cannot be done in-house? Move this enquiry to Outsource. It stays open and is not counted as lost.</span>
+          <span>
+            {o.formSaysNo ? "The feasibility form says Not feasible. If a vendor can do the work, move this enquiry to Outsource." : "Does a vendor have to do this? Move the enquiry to Outsource now. No feasibility form is needed."} It stays open and is not counted as lost.
+          </span>
           <Button type="button" size="sm" disabled={pending} onClick={() => setOpen(true)}>
             Move to Outsource
           </Button>
@@ -575,12 +623,12 @@ export function OutsourceCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Not feasible in-house</DialogTitle>
+            <DialogTitle>{o.formSaysNo ? "Not feasible in-house" : "Straight to Outsource"}</DialogTitle>
             <DialogDescription>The enquiry stays open and is flagged Outsource. The Purchase team is told and asks the vendors.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 text-sm">
             <label className="flex flex-col gap-1 font-medium">
-              <span className="text-muted-foreground">Why can it not be done in-house?</span>
+              <span className="text-muted-foreground">Why does this go to a vendor?</span>
               <select className={selectCls} value={reason} onChange={(e) => setReason(e.target.value)}>
                 <option value="">Choose a reason</option>
                 {o.reasons.map((v) => (
