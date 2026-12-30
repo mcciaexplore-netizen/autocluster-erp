@@ -8,9 +8,10 @@ import { z } from "zod";
 import { db } from "@/db";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
 import { recordDelivery } from "@/db/project-delivery-writer";
+import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
-import { parseChallanIn, parseChallanOut, parseInward } from "@/lib/projects/material-schemas";
+import { parseChallanIn, parseChallanOut, parseInward, parseLeadInward } from "@/lib/projects/material-schemas";
 
 export async function recordInwardAction(input: unknown) {
   return runAction("projects.material", async (me) => recordInward(db, parseInward(input), me.id));
@@ -18,6 +19,19 @@ export async function recordInwardAction(input: unknown) {
 
 export async function cancelInwardAction(entryId: string, reason: string) {
   return runAction("projects.material", async (me) => cancelInward(db, uuid.parse(entryId), me.id, reason));
+}
+
+/** Material for a feasibility check, before there is a project. */
+export async function recordLeadInwardAction(input: unknown) {
+  return runAction("projects.material", async (me) => recordLeadInward(db, parseLeadInward(input), me.id), { module: "projects" });
+}
+
+export async function returnLeadInwardAction(id: string, returnedOn: string) {
+  return runAction("projects.material", async (me) => returnLeadInward(db, uuid.parse(id), day.parse(returnedOn), me.id), { module: "projects" });
+}
+
+export async function cancelLeadInwardAction(id: string, reason: string) {
+  return runAction("projects.material", async () => cancelLeadInward(db, uuid.parse(id), z.string().max(2000).parse(reason)), { module: "projects" });
 }
 
 export async function createChallanOutAction(input: unknown) {

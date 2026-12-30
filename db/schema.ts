@@ -2921,6 +2921,38 @@ export const inwardItems = pgTable(
   ],
 );
 
+/** Material a customer sent for a feasibility check, before there is a project. Same number register; the entry joins the project when it opens. */
+export const leadInwards = pgTable(
+  "lead_inwards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull(),
+    number: text("number").notNull(),
+    receivedOn: date("received_on").notNull(),
+    receivedBy: uuid("received_by"),
+    receivedByName: text("received_by_name").notNull(),
+    note: text("note"),
+    items: jsonb("items").$type<{ description: string; quantity: number; unit: string | null; returnable: boolean; note: string | null }[]>().notNull(),
+    /** Sent back to the customer before any project. */
+    returnedOn: date("returned_on"),
+    returnedByName: text("returned_by_name"),
+    /** The project's inward entry it became. */
+    inwardEntryId: uuid("inward_entry_id"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("lead_inwards_number_uq").on(t.number),
+    index("lead_inwards_lead_idx").on(t.leadId),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [appUsers.id], name: "lead_inwards_created_by_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.inwardEntryId], foreignColumns: [inwardEntries.id], name: "lead_inwards_inward_entry_id_fkey" }).onDelete("set null"),
+    foreignKey({ columns: [t.leadId], foreignColumns: [leads.id], name: "lead_inwards_lead_id_fkey" }).onDelete("cascade"),
+    foreignKey({ columns: [t.receivedBy], foreignColumns: [appUsers.id], name: "lead_inwards_received_by_fkey" }).onDelete("set null"),
+  ],
+);
+
 /** The plan of one department for one project. "Start test" stamps started_at and locks it. */
 export const projectPlans = pgTable(
   "project_plans",

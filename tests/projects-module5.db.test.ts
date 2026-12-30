@@ -24,6 +24,7 @@ import { createLead, moveLead } from "@/db/lead-writer";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
 import { recordDelivery } from "@/db/project-delivery-writer";
+import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
 import { cancelInward, recordInward } from "@/db/project-inward-writer";
 import { addPlanNote, askPlanChange, changePlanDirect, startTest } from "@/db/project-plan-writer";
 import { addColumn, deleteColumn, moveColumn, renameColumn, saveFacilityMachine, saveProjectNumbers, saveVendor, setStageColumn } from "@/db/project-settings-writer";
@@ -440,6 +441,33 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       expect(rows.map((r) => r.returnable).sort()).toEqual([false, true]);
       await expect(recordInward(db, { projectId: made.project.id, receivedOn: today, receivedBy: null, note: "", items: [] }, mat)).rejects.toThrow(/at least one item/);
       await expect(recordInward(db, { projectId: made.project.id, receivedOn: today, receivedBy: null, note: "", items: [item("Bad", 0)] }, mat)).rejects.toThrow(/above zero/);
+    });
+
+    it("material for a feasibility check is recorded on the enquiry, in the same register, and joins the project with its number", async () => {
+      const lead = await createLead(db, { title: "Feasibility sample", companyId: company.id, companyName: company.name, contactName: "Asha Demo", phone: "9000000002", email: "asha@project-test.example", deptCodes: ["ENV"] });
+      const rec = (over = {}) => recordLeadInward(db, { leadId: lead.id, receivedOn: today, receivedBy: null, note: "For the check", items: [item("Sample bracket", 3, true), item("Drawing", 1)], ...over }, mat);
+      await expect(rec({ receivedOn: tomorrow })).rejects.toThrow(/future/);
+      await expect(rec({ items: [] })).rejects.toThrow(/at least one item/);
+      const kept = await rec();
+      const gone = await rec();
+      const wrong = await rec();
+      const seq = (n: string) => Number(n.split("/").at(-1));
+      expect([seq(gone.number) - seq(kept.number), seq(wrong.number) - seq(gone.number)]).toEqual([1, 1]);
+      await expect(returnLeadInward(db, gone.id, yesterday, mat)).rejects.toThrow(/before it was received/);
+      await returnLeadInward(db, gone.id, today, mat);
+      await expect(cancelLeadInward(db, gone.id, "Entered by mistake")).rejects.toThrow(/already sent back/);
+      await expect(cancelLeadInward(db, wrong.id, "no")).rejects.toThrow(/at least 5 letters/);
+      await cancelLeadInward(db, wrong.id, "Entered by mistake");
+      // The project's own numbers go on after the enquiry's: one register.
+      expect(seq((await recordInward(db, { projectId: main.projectId, receivedOn: today, receivedBy: null, note: "", items: [item("Housing", 1)] }, mat)).number)).toBe(seq(wrong.number) + 1);
+      await moveLead(db, lead.id, (await stageByKey("receipt_of_po")).id, { confirmation: { kind: "PO", note: "PO 4500124 dated 2 Dec" } });
+      const [p] = await db.select().from(s.projects).where(eq(s.projects.leadId, lead.id));
+      const joined = await db.select().from(s.inwardEntries).where(eq(s.inwardEntries.projectId, p.id));
+      expect(joined.map((e) => e.number)).toEqual([kept.number]); // not the one sent back, not the cancelled one
+      expect((await db.select().from(s.inwardItems).where(eq(s.inwardItems.entryId, joined[0].id))).map((i) => [i.description, Number(i.quantity), i.returnable]).sort()).toEqual([["Drawing", 1, false], ["Sample bracket", 3, true]]);
+      expect(await stepStatus(p.id, "material_in")).not.toBe("DONE"); // more may come
+      await expect(rec()).rejects.toThrow(/has a project now/);
+      await expect(returnLeadInward(db, kept.id, today, mat)).rejects.toThrow(/on the project now/);
     });
 
     it("challans are for outsourced jobs only, with a vendor from the list; the status follows what came back", async () => {

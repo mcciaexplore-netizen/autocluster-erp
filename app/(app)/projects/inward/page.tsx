@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Inward register" };
 export default function InwardRegisterPage() {
   return (
     <>
-      <PageHeader title="Inward register" description="Material received for projects: what, how many, whether it comes back, who received it and when." />
+      <PageHeader title="Inward register" description="Material received for projects and for feasibility checks: what, how many, whether it comes back, who received it and when." />
       <Suspense fallback={<ListSkeleton />}>
         <Body />
       </Suspense>

@@ -9,7 +9,7 @@ import { projectCounterKey, seriesProblem, seriesSetup, type Series } from "@/li
 import { financialYear } from "@/lib/pricing";
 import type { DB, Tx } from "./client";
 import { UserFacingError } from "./quote-writer";
-import { inwardEntries, projectChallans, projectCounters, projectDeliveries, projectSettings, settings as settingsTable, type ProjectSettings } from "./schema";
+import { inwardEntries, leadInwards, projectChallans, projectCounters, projectDeliveries, projectSettings, settings as settingsTable, type ProjectSettings } from "./schema";
 
 /** The project settings with the number prefix filled in from Settings > Quotations when Projects has none of its own. */
 export async function seriesSettingsOf(db: DB | Tx): Promise<ProjectSettings> {
@@ -33,7 +33,10 @@ async function nextSeq(tx: DB | Tx, key: string): Promise<number> {
 }
 
 async function isTaken(tx: DB | Tx, series: Series, number: string): Promise<boolean> {
-  if (series === "INWARD") return !!(await tx.select({ id: inwardEntries.id }).from(inwardEntries).where(eq(inwardEntries.number, number)).limit(1))[0];
+  if (series === "INWARD") {
+    if ((await tx.select({ id: inwardEntries.id }).from(inwardEntries).where(eq(inwardEntries.number, number)).limit(1))[0]) return true;
+    return !!(await tx.select({ id: leadInwards.id }).from(leadInwards).where(eq(leadInwards.number, number)).limit(1))[0];
+  }
   if (series === "DELIVERY") return !!(await tx.select({ id: projectDeliveries.id }).from(projectDeliveries).where(eq(projectDeliveries.number, number)).limit(1))[0];
   return !!(await tx.select({ id: projectChallans.id }).from(projectChallans).where(eq(projectChallans.number, number)).limit(1))[0];
 }

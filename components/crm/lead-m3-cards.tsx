@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ClipboardCheck, Download, FileText, FolderKanban, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2, Truck } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ClipboardCheck, Download, FileText, FolderKanban, Mail, Paperclip, Plus, ScrollText, ShieldCheck, Trash2, Truck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -470,6 +470,33 @@ export function FeasibilityCard({ leadId, m3 }: { leadId: string; m3: M3 }) {
       ) : (
         <p className="text-sm text-muted-foreground">No feasibility form yet.</p>
       )}
+    </Card>
+  );
+}
+
+/** Material the customer sent for a feasibility check, before there is a project. Store records it in Projects > Inward register. */
+export function MaterialCard({ m3 }: { m3: M3 }) {
+  if (!m3.material.length) return null;
+  return (
+    <Card title="Material received" icon={ArrowDownToLine}>
+      <ul className="flex flex-col gap-2 text-sm wrap-anywhere">
+        {m3.material.map((e) => (
+          <li key={e.id}>
+            <p>
+              <span className="font-medium">{e.number}</span> · {formatDate(e.receivedOn)}, received by {e.receivedByName}
+              {e.returnedOn ? `, sent back on ${formatDate(e.returnedOn)}` : ""}
+            </p>
+            <ul className="list-disc pl-5 text-muted-foreground">
+              {e.items.map((i, k) => (
+                <li key={k}>
+                  {i.description} - {i.quantity} {i.unit ?? ""}
+                  {i.returnable ? " (returnable)" : ""}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

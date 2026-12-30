@@ -33,7 +33,8 @@ export interface InwardInput {
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
 export const INWARD_ENTITY = "inward_entry";
 
-export async function recordInward(db: DB, input: InwardInput, userId: string, today: string = todayInIndia()) {
+/** The checks on what was received, for a project and for an enquiry. */
+export function checkInward(input: Pick<InwardInput, "receivedOn" | "items">, today: string) {
   if (!isoDay.test(input.receivedOn)) throw new UserFacingError("Please choose the date the material was received.");
   if (input.receivedOn > today) throw new UserFacingError("The date received can't be in the future.");
   if (!input.items.length) throw new UserFacingError("Please add at least one item.");
@@ -44,6 +45,10 @@ export async function recordInward(db: DB, input: InwardInput, userId: string, t
     if (it.unit.length > 20) throw new UserFacingError(`Item ${i + 1}: please keep the unit under 20 characters.`);
     if ((it.note ?? "").length > 300) throw new UserFacingError(`Item ${i + 1}: please keep the note under 300 characters.`);
   }
+}
+
+export async function recordInward(db: DB, input: InwardInput, userId: string, today: string = todayInIndia()) {
+  checkInward(input, today);
   const note = input.note.replace(/\s+/g, " ").trim().slice(0, 1000);
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for("update");

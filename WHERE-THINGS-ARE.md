@@ -224,7 +224,8 @@ When Pratik says "put X live":
 7. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
 
    **Install record**
-   - **30 Dec 2026, 2:46 pm (hotfix):** `afcd7f5` (merge of #127; same files as 69dc815). It replaced `19809ad`, which is the version to go back to.
+   - **30 Dec 2026, 5:46 pm:** `311354e` (merge of #136; same files as preview 44aa8f4: #118, #124, #125). No database files. It replaced `afcd7f5`, which is the version to go back to; snapshot `erpone-before-install-2026-12-30b`.
+   - **30 Dec 2026, 2:46 pm (hotfix):** `afcd7f5` (merge of #127; same files as 69dc815). It replaced `19809ad`.
      - Only #126: the people in Settings > Organisation and the alternate authorised signatory save without a reason. No database change, so no rehearsal. Snapshot `erpone-before-hotfix-2026-12-30`.
      - The full check passed on 69dc815, and the Docker and S3 check passed on `main`. **Pratham's check came after the install** (Pratik's decision: Pratham hadn't answered yet).
      - #118, #124 and #125 are not in it; they wait until after the 31 Dec demo and Pratik's go-ahead.

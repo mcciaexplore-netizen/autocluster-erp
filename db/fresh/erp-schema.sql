@@ -1426,6 +1426,24 @@ CREATE TABLE "lead_files" (
 	"added_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "lead_inwards" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"lead_id" uuid NOT NULL,
+	"number" text NOT NULL,
+	"received_on" date NOT NULL,
+	"received_by" uuid,
+	"received_by_name" text NOT NULL,
+	"note" text,
+	"items" jsonb NOT NULL,
+	"returned_on" date,
+	"returned_by_name" text,
+	"inward_entry_id" uuid,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "lead_services" (
 	"lead_id" uuid NOT NULL,
 	"service_id" integer NOT NULL,
@@ -4521,6 +4539,10 @@ ALTER TABLE "lead_departments" ADD CONSTRAINT "lead_departments_dept_code_depart
 ALTER TABLE "lead_events" ADD CONSTRAINT "lead_events_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lead_files" ADD CONSTRAINT "lead_files_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lead_files" ADD CONSTRAINT "lead_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "lead_inwards" ADD CONSTRAINT "lead_inwards_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lead_inwards" ADD CONSTRAINT "lead_inwards_inward_entry_id_fkey" FOREIGN KEY ("inward_entry_id") REFERENCES "public"."inward_entries"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "lead_inwards" ADD CONSTRAINT "lead_inwards_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "lead_inwards" ADD CONSTRAINT "lead_inwards_received_by_fkey" FOREIGN KEY ("received_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lead_services" ADD CONSTRAINT "lead_services_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lead_services" ADD CONSTRAINT "lead_services_service_id_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."services"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lead_tags" ADD CONSTRAINT "lead_tags_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE cascade ON UPDATE no action;
@@ -4981,6 +5003,8 @@ CREATE UNIQUE INDEX "lab_templates_code_uq" ON "lab_templates" USING btree ("cod
 CREATE UNIQUE INDEX "lab_tests_dept_name_uq" ON "lab_tests" USING btree ("dept_code","name");
 CREATE INDEX "lead_events_lead_idx" ON "lead_events" USING btree ("lead_id","created_at");
 CREATE UNIQUE INDEX "lead_files_lead_file_idx" ON "lead_files" USING btree ("lead_id","file_id");
+CREATE UNIQUE INDEX "lead_inwards_number_uq" ON "lead_inwards" USING btree ("number");
+CREATE INDEX "lead_inwards_lead_idx" ON "lead_inwards" USING btree ("lead_id");
 CREATE INDEX "leads_company_idx" ON "leads" USING btree ("company_id");
 CREATE INDEX "leads_project_stage_idx" ON "leads" USING btree ("project_stage_id");
 CREATE UNIQUE INDEX "leads_lead_no_idx" ON "leads" USING btree ("lead_no");

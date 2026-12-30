@@ -16,6 +16,8 @@ export const inwardInput = z.object({
   items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20), returnable: z.boolean(), note: z.string().max(300).optional() })).max(100),
 });
 
+export const leadInwardInput = inwardInput.omit({ projectId: true }).extend({ leadId: uuid });
+
 export const challanOutInput = z.object({
   projectId: uuid,
   vendorId: uuid,
@@ -38,6 +40,8 @@ export const MATERIAL_NAMES: PlainNames = {
     unit: "the unit",
     note: "the note",
     purpose: "the purpose",
+    projectId: "the project",
+    leadId: "the enquiry",
     receivedOn: "the date received",
     challanDate: "the challan date",
     expectedReturnOn: "the expected return date",
@@ -45,5 +49,6 @@ export const MATERIAL_NAMES: PlainNames = {
 };
 
 export const parseInward = (input: unknown) => parsePlain(inwardInput, input, MATERIAL_NAMES);
+export const parseLeadInward = (input: unknown) => parsePlain(leadInwardInput, input, MATERIAL_NAMES);
 export const parseChallanOut = (input: unknown) => parsePlain(challanOutInput, input, MATERIAL_NAMES);
 export const parseChallanIn = (input: unknown) => parsePlain(challanInInput, input, MATERIAL_NAMES);

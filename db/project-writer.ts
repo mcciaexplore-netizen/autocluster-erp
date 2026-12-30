@@ -20,6 +20,7 @@ import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { raiseFlow, whoIs } from "./flow-writer";
 import { logLeadEvent } from "./lead-writer";
+import { joinLeadInwards } from "./lead-inward-writer";
 import { UserFacingError } from "./quote-writer";
 import {
   appUsers,
@@ -235,6 +236,7 @@ export async function openProject(db: DB | Tx, leadId: string, byUserId: string 
       summary: `Project opened (${q ? `quotation ${q.quoteNo}` : `enquiry ${lead.leadNo}; no quotation yet`}${lead.isOutsourced ? ", outsourced job" : ", in-house job"}). The customer confirmed with ${via}.`,
       by,
     });
+    await joinLeadInwards(tx, leadId, p.id, by);
     await refreshProject(tx, p.id, by);
     await logLeadEvent(tx, leadId, "PROJECT", `Project opened${q ? ` (${q.quoteNo})` : ""}`, { projectId: p.id });
     return { id: p.id, created: true };

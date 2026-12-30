@@ -31,6 +31,7 @@ import {
   files,
   leadCustomerTypes,
   leadFiles,
+  leadInwards,
   leads,
   services,
   settings,
@@ -450,6 +451,8 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     projectLink: projectLink ?? null,
     /** Not feasible in-house: the Outsource flag, who may move the enquiry there (or back) and the reasons offered. Null when the enquiry has a project (the project carries the flag then). */
     outsource: projectLink ? null : await outsourceOf(l, me),
+    /** Material received for a feasibility check, before the project (once there is a project, its page has it). */
+    material: projectLink || !(await moduleOn("projects")) ? [] : (await db.select().from(leadInwards).where(eq(leadInwards.leadId, leadId)).orderBy(asc(leadInwards.receivedOn), asc(leadInwards.createdAt))).filter((e) => !e.cancelledAt).map((e) => ({ id: e.id, number: e.number, receivedOn: e.receivedOn, receivedByName: e.receivedByName, returnedOn: e.returnedOn, items: e.items.map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })) })),
     /** Lab work (Module 6): the feasibility form of this enquiry; null when the module is off or the person may not see it. */
     lab: (await moduleOn("lab")) && can(me, "lab.view") ? { feasibility: await feasibilityOfLead(leadId), mayOpen: can(me, "lab.feasibility") } : null,
     stageAsks: cleanAsks(stageRow[0]?.asks),

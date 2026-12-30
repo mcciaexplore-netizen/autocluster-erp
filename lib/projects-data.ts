@@ -14,12 +14,14 @@ import { numberNotice, seriesSettingsOf } from "@/db/project-numbers";
 import {
   appUsers,
   crmLeadEmails,
+  crmStages,
   departments,
   flowRequests,
   inwardEntries,
   inwardItems,
   leadDepartments,
   leadEvents,
+  leadInwards,
   leads,
   projectChallanItems,
   projectChallans,
@@ -546,7 +548,10 @@ export async function getPlanDay(): Promise<PlanDayData> {
 export interface InwardRow {
   id: string;
   number: string;
-  projectId: string;
+  /** Empty for material that came for an enquiry's feasibility check (then `leadId` says which). */
+  projectId: string | null;
+  leadId: string | null;
+  returnedOn: string | null;
   ref: string;
   company: string;
   deptCode: string | null;
@@ -562,6 +567,8 @@ export interface InwardData {
   rows: InwardRow[];
   notice: string | null;
   projects: { id: string; ref: string; company: string; deptCode: string | null }[];
+  /** Open enquiries with no project yet, for material that comes for a feasibility check. */
+  enquiries: { id: string; leadNo: string; company: string; title: string }[];
   people: { id: string; name: string }[];
   today: string;
   canRecord: boolean;
@@ -570,7 +577,8 @@ export interface InwardData {
 export async function getInwardRegister(): Promise<InwardData> {
   await connection();
   const me = await need("projects.view");
-  const [rows, items, open, names, notice] = await Promise.all([
+  const canRecord = can(me, "projects.material");
+  const [rows, items, open, names, notice, forLeads, enquiries] = await Promise.all([
     db
       .select({ e: inwardEntries, ref: projects.ref, company: leads.companyName, deptCode: projects.deptCode })
       .from(inwardEntries)
@@ -582,14 +590,34 @@ export async function getInwardRegister(): Promise<InwardData> {
     db.select({ id: projects.id, ref: projects.ref, company: leads.companyName, deptCode: projects.deptCode }).from(projects).innerJoin(leads, eq(leads.id, projects.leadId)).where(inArray(projects.status, ["ACTIVE", "ON_HOLD"])).orderBy(asc(projects.ref)),
     userNames(),
     numberNotice(db, "INWARD"),
+    // Material on an enquiry that has not joined a project (once it has, the project's entry is the one shown).
+    db
+      .select({ e: leadInwards, ref: leads.leadNo, company: leads.companyName })
+      .from(leadInwards)
+      .innerJoin(leads, eq(leads.id, leadInwards.leadId))
+      .where(isNull(leadInwards.inwardEntryId))
+      .orderBy(desc(leadInwards.receivedOn), desc(leadInwards.createdAt))
+      .limit(1000),
+    canRecord
+      ? db
+          .select({ id: leads.id, leadNo: leads.leadNo, company: leads.companyName, title: leads.title })
+          .from(leads)
+          .innerJoin(crmStages, eq(crmStages.id, leads.stageId))
+          .leftJoin(projects, eq(projects.leadId, leads.id))
+          .where(and(isNull(leads.deletedAt), isNull(projects.id), ne(crmStages.type, "LOST")))
+          .orderBy(desc(leads.createdAt))
+          .limit(500)
+      : Promise.resolve([]),
   ]);
   const byEntry = new Map<string, typeof items>();
   for (const i of items) byEntry.set(i.entryId, [...(byEntry.get(i.entryId) ?? []), i]);
   return {
-    rows: rows.map((r) => ({
+    rows: [...rows.map((r) => ({
       id: r.e.id,
       number: r.e.number,
-      projectId: r.e.projectId,
+      projectId: r.e.projectId as string | null,
+      leadId: null as string | null,
+      returnedOn: null as string | null,
       ref: r.ref,
       company: r.company,
       deptCode: r.deptCode,
@@ -599,12 +627,28 @@ export async function getInwardRegister(): Promise<InwardData> {
       cancelled: !!r.e.cancelledAt,
       cancelReason: r.e.cancelReason,
       items: (byEntry.get(r.e.id) ?? []).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
-    })),
+    })), ...forLeads.map((r) => ({
+      id: r.e.id,
+      number: r.e.number,
+      projectId: null,
+      leadId: r.e.leadId,
+      returnedOn: r.e.returnedOn,
+      ref: r.ref,
+      company: r.company,
+      deptCode: null,
+      receivedOn: r.e.receivedOn,
+      receivedByName: r.e.receivedByName,
+      note: r.e.note,
+      cancelled: !!r.e.cancelledAt,
+      cancelReason: r.e.cancelReason,
+      items: r.e.items.map((i) => ({ description: i.description, quantity: String(i.quantity), unit: i.unit, returnable: i.returnable })),
+    }))].sort((a, b) => b.receivedOn.localeCompare(a.receivedOn)),
     notice,
     projects: open,
+    enquiries,
     people: [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
     today: todayInIndia(),
-    canRecord: can(me, "projects.material"),
+    canRecord,
   };
 }
 
