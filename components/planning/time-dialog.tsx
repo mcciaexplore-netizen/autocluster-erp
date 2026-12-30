@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { saveServiceTimeAction } from "@/lib/actions/planning";
 import { isPerHour, suggestHours, timeSettingText, type UnitTypeName } from "@/lib/planning/time-needed";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Svc = { id: number; name: string; unitType: UnitTypeName; unitLabel: string; setupMinutes: number | null; minutesPerUnit: string | null };
 
@@ -24,7 +25,7 @@ export function TimeButton({ service, defaultOpen = false, readOnly = false }: {
   const set = service.setupMinutes != null || service.minutesPerUnit != null;
   // People who may not change time settings see them only.
   if (readOnly) return <span className="inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground">{set ? `Time: ${timeSettingText(service)}` : "No time set"}</span>;
-  const bad = (v: string) => v.trim() !== "" && !(Number(v) >= 0);
+  const bad = (v: string) => v.trim() !== "" && !(typedNumber(v, 2) >= 0);
   const example = suggestHours({ unitType: service.unitType, billableQty: service.unitType === "PER_CC" ? 200 : 5, setupMinutes: setup ? Number(setup) : null, minutesPerUnit: per ? Number(per) : null });
   return (
     <>
@@ -41,7 +42,7 @@ export function TimeButton({ service, defaultOpen = false, readOnly = false }: {
               e.preventDefault();
               if (bad(setup) || bad(per)) return void toast.error("Please enter minutes as numbers, e.g. 15.");
               start(async () => {
-                const r = await saveServiceTimeAction(service.id, setup.trim() ? Math.round(Number(setup)) : null, per.trim() ? Number(per) : null);
+                const r = await saveServiceTimeAction(service.id, setup.trim() ? Math.round(typedNumber(setup, 2)) : null, per.trim() ? typedNumber(per, 2) : null);
                 if (!r.ok) return void toast.error(r.message);
                 toast.success(`Time needed saved for ${service.name}`);
                 setOpen(false);

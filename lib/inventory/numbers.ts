@@ -3,19 +3,20 @@
  * values are whole paise. Everything uses decimal.js, never floating point. Pure.
  */
 import Decimal from "decimal.js";
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 export const D = (v: Decimal.Value | null | undefined) => new Decimal(v == null || v === "" ? 0 : v);
 
 /** Text typed by staff ("1,250.5") -> "1250.5" with at most 3 decimals, or null when it isn't a quantity. */
 export function parseQty(text: string | number | null | undefined): string | null {
-  const s = String(text ?? "").replace(/[,\s]/g, "");
+  const s = withoutGrouping(text) ?? "";
   if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
   return new Decimal(s).toFixed();
 }
 
 /** Rate in rupees ("₹4.5", "0.0525") -> string with at most 4 decimals, or null. */
 export function parseRate(text: string | number | null | undefined): string | null {
-  const s = String(text ?? "").replace(/[,₹\s]/g, "");
+  const s = withoutGrouping(text) ?? "";
   if (!/^\d+(\.\d{1,4})?$/.test(s)) return null;
   return new Decimal(s).toFixed();
 }

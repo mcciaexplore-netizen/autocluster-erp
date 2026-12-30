@@ -2,6 +2,7 @@
  * Admin's plain rules (Module 10, part 1): what a text may hold, how an area and a day are read, whether an agreement is running, about to end or
  * past its date, and which "about to end" reminder is due. No database and no Next.js here, so the screens, the writers, the job and the tests share them.
  */
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 /** How much each kind of text may hold in Admin: every save path checks these, the screens wrap long words. */
 export const ADM_LIMIT = {
@@ -45,9 +46,9 @@ export function daysBetween(from: string, to: string): number {
 
 /** The area in square feet as typed ("1,250", "850.5"), as the two-decimal text the database keeps; null when empty. Throws a plain message when it is not a number. */
 export function parseArea(text: unknown): string | null {
-  const t = String(text ?? "").replace(/[,\s]/g, "");
-  if (!t) return null;
-  if (!/^\d{1,8}(\.\d{1,2})?$/.test(t) || Number(t) <= 0) throw new Error("Please write the area in square feet as a number above zero, for example 850 or 850.5.");
+  const t = withoutGrouping(String(text ?? ""));
+  if (t === "") return null;
+  if (t == null || !/^\d{1,8}(\.\d{1,2})?$/.test(t) || Number(t) <= 0) throw new Error("Please write the area in square feet as a number above zero, for example 850 or 850.5.");
   return Number(t).toFixed(2);
 }
 

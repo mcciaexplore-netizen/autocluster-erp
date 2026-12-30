@@ -10,7 +10,8 @@ describe("a reading outside its acceptable range is marked, never blocked", () =
     expect(rangeState("18", 12, 18)).toBe("ok");
     expect(rangeState("11.9", 12, 18)).toBe("low");
     expect(rangeState("18.1", 12, 18)).toBe("high");
-    expect(rangeState("1,5", 1, 2)).toBe("high"); // the comma is taken out, as in a number typed with thousands: 15 is above 2
+    expect(rangeState("1,250", 1, 2)).toBe("high"); // a comma between thousands
+    expect(rangeState("1,5", 1, 2)).toBe("notNumber"); // not 15 (Issue #118)
     expect(rangeState("abc", 12, 18)).toBe("notNumber");
   });
 

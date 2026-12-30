@@ -14,6 +14,7 @@ import { saveVenueSettingsAction } from "@/lib/actions/venues";
 import { cn } from "@/lib/utils";
 import { slabText, venueSettingsSchema } from "@/lib/venues/rules";
 import type { VenueSettings } from "@/lib/venues-data";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Rules = VenueSettings["rules"];
 type NumKey = { [K in keyof Rules]: Rules[K] extends number ? K : never }[keyof Rules];
@@ -43,7 +44,7 @@ export function VenueSettingsForm({ data }: { data: VenueSettings }) {
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
   const ro = !data.canEdit;
   const err = (path: string) => (error?.path === path ? error.message : undefined);
-  const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
+  const num = (s: string) => typedNumber(s, 2);
 
   const value = () => ({
     ...f,

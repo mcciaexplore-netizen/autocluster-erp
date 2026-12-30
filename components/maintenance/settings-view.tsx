@@ -8,9 +8,10 @@ import { saveMaintenanceSettingsAction } from "@/lib/actions/maintenance-setting
 import { ID_PATTERN_MAX } from "@/lib/maintenance/equipment-id";
 import { POLICIES, POLICY_LABEL } from "@/lib/maintenance/states";
 import type { MaintenanceSettingsView } from "@/lib/maintenance/views";
+import { typedNumber } from "@/lib/quotes/strict-number";
 import { Notice, Section } from "./ui";
 
-const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
+const num = (v: string) => typedNumber(v);
 
 /** Settings > Maintenance. Nothing here is decided by the program: every value is ACDRI's. */
 export function MaintenanceSettings({ data }: { data: MaintenanceSettingsView }) {

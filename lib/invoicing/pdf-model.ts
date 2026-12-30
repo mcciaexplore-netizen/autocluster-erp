@@ -5,7 +5,7 @@
  * can be tested without making a PDF. The tax summary is worked out here (`summary`); the print draws it only when Settings > Invoicing switches it on (`showSummary`, off by default because ACDRI's own invoice does not have it).
  */
 import type { InvoiceDoc, InvoiceDocLine, InvoiceSettings, SalesOrder, SalesOrderLine } from "@/db/schema";
-import { calcDocument, invoiceWords, taxSummary, toPaise, type TaxMode, type TaxSummaryRow } from "./calc";
+import { invoiceWords, taxSummary, toPaise, type TaxMode, type TaxSummaryRow } from "./calc";
 import { code128Problem } from "./code128";
 import { UNREGISTERED_BUYER, dateToIst } from "./einvoice";
 import type { InvoiceParty } from "./types";
@@ -214,11 +214,13 @@ export function buildInvoiceModel(i: {
 }): InvoicePdfModel {
   const { doc, st } = i;
   const mode = doc.taxMode as TaxMode;
-  const calc = calcDocument(
-    i.lines.map((l) => ({ qty: l.qty, unitPricePaise: toPaise(l.unitPrice), discountPct: Number(l.discountPct), gstPct: Number(l.gstPct) })),
-    mode,
-    "NONE",
-  );
+  // The tax table is made of the figures SAVED on the lines, never worked out again, so it always adds up to the invoice's own totals. Total tax is
+  // CGST and SGST together (Pratik, 29 Dec 2026); a line saved before the equal halves may hold an odd paisa, which goes on CGST.
+  const saved = i.lines.map((l) => {
+    const taxPaise = toPaise(l.tax);
+    const cgstPaise = mode === "IGST" ? 0 : Math.ceil(taxPaise / 2);
+    return { taxablePaise: toPaise(l.taxable), cgstPaise, sgstPaise: mode === "IGST" ? 0 : taxPaise - cgstPaise, igstPaise: mode === "IGST" ? taxPaise : 0 };
+  });
   const totals = totalsOf(doc);
   const titles: Record<string, string> = { TAX: "Tax Invoice", PROFORMA: "Proforma Invoice", CREDIT: "Credit Note", DEBIT: "Debit Note" };
   return {
@@ -252,7 +254,7 @@ export function buildInvoiceModel(i: {
     totals,
     summary: taxSummary(
       i.lines.map((l) => ({ hsnSac: l.hsnSac, gstPct: Number(l.gstPct) })),
-      calc.lines,
+      saved,
     ),
     showSummary: !!st.showTaxSummary,
     words: invoiceWords(totals.grandPaise, only(st)),

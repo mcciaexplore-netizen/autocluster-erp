@@ -6,7 +6,9 @@
 import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { deptsForSql } from "@/lib/invoicing/scope";
 import type { DB, Tx } from "./client";
+import type { Rest } from "@/lib/invoicing/order-rest";
 import { billedQtyByLine } from "./invoicing-doc-writer";
+import { orderRest, restOfInvoice } from "./invoicing-rest";
 import { followUpsOf, type FollowUpRow } from "./invoicing-followups";
 import { addableOrders, docOnAnyOrder, docOnOrder, otherOrdersOfDoc, type AddableOrder } from "./invoicing-orders";
 import { defaultRecipient, issuedReportsFor, listOutbox, type OutboxRow } from "./invoicing-outbox-writer";
@@ -228,6 +230,8 @@ export interface InvoiceDetail {
   notes: { id: string; kind: string; number: string | null; status: string; grandTotal: string }[];
   /** For each line of the sales order (and of the other orders on this invoice): how much can still be billed (raised tax invoices other than this one are taken off). */
   leftBySoLine: Record<string, string>;
+  /** A draft: what is left of the money of its orders (a note: of its invoice), for the totals on the screen. Null otherwise. */
+  rest: Rest | null;
   /** A tax invoice made from a proforma invoice: that proforma. */
   madeFrom: { id: string; number: string | null } | null;
   /** A proforma invoice: the tax invoice made from it (the latest one that is not cancelled). */
@@ -264,6 +268,7 @@ export async function getInvoiceDetail(db: DB | Tx, id: string): Promise<Invoice
   const [turnedInto] = doc.kind === "PROFORMA" ? await db.select({ id: invoiceDocs.id, number: invoiceDocs.number, status: invoiceDocs.status }).from(invoiceDocs).where(and(eq(invoiceDocs.proformaId, id), ne(invoiceDocs.status, "CANCELLED"))).orderBy(desc(invoiceDocs.createdAt)).limit(1) : [];
   return {
     leftBySoLine,
+    rest: doc.status !== "DRAFT" ? null : doc.refDocId ? await restOfInvoice(db, doc.refDocId) : await orderRest(db, lines.map((l) => l.salesOrderLineId), id),
     madeFrom: madeFrom ?? null,
     turnedInto: turnedInto ?? null,
     followUps: doc.kind === "TAX" && doc.status === "RAISED" ? await followUpsOf(db, doc.invoiceId) : [],

@@ -12,6 +12,7 @@ import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { saveVenuePaymentsAction } from "@/lib/actions/venues";
 import { venuePaymentsSchema } from "@/lib/venues/rules";
 import type { VenuePaymentSettings } from "@/lib/venues-data";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type Values = VenuePaymentSettings["values"];
 type Form = Omit<Values, "venueRequestHoldDays"> & { venueRequestHoldDays: string };
@@ -42,7 +43,7 @@ export function VenueOnlinePayments({ data }: { data: VenuePaymentSettings }) {
   const noBank = !f.venueBankAccountNo.trim() && !f.venueUpiId.trim();
 
   const save = () => {
-    const parsed = venuePaymentsSchema.safeParse({ ...f, venueRequestHoldDays: f.venueRequestHoldDays.trim() === "" ? NaN : Number(f.venueRequestHoldDays) });
+    const parsed = venuePaymentsSchema.safeParse({ ...f, venueRequestHoldDays: typedNumber(f.venueRequestHoldDays) });
     if (!parsed.success) {
       const m = parsed.error.issues[0]?.message ?? "";
       return void toast.error(m.startsWith("Invalid") || m.startsWith("Expected") ? "Please enter a whole number of days." : m || "Some details need a second look.");

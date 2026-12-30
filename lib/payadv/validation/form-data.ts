@@ -4,11 +4,18 @@
  * the form's own client omits blank optional fields entirely, so this conversion runs on every real
  * submission. Advance Payment fields are not part of this module.
  */
+import { strictDecimal } from "@/lib/quotes/strict-number";
 
 export function str(formData: FormData, key: string): string | undefined {
   const value = formData.get(key);
   return typeof value === "string" ? value : undefined;
 }
+
+/**
+ * An amount as a number when it is digits with up to two decimals. Anything else ("0x10", "1e1") goes on as the text it is, so that the schema refuses
+ * it: not as NaN, which the optional amounts read as "left empty" and would silently drop (Issue #118).
+ */
+const typedAmount = (raw: string): number | string => strictDecimal(raw, 2) ?? raw;
 
 function jsonList(raw: string | undefined): unknown {
   if (!raw) return [];
@@ -55,9 +62,9 @@ export function parsePaymentAdviceFormData(formData: FormData) {
     poDate: str(formData, "poDate"),
     deliveryChallanNo: str(formData, "deliveryChallanNo"),
     deliveryChallanDate: str(formData, "deliveryChallanDate"),
-    amount: rawAmount ? Number(rawAmount) : undefined,
-    basicAmount: rawBasicAmount ? Number(rawBasicAmount) : undefined,
-    gstAmount: rawGstAmount ? Number(rawGstAmount) : undefined,
+    amount: rawAmount ? typedAmount(rawAmount) : undefined,
+    basicAmount: rawBasicAmount ? typedAmount(rawBasicAmount) : undefined,
+    gstAmount: rawGstAmount ? typedAmount(rawGstAmount) : undefined,
     natureOfExpenditure: str(formData, "natureOfExpenditure"),
     cashVoucherItems: jsonList(str(formData, "cashVoucherItems")),
     isReimbursement: str(formData, "isReimbursement") === "true",

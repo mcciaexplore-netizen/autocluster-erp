@@ -2,17 +2,30 @@
  * Raw data sheets: marking a reading that is outside its acceptable range (marked, never blocked), the calculated columns (total and
  * cumulative hours), tidying a template typed in Settings, and the first values a new sheet starts with.
  */
+import { typedSigned, withoutGrouping } from "@/lib/quotes/strict-number";
 import { FIELD_TYPES, HEADER_SOURCES, type ColumnCalc, type FieldValues, type HeaderSource, type SheetRowValues, type TemplateColumn, type TemplateDefinition, type TemplateField, type TemplateTable } from "./types";
 
 export type RangeState = "none" | "ok" | "low" | "high" | "notNumber";
+
+/**
+ * A reading as typed, or null when it is not a number: "0x10" is not 16 and "9,5" is not 95 (Issue #118). A reading may be below zero and may be
+ * written like 1.2E+9 (an insulation resistance), unlike money and quantities.
+ */
+export function readingNumber(raw: string): number | null {
+  const m = /^([-+]?)([\d.,]+)([eE][-+]?\d{1,3})?$/.exec(raw.trim());
+  const digits = m ? withoutGrouping(m[2]) : null;
+  if (!m || digits == null || !/^(\d+\.?\d*|\.\d+)$/.test(digits)) return null;
+  const n = Number(`${m[1]}${digits}${m[3] ?? ""}`);
+  return Number.isFinite(n) ? n : null;
+}
 
 /** Is the reading inside min..max? "none" when there is no range or nothing was typed (an empty cell is not a failure). */
 export function rangeState(value: string | null | undefined, min: number | null | undefined, max: number | null | undefined): RangeState {
   const raw = (value ?? "").trim();
   if (min == null && max == null) return "none";
   if (!raw) return "none";
-  const n = Number(raw.replace(/,/g, ""));
-  if (!Number.isFinite(n)) return "notNumber";
+  const n = readingNumber(raw);
+  if (n == null) return "notNumber";
   if (min != null && n < min) return "low";
   if (max != null && n > max) return "high";
   return "ok";
@@ -104,10 +117,12 @@ export function keyFor(label: string, taken: readonly string[]): string {
   return k;
 }
 
-const num = (v: unknown): number | null => {
+/** The lowest or highest value of a field: empty is no limit; anything that is not a plain number is refused, never dropped (Issue #118). */
+const limit = (v: unknown, label: string): number | null => {
   if (v === null || v === undefined || v === "") return null;
-  const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
-  return Number.isFinite(n) ? n : null;
+  const n = typedSigned(v, 6);
+  if (!Number.isFinite(n)) throw new Error(`"${label}": please write the lowest and highest values in digits, like 5, 2.5 or -10.`);
+  return n;
 };
 
 /** Checks and tidies a template: plain message on the first thing wrong. Keys are made for new items and never change for old ones. */
@@ -125,8 +140,8 @@ export function cleanDefinition(input: unknown): TemplateDefinition {
       const type = (FIELD_TYPES as readonly string[]).includes(String(f.type)) ? (f.type as TemplateField["type"]) : "text";
       const key = f.key && KEY.test(f.key) && !keys.includes(f.key) ? f.key : keyFor(label, keys);
       keys.push(key);
-      const min = num(f.min);
-      const max = num(f.max);
+      const min = type === "number" ? limit(f.min, label) : null;
+      const max = type === "number" ? limit(f.max, label) : null;
       if (min != null && max != null && min > max) throw new Error(`"${label}": the lowest value is higher than the highest.`);
       const unit = String(f.unit ?? "").trim().slice(0, 20);
       const source = (HEADER_SOURCES as readonly string[]).includes(String(f.source)) ? (f.source as HeaderSource) : null;
@@ -150,8 +165,8 @@ export function cleanDefinition(input: unknown): TemplateDefinition {
       keys.push(key);
       const calc = c.calc === "totalHours" || c.calc === "cumulativeHours" ? c.calc : null;
       const type = c.type === "number" || c.type === "date" || c.type === "time" ? c.type : "text";
-      const min = num(c.min);
-      const max = num(c.max);
+      const min = type === "number" && !calc ? limit(c.min, label) : null;
+      const max = type === "number" && !calc ? limit(c.max, label) : null;
       if (min != null && max != null && min > max) throw new Error(`"${label}": the lowest value is higher than the highest.`);
       const unit = String(c.unit ?? "").trim().slice(0, 20);
       return { key, label, ...(unit ? { unit } : {}), type, ...(calc ? { calc } : {}), ...(!calc && type === "number" && min != null ? { min } : {}), ...(!calc && type === "number" && max != null ? { max } : {}) };

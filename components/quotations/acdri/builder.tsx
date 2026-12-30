@@ -18,7 +18,7 @@ import { formatINR } from "@/lib/pricing";
 import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { combinedTickedPct, lineValuePaise, paiseToRupees, rupeesToPaise, sheetTotals } from "@/lib/quotes/lines";
-import { parsePercentStrict, percentProblem, strictDecimal } from "@/lib/quotes/strict-number";
+import { parsePercentStrict, percentProblem, quantityProblem, strictDecimal, typedNumber } from "@/lib/quotes/strict-number";
 import { quoteTaxMode, taxLines, taxStateProblem } from "@/lib/quotes/tax";
 import { witnessRowLabel, type WitnessTerms } from "@/lib/quotes/witness";
 import { authorisedRate, certificateProblem, certificateWarning, DISCOUNT_KINDS, isBelow, isDeviation, sameFacility, type Authorised } from "@/lib/quotes/rates";
@@ -131,9 +131,16 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     const u = unitOfLine(l);
     // Typed quantities are read strictly (digits, up to three decimals): "0x10" or "1e1" count as nothing typed, so the line asks for them again.
     const typed = strictDecimal(l.hours, 3) ?? 0;
-    const samples = strictDecimal(l.samples, 3) ?? 0;
+    const samples = typedNumber(l.samples) || 0;
     return { ratePaise: rupeesToPaise(l.rate) ?? 0, hours: u.twoBoxes ? hoursTimesSamples(typed, samples) : typed, typed, samples };
   });
+  /** What is wrong with the quantity boxes of a line, in plain words: "1,5" is refused, never read as 15 (Issue #118). */
+  const qtyProblem = (l: FormLine): string | null => {
+    const u = unitOfLine(l);
+    return quantityProblem(l.hours, u.twoBoxes ? "The hours" : `The ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}`) ?? (u.twoBoxes ? quantityProblem(l.samples, "The number of samples", 0) : null);
+  };
+  const leadTimeProblem = quantityProblem(leadTime, "The lead time", 0);
+  const leadDays = leadTime.trim() && !leadTimeProblem ? typedNumber(leadTime) : null;
   const kindUsed = data.rateKind.kind;
   const sourceText = (a: Authorised) => sourceTextOf(a, kindUsed);
   const values = Object.fromEntries(data.discountKinds.map((k) => [k.key, k.pct]));
@@ -151,7 +158,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
 
   const paymentName = data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "";
   const generated = fillTerms(templateFor(data.defaults.deptTerms[deptCode], data.defaults.generalTerms), {
-    leadTimeDays: leadTime ? Number(leadTime) : null,
+    leadTimeDays: leadDays,
     taxRate: data.defaults.taxRate,
     paymentTerm: paymentName,
     chequePayee: data.defaults.chequePayee,
@@ -207,7 +214,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     quoteDate,
     validUntil,
     sacCode,
-    leadTimeDays: leadTime ? Number(leadTime) : null,
+    leadTimeDays: leadDays,
     kindAttention,
     contactDetails,
     contactEmail,
@@ -239,6 +246,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     start(async () => {
       if (!deptCode) return void toast.error("Please choose the department.");
       if (specialProblem) return void toast.error(specialProblem);
+      if (leadTimeProblem) return void toast.error(leadTimeProblem);
+      for (const [i, l] of lines.entries()) {
+        const p = qtyProblem(l);
+        if (p) return void toast.error(`Line ${i + 1}: ${p}`);
+      }
       if (mode === "new") {
         let reason: string | undefined;
         if (quoteDate < data.today) {
@@ -387,7 +399,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
             <Input value={sacCode} onChange={(e) => setSacCode(e.target.value)} maxLength={40} />
           </Labelled>
           <Labelled label="Lead time (days)" hint="Shown in the terms.">
-            <Input inputMode="numeric" value={leadTime} onChange={(e) => setLeadTime(e.target.value.replace(/\D/g, ""))} maxLength={4} />
+            <Input inputMode="numeric" value={leadTime} onChange={(e) => setLeadTime(e.target.value)} maxLength={4} />
           </Labelled>
         </div>
       </Panel>
@@ -451,20 +463,20 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                     />
                   </Labelled>
                   <Labelled label={`Rate ${unit.per} (Rs)`}>
-                    <Input inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value.replace(/[^0-9.,]/g, "") })} />
+                    <Input inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
                   </Labelled>
                   {unit.twoBoxes ? (
                     <div className="grid grid-cols-2 gap-2">
                       <Labelled label="Hours">
-                        <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
+                        <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
                       </Labelled>
                       <Labelled label="Samples">
-                        <Input inputMode="numeric" value={l.samples} onChange={(e) => setLine(l.key, { samples: e.target.value.replace(/\D/g, "") })} />
+                        <Input inputMode="numeric" value={l.samples} onChange={(e) => setLine(l.key, { samples: e.target.value })} />
                       </Labelled>
                     </div>
                   ) : (
                     <Labelled label={unit.qtyBox}>
-                      <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value.replace(/[^0-9.]/g, "") })} />
+                      <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
                     </Labelled>
                   )}
                   <div className="flex flex-col gap-1.5 text-base font-medium">
@@ -485,6 +497,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                       </select>
                     </Labelled>
                   </div>
+                ) : null}
+                {qtyProblem(l) ? (
+                  <p role="alert" className="mt-2 text-sm text-destructive">
+                    {qtyProblem(l)}
+                  </p>
                 ) : null}
                 {unit.twoBoxes && parsed[i].hours > 0 ? <p className="mt-2 text-sm text-muted-foreground">{l.hours} hours x {l.samples} samples = {parsed[i].hours} hours x samples.</p> : null}
                 {a ? (

@@ -3,6 +3,7 @@
  * come, how its dates read, and what the website is given. Shared by the ERP pages, the public page, the public feed
  * and the tests.
  */
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 export type EventStatus = "SCHEDULED" | "CANCELLED";
 
@@ -161,8 +162,8 @@ export function eventColumns(v: {
 export function priceFromForm(kind: "none" | "free" | "paid", amount: string): number | null {
   if (kind === "free") return 0;
   if (kind !== "paid") return null;
-  const t = amount.replace(/[,\s₹]/g, "");
-  return /^\d{1,7}$/.test(t) && Number(t) > 0 ? Number(t) : null;
+  const t = withoutGrouping(amount);
+  return t != null && /^\d{1,7}$/.test(t) && Number(t) > 0 ? Number(t) : null;
 }
 
 /** One event as the website receives it. Nothing internal (ids of people, created or changed times, whether it is hidden). */

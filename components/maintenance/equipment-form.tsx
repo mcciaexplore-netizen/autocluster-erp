@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { BlobEnv } from "@/lib/files";
 import { LIMIT } from "@/lib/maintenance/limits";
 import type { DeptOption, FacilityOption, FileRef } from "@/lib/maintenance/views";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 export interface EquipmentValues {
   equipmentId: string;
@@ -55,7 +56,7 @@ export const toInput = (v: EquipmentValues) => ({
   notes: v.notes.trim(),
   photoFileId: v.photo?.id ?? null,
   needsCalibration: v.needsCalibration,
-  intervalMonths: v.intervalMonths.trim() ? Number(v.intervalMonths) : null,
+  intervalMonths: v.intervalMonths.trim() ? typedNumber(v.intervalMonths) : null,
 });
 
 /**

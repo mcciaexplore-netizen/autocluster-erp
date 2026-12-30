@@ -1,5 +1,5 @@
 import { gstOn, type TaxMode } from "@/lib/invoicing/calc";
-import { parseRupeesStrict } from "./strict-number";
+import { parseRupeesStrict, percentToBasisPoints, shareOfPaise } from "./strict-number";
 import { unitOf } from "./units";
 import { witnessChargePaise, type WitnessTerms } from "./witness";
 
@@ -22,7 +22,12 @@ export interface SheetLine {
 }
 
 /** Hours may have up to 3 decimals (e.g. 2.5). The value is rounded to the nearest paisa. */
-export const lineValuePaise = (l: Pick<SheetLine, "ratePaise" | "hours">): number => Math.round(l.ratePaise * l.hours);
+export function lineValuePaise(l: Pick<SheetLine, "ratePaise" | "hours">): number {
+  // In whole thousandths of an hour, so 1.005 x 1.00 is 1.01 and not 1.00: the same figure the sales order works out in exact decimals (Issue #124).
+  const milli = Math.round(l.hours * 1000);
+  const exact = l.ratePaise * milli;
+  return Math.abs(l.hours * 1000 - milli) < 1e-6 && Number.isSafeInteger(exact) ? Math.floor((exact + 500) / 1000) : Math.round(l.ratePaise * l.hours);
+}
 
 export interface Totals {
   subtotalPaise: number;
@@ -53,10 +58,10 @@ export function combinedTickedPct(ticked: readonly string[], values: Readonly<Re
 export function sheetTotals(lines: readonly Pick<SheetLine, "ratePaise" | "hours">[], tickedPct: number, specialPct: number | null, taxRate: number | null, witness: WitnessTerms | null = null, mode: TaxMode | null = null): Totals {
   const subtotalPaise = lines.reduce((s, l) => s + lineValuePaise(l), 0);
   const pct = Math.min(100, tickedPct + (specialPct ?? 0));
-  const discountPaise = Math.round((subtotalPaise * pct) / 100);
+  const discountPaise = shareOfPaise(subtotalPaise, percentToBasisPoints(pct)); // whole numbers: 1.15% of 30.00 is 0.35 (Issue #124)
   const witnessPaise = witnessChargePaise(subtotalPaise, discountPaise, witness);
   const taxablePaise = subtotalPaise - discountPaise + witnessPaise;
-  const taxPaise = !(taxRate != null && taxRate > 0) ? 0 : mode === "CGST_SGST" ? gstOn(taxablePaise, taxRate, mode).taxPaise : Math.round((taxablePaise * taxRate) / 100);
+  const taxPaise = !(taxRate != null && taxRate > 0) ? 0 : mode ? gstOn(taxablePaise, taxRate, mode).taxPaise : Math.round((taxablePaise * taxRate) / 100);
   return { subtotalPaise, tickedPct, specialPct: specialPct ?? 0, discountPaise, witnessPaise, taxablePaise, taxPaise, totalPaise: taxablePaise + taxPaise };
 }
 
@@ -80,6 +85,7 @@ export function lineProblem(l: SheetLine): string | null {
   if (u.twoBoxes) {
     if (!(l.hours > 0)) return "Please enter the hours.";
     if (!((l.samples ?? 0) > 0)) return "Please enter the number of samples.";
+    if (!Number.isInteger(l.samples)) return "The number of samples must be a whole number.";
   } else if (!(l.hours > 0)) return `Please enter the ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}.`;
   if (!Number.isFinite(l.ratePaise) || l.ratePaise <= 0) return `Please enter the rate ${u.per}.`;
   return null;

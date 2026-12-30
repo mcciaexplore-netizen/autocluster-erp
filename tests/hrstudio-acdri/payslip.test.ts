@@ -53,6 +53,7 @@ test("amount parsing: plain, rupee sign, commas, blanks and invalid text", () =>
   assert.ok(Number.isNaN(slipParse("abc")));
   assert.ok(Number.isNaN(slipParse("12a")));
   assert.ok(Number.isNaN(slipParse("1.2.3")));
+  assert.ok(Number.isNaN(slipParse("1,5"))); // not 15 (Issue #118)
 });
 
 test("totals are exact to the paisa and net pay is earnings minus deductions", () => {

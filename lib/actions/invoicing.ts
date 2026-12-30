@@ -85,7 +85,7 @@ const invoiceForm = z.object({
   texts,
   buyerRefDate: text(20).nullable(),
   internalRefDate: text(20).nullable(),
-  creditDays: z.number(),
+  creditDays: z.number({ message: "Please write the credit days as a whole number, for example 30." }),
   lines: z.array(line).max(200),
 });
 

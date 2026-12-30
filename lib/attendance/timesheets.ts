@@ -8,6 +8,7 @@ import { notifyNewRequest } from "./notify";
 import { canEditWeek, checkSubmitWeek, checkTimeEntry } from "./timesheet";
 import { isUuid } from "./att.manifest";
 import { addDays, formatDay, isDay, istDay, round2, weekStart } from "./time";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 /** Time tracking: entries per project and day, and the weekly timesheet that locks them once submitted (rules in timesheet.ts). */
 
@@ -50,7 +51,7 @@ export async function addTimeLog(userId: string, input: { projectId: string; dat
   if (!isDay(input.date)) throw new AttError("Choose the date.");
   const start = weekStart(input.date);
   const description = String(input.description ?? "").trim();
-  const hours = Number(input.hours);
+  const hours = typedNumber(input.hours, 2);
   const [sheet, other] = await Promise.all([
     sheetOf(userId, start),
     db.execute(sql`select coalesce(sum(hours), 0) as h from att_time_logs where user_id = ${userId} and date = ${input.date}`),

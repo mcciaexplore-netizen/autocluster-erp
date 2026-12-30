@@ -233,16 +233,5 @@ export async function requestIpDetails(): Promise<{ ip: string | null; headers: 
   return { ip: clientIp(h), headers: { "x-vercel-forwarded-for": h.get("x-vercel-forwarded-for"), "x-real-ip": h.get("x-real-ip"), "x-forwarded-for": h.get("x-forwarded-for") } };
 }
 
-/** How many unread notices the person has, of any HR module (for the bell in the Attendance frame). Never throws: the bell must not take a page down. */
-export async function unreadNotices(userId: string): Promise<number> {
-  try {
-    const res = await db.execute(sql`select count(*)::int as n from hr_notifications where user_id = ${userId} and read_at is null`);
-    return rowsOf<{ n: number }>(res)[0]?.n ?? 0;
-  } catch (e) {
-    hostLogError("[attendance] could not count notifications", e);
-    return 0;
-  }
-}
-
 /** The error log (server only): the code and first line of the message, never the error object. */
 export const logError = (message: string, e: unknown) => hostLogError(message, e);

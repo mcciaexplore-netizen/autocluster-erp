@@ -13,6 +13,34 @@ export function strictDecimal(text: string | null | undefined, maxDecimals = 2):
   return Number(t); // safe: the text is only digits and one dot
 }
 
+/**
+ * A number typed in a box that is sent on as a number (days, hours, a percentage, a quantity): NaN when the text is not digits with at most
+ * `maxDecimals` decimals, or is empty, so that every check after it refuses it (Issue #118). A value that already is a number passes as it is.
+ */
+export function typedNumber(v: unknown, maxDecimals = 0): number {
+  if (typeof v === "number") return v;
+  if (typeof v !== "string") return Number.NaN;
+  return (maxDecimals > 0 ? strictDecimal(v, maxDecimals) : parseWholeStrict(v, 9)) ?? Number.NaN;
+}
+
+/**
+ * Like typedNumber, for the few boxes that may be below zero (a leave adjustment, the lowest value of a reading): one minus sign straight before
+ * the digits is allowed. NaN for anything else, empty included.
+ */
+export function typedSigned(v: unknown, maxDecimals = 2): number {
+  if (typeof v === "number") return v;
+  const m = /^(-?)(\d.*)$/.exec(typeof v === "string" ? v.trim() : "");
+  const n = m ? strictDecimal(m[2], maxDecimals) : null;
+  return n == null ? Number.NaN : m![1] && n !== 0 ? -n : n;
+}
+
+/** The plain sentence for a quantity box that is not acceptable; null when it is fine or empty (whether it may be empty is checked elsewhere). */
+export function quantityProblem(text: string | null | undefined, what: string, maxDecimals = 3): string | null {
+  if (String(text ?? "").trim() === "") return null;
+  if (!Number.isNaN(typedNumber(text ?? "", maxDecimals))) return null;
+  return maxDecimals > 0 ? `${what} must be digits with up to ${maxDecimals} decimals, for example 1.5. No commas, letters or signs.` : `${what} must be a whole number in digits, for example 3. No commas, letters or signs.`;
+}
+
 /** A percentage typed by a person: digits with up to two decimals, from 0 to 100. Null when it is not one (or empty). */
 export function parsePercentStrict(text: string | null | undefined): number | null {
   const n = strictDecimal(text, 2);
@@ -27,11 +55,22 @@ export function percentProblem(text: string | null | undefined, what = "The perc
 }
 
 /**
+ * Takes the thousands commas out of a typed number ("1,25,000.50", "125,000"), or null when a comma is anywhere else: "9,5" is not 95 and "22,0,0"
+ * is not 2200 (Issue #118). Spaces and the rupee sign are left out too. Text without a comma comes back as it is, for the reader to check.
+ */
+export function withoutGrouping(text: string | number | null | undefined): string | null {
+  const t = String(text ?? "").replace(/[\s₹]/g, "");
+  if (!t.includes(",")) return t;
+  return /^\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t) ? t.replace(/,/g, "") : null;
+}
+
+/**
  * Rupees typed by a person ("1250", "1,250.5", "Rs" signs and spaces are left out) as whole paise: digits, then optionally a dot and decimals.
  * Null for anything else ("0x10", "1e3", "-5", "12abc", empty). More than two decimals round half up at the paisa. Whole numbers only: no float.
  */
 export function parseRupeesStrict(text: string | null | undefined): number | null {
-  const t = String(text ?? "").replace(/[,\s₹]/g, "");
+  const t = withoutGrouping(text);
+  if (t == null) return null;
   const m = /^(\d{1,11})(?:\.(\d+))?$/.exec(t);
   if (!m) return null;
   const frac = (m[2] ?? "").padEnd(3, "0");

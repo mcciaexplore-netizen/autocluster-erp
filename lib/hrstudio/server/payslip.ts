@@ -44,7 +44,11 @@ export interface PayslipModel {
 /** Plain JavaScript (no TypeScript, no imports): shared by the server (below) and the page (embedded verbatim). */
 export const PAYSLIP_MATH_JS = String.raw`
 function slipParse(text) {
-  var t = String(text == null ? "" : text).replace(/[₹,\s]/g, "").replace(/^rs\.?/i, "").replace(/−/g, "-");
+  var t = String(text == null ? "" : text).replace(/[₹\s]/g, "").replace(/^rs\.?/i, "").replace(/−/g, "-");
+  if (t.indexOf(",") >= 0) {
+    if (!/^-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t)) return NaN;
+    t = t.replace(/,/g, "");
+  }
   if (t === "") return 0;
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return NaN;
   return Math.round(parseFloat(t) * 100) / 100;

@@ -55,7 +55,7 @@ type Mods = {
   OV: typeof import("@/lib/attendance/overview");
   RP: typeof import("@/lib/attendance/reports");
   PUSH: typeof import("@/lib/attendance/push");
-  INBOX: typeof import("@/lib/attendance/inbox");
+  INBOX: typeof import("@/db/notice-reader");
   DAYS: typeof import("@/lib/attendance/days");
   sendReminders: typeof import("@/lib/attendance/jobs").sendReminders;
 };
@@ -170,7 +170,7 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
       OV: await import("@/lib/attendance/overview"),
       RP: await import("@/lib/attendance/reports"),
       PUSH: await import("@/lib/attendance/push"),
-      INBOX: await import("@/lib/attendance/inbox"),
+      INBOX: await import("@/db/notice-reader"),
       DAYS: await import("@/lib/attendance/days"),
       sendReminders: (await import("@/lib/attendance/jobs")).sendReminders,
     };
@@ -386,11 +386,11 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     await LV.cancelLeave(F.asha.id, leaveId);
     check("cancel: approved leave not started can be cancelled; CL back to 12", (await LV.balancesFor(F.asha.id, year)).find((b) => b.type.id === F.CL.id)?.balance === 12);
     check("history: the manager's history has the decision", (await AP.historyFor({ ...F.M, hr: false })).some((i) => i.id === leaveId));
-    check("ERP: the person's bell list (hr_notifications) holds the same notices, newest first, and is theirs only", (await M_.INBOX.listNotices(F.asha.id)).some((n) => n.title === "Manju approved your leave request") && (await M_.INBOX.listNotices(F.outsider.id)).length === 0);
-    check("ERP: unreadNotices counts them, markNoticesRead clears only the person's own", (await host.unreadNotices(F.asha.id)) >= 1 && (await (async () => {
-      const before = await host.unreadNotices(F.mgr.id);
-      await M_.INBOX.markNoticesRead(F.asha.id);
-      return (await host.unreadNotices(F.asha.id)) === 0 && (await host.unreadNotices(F.mgr.id)) === before;
+    check("ERP: the person's bell list (hr_notifications) holds the same notices, newest first, and is theirs only", (await M_.INBOX.listNotices(db, F.asha.id)).some((n) => n.title === "Manju approved your leave request") && (await M_.INBOX.listNotices(db, F.outsider.id)).length === 0);
+    check("ERP: unreadNotices counts them, markNoticesRead clears only the person's own", (await M_.INBOX.unreadNotices(db, F.asha.id)) >= 1 && (await (async () => {
+      const before = await M_.INBOX.unreadNotices(db, F.mgr.id);
+      await M_.INBOX.markNoticesRead(db, F.asha.id);
+      return (await M_.INBOX.unreadNotices(db, F.asha.id)) === 0 && (await M_.INBOX.unreadNotices(db, F.mgr.id)) === before;
     })()));
   });
 
@@ -518,6 +518,8 @@ describe.skipIf(skip)("Attendance: the ported App Hub integration checks, on the
     check("adjust: +2 CL -> 14", (await LV.balancesFor(F.asha.id, year)).find((b) => b.type.id === F.CL.id)?.balance === 14);
     check("adjust: Asha is told on the bell", (await db.select().from(T.hrNotifications).where(eq(T.hrNotifications.userId, F.asha.id))).some((n) => /added 2 days of Casual Leave/.test(n.title)));
     check("adjust: comp-off cannot be adjusted", (await refused(() => AD.adjustBalance(F.HR, { userId: F.asha.id, leaveTypeId: F.CO.id, year, days: 1, remark: "x x x" }), /comp-offs/)) === true);
+    // Issue #118: a direct call with text that is not plain digits saves nothing.
+    for (const bad of ["0x10", "1e1", "1,5"]) check(`adjust: "${bad}" days is refused`, (await refused(() => AD.adjustBalance(F.HR, { userId: F.asha.id, leaveTypeId: F.CL.id, year, days: bad as never, remark: "Demo remark" }), /half days/)) === true);
     const tracker = await AD.leaveTracker(year);
     check("leave tracker: Asha's row has CL 14", tracker.rows.find((r) => r.userId === F.asha.id)?.balances[F.CL.id].balance === 14);
     check("manager: a loop is refused (Manju cannot report to Asha)", (await refused(() => host.setManager(F.HR, F.mgr.id, F.asha.id), /cannot be their manager/)) === true);

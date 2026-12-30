@@ -8,7 +8,6 @@ import { applyCompoff, applyEarlyDeparture, applyPlan, applyRegularization, appl
 import { addTimeLog, deleteTimeLog, submitWeek } from "../timesheets";
 import { decide } from "../approvals";
 import { sendWish } from "../overview";
-import { markNoticesRead } from "../inbox";
 import { requestIp, searchHubUsers, type Person } from "../host-adapter";
 import { removeSubscription, saveSubscription } from "../push";
 import type { HalfDay, MissedPunch } from "@/db/schema-attendance";
@@ -170,13 +169,4 @@ export async function unsubscribePushAction(endpoint: string): Promise<ActionRes
   return run(async () => {
     await removeSubscription((await assertMember()).id, endpoint);
   }, "Notifications are off for this device");
-}
-
-/** The bell: marks one notice, or (no id) all of the person's own, as read. */
-export async function markNoticesReadAction(id?: string): Promise<ActionResult> {
-  return run(async () => {
-    const u = await assertMember();
-    await markNoticesRead(u.id, id);
-    refresh();
-  });
 }

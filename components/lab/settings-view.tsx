@@ -27,6 +27,7 @@ import { tokenLabel } from "@/lib/org/approval-table";
 import { ReportLayoutSettings } from "./settings-report";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
+import { typedNumber, typedSigned } from "@/lib/quotes/strict-number";
 
 const ROLE_TOKENS = ["level:11", "agm", "md", "level:10", "level:4", "level:2", "level:5", "level:3", "level:6", "dept_head", "dept_assistant"];
 const TABS = [
@@ -166,7 +167,7 @@ function Numbers({ data }: { data: LabSettingsData }) {
             <Input value={v.placeOfIssue} maxLength={80} onChange={(e) => setV({ ...v, placeOfIssue: e.target.value })} />
           </Labelled>
         </div>
-        <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberingAction({ ...v, sampleRetentionMonths: Number(v.sampleRetentionMonths) }), "Saved.")}>
+        <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberingAction({ ...v, sampleRetentionMonths: typedNumber(v.sampleRetentionMonths) }), "Saved.")}>
           {pending ? "Saving…" : "Save"}
         </Button>
       </Panel>
@@ -481,11 +482,28 @@ function Tests({ data }: { data: LabSettingsData }) {
 
 type TemplateRow = LabSettingsData["templates"][number];
 
-function numOrNull(s: string): number | null {
-  const t = s.trim();
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+/** The lowest or highest value of a reading. It keeps what is typed ("2.", "-"); text that is not a number goes on as NaN and saving refuses it (Issue #118). */
+function LimitBox({ value, onChange, disabled }: { value: number | null | undefined; onChange: (n: number | null) => void; disabled: boolean }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const read = (t: string) => (t.trim() ? typedSigned(t, 6) : null);
+  // The line now shows another field (one above it was removed): follow the new value.
+  const [seen, setSeen] = useState(value ?? null);
+  if (!Object.is(seen, value ?? null)) {
+    setSeen(value ?? null);
+    if (!Object.is(read(text), value ?? null)) setText(value == null || Number.isNaN(value) ? "" : String(value));
+  }
+  return (
+    <Input
+      inputMode="text"
+      disabled={disabled}
+      value={text}
+      aria-invalid={Number.isNaN(read(text)) || undefined}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(read(e.target.value));
+      }}
+    />
+  );
 }
 
 function FieldEditor({ f, set, remove, header }: { f: TemplateField; set: (f: TemplateField) => void; remove: () => void; header: boolean }) {
@@ -507,10 +525,10 @@ function FieldEditor({ f, set, remove, header }: { f: TemplateField; set: (f: Te
         <Input value={f.unit ?? ""} maxLength={20} onChange={(e) => set({ ...f, unit: e.target.value })} />
       </Labelled>
       <Labelled label="Lowest">
-        <Input inputMode="decimal" disabled={f.type !== "number"} value={f.min ?? ""} onChange={(e) => set({ ...f, min: numOrNull(e.target.value) })} />
+        <LimitBox disabled={f.type !== "number"} value={f.min} onChange={(n) => set({ ...f, min: n })} />
       </Labelled>
       <Labelled label="Highest">
-        <Input inputMode="decimal" disabled={f.type !== "number"} value={f.max ?? ""} onChange={(e) => set({ ...f, max: numOrNull(e.target.value) })} />
+        <LimitBox disabled={f.type !== "number"} value={f.max} onChange={(n) => set({ ...f, max: n })} />
       </Labelled>
       <Button type="button" variant="ghost" size="icon" onClick={remove} aria-label={`Remove ${f.label || "field"}`}>
         <Trash2 aria-hidden />
@@ -549,10 +567,10 @@ function ColumnEditor({ c, set, remove }: { c: TemplateColumn; set: (c: Template
         <Input value={c.unit ?? ""} maxLength={20} onChange={(e) => set({ ...c, unit: e.target.value })} />
       </Labelled>
       <Labelled label="Lowest">
-        <Input inputMode="decimal" disabled={c.type !== "number" || !!c.calc} value={c.min ?? ""} onChange={(e) => set({ ...c, min: numOrNull(e.target.value) })} />
+        <LimitBox disabled={c.type !== "number" || !!c.calc} value={c.min} onChange={(n) => set({ ...c, min: n })} />
       </Labelled>
       <Labelled label="Highest">
-        <Input inputMode="decimal" disabled={c.type !== "number" || !!c.calc} value={c.max ?? ""} onChange={(e) => set({ ...c, max: numOrNull(e.target.value) })} />
+        <LimitBox disabled={c.type !== "number" || !!c.calc} value={c.max} onChange={(n) => set({ ...c, max: n })} />
       </Labelled>
       <Labelled label="Worked out">
         <select className={selectCls} value={c.calc ?? ""} onChange={(e) => set({ ...c, calc: e.target.value ? (e.target.value as TemplateColumn["calc"]) : null })}>

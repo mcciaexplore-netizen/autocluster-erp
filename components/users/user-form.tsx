@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { deactivateUserAction, reactivateUserAction, resetPasswordAction, saveUserAction, signOutUserAction } from "@/lib/actions/users";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 type RoleOption = { id: number; name: string; description: string };
 type Dept = { code: string; name: string; isActive?: boolean };
@@ -85,7 +86,7 @@ export function UserForm({
 
   const save = () =>
     start(async () => {
-      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? Number(v.maxMachines) : null, branchId: v.branchId || null, designationId: v.designationId || null, keepOutOfHr: !!v.keepOutOfHr });
+      const r = await saveUserAction(id, { ...v, email: v.email.trim() || null, mobile: v.mobile.trim() || null, maxMachines: v.maxMachines.trim() ? typedNumber(v.maxMachines) : null, branchId: v.branchId || null, designationId: v.designationId || null, keepOutOfHr: !!v.keepOutOfHr });
       if (!r.ok) return void toast.error(r.message);
       toast.success(id ? "Saved." : `${v.name.trim()} was added.`);
       if (r.data.tempPassword) setTemp({ password: r.data.tempPassword, then: id ? null : `/settings/users/${r.data.id}` });

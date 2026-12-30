@@ -286,6 +286,7 @@ args: [{ kind: "CRM" }] },
 
 /** Actions every signed-in person (or nobody) may use; they check their own credentials. */
 const EXEMPT: Record<string, string> = {
+  markNoticesReadAction: "their own notices (tested in notices.db.test.ts)",
   signIn: "the demo password gate, before anyone signs in",
   signInWithPassword: "signing in", signOutAction: "signing out", chooseNewPassword: "their own first password", changePassword: "their own password",
   updateProfile: "their own name and mobile", signOutSession: "their own devices", signOutEverywhere: "their own devices", setOwnPin: "their own PIN",
@@ -341,11 +342,11 @@ const ROUTE_NEEDS: Record<string, Need[]> = {
   "attendance/debug-ip:GET": p("attendance.use", "attendance.admin", "users.manage"),
   "attendance/files/[id]:GET": p("attendance.use", "attendance.admin", "users.manage"),
   "attendance/files/upload:POST": p("attendance.use", "attendance.admin", "users.manage"),
-  "attendance/notifications/unread:GET": p("attendance.use", "attendance.admin", "users.manage"),
   "attendance/push/latest:GET": p("attendance.use", "attendance.admin", "users.manage"),
   "attendance/export:GET": p("attendance.admin", "users.manage"), // no ?report= is HR's monthly export
 };
 const ROUTE_EXEMPT: Record<string, string> = {
+  "notices/unread:GET": "the count of their own notices, for everyone signed in (tested in notices.db.test.ts)",
   "auth/[...all]:GET": "Better Auth itself (sign-in, sessions)",
   "auth/[...all]:POST": "Better Auth itself (sign-in, sessions)",
   "cron/clean-up:GET": "Vercel Cron only, by secret (tested in retention.db.test.ts)",

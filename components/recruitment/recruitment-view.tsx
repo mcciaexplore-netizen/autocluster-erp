@@ -19,6 +19,7 @@ import { APPLICATION_STATUS, APPLICATION_STATUSES, type ApplicationStatus } from
 import { formatDate } from "@/lib/format";
 import type { Recruitment, RecruitmentApplication, RecruitmentOpening } from "@/lib/recruitment-data";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const TYPES = ["Full-time", "Part-time", "Contract", "Remote"] as const;
 const NONE = "__none";
@@ -264,7 +265,7 @@ function OpeningSheet({ opening, departments, onClose }: { opening: RecruitmentO
     const errs: Record<string, string> = {};
     if (f.title.trim().length < 3) errs.title = "Enter the job title.";
     if (f.summary.trim().length < 10) errs.summary = "Write a line or two about the work.";
-    const vacancies = f.vacancies.trim() ? Number(f.vacancies) : null;
+    const vacancies = f.vacancies.trim() ? typedNumber(f.vacancies) : null;
     if (vacancies != null && (!Number.isInteger(vacancies) || vacancies < 1)) errs.vacancies = "A whole number, or leave it empty.";
     setError(errs);
     if (Object.keys(errs).length) return void toast.error("Some details need a second look.");

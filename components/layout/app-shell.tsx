@@ -13,6 +13,9 @@ import { DemoChip } from "@/components/demo/try-as";
 import { TRY_AS_ROLES } from "@/db/demo-users";
 import { isDemoMode } from "@/lib/auth/demo-mode";
 import { LogoMark, Wordmark } from "@/components/brand/brand";
+import { NoticeBell } from "@/components/notices/notice-bell";
+import { db } from "@/db";
+import { unreadNotices } from "@/db/notice-reader";
 import { getOrgName } from "@/lib/data";
 
 /** The product (ERPOne) with the organisation using it underneath, so the two stay clearly separate. */
@@ -51,13 +54,22 @@ async function LiveUserMenu() {
   if (me.mustChangePassword) redirect("/change-password");
   // A PIN session on a shared shop-floor device: no account menu, just "Done".
   if (me.floor) return <FloorBar name={me.name} />;
-  if (!isDemoMode()) return <UserMenu name={me.name} roles={me.roles.map((r) => r.name)} />;
+  // The bell is on every page, for everyone who is signed in (Issue #125). On a phone the menu then shows only its icon; the name is inside it.
+  const bell = <NoticeBell initial={await unreadNotices(db, me.id)} />;
   const menu = <UserMenu name={me.name} roles={me.roles.map((r) => r.name)} compact />;
+  if (!isDemoMode())
+    return (
+      <div className="flex shrink-0 items-center gap-1">
+        {bell}
+        {menu}
+      </div>
+    );
   // Demo site: which role this is, and "Switch role".
   const role = TRY_AS_ROLES.find((r) => r.name === me.name)?.role ?? (me.roles.map((r) => r.name).join(" + ") || "No role");
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
       <DemoChip label={`${role} (${me.name})`} roles={TRY_AS_ROLES} />
+      {bell}
       {menu}
     </div>
   );

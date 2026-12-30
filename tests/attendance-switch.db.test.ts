@@ -89,7 +89,7 @@ describe.skipIf(skip)("Attendance switched off in Settings > Modules (database)"
       }
     }
     expect(wrong).toEqual([]);
-    expect(n).toBeGreaterThanOrEqual(6);
+    expect(n).toBeGreaterThanOrEqual(5); // the bell's count is the ERP's own route now (Issue #125)
   });
 
   it("the reminder job sends nothing, and the ERP modules tab's Add to HR Studio and Give ERP access refuse", async () => {

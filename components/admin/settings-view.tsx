@@ -5,6 +5,7 @@ import { Field } from "@/components/forms/field";
 import { fieldCls, useAct } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { saveAdminSettingsAction } from "@/lib/actions/admin-settings";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 /** Settings > Admin: the two reminders that an agreement is about to end, and the yearly rise in rent. */
 export function AdminSettings({ expiryReminderFirstDays, expiryReminderSecondDays, annualEscalationPct }: { expiryReminderFirstDays: number; expiryReminderSecondDays: number; annualEscalationPct: string }) {
@@ -17,7 +18,7 @@ export function AdminSettings({ expiryReminderFirstDays, expiryReminderSecondDay
       className="flex flex-col gap-4 rounded-2xl border bg-card p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => saveAdminSettingsAction({ expiryReminderFirstDays: Number(first), expiryReminderSecondDays: Number(second), annualEscalationPct: rise.trim() === "" ? null : Number(rise) }), "Settings saved");
+        run(() => saveAdminSettingsAction({ expiryReminderFirstDays: typedNumber(first), expiryReminderSecondDays: typedNumber(second), annualEscalationPct: rise.trim() === "" ? null : typedNumber(rise, 2) }), "Settings saved");
       }}
     >
       <Field label="First reminder, days before an agreement ends" required helper="Whole days, from 1 to 365.">

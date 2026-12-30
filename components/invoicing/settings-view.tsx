@@ -17,6 +17,7 @@ import { LIMIT, ROUNDINGS, ROUNDING_LABEL, type InvoiceSettingsInput, type Round
 import { MAX_TAX_IMPORT_BYTES, TAX_IMPORT_TOO_BIG, type ImportPreview, type ImportSummary } from "@/lib/invoicing/tax-codes";
 import { COUNTER_RESET_LABEL, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const TABS = [
   ["institute", "Institute and bank"],
@@ -65,7 +66,7 @@ function parseRates(text: string): number[] {
   return text
     .split(/[,\s]+/)
     .filter(Boolean)
-    .map((x) => Number(x));
+    .map((x) => typedNumber(x, 2));
 }
 
 function SaveSettings({ s, rates, label = "Save" }: { s: InvoiceSettingsInput; rates: string; label?: string }) {
@@ -204,7 +205,7 @@ function RuleCard({ rule }: { rule: InvoicingSettingsData["rules"][number] }) {
           <Input type="number" min={1} max={MAX_START_NO} value={v.startNo} onChange={(e) => setV({ ...v, startNo: e.target.value })} />
         </Labelled>
       </div>
-      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberRuleAction(rule.kind, { ...v, startNo: Number(v.startNo) }), "Saved.")}>
+      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => saveNumberRuleAction(rule.kind, { ...v, startNo: typedNumber(v.startNo) }), "Saved.")}>
         {pending ? "Saving…" : "Save"}
       </Button>
     </Panel>

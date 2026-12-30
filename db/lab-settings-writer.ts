@@ -16,6 +16,7 @@ import { ensureLabDefaults, LIST_KEYS, type ListKey } from "./lab-defaults";
 import { checkLabFiles, getLabSettings, labLog, SETTING_ENTITY } from "./lab-common";
 import { UserFacingError } from "./quote-writer";
 import { departments, labForms, labLists, labSignoffs, labSettings, labTemplates, labTests, labUlrPrefixes } from "./schema";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const log = (tx: DB | Tx, summary: string) => labLog(tx, { type: SETTING_ENTITY, id: "lab" }, "changed", summary);
 const text = (v: unknown, max: number, what: string): string => {
@@ -54,8 +55,8 @@ export async function saveNumbering(db: DB, input: NumberingInput) {
   if (reset && !isCounterReset(reset)) throw new UserFacingError("Please choose when the running number starts again from the list.");
   const m = pattern ? counterPatternProblem(pattern, scope, reset) : null;
   if (m) throw new UserFacingError(m);
-  const months = Math.floor(Number(input.sampleRetentionMonths));
-  if (!Number.isFinite(months) || months < 0 || months > 60) throw new UserFacingError("Please keep samples between 0 and 60 months.");
+  const months = typedNumber(input.sampleRetentionMonths);
+  if (!Number.isInteger(months) || months < 0 || months > 60) throw new UserFacingError("Please keep samples between 0 and 60 months.");
   await db
     .update(labSettings)
     .set({ reportPrefix: text(input.reportPrefix, 30, "the prefix") || null, reportPattern: pattern, reportScope: scope, reportReset: reset, sampleRetentionMonths: months, placeOfIssue: text(input.placeOfIssue, 80, "the place of issue") || null, updatedAt: new Date() })

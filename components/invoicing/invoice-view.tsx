@@ -16,6 +16,7 @@ import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
 import type { InvoicePageData } from "@/lib/invoicing-docs-data";
 import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
+import { typedNumber } from "@/lib/quotes/strict-number";
 import { dateToIst, EINVOICE_NOT_ENTERED, TRANSPORT_MODES, UNREGISTERED_BUYER } from "@/lib/invoicing/einvoice";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
@@ -53,8 +54,8 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   /** Tax invoices and notes are tax documents: they carry the e-invoice details; a proforma does not. */
   const taxLike = doc.kind !== "PROFORMA";
   const ship = sameShip ? billTo : shipTo;
-  const preview = previewDocument(lines, data.homeStateCode, place, rounding);
-  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
+  const preview = previewDocument(lines, data.homeStateCode, place, rounding, d.rest);
+  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: typedNumber(creditDays), lines });
   const kindWord = KIND_TAG[doc.kind] ?? "Invoice";
   const heading = `${kindWord} ${doc.number ?? "(draft)"}`;
   const pdf = `/invoicing/invoices/${doc.id}/pdf`;
@@ -258,7 +259,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
             ) : (
               <p className="mb-3 text-sm text-muted-foreground">Rates are without tax; the tax is added on top. Lower a quantity to bill only part of the sales order. Every line needs its HSN / SAC code before a tax invoice can be raised.</p>
             )}
-            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={note ? {} : d.leftBySoLine} />
+            <LinesEditor lines={lines} onChange={setLines} rates={data.gstRates} mode={preview.mode ?? "CGST_SGST"} leftBySoLine={note ? {} : d.leftBySoLine} rest={d.rest} />
             <div className="mt-4">
               <TotalsBox preview={preview} wordsOnly={wordsOnly} />
             </div>

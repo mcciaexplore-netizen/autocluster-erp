@@ -200,7 +200,7 @@ describe("the witness charge is worked out in whole numbers (basis points), half
       }
     }
     expect(checked).toBeGreaterThan(2_000_000);
-  });
+  }, 60_000); // about 4 seconds alone; the usual 5 are too few on a busy or slower computer
 
   it("a very large amount does not lose a paisa", () => {
     // Rs 9,99,99,99,999.99 (about 10 crore) at 12.34%: the product is far above what a decimal float holds exactly

@@ -11,6 +11,7 @@ import type { DB } from "./client";
 import { checkInvoiceFiles, ensureInvoicingDefaults, getInvoiceSettings, invLog, PICTURE_MIMES, SETTING_ENTITY } from "./invoicing-common";
 import { UserFacingError } from "./quote-writer";
 import { departments, invoiceNumberRules, invoiceSettings, invoiceTaxCodes } from "./schema";
+import { parsePercentStrict } from "@/lib/quotes/strict-number";
 
 const log = (db: DB, summary: string) => invLog(db, { type: SETTING_ENTITY, id: "invoicing" }, "changed", summary);
 
@@ -106,8 +107,8 @@ async function checkDept(db: DB, deptCode: string) {
 export function cleanRate(v: string): string | null {
   const t = v.trim();
   if (!t) return null;
-  const n = Number(t);
-  if (!Number.isFinite(n) || n < 0 || n > 100 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-7) throw new UserFacingError("A GST rate must be between 0 and 100, with at most two decimal places.");
+  const n = parsePercentStrict(t);
+  if (n == null) throw new UserFacingError("A GST rate must be between 0 and 100, with at most two decimal places.");
   return n.toFixed(2);
 }
 

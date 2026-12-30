@@ -10,6 +10,7 @@ import { savePurchaseBandsAction, savePurchaseEmergencyLimitAction, savePurchase
 import { NUMBER_TOKENS } from "@/lib/purchase/numbers";
 import type { PurchaseSettingsValues, SeriesView } from "@/lib/purchase/views";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const TOKEN_HINT = `Pieces you can use: ${NUMBER_TOKENS.join(" ")}.`;
 
@@ -95,14 +96,14 @@ export function PurchaseLimits({ values }: { values: PurchaseSettingsValues }) {
           <Input inputMode="numeric" value={v.contractWarnSecondDays} maxLength={3} onChange={(e) => setV({ ...v, contractWarnSecondDays: e.target.value })} />
         </Labelled>
       </div>
-      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseLimitsAction({ minSuppliers: Number(v.minSuppliers), pcsRequiredAbove: v.pcsRequiredAbove, waitDays: Number(v.waitDays), contractWarnFirstDays: Number(v.contractWarnFirstDays), contractWarnSecondDays: Number(v.contractWarnSecondDays) }), "Saved.")}>
+      <Button type="button" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseLimitsAction({ minSuppliers: typedNumber(v.minSuppliers), pcsRequiredAbove: v.pcsRequiredAbove, waitDays: typedNumber(v.waitDays), contractWarnFirstDays: typedNumber(v.contractWarnFirstDays), contractWarnSecondDays: typedNumber(v.contractWarnSecondDays) }), "Saved.")}>
         {pending ? "Saving…" : "Save limits"}
       </Button>
       <div className="mt-6 border-t pt-4">
         <Labelled label="Emergency goods receipt limit (Rs)" hint="The largest receipt that may be taken in without a purchase order, against an approval. Above it, the receipt is refused. This is the same value as in Settings > Organisation.">
           <Input inputMode="numeric" value={emergency} maxLength={9} onChange={(e) => setEmergency(e.target.value)} />
         </Labelled>
-        <Button type="button" variant="outline" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseEmergencyLimitAction(Number(emergency)), "Saved.")}>
+        <Button type="button" variant="outline" className="mt-4" disabled={pending} onClick={() => run(() => savePurchaseEmergencyLimitAction(typedNumber(emergency, 2)), "Saved.")}>
           Save emergency limit
         </Button>
       </div>

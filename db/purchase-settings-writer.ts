@@ -14,6 +14,7 @@ import { saveEmergencyLimit } from "./org-writer";
 import { getPurSettings, nameOf, plain, purLog, SETTING_ENTITY } from "./purchase-common";
 import { UserFacingError } from "./quote-writer";
 import { purBands, purNumberSeries, purSettings } from "./schema-purchase";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 export interface SeriesInput {
   prefix: string;
@@ -61,9 +62,9 @@ export interface LimitsInput {
 }
 
 export async function saveLimits(db: DB, input: LimitsInput, userId: string) {
-  const min = Number(input.minSuppliers);
+  const min = typedNumber(input.minSuppliers);
   if (!Number.isInteger(min) || min < 1 || min > 3) throw new UserFacingError("The minimum number of suppliers to compare is 1, 2 or 3.");
-  const days = Number(input.waitDays);
+  const days = typedNumber(input.waitDays);
   if (!Number.isInteger(days) || days < 1 || days > 60) throw new UserFacingError("Please give the days a request may wait as a whole number from 1 to 60.");
   const warnFirst = input.contractWarnFirstDays;
   const warnSecond = input.contractWarnSecondDays;

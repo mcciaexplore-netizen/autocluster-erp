@@ -25,6 +25,7 @@ import { dayPlus } from "@/lib/planning/hours";
 import { todayInIndia } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { BookTimeDialog, type BookJob, type MoveBooking } from "./book-time";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const NONE = "none";
 
@@ -151,7 +152,7 @@ function Body({ data, reload, env, openMove }: { data: JobPanelData; reload: () 
 
   const saveDetails = () =>
     start(async () => {
-      const h = form.hours.trim() ? Number(form.hours) : null;
+      const h = form.hours.trim() ? typedNumber(form.hours, 2) : null;
       if (h != null && !(h > 0)) return void toast.error("Enter the time needed in hours, e.g. 6 or 2.5.");
       const r = await saveJobDetailsAction(j.id, { hoursNeeded: h, promisedDate: form.promised || null, priority: form.priority, operatorId: form.operator || null, instructions: form.instructions || null });
       if (!r.ok) return void toast.error(r.message);

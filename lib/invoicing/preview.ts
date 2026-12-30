@@ -4,6 +4,7 @@
  */
 import { calcDocument, taxModeFor, type CalcTotals, type TaxMode } from "./calc";
 import { parsePct, parseQty, parseRupees, type RawLine } from "./docs";
+import { lineKey, takeRest, type Rest } from "./order-rest";
 import type { Rounding } from "./settings";
 
 export interface Preview {
@@ -11,12 +12,13 @@ export interface Preview {
   totals: CalcTotals;
 }
 
-export function previewDocument(lines: readonly RawLine[], homeStateCode: string, placeOfSupplyCode: string, rounding: Rounding): Preview {
+/** The totals of the lines as typed, each line with its share, as they will be saved. `rest`: what is left of the order an invoice bills. */
+export function previewTotals(lines: readonly RawLine[], mode: TaxMode, rounding: Rounding, rest?: Rest | null): CalcTotals {
+  const calc = lines.map((l, i) => ({ key: lineKey(l.salesOrderLineId, i), qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 }));
+  return takeRest(calcDocument(calc, mode, rounding), calc, mode, rest);
+}
+
+export function previewDocument(lines: readonly RawLine[], homeStateCode: string, placeOfSupplyCode: string, rounding: Rounding, rest?: Rest | null): Preview {
   const mode = taxModeFor(homeStateCode, placeOfSupplyCode);
-  const totals = calcDocument(
-    lines.map((l) => ({ qty: parseQty(l.qty) ?? "0", unitPricePaise: parseRupees(l.unitPrice) ?? 0, discountPct: parsePct(l.discountPct) ?? 0, gstPct: parsePct(l.gstPct) ?? 0 })),
-    mode ?? "CGST_SGST",
-    rounding,
-  );
-  return { mode, totals };
+  return { mode, totals: previewTotals(lines, mode ?? "CGST_SGST", rounding, rest) };
 }

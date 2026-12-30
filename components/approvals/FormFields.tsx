@@ -56,7 +56,7 @@ export function MoneyInput({ value, onChange, id, invalid }: { value: string; on
     <div className="zf-control">
       <input
         id={id} inputMode="decimal" autoComplete="off" placeholder="##,##,###.##" className={inputClass(invalid)} value={value} maxLength={20}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d.,\s₹]/g, ""))}
+        onChange={(e) => onChange(e.target.value)}
         onBlur={() => { const p = parseINR(value); if (p !== null && value.trim() !== "") onChange(formatINR(p)); }}
       />
       <span className="zf-addon" aria-hidden>₹</span>

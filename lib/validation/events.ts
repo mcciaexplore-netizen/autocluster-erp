@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,10 +55,10 @@ export const eventFormSchema = z
       ctx.addIssue({ code: "custom", path: ["endDate"], message: "The event to date is before the event from date." });
     }
     if (v.endTime && !v.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: "Add the start time too, or clear the end time." });
-    if (v.feeKind === "paid" && !/^\d{1,7}$/.test(v.feeAmount.replace(/[,\s₹]/g, ""))) {
+    if (v.feeKind === "paid" && !/^\d{1,7}$/.test((withoutGrouping(v.feeAmount) ?? ""))) {
       ctx.addIssue({ code: "custom", path: ["feeAmount"], message: "Enter the fee in rupees, e.g. 4000 (or choose Free)." });
     }
-    if (v.feeKind === "paid" && /^\d{1,7}$/.test(v.feeAmount.replace(/[,\s₹]/g, "")) && Number(v.feeAmount.replace(/[,\s₹]/g, "")) === 0) {
+    if (v.feeKind === "paid" && /^\d{1,7}$/.test((withoutGrouping(v.feeAmount) ?? "")) && Number((withoutGrouping(v.feeAmount) ?? "")) === 0) {
       ctx.addIssue({ code: "custom", path: ["feeAmount"], message: "A fee of 0 is Free. Choose Free instead." });
     }
     const sameDay = !v.endDate || v.endDate === v.startDate;

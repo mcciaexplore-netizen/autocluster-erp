@@ -10,6 +10,7 @@ import { fromIstLocal } from "@/lib/maintenance/ist";
 import { LIMIT } from "@/lib/maintenance/limits";
 import { PM_UNITS, type PmUnit } from "@/lib/maintenance/states";
 import type { PersonOption, PmRow, VendorOption } from "@/lib/maintenance/views";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const Problem = ({ text }: { text: string | null }) =>
   text ? (
@@ -215,7 +216,7 @@ export function PmDialog({ open, onOpenChange, machine, task, today }: { open: b
       submitLabel={task ? "Save the task" : "Add the task"}
       pending={pending}
       onSubmit={() => {
-        const n = Number(everyN);
+        const n = typedNumber(everyN);
         if (!title.trim()) return setError("Please write the task, for example “Grease the guides”.");
         if (!Number.isInteger(n) || n < 1 || n > 999) return setError("“Every” is a whole number from 1 to 999.");
         if (!isIsoDate(nextDueOn)) return setError("Please choose the date it is next due.");
