@@ -11,20 +11,20 @@ describe("the sheet's note about list rates comes from what each line used (Issu
   });
 
   it("a typed-over, special or customer-rate-card line is not described as an MSME or OEM rate", () => {
-    expect(rateNoteOf([list("MSME"), typed], null)).toBe("Facility list rates used: MSME rate on line 1. The other line has a special, customer or typed rate.");
-    expect(rateNoteOf([typed, list("OEM"), { rateSource: "SPECIAL" }, { rateSource: "CARD" }], null)).toBe("Facility list rates used: OEM rate on line 2. The other lines have special, customer or typed rates.");
+    expect(rateNoteOf([list("MSME"), typed], null)).toBe("Facility list rates used: MSME rate on line 1.");
+    expect(rateNoteOf([typed, list("OEM"), { rateSource: "SPECIAL" }, { rateSource: "CARD" }], null)).toBe("Facility list rates used: OEM rate on line 2.");
     expect(rateNoteOf([typed, { rateSource: "SPECIAL" }], null)).toBe(""); // nothing used a list rate
     expect(rateNoteOf([typed], "MSME")).toBe("");
   });
 
   it("a quotation whose lines used both kinds says it is a mix, line by line", () => {
     expect(rateNoteOf([list("MSME"), list("OEM")], null)).toBe("Facility list rates used: a mix of the two (MSME rate on line 1, OEM rate on line 2).");
-    expect(rateNoteOf([list("OEM"), list("MSME"), list("OEM"), typed], null)).toBe("Facility list rates used: a mix of the two (MSME rate on line 2, OEM rate on lines 1 and 3). The other line has a special, customer or typed rate.");
+    expect(rateNoteOf([list("OEM"), list("MSME"), list("OEM"), typed], null)).toBe("Facility list rates used: a mix of the two (MSME rate on line 2, OEM rate on lines 1 and 3).");
   });
 
   it("a list-rate line saved before lines carried their own kind reads the quotation's kind; with neither, it says nothing", () => {
     expect(rateNoteOf([list(), list()], "MSME")).toBe("Facility list rates used: MSME rate.");
-    expect(rateNoteOf([list(), typed], "OEM")).toBe("Facility list rates used: OEM rate on line 1. The other line has a special, customer or typed rate.");
+    expect(rateNoteOf([list(), typed], "OEM")).toBe("Facility list rates used: OEM rate on line 1.");
     expect(rateNoteOf([list("OEM"), list()], "MSME")).toContain("a mix of the two");
     expect(rateNoteOf([list(), list()], null)).toBe("");
   });

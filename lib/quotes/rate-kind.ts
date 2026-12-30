@@ -87,8 +87,8 @@ export function lineNumbersText(nos: readonly number[]): string {
 /**
  * The note on the sheet about the list rates (Issue #113 retest), from what each LINE used. A line counts as a list-rate line only when it was priced at
  * the facility's list rate (rateSource LIST); a line with a special rate, a customer rate card rate or a typed rate is never described as an MSME or OEM
- * rate. A quotation whose lines used both kinds says it is a mix. `quotationKind` is the kind saved on the quotation itself: it is what a list-rate line
- * saved before lines carried their own kind used. Empty when no line used a list rate.
+ * rate, and the note never mentions it: the customer reads this sheet. A quotation whose lines used both kinds says it is a mix. `quotationKind` is the
+ * kind saved on the quotation itself: it is what a list-rate line saved before lines carried their own kind used. Empty when no line used a list rate.
  */
 export function rateNoteOf(lines: readonly LineRate[], quotationKind: ListRateKind | null | undefined): string {
   const byKind: Record<ListRateKind, number[]> = { MSME: [], OEM: [] };
@@ -100,12 +100,11 @@ export function rateNoteOf(lines: readonly LineRate[], quotationKind: ListRateKi
   const used = (Object.keys(byKind) as ListRateKind[]).filter((k) => byKind[k].length);
   if (!used.length) return "";
   const others = lines.length - used.reduce((n, k) => n + byKind[k].length, 0);
-  const otherWords = others === 0 ? "" : others === 1 ? " The other line has a special, customer or typed rate." : " The other lines have special, customer or typed rates.";
   if (used.length === 1) {
     const k = used[0];
-    return others === 0 ? `Facility list rates used: ${RATE_KIND_LABEL[k]}.` : `Facility list rates used: ${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}.${otherWords}`;
+    return others === 0 ? `Facility list rates used: ${RATE_KIND_LABEL[k]}.` : `Facility list rates used: ${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}.`;
   }
-  return `Facility list rates used: a mix of the two (${used.map((k) => `${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}`).join(", ")}).${otherWords}`;
+  return `Facility list rates used: a mix of the two (${used.map((k) => `${RATE_KIND_LABEL[k]} on ${lineNumbersText(byKind[k])}`).join(", ")}).`;
 }
 
 /** The facility's list rate for this kind, in paise; null when it has none for that kind (staff then type the rate). */
