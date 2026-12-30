@@ -10,7 +10,7 @@ import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, departments, labDeptReportSettings } from "./schema";
-import { labLog, needReason, SETTING_ENTITY } from "./lab-common";
+import { labLog, SETTING_ENTITY } from "./lab-common";
 
 export const NOT_ISSUER = "Only the head of this report's department (the HOD), or the department's alternate authorised signatory (Settings > Lab work), issues a test report.";
 
@@ -31,20 +31,29 @@ export async function mayIssueReport(tx: DB | Tx, userId: string, deptCode: stri
   return (await issuersOf(tx, deptCode)).includes(userId);
 }
 
-/** Settings > Lab work: the department's alternate authorised signatory, or nobody (null). A one-line reason is asked and goes to History. */
-export async function saveAlternateSignatory(db: DB, deptCode: string, userId: string | null, reason: string | null | undefined) {
-  const why = needReason(reason);
-  const [d] = await db.select().from(departments).where(eq(departments.code, deptCode));
-  if (!d || !d.isLab) throw new UserFacingError("Please choose a lab department.");
-  let name = "";
-  if (userId) {
-    const [u] = await db.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers).where(and(eq(appUsers.id, userId), isNull(appUsers.deactivatedAt)));
-    if (!u) throw new UserFacingError("Please choose an active person from the list.");
-    name = u.name;
-  }
-  await db
-    .insert(labDeptReportSettings)
-    .values({ deptCode, alternateSignatoryId: userId })
-    .onConflictDoUpdate({ target: labDeptReportSettings.deptCode, set: { alternateSignatoryId: userId, updatedAt: new Date() } });
-  await labLog(db, { type: SETTING_ENTITY, id: "lab" }, "changed", userId ? `Made ${name} the alternate authorised signatory of ${d.name}: they may issue its test reports besides the head.` : `${d.name} has no alternate authorised signatory now: only its head issues its test reports.`, why);
+/** Settings > Lab work: the department's alternate authorised signatory, or nobody (null). No reason is asked; History keeps who changed it, when, and from whom to whom. */
+export async function saveAlternateSignatory(db: DB, deptCode: string, userId: string | null) {
+  await db.transaction(async (tx) => {
+    // The department's row is locked, so of two people saving at once the second one's "was" is what the first one saved.
+    const [d] = await tx.select().from(departments).where(eq(departments.code, deptCode)).for("update");
+    if (!d || !d.isLab) throw new UserFacingError("Please choose a lab department.");
+    let name = "";
+    if (userId) {
+      const [u] = await tx.select({ id: appUsers.id, name: appUsers.fullName }).from(appUsers).where(and(eq(appUsers.id, userId), isNull(appUsers.deactivatedAt)));
+      if (!u) throw new UserFacingError("Please choose an active person from the list.");
+      name = u.name;
+    }
+    const [before] = await tx
+      .select({ id: appUsers.id, name: appUsers.fullName })
+      .from(labDeptReportSettings)
+      .innerJoin(appUsers, eq(appUsers.id, labDeptReportSettings.alternateSignatoryId))
+      .where(eq(labDeptReportSettings.deptCode, deptCode));
+    if ((before?.id ?? null) === userId) return; // nothing changed, so nothing for History
+    await tx
+      .insert(labDeptReportSettings)
+      .values({ deptCode, alternateSignatoryId: userId })
+      .onConflictDoUpdate({ target: labDeptReportSettings.deptCode, set: { alternateSignatoryId: userId, updatedAt: new Date() } });
+    const was = `(was ${before?.name ?? "nobody"})`;
+    await labLog(tx, { type: SETTING_ENTITY, id: "lab" }, "changed", userId ? `Made ${name} the alternate authorised signatory of ${d.name} ${was}: they may issue its test reports besides the head.` : `${d.name} has no alternate authorised signatory now ${was}: only its head issues its test reports.`);
+  });
 }

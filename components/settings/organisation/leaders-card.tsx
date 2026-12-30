@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { HistoryButton } from "@/components/common/history-button";
-import { useAskReason } from "@/components/common/reason-dialog";
 import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { saveLeadersAction } from "@/lib/actions/org";
@@ -17,16 +16,13 @@ export function LeadersCard({ people, leaders }: { people: { id: string; name: s
   const [agm, setAgm] = useState(leaders.AGM);
   const [md, setMd] = useState(leaders.MD);
   const [pending, start] = useTransition();
-  const [reasonDialog, askReason] = useAskReason();
   const opts = people.map((p) => ({ value: p.id, label: p.name }));
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const dirty = !same(agm, leaders.AGM) || !same(md, leaders.MD);
 
-  const save = async () => {
-    const reason = await askReason({ title: "Change the AGM or the MD", description: "Say why the AGM or the MD is changing." });
-    if (!reason) return;
+  const save = () => {
     start(async () => {
-      const r = await saveLeadersAction({ agm, md, reason });
+      const r = await saveLeadersAction({ agm, md });
       if (!r.ok) return void toast.error(r.message);
       toast.success("AGM and MD saved.");
       router.refresh();
@@ -52,7 +48,6 @@ export function LeadersCard({ people, leaders }: { people: { id: string; name: s
         {dirty ? <span className="text-sm text-muted-foreground">Not saved yet.</span> : null}
         <HistoryButton kind="org_leaders" id="AGM+MD" name="AGM and MD" />
       </div>
-      {reasonDialog}
     </FormSection>
   );
 }

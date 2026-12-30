@@ -589,14 +589,18 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();
     });
 
-    it("naming or removing a department's alternate authorised signatory needs a one-line reason, which History keeps (#96)", async () => {
-      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "")).rejects.toThrow(NEEDS_REASON);
-      await expect(saveAlternateSignatory(db, "ENV", extraAsst, "ok")).rejects.toThrow(NEEDS_REASON);
-      await saveAlternateSignatory(db, "ENV", extraAsst, "The head travels every other week.");
-      await saveAlternateSignatory(db, "ENV", null, "The head is back.");
-      const lines = (await history("settings", "lab")).map((h) => h.summary);
-      expect(lines.some((x) => /alternate authorised signatory/.test(x) && /The head travels every other week\./.test(x))).toBe(true);
-      expect(lines.some((x) => /no alternate authorised signatory now/.test(x) && /The head is back\./.test(x))).toBe(true);
+    it("naming, changing or removing a department's alternate authorised signatory asks for no reason; History keeps from whom to whom", async () => {
+      const all = async () => (await history("settings", "lab")).map((h) => h.summary).filter((x) => /alternate authorised signatory/.test(x));
+      const n = (await all()).length;
+      await saveAlternateSignatory(db, "ENV", extraAsst);
+      await saveAlternateSignatory(db, "ENV", extraAsst); // nothing changed: no line
+      await saveAlternateSignatory(db, "ENV", asst);
+      await saveAlternateSignatory(db, "ENV", null);
+      const lines = await all();
+      expect(lines).toHaveLength(n + 3);
+      expect(lines.some((x) => /\(was nobody\)/.test(x))).toBe(true);
+      expect(lines.some((x) => /^Made Anita Asst-Lab .*\(was (?!nobody|Anita)[^)]+\)/.test(x))).toBe(true);
+      expect(lines.some((x) => /no alternate authorised signatory now \(was Anita Asst-Lab\)/.test(x))).toBe(true);
     });
 
     it("the reviewer list of a report holds only its department's Assistant Managers and head, without the sender, and no default when it is not obvious (#106)", async () => {

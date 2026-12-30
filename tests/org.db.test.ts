@@ -209,29 +209,21 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     await saveEmergencyLimit(db, 5000);
   });
 
-  it("every change needs the permission and a reason; the History pop-up shows the reason, and only to someone who may see it", async () => {
+  it("every change needs the permission, and one of the approval table a reason; the History pop-up shows the reason, and only to someone who may see it", async () => {
     const { saveApprovalRuleAction, saveDeptPeopleAction, saveLeadersAction, saveHrAdminHeadAction, saveEmergencyLimitAction } = await import("@/lib/actions/org");
     const { historyAction } = await import("@/lib/actions/history");
     const input = { key: "project_cancel", requestedBy: ["level:4"], first: ["agm"], final: ["md", "agm"], note: "" };
 
     current = as("Manager"); // no org.setup
     expect(await saveApprovalRuleAction({ ...input, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
-    expect(await saveDeptPeopleAction({ deptCode: "RPT", head: null, assistants: [], reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
-    expect(await saveLeadersAction({ agm: [], md: [], reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
-    expect(await saveHrAdminHeadAction({ person: anilId, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
+    expect(await saveDeptPeopleAction({ deptCode: "RPT", head: null, assistants: [] })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
+    expect(await saveLeadersAction({ agm: [], md: [] })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
+    expect(await saveHrAdminHeadAction({ person: anilId })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
     expect((await loadDirectory(db)).hrAdminHead).toEqual([]);
     expect(await saveEmergencyLimitAction({ rupees: 5000, reason: "Because we decided so" })).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
     expect(await historyAction("approval_rule", "project_cancel")).toMatchObject({ ok: false, message: expect.stringMatching(/^You don't have permission to/) });
 
     current = as("Admin");
-    expect(await saveHrAdminHeadAction({ person: anilId, reason: "" })).toMatchObject({ ok: false, message: expect.stringMatching(/at least 5 letters/) });
-    expect((await loadDirectory(db)).hrAdminHead).toEqual([]);
-    expect(await saveHrAdminHeadAction({ person: anilId, reason: "  Anil leads HR and Admin  " })).toEqual({ ok: true });
-    expect((await loadDirectory(db)).hrAdminHead).toEqual([anilId]);
-    const hrLog = await db.select().from(s.activityLog).where(sql`${s.activityLog.entityType} = 'org_leaders' and ${s.activityLog.entityId} = 'HR_ADMIN'`);
-    expect(hrLog).toHaveLength(1);
-    expect(hrLog[0].summary).toContain("Reason: Anil leads HR and Admin");
-    expect(await saveHrAdminHeadAction({ person: null, reason: "Nobody holds it for now" })).toEqual({ ok: true });
     expect(await saveApprovalRuleAction({ ...input, reason: "" })).toMatchObject({ ok: false, message: expect.stringMatching(/at least 5 letters/) });
     expect(await saveApprovalRuleAction({ ...input, reason: "no" })).toMatchObject({ ok: false });
     const before = Number((await db.execute<{ n: number }>(sql`select count(*) as n from activity_log where entity_type = 'approval_rule'`)).rows[0].n);
@@ -250,5 +242,40 @@ describe.skipIf(skip)("organisation (Foundation)", () => {
     expect(await historyAction("lead", "x")).toEqual({ ok: false, message: "There is no history to show for this." });
     expect(await historyAction("approval_rule", "")).toMatchObject({ ok: false });
     current = null;
+  });
+
+  it("heads, Assistant Managers, the HR & Admin head, the AGM and the MD save without a reason, first time and on a change; History says from whom to whom", async () => {
+    const { saveDeptPeopleAction, saveLeadersAction, saveHrAdminHeadAction } = await import("@/lib/actions/org");
+    const linesOf = async (type: string, id: string) => (await db.select().from(s.activityLog).where(sql`${s.activityLog.entityType} = ${type} and ${s.activityLog.entityId} = ${id}`).orderBy(s.activityLog.id)).map((l) => ({ summary: l.summary, at: l.createdAt }));
+    current = as("Admin");
+    try {
+      await saveDeptPeople(db, "PPF", { head: null, assistants: [] });
+      const dept = (head: string | null, assistants: string[]) => saveDeptPeopleAction({ deptCode: "PPF", head, assistants });
+      const n = (await linesOf("department", "PPF")).length;
+      expect(await dept(anilId, [])).toEqual({ ok: true }); // first time
+      expect(await dept(bhaktiId, [anilId])).toEqual({ ok: true }); // a change
+      expect(await dept(null, [])).toEqual({ ok: true }); // removed
+      const d = (await linesOf("department", "PPF")).slice(n);
+      expect(d.map((l) => l.summary)).toEqual([
+        expect.stringContaining("head Anil Test (was nobody)"),
+        expect.stringMatching(/head Bhakti Test \(was Anil Test\); Assistant Managers Anil Test \(was nobody\)/),
+        expect.stringMatching(/head nobody \(was Bhakti Test\); Assistant Managers nobody \(was Anil Test\)/),
+      ]);
+      for (const l of d) expect(l.at).toBeInstanceOf(Date);
+
+      await saveHrAdminHead(db, null);
+      const h = (await linesOf("org_leaders", "HR_ADMIN")).length;
+      for (const person of [anilId, bhaktiId, null]) expect(await saveHrAdminHeadAction({ person })).toEqual({ ok: true });
+      expect((await linesOf("org_leaders", "HR_ADMIN")).slice(h).map((l) => l.summary)).toEqual(["HR & Admin head Anil Test (was nobody).", "HR & Admin head Bhakti Test (was Anil Test).", "HR & Admin head nobody (was Bhakti Test)."]);
+
+      await saveLeaders(db, { AGM: [], MD: [] });
+      const m = (await linesOf("org_leaders", "AGM+MD")).length;
+      expect(await saveLeadersAction({ agm: [anilId], md: [bhaktiId] })).toEqual({ ok: true });
+      expect(await saveLeadersAction({ agm: [bhaktiId], md: [bhaktiId] })).toEqual({ ok: true });
+      expect((await linesOf("org_leaders", "AGM+MD")).slice(m).map((l) => l.summary)).toEqual(["AGM Anil Test (was nobody); MD Bhakti Test (was nobody).", "AGM Bhakti Test (was Anil Test)."]);
+      await saveLeaders(db, { AGM: [], MD: [] });
+    } finally {
+      current = null;
+    }
   });
 });

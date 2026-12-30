@@ -1,7 +1,7 @@
 /**
  * The organisation (Foundation): who heads each department and who its Assistant Managers are, the AGM and the MD, the approval
  * table, and the emergency goods receipt limit. Every writer here only checks and saves; the server actions (lib/actions/org.ts) check
- * the permission, ask for the reason and write the Activity log, using the summary these return.
+ * the permission, ask for the reason where one is needed and write the Activity log, using the summary these return.
  */
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APPROVAL_RULES, cleanTokens, fixedFinalProblem, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
@@ -117,7 +117,7 @@ export interface DeptPeopleInput {
 /** Saves a department's head and Assistant Managers. Returns a sentence for the Activity log. */
 export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput): Promise<string> {
   return db.transaction(async (tx) => {
-    const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode));
+    const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode)).for("update");
     if (!dept) throw new UserFacingError("This department could not be found. Please refresh the page.");
     const head = input.head ? (await checkPeople(tx, [input.head], "the head"))[0] : null;
     const assistants = (await checkPeople(tx, input.assistants ?? [], "the Assistant Managers")).filter((id) => id !== head);
