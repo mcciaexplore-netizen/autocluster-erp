@@ -5,6 +5,7 @@
  * evenly over its 12 months. Anything else (a day, a week, odd dates) has none: the dashboard says so instead of guessing.
  */
 import type { DateRange } from "@/lib/date-ranges";
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 export const FIGURE_KINDS = ["REVENUE_TARGET", "EXPENDITURE_TARGET", "BUDGET"] as const;
 export type FigureKind = (typeof FIGURE_KINDS)[number];
@@ -101,8 +102,8 @@ export function wholeFigureFor(rows: readonly FigureRow[], kind: FigureKind, r: 
 
 /** What a typed amount in rupees is, in paise: up to 2 decimals, not negative, not above the limit; null when it is not a usable amount. */
 export function rupeesToPaiseStrict(input: string | number): number | null {
-  const s = String(input).trim().replace(/,/g, "");
-  if (!/^\d{1,13}(\.\d{1,2})?$/.test(s)) return null;
+  const s = withoutGrouping(input);
+  if (s == null || !/^\d{1,13}(\.\d{1,2})?$/.test(s)) return null;
   const paise = Math.round(Number(s) * 100);
   return Number.isFinite(paise) && paise >= 0 && paise <= MAX_FIGURE_PAISE ? paise : null;
 }

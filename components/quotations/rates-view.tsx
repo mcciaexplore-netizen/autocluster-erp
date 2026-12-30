@@ -275,7 +275,7 @@ function RateDialog({ mode, onClose, data, today, defaultCompany, onDone }: { mo
           </Labelled>
           <div className="grid gap-3 sm:grid-cols-3">
             <Labelled label={`Rate ${unitOf(data.facilities.find((f) => f.name.trim().toLowerCase() === facility.trim().toLowerCase() && (!deptCode || f.deptCode === deptCode))?.unitCode).per} (Rs)`}>
-              <Input inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value.replace(/[^0-9.,]/g, ""))} />
+              <Input inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value)} />
             </Labelled>
             <Labelled label="Valid from">
               <Input type="date" value={validFrom} onChange={(x) => setValidFrom(x.target.value)} />

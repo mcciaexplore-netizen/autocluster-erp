@@ -17,6 +17,7 @@ import type { BookingOptions } from "@/lib/planning-data";
 import { addWorkingHours, dayPlus, formatHours, formatWhen, istAt, istDate, nextWorkingMoment, patternFromSettings, snapTo30 } from "@/lib/planning/hours";
 import { daysBetween, todayInIndia } from "@/lib/tickets";
 import { localValue } from "./block-time";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 const NONE = "none";
 
@@ -78,14 +79,14 @@ export function BookTimeDialog({
   const list = (showAll ? options.machines : suitable).filter((m) => !(pickAnother && move && m.id === move.machineId));
   const [machineId, setMachineId] = useState(() => (pickAnother ? "" : (preset?.machineId ?? move?.machineId ?? (suitable.length === 1 ? suitable[0].id : ""))));
   const [start, setStart] = useState(() => preset?.start ?? (move ? localValue(new Date(move.start)) : localValue(new Date(Math.ceil(Date.now() / 1_800_000) * 1_800_000))));
-  const [hours, setHours] = useState(String(move?.hours ?? (job.unplannedHours > 0 ? job.unplannedHours : 1)));
+  const [hours, setHours] = useState(String(Math.round((move?.hours ?? (job.unplannedHours > 0 ? job.unplannedHours : 1)) * 100) / 100));
   const [operator, setOperator] = useState(job.operatorId ?? "");
   const [note, setNote] = useState("");
   const [slots, setSlots] = useState<{ machineId: string; machine: string; start: string; end: string }[] | null>(null);
   const [pending, startT] = useTransition();
 
   const machine = options.machines.find((m) => m.id === machineId);
-  const h = Number(hours);
+  const h = typedNumber(hours, 2);
   const startOk = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(start);
   const actualStart = machine && startOk ? nextWorkingMoment(snapTo30(fromLocal(start)), pattern, machine.runsNonstop) : null;
   const end = actualStart && h > 0 ? addWorkingHours(actualStart, h, pattern, machine!.runsNonstop) : null;
@@ -103,7 +104,7 @@ export function BookTimeDialog({
   const submit = (allowPast = false): void =>
     startT(async (): Promise<void> => {
       if (!machine) return void toast.error("Please choose the machine.");
-      if (!(h > 0)) return void toast.error("Enter the hours, e.g. 4.");
+      if (!(h > 0)) return void toast.error("Enter the hours in digits, e.g. 4 or 2.5.");
       const r = move
         ? await moveBookingAction(move.id, { machineId, ...(move.started ? {} : { start }), hours: h, allowPast })
         : await bookTimeAction({ jobId: job.id, machineId, start, hours: h, operatorId: operator || null, note: note || null, allowPast });
@@ -116,7 +117,7 @@ export function BookTimeDialog({
 
   const find = () =>
     startT(async () => {
-      if (!(h > 0)) return void toast.error("Enter the hours first, e.g. 4.");
+      if (!(h > 0)) return void toast.error("Enter the hours first, in digits, e.g. 4 or 2.5.");
       const ids = list.map((m) => m.id);
       if (!ids.length) return void toast.error("There's no machine to look on. Tick “Show all machines”.");
       const r = await findSlotsAction(ids, h, move?.id ?? null);

@@ -85,6 +85,7 @@ export function lineProblem(l: SheetLine): string | null {
   if (u.twoBoxes) {
     if (!(l.hours > 0)) return "Please enter the hours.";
     if (!((l.samples ?? 0) > 0)) return "Please enter the number of samples.";
+    if (!Number.isInteger(l.samples)) return "The number of samples must be a whole number.";
   } else if (!(l.hours > 0)) return `Please enter the ${u.qtyHeader.charAt(0).toLowerCase()}${u.qtyHeader.slice(1)}.`;
   if (!Number.isFinite(l.ratePaise) || l.ratePaise <= 0) return `Please enter the rate ${u.per}.`;
   return null;

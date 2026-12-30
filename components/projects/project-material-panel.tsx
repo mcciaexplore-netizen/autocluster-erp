@@ -12,6 +12,7 @@ import { cancelChallanAction, cancelInwardAction, createChallanInAction, createC
 import { challanStatusLabel } from "@/lib/projects/challan";
 import { formatDate } from "@/lib/format";
 import type { ChallanRow, ProjectPage } from "@/lib/projects-data";
+import { typedNumber } from "@/lib/quotes/strict-number";
 import { FormDialog, Tag, useAct } from "./ui";
 
 export interface ItemDraft {
@@ -50,7 +51,8 @@ export function ItemsEditor({ items, onChange, showReturnable }: { items: ItemDr
   );
 }
 
-export const toLines = (items: ItemDraft[]) => items.map((i) => ({ description: i.description, quantity: Number(i.quantity.replace(",", ".")), unit: i.unit, returnable: i.returnable }));
+/** A quantity that is not plain digits ("0x10", "9,5") goes on as NaN, and the server answers "Item 1: Please enter the quantity as a number." */
+export const toLines = (items: ItemDraft[]) => items.map((i) => ({ description: i.description, quantity: typedNumber(i.quantity, 3), unit: i.unit, returnable: i.returnable }));
 
 const NoticeBox = ({ children }: { children: React.ReactNode }) => (
   <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -450,7 +452,7 @@ function ChallanPanel({ data }: { data: ProjectPage }) {
         onSubmit={() => {
           if (!inFor || inNotice) return;
           run(
-            () => createChallanInAction({ outChallanId: inFor.id, challanDate: inDate, note, items: inFor.items.map((i) => ({ outItemId: i.id, quantity: Number((back[i.id] ?? "0").replace(",", ".") || 0) })) }),
+            () => createChallanInAction({ outChallanId: inFor.id, challanDate: inDate, note, items: inFor.items.map((i) => ({ outItemId: i.id, quantity: (back[i.id] ?? "").trim() ? typedNumber(back[i.id], 3) : 0 })) }),
             "Challan in saved.",
             () => setInFor(null),
           );

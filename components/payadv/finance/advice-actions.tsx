@@ -16,6 +16,7 @@ import {
 } from "@/lib/payadv/actions/finance";
 import { formatIstDate } from "@/lib/payadv/date-time";
 import { cn } from "@/lib/utils";
+import { typedNumber } from "@/lib/quotes/strict-number";
 
 export type PaymentEntryDisplay = { id: string; amount: string; remarks: string; paidAt: string; paidBy: string };
 
@@ -358,7 +359,7 @@ export function AdviceActions(props: AdviceActionsProps) {
                     type="button"
                     onClick={() =>
                       recordAct.run(
-                        () => recordNeftPaymentAction(p.requestId, { amount: Number(entryAmount), remarks: entryRemarks }),
+                        () => recordNeftPaymentAction(p.requestId, { amount: typedNumber(entryAmount, 2), remarks: entryRemarks }),
                         () => {
                           setEntryAmount("");
                           setEntryRemarks("");

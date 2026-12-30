@@ -16,6 +16,7 @@ import { REASON_MAX } from "@/lib/reason";
 import { INDIAN_STATES } from "@/lib/india";
 import type { InvoicePageData } from "@/lib/invoicing-docs-data";
 import { DOC_LIMIT, type RawLine } from "@/lib/invoicing/docs";
+import { typedNumber } from "@/lib/quotes/strict-number";
 import { dateToIst, EINVOICE_NOT_ENTERED, TRANSPORT_MODES, UNREGISTERED_BUYER } from "@/lib/invoicing/einvoice";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
@@ -54,7 +55,7 @@ export function InvoiceView({ data }: { data: InvoicePageData }) {
   const taxLike = doc.kind !== "PROFORMA";
   const ship = sameShip ? billTo : shipTo;
   const preview = previewDocument(lines, data.homeStateCode, place, rounding, d.rest);
-  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: Number(creditDays), lines });
+  const form = () => ({ docDate, billTo, shipTo: ship, placeOfSupplyCode: place, placeReason, texts, buyerRefDate: buyerRefDate || null, internalRefDate: internalRefDate || null, creditDays: typedNumber(creditDays), lines });
   const kindWord = KIND_TAG[doc.kind] ?? "Invoice";
   const heading = `${kindWord} ${doc.number ?? "(draft)"}`;
   const pdf = `/invoicing/invoices/${doc.id}/pdf`;

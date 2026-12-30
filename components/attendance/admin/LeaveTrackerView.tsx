@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Modal } from "@/components/attendance/host/Modal";
 import { adjustBalanceAction } from "@/lib/attendance/actions/admin";
 import { leaveColor } from "@/lib/attendance/att.manifest";
+import { typedNumber } from "@/lib/quotes/strict-number";
 import { Field } from "../ui";
 import { useAct } from "../use-act";
 
@@ -80,7 +81,7 @@ function AdjustDialog({ row, types, year, onClose }: { row: Row; types: T[]; yea
         className="grid gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          const r = await act(() => adjustBalanceAction({ userId: row.userId, leaveTypeId: typeId, year, days: sign * Number(days), remark }));
+          const r = await act(() => adjustBalanceAction({ userId: row.userId, leaveTypeId: typeId, year, days: sign * typedNumber(days, 1), remark }));
           if (r.ok) onClose();
         }}
       >

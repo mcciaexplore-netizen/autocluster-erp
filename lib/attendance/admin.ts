@@ -26,7 +26,7 @@ import { compoffBalance } from "./compoff";
 import { parseSettings, type AttSettings } from "./settings";
 import { EMPLOYMENT_TYPES, LEAVE_COLORS, isUuid } from "./att.manifest";
 import { formatDay, isDay, istDay, parseHm } from "./time";
-import { typedNumber } from "@/lib/quotes/strict-number";
+import { typedNumber, typedSigned } from "@/lib/quotes/strict-number";
 
 /** What HR change in Attendance Admin: people, settings, shifts, leave types, holidays, projects, balances and announcements. */
 
@@ -290,7 +290,7 @@ export async function leaveTracker(year: number): Promise<{ types: LeaveType[]; 
 /** Adds (positive) or deducts (negative) days with a remark; the person is told on the bell. */
 export async function adjustBalance(actor: Actor, input: { userId: string; leaveTypeId: string; year: number; days: number; remark: string }): Promise<void> {
   if (!isUuid(input.userId) || !isUuid(input.leaveTypeId)) throw new AttError("Choose the person and the leave type.");
-  const days = Number(input.days);
+  const days = typedSigned(input.days, 1);
   if (!Number.isFinite(days) || days === 0 || Math.abs(days) > 365 || Math.round(days * 2) !== days * 2) throw new AttError("Enter the days to add or deduct, in half days (for example 1, 0.5 or −2).");
   const remark = String(input.remark ?? "").trim().slice(0, 500);
   if (remark.length < 3) throw new AttError("Give a remark for the adjustment.");

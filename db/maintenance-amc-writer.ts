@@ -11,6 +11,7 @@ import type { DB } from "./client";
 import { checkMntFiles, mntLog, nameOf, needReason, told, uuidLike } from "./maintenance-common";
 import { UserFacingError } from "./quote-writer";
 import { mntAmcMachines, mntAmcs, mntAmcVisits, mntEquipment, vendors } from "./schema";
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 export interface AmcInput {
   id?: string;
@@ -29,9 +30,9 @@ export interface AmcInput {
 
 /** "1,20,000.50" or "₹ 1200" as a plain amount with two decimals, or null when empty. */
 export function cleanAmount(v: string): string | null {
-  const t = String(v ?? "").replace(/[₹,\s]/g, "");
-  if (!t) return null;
-  if (!/^\d{1,10}(\.\d{1,2})?$/.test(t)) throw new UserFacingError("Please write the amount as a number, for example 120000 or 120000.50.");
+  const t = withoutGrouping(v);
+  if (t === "") return null;
+  if (t == null || !/^\d{1,10}(\.\d{1,2})?$/.test(t)) throw new UserFacingError("Please write the amount as a number, for example 120000 or 120000.50.");
   return Number(t).toFixed(2);
 }
 

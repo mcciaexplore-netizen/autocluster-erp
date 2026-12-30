@@ -23,6 +23,24 @@ export function typedNumber(v: unknown, maxDecimals = 0): number {
   return (maxDecimals > 0 ? strictDecimal(v, maxDecimals) : parseWholeStrict(v, 9)) ?? Number.NaN;
 }
 
+/**
+ * Like typedNumber, for the few boxes that may be below zero (a leave adjustment, the lowest value of a reading): one minus sign straight before
+ * the digits is allowed. NaN for anything else, empty included.
+ */
+export function typedSigned(v: unknown, maxDecimals = 2): number {
+  if (typeof v === "number") return v;
+  const m = /^(-?)(\d.*)$/.exec(typeof v === "string" ? v.trim() : "");
+  const n = m ? strictDecimal(m[2], maxDecimals) : null;
+  return n == null ? Number.NaN : m![1] && n !== 0 ? -n : n;
+}
+
+/** The plain sentence for a quantity box that is not acceptable; null when it is fine or empty (whether it may be empty is checked elsewhere). */
+export function quantityProblem(text: string | null | undefined, what: string, maxDecimals = 3): string | null {
+  if (String(text ?? "").trim() === "") return null;
+  if (!Number.isNaN(typedNumber(text ?? "", maxDecimals))) return null;
+  return maxDecimals > 0 ? `${what} must be digits with up to ${maxDecimals} decimals, for example 1.5. No commas, letters or signs.` : `${what} must be a whole number in digits, for example 3. No commas, letters or signs.`;
+}
+
 /** A percentage typed by a person: digits with up to two decimals, from 0 to 100. Null when it is not one (or empty). */
 export function parsePercentStrict(text: string | null | undefined): number | null {
   const n = strictDecimal(text, 2);

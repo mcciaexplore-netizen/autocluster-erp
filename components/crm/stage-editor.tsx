@@ -15,6 +15,7 @@ import type { BoardStage } from "@/lib/crm-data";
 import { STAGE_RULES_HELP, stageNameProblem, stageOrderProblem } from "@/lib/crm/stages";
 import { cn } from "@/lib/utils";
 import { ColorSwatches, type useStageActions } from "./stage-actions";
+import { parseWholeStrict } from "@/lib/quotes/strict-number";
 
 type Actions = ReturnType<typeof useStageActions>["actions"];
 
@@ -144,9 +145,9 @@ function StageRow({ stage: s, count, stages, actions, onChanged }: { stage: Boar
     });
   };
   const saveProb = () => {
-    const n = Number(prob);
+    const n = parseWholeStrict(prob, 3);
     if (prob.trim() === String(s.probability)) return;
-    if (!/^\d{1,3}$/.test(prob.trim()) || n > 100) {
+    if (n == null || n > 100) {
       toast.error("Probability must be a whole number from 0 to 100.");
       return setProb(String(s.probability));
     }

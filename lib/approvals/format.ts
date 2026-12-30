@@ -1,4 +1,5 @@
 /** Money is integer paise everywhere; these are the only places that turn it into text and back. Dates are UTC in the database, shown in IST. */
+import { withoutGrouping } from "@/lib/quotes/strict-number";
 
 const GROUPED = new Intl.NumberFormat("en-IN");
 
@@ -12,7 +13,8 @@ export function formatINR(paise: number | null | undefined, opts: { symbol?: boo
 
 /** What a person typed into a money box -> paise, or null when it is not a valid amount. Accepts commas, spaces and the rupee sign. */
 export function parseINR(input: string): number | null {
-  const s = input.replace(/[\s,₹]/g, "");
+  const s = withoutGrouping(input);
+  if (s == null) return null;
   const m = /^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(s);
   if (!m) return null;
   return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || 0);
