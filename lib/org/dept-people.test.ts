@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reasonIfNeeded, withReason } from "@/lib/reason";
-import { deptPeopleNeedReason, signatoryNeedsReason } from "./dept-people";
+import { deptPeopleNeedReason, leadersNeedReason, personNeedsReason } from "./dept-people";
 
 const none = { head: null, assistants: [] as string[] };
 
@@ -16,11 +16,16 @@ describe("when a department's people need a reason", () => {
     const now = { head: "a", assistants: ["b"] };
     for (const next of [{ head: "x", assistants: ["b"] }, { head: null, assistants: ["b"] }, { head: "a", assistants: [] }, { head: "a", assistants: ["x"] }, { head: "a", assistants: ["b", "c"] }]) expect(deptPeopleNeedReason(now, next)).toBe(true);
   });
-  it("the alternate signatory: the first one no, a change or removal yes", () => {
-    expect(signatoryNeedsReason(null, "a")).toBe(false);
-    expect(signatoryNeedsReason("a", "a")).toBe(false);
-    expect(signatoryNeedsReason("a", "b")).toBe(true);
-    expect(signatoryNeedsReason("a", null)).toBe(true);
+  it("a place for one person (HR & Admin head, alternate signatory): the first one no, a change or removal yes", () => {
+    expect(personNeedsReason(null, "a")).toBe(false);
+    expect(personNeedsReason("a", "a")).toBe(false);
+    expect(personNeedsReason("a", "b")).toBe(true);
+    expect(personNeedsReason("a", null)).toBe(true);
+  });
+  it("the AGM and the MD: each on its own", () => {
+    expect(leadersNeedReason({ AGM: [], MD: [] }, { AGM: ["a", "b"], MD: ["c"] })).toBe(false);
+    expect(leadersNeedReason({ AGM: ["a"], MD: [] }, { AGM: ["a"], MD: ["c"] })).toBe(false);
+    for (const next of [{ AGM: ["x"], MD: ["c"] }, { AGM: [], MD: ["c"] }, { AGM: ["a", "b"], MD: ["c"] }]) expect(leadersNeedReason({ AGM: ["a"], MD: [] }, next)).toBe(true);
   });
   it("a reason typed although none is needed is kept; a missing one adds nothing to the sentence", () => {
     expect(reasonIfNeeded(false, " As per the  chart ")).toEqual({ ok: true, reason: "As per the chart" });

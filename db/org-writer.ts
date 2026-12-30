@@ -6,7 +6,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APPROVAL_RULES, cleanTokens, fixedFinalProblem, isApproverToken, isRequesterToken, tokenLabel, type Directory } from "../lib/org/approval-table";
 import { ACDRI_DEPARTMENTS } from "../lib/org/departments";
-import { deptPeopleNeedReason } from "../lib/org/dept-people";
+import { deptPeopleNeedReason, leadersNeedReason, placeNeedsReason } from "../lib/org/dept-people";
 import { EMERGENCY_LIMIT_MAX, EMERGENCY_LIMIT_PROBLEM } from "../lib/org/limits";
 import { reasonIfNeeded } from "../lib/reason";
 import type { DB, Tx } from "./client";
@@ -122,11 +122,11 @@ export async function saveDeptPeople(db: DB, deptCode: string, input: DeptPeople
 }
 
 /** A person's change: refused without a reason when somebody already there is changed or removed; none is needed the first time. */
-export async function changeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, reason: unknown): Promise<{ summary: string; reason: string | null }> {
+export async function changeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, reason: unknown): Promise<Written> {
   return writeDeptPeople(db, deptCode, input, { reason });
 }
 
-async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, asked?: { reason: unknown }): Promise<{ summary: string; reason: string | null }> {
+async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput, asked?: { reason: unknown }): Promise<Written> {
   return db.transaction(async (tx) => {
     const [dept] = await tx.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.code, deptCode)).for("update"); // one change at a time: the second sees the first
     if (!dept) throw new UserFacingError("This department could not be found. Please refresh the page.");
@@ -136,8 +136,7 @@ async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput,
     const before = await tx.select({ userId: deptPeople.userId, position: deptPeople.position }).from(deptPeople).where(eq(deptPeople.deptCode, deptCode));
     const beforeHead = before.find((b) => b.position === "HEAD")?.userId ?? null;
     const beforeAssist = before.filter((b) => b.position === "ASSISTANT").map((b) => b.userId);
-    const why = asked ? reasonIfNeeded(deptPeopleNeedReason({ head: beforeHead, assistants: beforeAssist }, { head, assistants }), asked.reason) : { ok: true as const, reason: null };
-    if (!why.ok) throw new UserFacingError(why.message);
+    const reason = reasonFor(deptPeopleNeedReason({ head: beforeHead, assistants: beforeAssist }, { head, assistants }), asked);
     const names = await namesOf(tx, [...new Set([...(head ? [head] : []), ...assistants, ...(beforeHead ? [beforeHead] : []), ...beforeAssist])]);
     const nm = (id: string | null) => (id ? (names.get(id) ?? "someone") : "nobody");
     await tx.delete(deptPeople).where(eq(deptPeople.deptCode, deptCode));
@@ -147,7 +146,7 @@ async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput,
     if (beforeHead !== head) parts.push(`head ${nm(head)} (was ${nm(beforeHead)})`);
     const same = beforeAssist.length === assistants.length && beforeAssist.every((id) => assistants.includes(id));
     if (!same) parts.push(`Assistant Managers ${list(assistants.map(nm))} (was ${list(beforeAssist.map(nm))})`);
-    return { summary: parts.length ? `${dept.name}: ${parts.join("; ")}.` : `${dept.name}: no change.`, reason: why.reason };
+    return { summary: parts.length ? `${dept.name}: ${parts.join("; ")}.` : `${dept.name}: no change.`, reason };
   });
 }
 
@@ -155,9 +154,32 @@ async function writeDeptPeople(db: DB, deptCode: string, input: DeptPeopleInput,
 
 export type LeadersInput = Record<LeaderPosition, string[]>;
 
-/** Saves who the AGM and the MD are. Returns a sentence for the Activity log. */
+type Written = { summary: string; reason: string | null };
+
+/** An empty place has no row to lock, so changes to the AGM, the MD and the HR & Admin head take turns: the second sees the first. */
+const leadersOneAtATime = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('org_leaders'))`);
+
+/** The reason to keep, or a refusal. `asked` is missing for scripts and tests, which are never asked. */
+function reasonFor(needed: boolean, asked?: { reason: unknown }): string | null {
+  if (!asked) return null;
+  const why = reasonIfNeeded(needed, asked.reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return why.reason;
+}
+
+/** Saves who the AGM and the MD are. Returns a sentence for the Activity log. (Scripts and tests; a person's change goes through changeLeaders.) */
 export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> {
+  return (await writeLeaders(db, input)).summary;
+}
+
+/** A person's change: refused without a reason when somebody already there is changed or removed; none is needed the first time. */
+export async function changeLeaders(db: DB, input: LeadersInput, reason: unknown): Promise<Written> {
+  return writeLeaders(db, input, { reason });
+}
+
+async function writeLeaders(db: DB, input: LeadersInput, asked?: { reason: unknown }): Promise<Written> {
   return db.transaction(async (tx) => {
+    await leadersOneAtATime(tx);
     const next: LeadersInput = { AGM: [], MD: [] };
     for (const p of LEADER_POSITIONS) {
       const ids = await checkPeople(tx, input[p] ?? [], `the ${p}`);
@@ -165,11 +187,13 @@ export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> 
       next[p] = ids;
     }
     const before = await tx.select({ position: orgLeaders.position, userId: orgLeaders.userId }).from(orgLeaders);
+    const held = (p: LeaderPosition) => before.filter((b) => b.position === p).map((b) => b.userId);
+    const reason = reasonFor(leadersNeedReason({ AGM: held("AGM"), MD: held("MD") }, next), asked);
     const names = await namesOf(tx, [...new Set([...before.map((b) => b.userId), ...next.AGM, ...next.MD])]);
     const nm = (id: string) => names.get(id) ?? "someone";
     const parts: string[] = [];
     for (const p of LEADER_POSITIONS) {
-      const was = before.filter((b) => b.position === p).map((b) => b.userId);
+      const was = held(p);
       const same = was.length === next[p].length && was.every((id) => next[p].includes(id));
       if (!same) parts.push(`${p} ${list(next[p].map(nm))} (was ${list(was.map(nm))})`);
     }
@@ -177,21 +201,32 @@ export async function saveLeaders(db: DB, input: LeadersInput): Promise<string> 
     await tx.delete(orgLeaders).where(inArray(orgLeaders.position, [...LEADER_POSITIONS]));
     const rows = LEADER_POSITIONS.flatMap((position) => next[position].map((userId) => ({ position, userId })));
     if (rows.length) await tx.insert(orgLeaders).values(rows);
-    return parts.length ? `${parts.join("; ")}.` : "AGM and MD: no change.";
+    return { summary: parts.length ? `${parts.join("; ")}.` : "AGM and MD: no change.", reason };
   });
 }
 
-/** Saves who the "HR & Admin head" is: one active person, or nobody (null). Returns a sentence for the Activity log. */
+/** Saves who the "HR & Admin head" is: one active person, or nobody (null). Returns a sentence for the Activity log. (Scripts and tests; a person's change goes through changeHrAdminHead.) */
 export async function saveHrAdminHead(db: DB, userId: string | null): Promise<string> {
+  return (await writeHrAdminHead(db, userId)).summary;
+}
+
+/** A person's change: refused without a reason when the HR & Admin head is changed or removed; none is needed the first time. */
+export async function changeHrAdminHead(db: DB, userId: string | null, reason: unknown): Promise<Written> {
+  return writeHrAdminHead(db, userId, { reason });
+}
+
+async function writeHrAdminHead(db: DB, userId: string | null, asked?: { reason: unknown }): Promise<Written> {
   return db.transaction(async (tx) => {
+    await leadersOneAtATime(tx);
     const next = userId ? (await checkPeople(tx, [userId], "the HR & Admin head"))[0] : null;
     const before = (await tx.select({ userId: orgLeaders.userId }).from(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION))).map((b) => b.userId);
+    const reason = reasonFor(placeNeedsReason(before, next ? [next] : []), asked);
     const names = await namesOf(tx, [...new Set([...before, ...(next ? [next] : [])])]);
     const nm = (id: string) => names.get(id) ?? "someone";
-    if (before.length === (next ? 1 : 0) && (!next || before[0] === next)) return "HR & Admin head: no change.";
+    if (before.length === (next ? 1 : 0) && (!next || before[0] === next)) return { summary: "HR & Admin head: no change.", reason };
     await tx.delete(orgLeaders).where(eq(orgLeaders.position, HR_ADMIN_HEAD_POSITION));
     if (next) await tx.insert(orgLeaders).values({ position: HR_ADMIN_HEAD_POSITION, userId: next });
-    return `HR & Admin head ${next ? nm(next) : "nobody"} (was ${list(before.map(nm))}).`;
+    return { summary: `HR & Admin head ${next ? nm(next) : "nobody"} (was ${list(before.map(nm))}).`, reason };
   });
 }
 

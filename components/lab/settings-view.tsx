@@ -25,7 +25,7 @@ import { formSettingsLabel, SIGN_FORM_LABEL, type SignForm } from "@/lib/lab/for
 import { FIELD_TYPES, HEADER_SOURCES, HEADER_SOURCE_LABEL, type TemplateColumn, type TemplateDefinition, type TemplateField, type TemplateTable } from "@/lib/lab/types";
 import type { LabSettingsData } from "@/lib/lab-report-data";
 import { tokenLabel } from "@/lib/org/approval-table";
-import { signatoryNeedsReason } from "@/lib/org/dept-people";
+import { personNeedsReason } from "@/lib/org/dept-people";
 import { REASON_ASK } from "@/lib/reason";
 import { ReportLayoutSettings } from "./settings-report";
 import { COUNTER_RESETS, COUNTER_RESET_LABEL, COUNTER_SCOPES, COUNTER_SCOPE_LABEL } from "@/lib/quotes/number";
@@ -112,7 +112,7 @@ function IssuerRow({ row, people }: { row: LabSettingsData["issuers"][number]; p
           </option>
         ))}
       </select>
-      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={() => save(signatoryNeedsReason(row.alternateId, alt || null))}>
+      <Button type="button" variant="outline" size="sm" disabled={pending || alt === (row.alternateId ?? "")} onClick={() => save(personNeedsReason(row.alternateId, alt || null))}>
         Save
       </Button>
       {reasonDialog}

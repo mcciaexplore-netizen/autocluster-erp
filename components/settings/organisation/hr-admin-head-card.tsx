@@ -9,6 +9,8 @@ import { useAskReason } from "@/components/common/reason-dialog";
 import { FormSection } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { saveHrAdminHeadAction } from "@/lib/actions/org";
+import { personNeedsReason } from "@/lib/org/dept-people";
+import { REASON_ASK } from "@/lib/reason";
 import { ChipPicker } from "./chip-picker";
 
 /**
@@ -23,11 +25,14 @@ export function HrAdminHeadCard({ people, head, steps }: { people: { id: string;
   const opts = people.map((p) => ({ value: p.id, label: p.name }));
   const dirty = (value[0] ?? null) !== head;
 
-  const save = async () => {
-    const reason = await askReason({ title: "Change the HR & Admin head", description: "Say why the HR & Admin head is changing." });
-    if (!reason) return;
+  // No reason the first time; one when the person is changed or removed.
+  const save = async (mustAsk: boolean) => {
+    const reason = mustAsk ? await askReason({ title: "Change the HR & Admin head", description: "Say why the HR & Admin head is changing." }) : null;
+    if (mustAsk && !reason) return;
     start(async () => {
       const r = await saveHrAdminHeadAction({ person: value[0] ?? null, reason });
+      // Somebody holds it after all (set by another person meanwhile, or an account that is switched off): ask now.
+      if (!r.ok && !reason && r.message === REASON_ASK) return void save(true);
       if (!r.ok) return void toast.error(r.message);
       toast.success("HR & Admin head saved.");
       router.refresh();
@@ -53,7 +58,7 @@ export function HrAdminHeadCard({ people, head, steps }: { people: { id: string;
         <ChipPicker label="HR & Admin head" options={opts} value={value} onChange={setValue} max={1} addLabel="Choose the HR & Admin head…" />
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button type="button" onClick={save} disabled={pending || !dirty}>
+        <Button type="button" onClick={() => save(personNeedsReason(head, value[0] ?? null))} disabled={pending || !dirty}>
           {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />} Save HR & Admin head
         </Button>
         {dirty ? <span className="text-sm text-muted-foreground">Not saved yet.</span> : null}
