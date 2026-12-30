@@ -174,7 +174,7 @@ const NEEDS: Record<string, Need[]> = {
   askApprovalAction: p("org.requests"), decideApprovalAction: p("org.requests"), withdrawApprovalAction: p("org.requests"),
   // Projects (Module 5): the board and project page, the plans (only the head of a department changes one; the Execution team starts tests and asks), material in, challans and deliveries, and Settings > Projects
   openProjectAction: p("projects.edit"), setPromiseDateAction: p("projects.edit"), holdProjectAction: p("projects.edit"), resumeProjectAction: p("projects.edit"),
-  setOutsourcedAction: p("projects.edit"), askCancelProjectAction: p("projects.edit"), markStepDoneAction: p("projects.steps"), moveStepBackAction: p("projects.steps"),
+  setOutsourcedAction: p("projects.edit"), askCancelProjectAction: p("projects.edit"), markStepDoneAction: p("projects.steps"), untickStepAction: p("projects.steps"), moveStepBackAction: p("projects.steps"),
   changePlanAction: p("projects.plan"), askPlanChangeAction: p("projects.run"), startTestAction: p("projects.run"), addPlanNoteAction: p("projects.plan", "projects.run"),
   recordInwardAction: p("projects.material"), cancelInwardAction: p("projects.material"), createChallanOutAction: p("projects.material"), createChallanInAction: p("projects.material"), addVendorReportsAction: p("projects.material"), removeVendorReportAction: p("projects.material"),
   recordLeadInwardAction: p("projects.material"), returnLeadInwardAction: p("projects.material"), cancelLeadInwardAction: p("projects.material"),

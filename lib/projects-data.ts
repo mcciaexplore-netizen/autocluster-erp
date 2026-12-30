@@ -10,7 +10,8 @@ import { db } from "@/db";
 import { partsOfLead, type FeasibilityPart } from "@/db/crm-outsource-writer";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
-import { actorOf, getProjectSettings, orderedStepsOf, projectColumnsInOrder, projectDepts } from "@/db/project-writer";
+import { actorOf, AUTO_DOER, getProjectSettings, orderedStepsOf, projectColumnsInOrder, projectDepts } from "@/db/project-writer";
+import { wholeVendorLeads } from "@/db/vendor-parts-read";
 import { numberNotice, seriesSettingsOf } from "@/db/project-numbers";
 import {
   invoiceDocs,
@@ -52,7 +53,7 @@ import { getLabPanel, type LabPanel } from "@/lib/lab-report-data";
 import { isInvoicingStepKey } from "@/lib/invoicing/steps";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { moduleOn } from "@/lib/module-switches";
-import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, ownerLabel, peopleOfStep, stepsFor } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfProject, columnOfStage, currentStepOf, mayActOnStep, ownerLabel, peopleOfStep, stepsFor, withoutLabSteps } from "@/lib/projects/board";
 import { challanLinks, ordersForChallan, type ChallanOrder } from "@/db/challan-order-read";
 import { returnedInward, type ReturnedItem } from "@/db/inward-return-read";
 import { challanState, daysLate, returnedByItem } from "@/lib/projects/challan";
@@ -128,6 +129,7 @@ export async function getBoard(): Promise<BoardData> {
     userNames(),
     db.select({ code: departments.code, name: departments.name }).from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder)),
   ]);
+  const whole = await wholeVendorLeads(db, rows.filter((r) => r.p.isOutsourced).map((r) => r.p.leadId));
   const doneByProject = new Map<string, Map<string, string>>();
   for (const s of stepRows) {
     const m = doneByProject.get(s.projectId) ?? new Map<string, string>();
@@ -139,9 +141,9 @@ export async function getBoard(): Promise<BoardData> {
   const specialProjects = new Set(flows.map((f) => f.payload as { special?: boolean; projectId?: string } | null).filter((x) => x?.special && x.projectId).map((x) => x!.projectId!));
   const cards: BoardCard[] = rows.map(({ p, title, company }) => {
     const status = doneByProject.get(p.id) ?? new Map<string, string>();
-    const steps = stepsFor(stages, p.isOutsourced, cols)
+    const steps = withoutLabSteps(stepsFor(stages, p.isOutsourced, cols)
       .sort(byColumnThenOrder(cols))
-      .map((s) => ({ ...s, stageId: s.id, status: status.get(s.id) ?? "PENDING", column: columnOfStage(s) }));
+      .map((s) => ({ ...s, stageId: s.id, status: status.get(s.id) ?? "PENDING", column: columnOfStage(s) })), p.isOutsourced && whole.has(p.leadId));
     const cur = currentStepOf(steps);
     const deptCodes = [...new Set([...(p.deptCode ? [p.deptCode] : []), ...(deptsOfLead.get(p.leadId) ?? [])])];
     const heads = deptCodes.flatMap((c) => [...(dir.heads.get(c) ?? [])]);
@@ -196,6 +198,8 @@ export interface StepRow {
   ownerLabel: string;
   status: string;
   doneByName: string | null;
+  /** The ERP ticked it by itself, because the work behind it was done. */
+  automatic: boolean;
   doneAt: string | null;
   note: string | null;
   mayAct: boolean;
@@ -370,6 +374,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
     ownerLabel: ownerLabel(s, names),
     status: s.status,
     doneByName: s.step?.doneByName ?? null,
+    automatic: s.status === "DONE" && !s.step?.doneBy && s.step?.doneByName === AUTO_DOER.name,
     doneAt: iso(s.step?.doneAt),
     note: s.step?.note ?? null,
     mayAct: mayStep && p.status !== "CANCELLED" && p.status !== "ON_HOLD" && mayActOnStep(s, actor, depts),

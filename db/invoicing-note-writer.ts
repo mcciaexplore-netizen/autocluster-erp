@@ -19,6 +19,7 @@ import { personName } from "./invoicing-doc-common";
 import { overrideColumns, type Override } from "./invoicing-po";
 import { takeDocNumber } from "./invoicing-numbers";
 import { invoiceRest, restOfInvoice } from "./invoicing-rest";
+import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
 import { invoiceDocLines, invoiceDocs } from "./schema";
 
@@ -144,6 +145,7 @@ export async function raiseNote(db: DB, id: string, userId: string, today: strin
     await invLog(tx, { type: DOC_ENTITY, id }, "raised", `${who} raised ${WORD[kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)} against ${ref.number}. Reason: ${c.texts.notes}`);
     await invLog(tx, { type: DOC_ENTITY, id: ref.id }, "note raised", `${who} raised ${WORD[kind]} ${taken.number} for ${toRupeeString(priced.totals.grandPaise)} against this invoice. Reason: ${c.texts.notes}`);
     if (overridden) await invLog(tx, { type: DOC_ENTITY, id }, "past the invoice", withReason(`${who} raised credit note ${taken.number} for more than the invoice ${ref.number} came to (override).`, overridden.reason));
+    await syncStepsOfInvoice(tx, ref.id);
     return { number: taken.number };
   });
 }

@@ -12,6 +12,7 @@ import { cleanOrderInput, describeChanges, orderEditable, orderTotals, pcsRule, 
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
+import { syncStepsOfPurchaseOrder } from "./project-auto-steps";
 import { getPurSettings, nameOf, needReason, ORDER_ENTITY, ORDER_SUBJECT, plain, purLog, REQUEST_ENTITY } from "./purchase-common";
 import { takeNumber } from "./purchase-numbers";
 import { lockRequest } from "./purchase-request-writer";
@@ -198,6 +199,7 @@ export async function cancelOrder(db: DB, id: string, reason: string, userId: st
     if (!orderEditable(o.status)) throw new UserFacingError(o.status === "ASKED" ? "This order is waiting for approval. Withdraw it first (My approvals)." : o.status === "APPROVED" ? "An approved order is closed with a reason, not cancelled." : "This order is already closed.");
     await tx.update(purOrders).set({ status: "CANCELLED", closedReason: why, closedAt: new Date(), updatedAt: new Date() }).where(eq(purOrders.id, id));
     await purLog(tx, { type: ORDER_ENTITY, id }, "cancelled", `${await nameOf(tx, userId)} cancelled purchase order ${o.poNo}.`, why);
+    await syncStepsOfPurchaseOrder(tx, id);
   });
 }
 
@@ -213,6 +215,7 @@ export async function closeOrder(db: DB, id: string, reason: string, userId: str
     if (receipt) throw new UserFacingError("A goods receipt of this order is not finished yet. Finish or remove it first.");
     await tx.update(purOrders).set({ status: "CLOSED", closedReason: why, closedAt: new Date(), updatedAt: new Date() }).where(eq(purOrders.id, id));
     await purLog(tx, { type: ORDER_ENTITY, id }, "closed", `${await nameOf(tx, userId)} closed purchase order ${o.poNo}.`, why);
+    await syncStepsOfPurchaseOrder(tx, id);
   });
 }
 
@@ -242,6 +245,7 @@ export async function applyOrderApproved(tx: Tx, req: FlowRequest) {
     const [r] = await tx.update(purRequests).set({ status: "CONVERTED", updatedAt: new Date() }).where(and(eq(purRequests.id, o.requestId), eq(purRequests.status, "APPROVED"))).returning({ no: purRequests.requestNo });
     if (r) await purLog(tx, { type: REQUEST_ENTITY, id: o.requestId }, "converted", `An order was made from ${r.no}: purchase order ${o.poNo}.`);
   }
+  await syncStepsOfPurchaseOrder(tx, o.id);
 }
 
 export async function orderEnded(tx: Tx, req: FlowRequest, why: "rejected" | "withdrawn") {

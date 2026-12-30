@@ -72,6 +72,14 @@ export function stepsFor<S extends StageLike>(stages: readonly S[], isOutsourced
   return stages.filter((s) => (s.path === "ALL" || isOutsourced) && !!columnOfStage(s) && known.has(columnOfStage(s)!)).sort(byColumnThenOrder(columns));
 }
 
+/** The lab's own work. Left out of a project whose whole job is with a vendor; packing stays, because the material still goes back to the customer. */
+export const LAB_STEP_KEYS: readonly string[] = ["planning", "execution", "raw_data_sheet", "quality_check"];
+
+/** The steps to show when the whole job is with a vendor: without the lab's own steps, except one somebody already did (it is part of the record). */
+export function withoutLabSteps<S extends { key: string | null; status: string }>(steps: readonly S[], wholeJobWithVendor: boolean): S[] {
+  return wholeJobWithVendor ? steps.filter((s) => s.status === "DONE" || !s.key || !LAB_STEP_KEYS.includes(s.key)) : [...steps];
+}
+
 /** Steps are ordered by their column (left to right on the board), then by their order in the stage list. */
 export function byColumnThenOrder(columns: readonly { key: string; sortOrder?: number }[]) {
   const rank = new Map(columns.map((c, i) => [c.key, i]));

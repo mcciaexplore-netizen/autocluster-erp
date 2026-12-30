@@ -13,6 +13,7 @@ import { cleanGrnInput, emergencyRule, FULLY_RECEIVED, fullyReceived, grnEditabl
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { raiseFlow } from "./flow-writer";
+import { syncStepsOfPurchaseOrder } from "./project-auto-steps";
 import { checkPurchaseFiles, GRN_ENTITY, GRN_REVERSAL_SUBJECT, GRN_SUBJECT, nameOf, needReason, ORDER_ENTITY, plain, purLog } from "./purchase-common";
 import { noticeFailedInspection, noticeGrnAccepted } from "./purchase-event-notices";
 import { takeNumber } from "./purchase-numbers";
@@ -291,6 +292,7 @@ async function acceptInto(tx: Tx, g: PurGrn, by: string | null) {
   // Accounts hear that the goods are in, so the vendor's bill can be checked for payment.
   await noticeGrnAccepted(tx, { grnId: g.id, grnNo: g.grnNo, vendorId: g.vendorId, valuePaise: value, poNo: order?.poNo ?? null });
   if (g.orderId) await closeWhenFull(tx, g.orderId);
+  await syncStepsOfPurchaseOrder(tx, g.orderId);
 }
 
 /** Store accepts a receipt against an order: the goods go into stock now. */
@@ -430,6 +432,7 @@ export async function applyReversalApproved(tx: Tx, req: FlowRequest) {
   await tx.update(purGrns).set({ status: "REVERSED", reversalDocumentId: doc.id, updatedAt: new Date() }).where(eq(purGrns.id, g.id));
   await purLog(tx, { type: GRN_ENTITY, id: g.id }, "reversed", `Goods receipt ${g.grnNo} was reversed: the goods were taken out of stock again (Inventory record ${doc.docNo}).`, g.reversalReason ?? last?.reason);
   await reopenWhenShort(tx, g.orderId);
+  await syncStepsOfPurchaseOrder(tx, g.orderId);
 }
 
 export async function reversalEnded(tx: Tx, req: FlowRequest, why: "rejected" | "withdrawn") {

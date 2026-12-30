@@ -13,7 +13,7 @@
  */
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
-import { byColumnThenOrder, columnOfStage, DEFAULT_COLUMNS, mayActOnStep, skippedAheadOf, stepsFor, stepsToReopen, type Actor, type StageLike } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfStage, DEFAULT_COLUMNS, mayActOnStep, skippedAheadOf, stepsFor, stepsToReopen, withoutLabSteps, type Actor, type StageLike } from "@/lib/projects/board";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
@@ -21,7 +21,9 @@ import { loadDirectory } from "./org-writer";
 import { raiseFlow, whoIs } from "./flow-writer";
 import { logLeadEvent } from "./lead-writer";
 import { joinLeadInwards } from "./lead-inward-writer";
+import { syncProjectSteps } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
+import { wholeVendorLeads } from "./vendor-parts-read";
 import {
   appUsers,
   crmCompanies,
@@ -45,6 +47,9 @@ export interface Doer {
   id: string | null;
   name: string;
 }
+
+/** Who ticked a step nobody pressed: the ERP itself, because the work behind it is done (db/project-auto-steps.ts). */
+export const AUTO_DOER: Doer = { id: null, name: "Automatic" };
 
 export async function doerOf(db: DB | Tx, userId: string | null): Promise<Doer> {
   if (!userId) return { id: null, name: "System" };
@@ -131,9 +136,12 @@ export async function orderedStepsOf(tx: DB | Tx, p: Pick<Project, "id" | "isOut
     tx.select().from(projectSteps).where(eq(projectSteps.projectId, p.id)),
   ]);
   const byStage = new Map(rows.map((r) => [r.stageId, r]));
-  return stepsFor(stages, p.isOutsourced, cols)
+  const [own] = p.isOutsourced ? await tx.select({ leadId: projects.leadId }).from(projects).where(eq(projects.id, p.id)) : [];
+  const whole = own ? (await wholeVendorLeads(tx, [own.leadId])).has(own.leadId) : false;
+  const steps = stepsFor(stages, p.isOutsourced, cols)
     .sort(byColumnThenOrder(cols))
     .map((s) => ({ ...s, stageId: s.id, status: byStage.get(s.id)?.status ?? "PENDING", column: columnOfStage(s), step: byStage.get(s.id) ?? null }));
+  return withoutLabSteps(steps, whole);
 }
 
 /** The departments a project belongs to: the enquiry's departments and the project's own. */
@@ -238,6 +246,7 @@ export async function openProject(db: DB | Tx, leadId: string, byUserId: string 
     });
     await joinLeadInwards(tx, leadId, p.id, by);
     await refreshProject(tx, p.id, by);
+    await syncProjectSteps(tx, p.id);
     await logLeadEvent(tx, leadId, "PROJECT", `Project opened${q ? ` (${q.quoteNo})` : ""}`, { projectId: p.id });
     return { id: p.id, created: true };
   });
@@ -334,9 +343,32 @@ export async function completeStepsByKey(tx: Tx, projectId: string, keys: readon
       .insert(projectSteps)
       .values({ projectId, stageId: s.stageId, status: "DONE", doneBy: by.id, doneByName: by.name, doneAt: new Date(), note })
       .onConflictDoUpdate({ target: [projectSteps.projectId, projectSteps.stageId], set: { status: "DONE", doneBy: by.id, doneByName: by.name, doneAt: new Date(), note } });
-    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was marked done. ${note}`, by, data: { stageId: s.stageId, step: s.name, skippedAhead: skipped } });
+    await recordEvent(tx, projectId, { kind: "STEP_DONE", summary: `${s.name} was ${by === AUTO_DOER ? "ticked automatically" : "marked done"}. ${note}`, by, data: { stageId: s.stageId, step: s.name, skippedAhead: skipped } });
   }
   if (todo.length) await refreshProject(tx, projectId, by);
+}
+
+const PENDING = { status: "PENDING", doneBy: null, doneByName: null, doneAt: null, note: null };
+
+/** Opens one step again and leaves the later ones as they are. Needs a reason. The ERP does not tick it again by itself: it is the owner's now. */
+export async function untickStep(db: DB | Tx, projectId: string, stageId: string, userId: string, reason: string) {
+  const why = cleanReason(reason);
+  if (!why.ok) throw new UserFacingError(why.message);
+  return db.transaction(async (tx) => {
+    const { s } = await stepAction(tx, projectId, stageId, userId);
+    if (s.status !== "DONE") throw new UserFacingError("This step is not ticked.");
+    const by = await doerOf(tx, userId);
+    await tx.update(projectSteps).set(PENDING).where(and(eq(projectSteps.projectId, projectId), eq(projectSteps.stageId, stageId)));
+    await recordEvent(tx, projectId, { kind: "STEP_UNTICKED", summary: `${s.name} was unticked.`, reason: why.reason, by, data: { stageId, step: s.name } });
+    await refreshProject(tx, projectId, by);
+  });
+}
+
+/** The work behind a step the ERP ticked is undone (an invoice cancelled, a payment removed): the tick goes too. */
+export async function untickAutoStep(tx: Tx, projectId: string, s: Pick<OrderedStep, "stageId" | "name">) {
+  await tx.update(projectSteps).set(PENDING).where(and(eq(projectSteps.projectId, projectId), eq(projectSteps.stageId, s.stageId)));
+  await recordEvent(tx, projectId, { kind: "STEP_UNTICKED", summary: `${s.name} was unticked automatically: the work behind it is no longer complete.`, by: AUTO_DOER, data: { stageId: s.stageId, step: s.name } });
+  await refreshProject(tx, projectId, AUTO_DOER);
 }
 
 // ---- The promise date, hold, in-house or outsourced ---------------------------------------------------------------------------
@@ -392,6 +424,7 @@ export async function resumeProject(db: DB | Tx, projectId: string, userId: stri
     const by = await doerOf(tx, userId);
     await tx.update(projects).set({ status: "ACTIVE", holdReason: null, heldAt: null, updatedAt: new Date() }).where(eq(projects.id, projectId));
     await recordEvent(tx, projectId, { kind: "RESUME", summary: "Project resumed.", reason: why.reason, by });
+    await syncProjectSteps(tx, projectId); // what was finished while it was on hold
   });
 }
 
@@ -408,6 +441,7 @@ export async function setProjectOutsourced(db: DB | Tx, projectId: string, outso
     await tx.update(projects).set({ isOutsourced: outsourced, updatedAt: new Date() }).where(eq(projects.id, projectId));
     await recordEvent(tx, projectId, { kind: "OUTSOURCED", summary: outsourced ? "Marked as an outsourced job: the outsourced steps were added." : "Marked as an in-house job: the outsourced steps were left out.", reason: why.reason, by });
     await refreshProject(tx, projectId, by);
+    await syncProjectSteps(tx, projectId);
   });
 }
 

@@ -17,13 +17,15 @@ export interface Home {
   /** The tax rate to start a line at when the quotation said "tax as applicable". */
   defaultGstPct: string;
   quoteTaxRate: string | null;
+  /** The usual SAC code (Settings > Quotations); "" until it is set. */
+  quoteSacCode: string;
   defaultCreditDays: number;
 }
 
 export async function loadHome(db: DB | Tx): Promise<Home> {
-  const [s] = await db.select({ homeStateCode: settings.homeStateCode, gstPct: settings.gstPct, quoteTaxRate: settings.quoteTaxRate, defaultCreditDays: settings.defaultCreditDays }).from(settings).where(eq(settings.id, 1));
+  const [s] = await db.select({ homeStateCode: settings.homeStateCode, gstPct: settings.gstPct, quoteTaxRate: settings.quoteTaxRate, quoteSacCode: settings.quoteSacCode, defaultCreditDays: settings.defaultCreditDays }).from(settings).where(eq(settings.id, 1));
   if (!s) throw new UserFacingError("The institute's settings are missing. Please ask your admin to check Settings.");
-  return { homeStateCode: s.homeStateCode, defaultGstPct: s.gstPct, quoteTaxRate: s.quoteTaxRate, defaultCreditDays: s.defaultCreditDays };
+  return { homeStateCode: s.homeStateCode, defaultGstPct: s.gstPct, quoteTaxRate: s.quoteTaxRate, quoteSacCode: s.quoteSacCode.trim(), defaultCreditDays: s.defaultCreditDays };
 }
 
 /** The GST rate typed for an HSN/SAC code in Settings > Invoicing, when there is one (the list has no rate until Accounts types it). */

@@ -17,6 +17,7 @@ import { personName } from "./invoicing-doc-common";
 import { notesTotals } from "./invoicing-note-writer";
 import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
+import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
 
@@ -59,6 +60,7 @@ export async function recordReceipt(db: DB, docId: string, input: ReceiptInput, 
     const tds = v.tdsPaise ? ` and TDS ${formatINR(v.tdsPaise)}` : "";
     const ref = v.reference ? `, ref. ${v.reference}` : "";
     await invLog(tx, { type: DOC_ENTITY, id: docId }, "payment received", `${await personName(tx, userId)} recorded ${formatINR(v.amountPaise)}${tds} received on ${v.paidOn} by ${RECEIPT_MODES[v.mode]}${ref} for ${d.number}. ${after > 0 ? `${formatINR(after)} is still owed.` : "Nothing is owed now."}`);
+    await syncStepsOfInvoice(tx, docId);
     return { balancePaise: after };
   });
 }
@@ -91,6 +93,7 @@ export async function removeReceipt(db: DB, paymentId: string, reason: string, u
     });
     const mode = RECEIPT_MODES[p.mode as ReceiptMode] ?? p.mode;
     await invLog(tx, { type: DOC_ENTITY, id: d.id }, "payment removed", withReason(`${await personName(tx, userId)} removed the payment of ${formatINR(toPaise(p.amount))}${toPaise(p.tdsAmount) ? ` and TDS ${formatINR(toPaise(p.tdsAmount))}` : ""} received on ${p.paidOn} by ${mode}${p.reference ? `, ref. ${p.reference}` : ""} from ${d.number}.`, why.reason));
+    await syncStepsOfInvoice(tx, d.id);
   });
 }
 

@@ -1,7 +1,7 @@
 /**
- * The three Projects steps that Invoicing can help to tick (Sales Order, Invoice, Payment Follow-up / Recovery). Invoicing never ticks one
- * on its own: it only says whether the work behind the step has been done, and offers a button that asks first. The step's owner
- * (Projects) still decides, and the step is marked done the same way as from the board.
+ * The three Projects steps that Invoicing can help to tick (Sales Order, Invoice, Payment Follow-up / Recovery). They tick
+ * themselves when the whole order is confirmed, billed and paid (db/project-auto-steps.ts). Before that (a part invoice), and after its owner
+ * unticked one, this says whether the work behind the step has been done and offers a button that asks first.
  */
 export const INVOICING_STEP_KEYS = ["sales_order", "invoice", "payment_followup"] as const;
 export type InvoicingStepKey = (typeof INVOICING_STEP_KEYS)[number];

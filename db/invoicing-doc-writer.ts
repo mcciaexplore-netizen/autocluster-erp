@@ -27,8 +27,9 @@ import { loadHome, personName, priceLines, totalsColumns } from "./invoicing-doc
 import { takeDocNumber } from "./invoicing-numbers";
 import { orderRest } from "./invoicing-rest";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
+import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
+import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
 
 export const DOC_ENTITY = "invoice_doc";
 export const DOC_CANCEL_SUBJECT = "invoice_doc_cancel";
@@ -101,14 +102,17 @@ export async function formFromSalesOrder(db: DB | Tx, salesOrderId: string, toda
   if (so.status !== "CONFIRMED") throw new UserFacingError(so.status === "CANCELLED" ? "This sales order was cancelled." : "An invoice is made from a confirmed sales order. Please confirm the sales order first.");
   const lines = await db.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, salesOrderId)).orderBy(asc(salesOrderLines.lineNo));
   const billed = await billedQtyByLine(db, salesOrderId);
+  const home = await loadHome(db);
+  // An order confirmed before the code was set: its lines take the quotation's code, then the usual one in Settings > Quotations.
+  const [q] = await db.select({ sac: quotations.sacCode }).from(quotations).where(eq(quotations.id, so.quotationId));
+  const usualSac = (q?.sac ?? "").trim() || home.quoteSacCode;
   const left: RawLine[] = [];
   for (const l of lines) {
     const remaining = Number(l.qty) - (billed.get(l.id) ?? 0);
     if (remaining <= 0.0005) continue;
-    left.push({ salesOrderLineId: l.id, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: qty3(remaining), unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct });
+    left.push({ salesOrderLineId: l.id, description: l.description, hsnSac: l.hsnSac || usualSac, uom: l.uom, qty: qty3(remaining), unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct });
   }
   if (!left.length) throw new UserFacingError("Everything on this sales order has already been billed.");
-  const home = await loadHome(db);
   const inv = await getInvoiceSettings(db);
   return {
     form: {
@@ -386,7 +390,7 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
       if (!gate.ok) throw new UserFacingError(gate.message);
       unregistered = gate.unregistered;
       const missing = c.lines.findIndex((l) => !l.hsnSac);
-      if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A tax invoice needs it on every line.`);
+      if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A tax invoice needs it on every line. The usual code is set in Settings > Quotations.`);
     }
     let poId: string | null = null;
     if (d.salesOrderId) {
@@ -445,6 +449,7 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     // The PO balance after this invoice is kept in History (the invoice is raised by now, so it is part of what is counted).
     if (lockedPo) await invLog(tx, { type: DOC_ENTITY, id }, "PO balance", poBalanceNote({ poNumber: lockedPo.poNumber, poAmountPaise: lockedPo.poAmountPaise, raisedPaise: await raisedOnPoPaise(tx, lockedPo.id) }));
     if (overridden) await invLog(tx, { type: DOC_ENTITY, id }, "past the PO balance", withReason(`${await personName(tx, userId)} raised invoice ${taken.number} for more than what was left on the PO (override).`, overridden.reason));
+    await syncStepsOfInvoice(tx, id);
     return { number: taken.number, invoiceId };
   });
 }
@@ -563,6 +568,7 @@ export async function applyInvoiceCancel(tx: Tx, id: string, reason: string, req
     await tx.delete(invoices).where(eq(invoices.id, d.invoiceId));
   }
   await invLog(tx, { type: DOC_ENTITY, id }, "cancelled", withReason(`Invoice ${d.number} was cancelled (approved; asked by ${await personName(tx, requestedBy)}). The number stays on record and cannot be used again.`, reason));
+  await syncStepsOfInvoice(tx, id);
 }
 
 export async function invoiceCancelRefused(tx: Tx, id: string, why: "rejected" | "withdrawn"): Promise<void> {

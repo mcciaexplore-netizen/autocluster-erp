@@ -1,6 +1,6 @@
 /**
- * Ticking a Projects step from Invoicing (Module 7): Sales Order, Invoice and Payment Follow-up. Never automatic: a person presses a button
- * and confirms. The work behind the step is checked first (a confirmed sales order, a raised tax invoice, everything paid), then the step is
+ * Ticking a Projects step from Invoicing (Module 7): Sales Order, Invoice and Payment Follow-up. Here a person presses a button
+ * and confirms (a step also ticks itself: db/project-auto-steps.ts). The work behind the step is checked first (a confirmed sales order, a raised tax invoice, everything paid), then the step is
  * marked done exactly as the board does it (markStepDone), so the owner rules, the timeline and "who and when" are the same.
  * Kept free of Next.js imports so scripts and tests can use it.
  */

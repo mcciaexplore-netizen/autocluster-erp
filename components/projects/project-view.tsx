@@ -11,7 +11,7 @@ import { ProjectLabPanel } from "@/components/lab/project-lab-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PartsList } from "@/components/common/parts-list";
-import { askCancelProjectAction, holdProjectAction, markStepDoneAction, moveStepBackAction, resumeProjectAction, setOutsourcedAction, setPromiseDateAction } from "@/lib/actions/projects";
+import { askCancelProjectAction, holdProjectAction, markStepDoneAction, moveStepBackAction, resumeProjectAction, setOutsourcedAction, setPromiseDateAction, untickStepAction } from "@/lib/actions/projects";
 import { CONFIRMATION_KINDS, type ConfirmationKind } from "@/lib/crm/stage-asks";
 import { formatDate } from "@/lib/format";
 import { REASON_MAX } from "@/lib/reason";
@@ -230,6 +230,10 @@ function Steps({ data }: { data: ProjectPage }) {
   const [doing, setDoing] = useState<{ stageId: string; name: string } | null>(null);
   const [note, setNote] = useState("");
   const p = data.project;
+  const untick = async (stageId: string, name: string) => {
+    const reason = await askReason({ title: `Untick “${name}”`, description: "Only this step opens again. It is not ticked by itself after this: its owner ticks it.", confirmLabel: "Untick" });
+    if (reason) run(() => untickStepAction(p.id, stageId, reason), "Unticked.");
+  };
   const back = async (stageId: string, name: string) => {
     const reason = await askReason({ title: `Move back to “${name}”`, description: "This step and every step after it become pending again.", confirmLabel: "Move back" });
     if (reason) run(() => moveStepBackAction(p.id, stageId, reason), "Moved back.");
@@ -253,15 +257,22 @@ function Steps({ data }: { data: ProjectPage }) {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {s.columnName ? `${s.columnName} · ` : ""}Owner: {s.ownerLabel}
-                  {s.status === "DONE" && s.doneAt ? ` · Done by ${s.doneByName ?? "someone"}, ${stamp(s.doneAt)}` : ""}
+                  {s.status === "DONE" && s.doneAt ? ` · ${s.automatic ? "Ticked automatically" : `Done by ${s.doneByName ?? "someone"}`}, ${stamp(s.doneAt)}` : ""}
                   {s.note ? ` · ${s.note}` : ""}
                 </p>
               </div>
               {s.mayAct ? (
                 s.status === "DONE" ? (
-                  <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => back(s.stageId, s.name)}>
-                    <RotateCcw className="size-4" aria-hidden /> Move back to here
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    {s.automatic ? (
+                      <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => untick(s.stageId, s.name)}>
+                        Untick
+                      </Button>
+                    ) : null}
+                    <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => back(s.stageId, s.name)}>
+                      <RotateCcw className="size-4" aria-hidden /> Move back to here
+                    </Button>
+                  </div>
                 ) : s.byInvoicing ? (
                   <p className="text-sm text-muted-foreground">Ticked from the Invoicing section below.</p>
                 ) : (
@@ -282,7 +293,7 @@ function Steps({ data }: { data: ProjectPage }) {
           ))}
         </ol>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Sales Order, Invoice and Payment Follow-up are ticked from the Invoicing section while Invoicing is switched on; the other steps that later modules fill in (job card, reports, vendor purchases) are marked done here by their owner for now.</p>
+      <p className="mt-3 text-xs text-muted-foreground">Only the owner of a step marks it done or moves it back. Vendor PO, Work at the vendor, GRN, Sales Order, Invoice and Payment Follow-up are ticked automatically when that work is complete, and their owner can untick them. Invoice waits until the whole order is billed.</p>
       <FormDialog
         open={!!doing}
         onOpenChange={(o) => !o && setDoing(null)}

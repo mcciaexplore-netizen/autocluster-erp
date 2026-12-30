@@ -24,6 +24,7 @@ import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColu
 import { takeDocNumber } from "./invoicing-numbers";
 import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
+import { syncStepsOfSalesOrder } from "./project-auto-steps";
 import { unitOf } from "@/lib/quotes/units";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
@@ -147,7 +148,7 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   const home = await loadHome(db);
   const inv = await getInvoiceSettings(db);
   const tickedAndSpecial = Math.min(100, Number(q.memberDiscountPct) + Number(q.specialDiscountPct ?? 0));
-  const sac = (q.sacCode ?? "").trim();
+  const sac = (q.sacCode ?? "").trim() || home.quoteSacCode; // a quotation saved before the usual code was set takes the one in Settings > Quotations
   // A line takes the SAC code of the facility it used (Settings > Invoicing); the quotation's own code is the fallback.
   const facilityCodes = await facilityCodesOf(db, q.deptCode);
   const gstFor = async (code: string, ofFacility: boolean) => q.taxRate ?? (ofFacility ? ((await rateForCode(db, code)) ?? home.quoteTaxRate) : (home.quoteTaxRate ?? (await rateForCode(db, code)))) ?? home.defaultGstPct;
@@ -353,6 +354,7 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string, over
     await invLog(tx, { type: SO_ENTITY, id }, "confirmed", `${await personName(tx, userId)} confirmed sales order ${taken.number}.`);
     if (poNote) await invLog(tx, { type: SO_ENTITY, id }, "PO balance", poNote);
     if (overridden) await invLog(tx, { type: SO_ENTITY, id }, "past the PO amount", withReason(`${await personName(tx, userId)} confirmed sales order ${taken.number} although the orders on the PO come to more than the PO amount (override).`, overridden.reason));
+    await syncStepsOfSalesOrder(tx, id);
     return { number: taken.number };
   });
 }
@@ -421,6 +423,7 @@ export async function applySalesOrderCancel(tx: Tx, id: string, reason: string, 
   await tx.delete(invoiceDocs).where(and(eq(invoiceDocs.salesOrderId, id), eq(invoiceDocs.status, "DRAFT")));
   await tx.update(salesOrders).set({ status: "CANCELLED", cancelReason: reason, cancelledAt: new Date(), cancelRequestId: null, updatedAt: new Date() }).where(eq(salesOrders.id, id));
   await invLog(tx, { type: SO_ENTITY, id }, "cancelled", withReason(`Sales order ${so.number} was cancelled (approved; asked by ${await personName(tx, requestedBy)}). The number stays on record.`, reason));
+  await syncStepsOfSalesOrder(tx, id);
 }
 
 export async function salesOrderCancelRefused(tx: Tx, id: string, why: "rejected" | "withdrawn"): Promise<void> {

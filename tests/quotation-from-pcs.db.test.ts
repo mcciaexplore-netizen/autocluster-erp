@@ -14,6 +14,8 @@ import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
 import "@/db/flow-hooks";
+import { setActorResolver } from "@/lib/auth/actor";
+import "@/lib/activity";
 import { cancelFlow, decideFlow } from "@/db/flow-writer";
 import { followUpsToShow, markFollowUpsSeen, sendFollowUpNotices } from "@/db/follow-up-notices";
 import { createLead, moveLead } from "@/db/lead-writer";
@@ -21,18 +23,21 @@ import { settlePoQuery } from "@/db/po-check";
 import { addNegotiationRound } from "@/db/purchase-negotiation-writer";
 import { keepApprovedPcs, reopenPcs } from "@/db/purchase-pcs-reopen";
 import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
-import { createOrder } from "@/db/purchase-order-writer";
+import { acceptGrn, createGrn } from "@/db/purchase-grn-writer";
+import { askOrder, createOrder } from "@/db/purchase-order-writer";
 import { approvedPcsOfLead } from "@/db/quote-pcs-read";
 import { contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { quoteBlockOf } from "@/db/quote-gate";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
-import { purDeptMargins, purPcs, purPcsVersions, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
+import { purDeptMargins, purOrderLines, purPcs, purPcsVersions, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
 import { saveSeries } from "@/db/purchase-settings-writer";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
-import { getChallanSheet } from "@/lib/projects-data";
+import { getBoard, getChallanSheet, getProjectPage } from "@/lib/projects-data";
+import { emptyGrnInput } from "@/lib/purchase/grn";
+import { emptyOrderInput } from "@/lib/purchase/orders";
 import { getPcsSheet } from "@/lib/purchase-data";
 import { getAcdriDetail, getBuilderData, getCustomerHistory } from "@/lib/quotes-data";
 import { buildSheet } from "@/lib/quotes/sheet";
@@ -166,6 +171,42 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     expect(await partsOfLead(db, lead)).toEqual(parts);
   });
 
+  it("the whole job with a vendor: the lab's steps are left out, and the vendor's order and GRN tick their steps by themselves", async () => {
+    const lead = await newLead();
+    const [f] = await db.update(s.labFeasibility).set({ decision: WITH_VENDOR, reason: "Other", reasonNote: "no shaker here", status: "CHECKED" }).where(eq(s.labFeasibility.leadId, lead)).returning();
+    await db.delete(s.labFeasibilityRows).where(eq(s.labFeasibilityRows.formId, f.id));
+    await db.insert(s.labFeasibilityRows).values({ formId: f.id, sortOrder: 0, scopeOfWork: "Demo vibration test", withVendor: true });
+    await approveFeasibility(db, f.id, c.hod);
+    const w = await approvedWork(lead);
+    await db.update(s.leads).set({ confirmedAt: new Date(), confirmationKind: "PO", confirmationNote: "Demo PO" }).where(eq(s.leads.id, lead));
+    const { id } = await openProject(db, lead, c.admin);
+    const steps = async () => orderedStepsOf(db, (await db.select().from(s.projects).where(eq(s.projects.id, id)))[0]);
+    const keys = (await steps()).map((x) => x.key);
+    for (const k of ["planning", "execution", "raw_data_sheet", "quality_check"]) expect(keys).not.toContain(k);
+    expect(keys).toEqual(expect.arrayContaining(["material_in", "os_vendor_po", "os_grn", "material_packing", "sales_order", "material_out"]));
+    as("Admin", c.admin);
+    const page = await getProjectPage(id);
+    expect(page?.steps.map((x) => x.name)).not.toContain("Quality Check");
+    expect((await getBoard()).cards.find((x) => x.id === id)?.stepName).toBe("Material In");
+
+    const auto = async () => (await steps()).filter((x) => x.status === "DONE" && x.step?.doneByName === "Automatic").map((x) => x.key);
+    await saveSeries(db, "PO", { ...SERIES, prefix: "PO" } as never, c.admin);
+    await saveSeries(db, "GRN", { ...SERIES, prefix: "GRN" } as never, c.admin);
+    const line = { id: null, itemId: null, description: "Demo vibration test", quantity: "1", unit: "job", rate: "10000", taxPct: "18", deliveryDate: "" };
+    const o = await createOrder(db, w.requestId, { ...emptyOrderInput(), vendorId: vendorA, deliveryDate: "2035-06-30", paymentTerms: "30 days", lines: [line] }, c.purchase);
+    await askOrder(db, o.id, c.purchase, "Needed for this customer's job.");
+    expect(await auto()).toEqual([]);
+    const fl = await flow(o.id);
+    await decideFlow(db, fl.id, c.hod, "APPROVE", "The order looks right.");
+    await decideFlow(db, fl.id, c.agm, "APPROVE", "Go ahead with this order.");
+    expect(await auto()).toEqual(["os_vendor_po"]);
+    const [ol] = await db.select().from(purOrderLines).where(eq(purOrderLines.orderId, o.id));
+    const g = await createGrn(db, { ...emptyGrnInput(today), orderId: o.id, vendorId: vendorA, deptCode: "ENV", challanNo: "CH-9", challanDate: today, inspectionResult: "PASSED", lines: [{ orderLineId: ol.id, itemId: null, description: "", unit: "", receivedQty: "1", acceptedQty: "", rejectedQty: "", rate: "", batchNo: "", expiryDate: "" }] }, c.store);
+    expect(await auto()).toEqual(["os_vendor_po"]); // a draft receipt is not enough
+    await acceptGrn(db, g.id, c.store);
+    expect(await auto()).toEqual(["os_vendor_po", "os_work_at_vendor", "os_grn"]);
+  });
+
   it("an Outsource enquiry with no vendor answer is quoted once its PCS is approved (Issue #131)", async () => {
     const lead = await newLead();
     await db.update(s.leads).set({ isOutsourced: true }).where(eq(s.leads.id, lead));
@@ -195,6 +236,21 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const detail = await getAcdriDetail(q.id);
     expect(JSON.stringify(detail!.content)).not.toContain("950000");
     expect(detail!.vendorPriceChanged).toEqual([]);
+  });
+
+  it("a sign-off line can print the person who made the quotation, not everyone who holds a role", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    setActorResolver(async () => ({ userId: quoter, onBehalfOfUserId: null, ip: null, userAgent: null }) as never);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    setActorResolver(async () => null);
+    as("Admin", c.admin);
+    const first = async () => (await getAcdriDetail(q.id))!.sheet.signs[0];
+    const [was] = await db.select().from(s.quoteSignoffs).where(eq(s.quoteSignoffs.position, 1));
+    await db.update(s.quoteSignoffs).set({ token: "maker" }).where(eq(s.quoteSignoffs.position, 1));
+    expect(await first()).toEqual({ label: "Created by", name: "Demo Quoter", signature: null });
+    await db.update(s.quoteSignoffs).set({ token: was.token }).where(eq(s.quoteSignoffs.position, 1));
+    expect((await first()).name).not.toBe("Demo Quoter");
   });
 
   it("refuses a PCS that is not approved or belongs to another enquiry, the same work twice, and a typed price for the job", async () => {

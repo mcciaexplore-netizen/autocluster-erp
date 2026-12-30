@@ -26,6 +26,7 @@ export const PROJECT_KIND_LABEL: Record<string, string> = {
   OPENED: "Project opened",
   STEP_DONE: "Step done",
   STEP_BACK: "Moved back",
+  STEP_UNTICKED: "Step unticked",
   PROMISE: "Promise date",
   HOLD: "On hold",
   RESUME: "Resumed",

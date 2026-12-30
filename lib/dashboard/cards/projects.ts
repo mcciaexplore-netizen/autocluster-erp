@@ -3,8 +3,9 @@ import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { projectColumnsInOrder } from "@/db/project-writer";
+import { wholeVendorLeads } from "@/db/vendor-parts-read";
 import { leadDepartments, leads, projectStages, projectSteps, projects } from "@/db/schema";
-import { byColumnThenOrder, columnOfProject, columnOfStage, stepsFor } from "@/lib/projects/board";
+import { byColumnThenOrder, columnOfProject, columnOfStage, stepsFor, withoutLabSteps } from "@/lib/projects/board";
 import { istBounds } from "../ist";
 import type { DashboardCard } from "../types";
 
@@ -37,12 +38,13 @@ export const projectsCard: DashboardCard = {
     const mine = rows.filter((p) => !depts || [...(p.deptCode ? [p.deptCode] : []), ...(deptsOfLead.get(p.leadId) ?? [])].some((c) => depts.includes(c)));
 
     const live = mine.filter((p) => p.status === "ACTIVE");
+    const whole = await wholeVendorLeads(db, live.filter((p) => p.isOutsourced).map((p) => p.leadId));
     const perColumn = new Map(cols.map((c) => [c.key, 0]));
     for (const p of live) {
       const status = done.get(p.id) ?? new Map<string, string>();
-      const steps = stepsFor(stages, p.isOutsourced, cols)
+      const steps = withoutLabSteps(stepsFor(stages, p.isOutsourced, cols)
         .sort(byColumnThenOrder(cols))
-        .map((s) => ({ ...s, stageId: s.id, status: status.get(s.id) ?? "PENDING", column: columnOfStage(s) }));
+        .map((s) => ({ ...s, stageId: s.id, status: status.get(s.id) ?? "PENDING", column: columnOfStage(s) })), p.isOutsourced && whole.has(p.leadId));
       const col = columnOfProject(steps, cols);
       if (col) perColumn.set(col, (perColumn.get(col) ?? 0) + 1);
     }

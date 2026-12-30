@@ -10,7 +10,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { stepTickedFromInvoicing } from "@/db/invoicing-step-writer";
 import { UserFacingError } from "@/db/quote-writer";
-import { askProjectCancel, holdProject, markStepDone, moveStepBack, openProject, resumeProject, setProjectOutsourced, setPromiseDate } from "@/db/project-writer";
+import { askProjectCancel, holdProject, markStepDone, moveStepBack, openProject, resumeProject, setProjectOutsourced, setPromiseDate, untickStep } from "@/db/project-writer";
 import { can } from "@/lib/auth/can";
 import { assertLeadsInScope, leadScopeOf } from "@/lib/crm/lead-scope";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
@@ -38,6 +38,14 @@ export async function markStepDoneAction(projectId: string, stageId: string, not
 export async function moveStepBackAction(projectId: string, stageId: string, reason: string) {
   return runAction("projects.steps", async (me) => {
     await moveStepBack(db, uuid.parse(projectId), uuid.parse(stageId), me.id, reason);
+    return {};
+  });
+}
+
+/** Takes the tick off one step (the ones the ERP ticked by itself); the later steps stay as they are. */
+export async function untickStepAction(projectId: string, stageId: string, reason: string) {
+  return runAction("projects.steps", async (me) => {
+    await untickStep(db, uuid.parse(projectId), uuid.parse(stageId), me.id, reason);
     return {};
   });
 }

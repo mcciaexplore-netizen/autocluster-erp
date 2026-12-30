@@ -152,3 +152,12 @@ describe("the Project board", () => {
     });
   });
 });
+
+describe("the whole job with a vendor", () => {
+  it("leaves out the lab's own steps, but keeps packing and a lab step that is already done", async () => {
+    const { withoutLabSteps } = await import("./board");
+    const steps = ["material_in", "planning", "execution", "raw_data_sheet", "quality_check", "material_packing", null].map((key) => ({ key, status: key === "planning" ? "DONE" : "PENDING" }));
+    expect(withoutLabSteps(steps, true).map((x) => x.key)).toEqual(["material_in", "planning", "material_packing", null]);
+    expect(withoutLabSteps(steps, false)).toHaveLength(7);
+  });
+});
