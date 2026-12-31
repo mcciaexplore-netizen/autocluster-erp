@@ -2,7 +2,7 @@
  * Incubation (Module 10): an incubatee's profile, agreement, deposit, longer stay and service requests. An incubatee is one of Admin's tenants, so the tenant,
  * the agreement and the rent bill are written by Admin's own writers. Kept free of Next.js imports.
  */
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { ADM_LIMIT, isIsoDay, rangesOverlap } from "../lib/admin/rules";
 import { formatDate } from "../lib/format";
 import { canWorkRequest } from "../lib/incubation/access";
@@ -21,6 +21,7 @@ import { UserFacingError } from "./quote-writer";
 import { departments, type FlowRequest } from "./schema";
 import { admAgreementPeriods, admAgreements, admElectricityTerms, admSpaces, admTenants } from "./schema-admin";
 import { incCategories, incDeposits, incExtensions, incProfiles, incRequests, incSettings } from "./schema-incubation";
+import { incMentorLinks } from "./schema-incubation-more";
 
 export const EXTENSION_SUBJECT = "inc_extension";
 export const EXTENSION_RULE = "incubation_extension";
@@ -52,7 +53,7 @@ function mode(v: string): string {
 
 // ---- Incubatees ---------------------------------------------------------------------------------------------------------------
 
-export interface IncubateeInput extends Omit<TenantInput, "id"> { founders: string; sector: string; stage: string; startupNo: string; about: string; mentor: string; joinedOn: string }
+export interface IncubateeInput extends Omit<TenantInput, "id"> { founders: string; sector: string; stage: string; startupNo: string; about: string; seats: string; joinedOn: string }
 
 async function lockProfile(tx: Tx, tenantId: string) {
   const [p] = uuidLike(tenantId) ? await tx.select().from(incProfiles).where(eq(incProfiles.tenantId, tenantId)).for("update") : [];
@@ -70,20 +71,21 @@ export async function saveIncubatee(db: DB, me: IncUser, id: string | null, v: I
   if (!isIsoDay(v.joinedOn)) throw new UserFacingError("Please choose the day they joined.");
   const profile = {
     founders: words(v.founders, ADM_LIMIT.short, "the founders"), sector: words(v.sector, 120, "the sector"), stage: words(v.stage, 60, "the stage"),
-    startupNo: words(v.startupNo, ADM_LIMIT.id, "the recognition number"), about: words(v.about, ADM_LIMIT.text, "what they do"), mentor: words(v.mentor, ADM_LIMIT.short, "the mentor"), joinedOn: v.joinedOn,
+    startupNo: words(v.startupNo, ADM_LIMIT.id, "the recognition number"), about: words(v.about, ADM_LIMIT.text, "what they do"), seats: seatsOf(v.seats), joinedOn: v.joinedOn,
   };
   const tenant = { name: v.name, contactName: v.contactName, phone: v.phone, email: v.email, pan: v.pan, gstin: v.gstin, address: v.address };
   return db.transaction(async (tx) => {
     const cur = id ? await lockProfile(tx, id) : null;
     const stages = (await getIncSettings(tx)).stages;
     if (profile.stage && profile.stage !== cur?.stage && !stages.includes(profile.stage)) throw new UserFacingError("Please choose the stage from the list.");
+    if (!cur || cur.status === "ACTIVE") await seatsFree(tx, profile.seats, id);
     const tenantId = (await saveTenant(tx as unknown as DB, me.id, { ...tenant, id: id ?? undefined })).id;
     if (!cur) {
       await tx.insert(incProfiles).values({ ...profile, tenantId, createdBy: me.id });
       await incLog(tx, tenantId, "added", `Added the incubatee ${tenant.name.trim()}, with us from ${formatDate(profile.joinedOn)}.`, me.id);
       return tenantId;
     }
-    const LABEL = { founders: "founders", sector: "sector", stage: "stage", startupNo: "start-up recognition number", about: "what they do", mentor: "mentor", joinedOn: "joining day" } as const;
+    const LABEL = { founders: "founders", sector: "sector", stage: "stage", startupNo: "start-up recognition number", about: "what they do", seats: "seats", joinedOn: "joining day" } as const;
     const changed = (Object.keys(LABEL) as (keyof typeof LABEL)[]).filter((k) => cur[k] !== profile[k]);
     if (changed.length) {
       await tx.update(incProfiles).set({ ...profile, updatedAt: new Date() }).where(eq(incProfiles.tenantId, tenantId));
@@ -91,6 +93,22 @@ export async function saveIncubatee(db: DB, me: IncUser, id: string | null, v: I
     }
     return tenantId;
   });
+}
+
+const seatsOf = (v: string): number => {
+  const s = (v ?? "").trim();
+  if (s && !/^\d{1,4}$/.test(s)) throw new UserFacingError("Please write the seats as a whole number, 0 or more.");
+  return Number(s || 0);
+};
+/** The seats of the centre (Settings > Incubation) are never given out twice. The settings row is locked, so two people cannot both take the last ones. */
+async function seatsFree(tx: Tx, wanted: number, exceptId: string | null): Promise<void> {
+  if (!wanted) return;
+  await getIncSettings(tx);
+  const [s] = await tx.select({ total: incSettings.seatsTotal }).from(incSettings).where(eq(incSettings.id, 1)).for("update");
+  if (s.total == null) return;
+  const others = await tx.select({ n: incProfiles.seats }).from(incProfiles).where(and(eq(incProfiles.status, "ACTIVE"), exceptId ? ne(incProfiles.tenantId, exceptId) : undefined));
+  const free = s.total - others.reduce((n, o) => n + o.n, 0);
+  if (wanted > free) throw new UserFacingError(`Only ${Math.max(0, free)} of the ${s.total} seats are free.`);
 }
 
 /** Graduated or left: the agreements must be ended and the deposit settled first. */
@@ -106,6 +124,8 @@ export async function closeIncubatee(db: DB, me: IncUser, id: string, how: "GRAD
     const held = ags.length ? await tx.select().from(incDeposits).where(inArray(incDeposits.agreementId, ags.map((a) => a.id))) : [];
     if (held.some((d) => d.receivedOn && !d.refundedOn)) throw new UserFacingError("Their security deposit is still held. Accounts must record its refund first.");
     await setTenantStatus(tx as unknown as DB, me.id, id, "ENDED", why);
+    // Their mentors are free again; one who was only to start later ends on the day it would have started.
+    await tx.update(incMentorLinks).set({ toDay: sql`greatest(${incMentorLinks.fromDay}, ${day}::date)` }).where(and(eq(incMentorLinks.tenantId, id), isNull(incMentorLinks.toDay)));
     await tx.update(incProfiles).set({ status: how, leftOn: day, leftReason: why, updatedAt: new Date() }).where(eq(incProfiles.tenantId, id));
     await incLog(tx, id, "left", withReason(`${how === "GRADUATED" ? "Graduated" : "Left"} on ${formatDate(day)}.`, why), me.id);
   });
@@ -117,6 +137,7 @@ export async function bringBackIncubatee(db: DB, me: IncUser, id: string, reason
   await db.transaction(async (tx) => {
     const p = await lockProfile(tx, id);
     if (p.status === "ACTIVE") throw new UserFacingError("This incubatee is already with us.");
+    await seatsFree(tx, p.seats, id);
     const [t] = await tx.select({ status: admTenants.status }).from(admTenants).where(eq(admTenants.id, id));
     if (t.status === "ENDED") await setTenantStatus(tx as unknown as DB, me.id, id, "ACTIVE", why);
     await tx.update(incProfiles).set({ status: "ACTIVE", leftOn: null, leftReason: "", updatedAt: new Date() }).where(eq(incProfiles.tenantId, id));
@@ -371,10 +392,27 @@ export async function resendRequest(db: DB, me: IncUser, id: string, categoryId:
 
 const deptExists = async (tx: Tx, code: string) => (await tx.select({ c: departments.code }).from(departments).where(eq(departments.code, code))).length > 0;
 
-export async function saveIncSettings(db: DB, me: IncUser, v: { entityName: string; billedHere: boolean; billDeptCode: string; stages: string }): Promise<void> {
+function moreSettings(v: { seatsTotal: string; stayMonths: string; fee: string; feeGstPct: string; feeHsnSac: string; juryCriteria: string; feedbackQuestions: string }) {
+  const whole = (t: string, max: number, what: string) => { if (!/^\d{1,5}$/.test(t) || Number(t) > max) throw new UserFacingError(`Please write ${what} as a whole number up to ${max}.`); return Number(t); };
+  const list = (typed: string, what: string) => {
+    const lines = typed.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (!lines.length || lines.length > 10 || lines.some((s) => s.length > 120)) throw new UserFacingError(`Please write 1 to 10 ${what}, one on each line, each under 120 letters.`);
+    if (new Set(lines.map((s) => s.toLowerCase())).size !== lines.length) throw new UserFacingError(`One of the ${what} is there twice.`);
+    return lines;
+  };
+  const pct = v.feeGstPct.trim();
+  if (pct && !(/^\d{1,3}(\.\d{1,2})?$/.test(pct) && Number(pct) <= 100)) throw new UserFacingError("The GST rate is a number from 0 to 100.");
+  const code = v.feeHsnSac.trim();
+  if (code && !/^\d{4,8}$/.test(code)) throw new UserFacingError("The HSN/SAC code has 4 to 8 digits.");
+  const stayMonths = whole(v.stayMonths.trim(), 120, "the usual stay in months");
+  if (!stayMonths) throw new UserFacingError("The usual stay is at least one month.");
+  return { seatsTotal: v.seatsTotal.trim() ? whole(v.seatsTotal.trim(), 10000, "the seats") : null, stayMonths, feePaise: v.fee.trim() ? rupees(v.fee, "the registration fee") : null, feeGstPct: pct || null, feeHsnSac: code, juryCriteria: list(v.juryCriteria, "points for the jury"), feedbackQuestions: list(v.feedbackQuestions, "feedback questions") };
+}
+
+export async function saveIncSettings(db: DB, me: IncUser, v: { entityName: string; billedHere: boolean; billDeptCode: string; stages: string; seatsTotal: string; stayMonths: string; fee: string; feeGstPct: string; feeHsnSac: string; juryCriteria: string; feedbackQuestions: string }): Promise<void> {
   const stages = [...new Set(v.stages.split("\n").map((s) => s.trim()).filter(Boolean))];
   if (!stages.length || stages.length > 20 || stages.some((s) => s.length > 60)) throw new UserFacingError("Please write 1 to 20 stages, one on each line, each under 60 letters.");
-  const set = { entityName: words(v.entityName, 120, "who bills the incubatees", !v.billedHere), billedHere: !!v.billedHere, billDeptCode: v.billDeptCode, stages };
+  const set = { entityName: words(v.entityName, 120, "who bills the incubatees", !v.billedHere), billedHere: !!v.billedHere, billDeptCode: v.billDeptCode, stages, ...moreSettings(v) };
   await db.transaction(async (tx) => {
     if (!(await deptExists(tx, set.billDeptCode))) throw new UserFacingError("Please choose the department from the list.");
     const cur = await getIncSettings(tx);
@@ -383,6 +421,14 @@ export async function saveIncSettings(db: DB, me: IncUser, v: { entityName: stri
     if (cur.billedHere !== set.billedHere) changes.push(set.billedHere ? "rent bills are made in the ERP" : "rent bills are not made in the ERP");
     if (cur.billDeptCode !== set.billDeptCode) changes.push(`bills under ${await deptName(tx, set.billDeptCode)} (was ${await deptName(tx, cur.billDeptCode)})`);
     if (JSON.stringify(cur.stages) !== JSON.stringify(stages)) changes.push(`stages: ${stages.join(", ")}`);
+    const same = (a: unknown, b: unknown) => String(a ?? "") === String(b ?? "");
+    if (!same(cur.seatsTotal, set.seatsTotal)) changes.push(`seats of the centre: ${set.seatsTotal ?? "not counted"} (was ${cur.seatsTotal ?? "not counted"})`);
+    if (cur.stayMonths !== set.stayMonths) changes.push(`usual stay: ${set.stayMonths} months (was ${cur.stayMonths})`);
+    if (!same(cur.feePaise, set.feePaise)) changes.push(`registration fee: ${set.feePaise ? rs(set.feePaise) : "none"} (was ${cur.feePaise ? rs(cur.feePaise) : "none"})`);
+    if (!same(cur.feeGstPct == null ? null : Number(cur.feeGstPct), set.feeGstPct == null ? null : Number(set.feeGstPct))) changes.push(`GST on the registration fee: ${set.feeGstPct == null ? "empty" : `${Number(set.feeGstPct)}%`} (was ${cur.feeGstPct == null ? "empty" : `${Number(cur.feeGstPct)}%`})`);
+    if (cur.feeHsnSac !== set.feeHsnSac) changes.push(`HSN/SAC of the registration fee: ${set.feeHsnSac || "empty"} (was ${cur.feeHsnSac || "empty"})`);
+    if (JSON.stringify(cur.juryCriteria) !== JSON.stringify(set.juryCriteria)) changes.push(`the jury marks: ${set.juryCriteria.join(", ")}`);
+    if (JSON.stringify(cur.feedbackQuestions) !== JSON.stringify(set.feedbackQuestions)) changes.push(`feedback questions: ${set.feedbackQuestions.join(", ")}`);
     if (!changes.length) return;
     await tx.update(incSettings).set({ ...set, updatedAt: new Date() }).where(eq(incSettings.id, 1));
     await incLog(tx, "settings", "changed", `Changed: ${changes.join("; ")}.`, me.id);

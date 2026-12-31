@@ -10,6 +10,7 @@ import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobAppli
 import { admAgreements } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
 import { incProfiles } from "@/db/schema-incubation";
+import { incNeedNotes } from "@/db/schema-incubation-more";
 import { trnProgrammeFiles } from "@/db/schema-training";
 import { moduleIsOn } from "@/db/module-switch";
 import { canAdmin } from "@/lib/admin/access";
@@ -187,12 +188,13 @@ async function onInward(db: DB, fileId: string): Promise<boolean> {
  * programme's flyer or mail for Skill Development (training.view). Each right counts only where the department may see its own pages, and only while the module is on.
  */
 async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [agreements, papers] = await Promise.all([
+  const [agreements, papers, notes] = await Promise.all([
     db.select({ incubatee: incProfiles.tenantId }).from(admAgreements).leftJoin(incProfiles, eq(incProfiles.tenantId, admAgreements.tenantId)).where(eq(admAgreements.fileId, fileId)),
     db.select({ id: trnProgrammeFiles.id }).from(trnProgrammeFiles).where(and(eq(trnProgrammeFiles.fileId, fileId), isNull(trnProgrammeFiles.removedAt))).limit(1),
+    db.select({ id: incNeedNotes.id }).from(incNeedNotes).where(eq(incNeedNotes.fileId, fileId)).limit(1),
   ]);
   if (agreements.length && canAdmin(me, "admin.view") && (await moduleIsOn(db, "admin"))) return true;
-  if (agreements.some((a) => a.incubatee) && canIncubation(me, "incubation.view") && (await moduleIsOn(db, "incubation"))) return true;
+  if ((notes.length || agreements.some((a) => a.incubatee)) && canIncubation(me, "incubation.view") && (await moduleIsOn(db, "incubation"))) return true;
   return papers.length > 0 && canTraining(me, "training.view") && (await moduleIsOn(db, "training"));
 }
 

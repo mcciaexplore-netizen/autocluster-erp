@@ -6,15 +6,15 @@ import { db } from "@/db";
 import "@/db/flow-hooks";
 import { addIncubateeAgreement, addRequest, askExtension, bringBackIncubatee, closeIncubatee, endIncubateeAgreement, makeIncubateeDrafts, moveRequest, receiveDeposit, refundDeposit, resendRequest, saveCategory, saveIncSettings, saveIncubatee, setDeposit, takeBackExtension, undoDepositReceipt } from "@/db/incubation-writer";
 import { UserFacingError } from "@/db/quote-writer";
+import { incubateeInput } from "@/lib/actions/incubation-input";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { switchedOffModules } from "@/lib/module-switches";
 
 const M = { module: "incubation" } as const;
 const text = z.string().max(5000);
-const incubatee = z.object({ name: text, contactName: text, phone: text, email: text, pan: text, gstin: text, address: text, founders: text, sector: text, stage: text, startupNo: text, about: text, mentor: text, joinedOn: text });
 
 export async function saveIncubateeAction(id: string | null, data: unknown) {
-  return runAction("incubation.manage", async (me) => ({ id: await saveIncubatee(db, me, id === null ? null : uuid.parse(id), incubatee.parse(data)) }), M);
+  return runAction("incubation.manage", async (me) => ({ id: await saveIncubatee(db, me, id === null ? null : uuid.parse(id), incubateeInput.parse(data)) }), M);
 }
 export async function closeIncubateeAction(id: string, how: string, leftOn: string, reason: string) {
   return runAction("incubation.manage", (me) => closeIncubatee(db, me, uuid.parse(id), z.enum(["GRADUATED", "LEFT"], { message: "Please choose Graduated or Left." }).parse(how), text.parse(leftOn), text.parse(reason)), M);
@@ -62,7 +62,7 @@ export async function resendServiceRequestAction(id: string, categoryId: number)
   return runAction("incubation.manage", (me) => resendRequest(db, me, uuid.parse(id), z.number({ message: "Please choose what they need from the list." }).int().parse(categoryId)), M);
 }
 export async function saveIncubationSettingsAction(data: unknown) {
-  return runAction("incubation.settings", (me) => saveIncSettings(db, me, z.object({ entityName: text, billedHere: z.boolean(), billDeptCode: text, stages: text }).parse(data)), M);
+  return runAction("incubation.settings", (me) => saveIncSettings(db, me, z.object({ entityName: text, billedHere: z.boolean(), billDeptCode: text, stages: text, seatsTotal: text, stayMonths: text, fee: text, feeGstPct: text, feeHsnSac: text, juryCriteria: text, feedbackQuestions: text }).parse(data)), M);
 }
 export async function saveServiceCategoryAction(id: number | null, data: unknown) {
   return runAction("incubation.settings", (me) => saveCategory(db, me, id === null ? null : z.number().int().parse(id), z.object({ name: text, deptCode: text, isActive: z.boolean() }).parse(data)), M);

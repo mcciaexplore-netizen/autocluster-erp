@@ -15,6 +15,7 @@ import { trainingReport } from "@/db/training-report";
 import { loadDirectory } from "@/db/org-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
+import { sessionsAsked } from "@/lib/incubation-more-data";
 import { switchedOffModules } from "@/lib/module-switches";
 import { sheetOrg } from "@/lib/quotes-data";
 import { blobEnv } from "@/lib/blob";
@@ -45,7 +46,7 @@ export async function getProgrammeList() {
     facultyOptions(),
   ]);
   return {
-    manage, today, faculty,
+    manage, today, faculty, asked: manage ? await sessionsAsked() : [],
     offered: offered.map((c) => ({ id: c.id, title: c.title, kind: c.kind as ProgrammeKind, fee: c.fee, payMethod: c.payMethod as PayMethod, description: c.description })),
     rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, payMethod: p.payMethod, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
   };

@@ -24,6 +24,7 @@ import { need } from "@/lib/auth/guard";
 import { blobEnv } from "@/lib/blob";
 import { canIncubation, canWorkRequest } from "@/lib/incubation/access";
 import { depositStatus, type ExtensionStatus, type ProfileStatus, type RequestStatus } from "@/lib/incubation/rules";
+import { discountRows, homeFigures, incubateeMore } from "@/lib/incubation-more-data";
 import { moduleOn } from "@/lib/module-switches";
 import { todayInIndia } from "@/lib/tickets";
 
@@ -65,16 +66,18 @@ export async function getIncubatees() {
   const seen = await need("incubation.view");
   if (!canIncubation(seen, "incubation.view")) redirect("/incubation/requests");
   const { manage } = await who();
-  const [rows, agreements, open] = await Promise.all([
+  const [figures, bills, rows, agreements, open] = await Promise.all([
+    homeFigures(),
+    billRowsWhere(db, partyIs("INCUBATEE")),
     db.select({ p: incProfiles, name: admTenants.name }).from(incProfiles).innerJoin(admTenants, eq(admTenants.id, incProfiles.tenantId)).orderBy(asc(admTenants.name)),
     agreementsWhere(eq(admAgreements.status, "ACTIVE")),
     db.select({ tenantId: incRequests.tenantId }).from(incRequests).where(inArray(incRequests.status, ["OPEN", "IN_PROGRESS"])),
   ]);
   return {
-    manage, today: todayInIndia(), stages: (await getIncSettings(db)).stages,
+    manage, today: todayInIndia(), stages: (await getIncSettings(db)).stages, figures: { ...figures, owedPaise: tenantBillTotals(bills).owedPaise, alumni: rows.filter((r) => r.p.status === "GRADUATED").length },
     rows: rows.map(({ p, name }) => ({
       id: p.tenantId, name, sector: p.sector, stage: p.stage, joinedOn: p.joinedOn, status: p.status as ProfileStatus,
-      openRequests: open.filter((o) => o.tenantId === p.tenantId).length,
+      seats: p.seats, openRequests: open.filter((o) => o.tenantId === p.tenantId).length, openNeeds: figures.needsBy.filter((t) => t === p.tenantId).length, owedPaise: tenantBillTotals(bills.filter((b) => b.tenantId === p.tenantId)).owedPaise,
       agreements: agreements.filter((a) => a.tenantId === p.tenantId).map((a) => ({ id: a.id, space: a.space, state: a.state, rentNowPaise: a.rentNowPaise, deposit: a.deposit?.status ?? null })),
     })),
   };
@@ -113,15 +116,16 @@ export async function getIncubatee(id: string) {
     const line = x.status === "WAITING" && x.flowRequestId ? await flowLineFor(db, x.flowRequestId, me.id) : null;
     extensions.push({ id: x.id, agreementId: x.agreementId, months: x.months, oldEndsOn: x.oldEndsOn, newEndsOn: x.newEndsOn, reason: x.reason, status: x.status as ExtensionStatus, by: by ?? "Someone", at: x.requestedAt.toISOString(), waitingFor: line?.waitingFor ?? "" });
   }
+  const more = await incubateeMore(me, id);
   const today = todayInIndia();
   // An ended agreement whose last month has no bill: said before the incubatee is closed, as a closed one is not billed any more.
   const unbilled = settings.billedHere ? agreements.filter((a) => a.lastDay <= today && !bills.some((b) => b.agreementId === a.id && b.month === monthOf(a.lastDay) && b.status !== "CANCELLED")).map((a) => `${a.space}, ${monthLabel(monthOf(a.lastDay))}`) : [];
   return {
     manage, money, today, stages: settings.stages, billedHere: settings.billedHere, entityName, uploadEnv: blobEnv(),
     adminLink: adminOn && canAdmin(me, "admin.view") ? `/admin/tenants/${id}` : null, seeInvoice: can(me, "invoicing.view"),
-    profile: { id, name: t.name, contactName: t.contactName, phone: t.phone, email: t.email, pan: t.pan, gstin: t.gstin, address: t.address, founders: p.founders, sector: p.sector, stage: p.stage, startupNo: p.startupNo, about: p.about, mentor: p.mentor, joinedOn: p.joinedOn },
+    profile: { id, name: t.name, contactName: t.contactName, phone: t.phone, email: t.email, pan: t.pan, gstin: t.gstin, address: t.address, founders: p.founders, sector: p.sector, stage: p.stage, startupNo: p.startupNo, about: p.about, seats: p.seats ? String(p.seats) : "", joinedOn: p.joinedOn },
     status: p.status as ProfileStatus, leftOn: p.leftOn, leftReason: p.leftReason, agreements, extensions, bills, totals: tenantBillTotals(bills), unbilled,
-    requests: requests.map((r) => requestView(r, canWorkRequest(me, r.r.deptCode))), categories, spaces, history,
+    requests: requests.map((r) => requestView(r, canWorkRequest(me, r.r.deptCode))), categories, spaces, history, more,
   };
 }
 export type IncubateeView = Awaited<ReturnType<typeof getIncubatee>>;
@@ -154,6 +158,6 @@ export async function getIncubationSettings() {
   await connection();
   await need("incubation.settings");
   const [s, categories, depts, history] = await Promise.all([getIncSettings(db), db.select().from(incCategories).orderBy(asc(incCategories.name)), db.select({ code: departments.code, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder)), historyOf("settings")]);
-  return { entityName: s.entityName, billedHere: s.billedHere, billDeptCode: s.billDeptCode, stages: s.stages.join("\n"), categories: categories.map((c) => ({ id: c.id, name: c.name, deptCode: c.deptCode, isActive: c.isActive })), depts, history };
+  return { entityName: s.entityName, billedHere: s.billedHere, billDeptCode: s.billDeptCode, stages: s.stages.join("\n"), seatsTotal: s.seatsTotal == null ? "" : String(s.seatsTotal), stayMonths: String(s.stayMonths), fee: s.feePaise ? String(s.feePaise / 100) : "", feeGstPct: s.feeGstPct == null ? "" : String(Number(s.feeGstPct)), feeHsnSac: s.feeHsnSac, juryCriteria: s.juryCriteria.join("\n"), feedbackQuestions: s.feedbackQuestions.join("\n"), discounts: await discountRows(), categories: categories.map((c) => ({ id: c.id, name: c.name, deptCode: c.deptCode, isActive: c.isActive })), depts, history };
 }
 export type IncubationSettingsView = Awaited<ReturnType<typeof getIncubationSettings>>;

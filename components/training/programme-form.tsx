@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Field } from "@/components/forms/field";
 import { FormDialog, fieldCls, useAct } from "@/components/projects/ui";
+import { programmeForSessionAction } from "@/lib/actions/incubation-more";
 import { createProgrammeAction, updateProgrammeAction } from "@/lib/actions/training";
 import type { ProgrammeListView } from "@/lib/training-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
@@ -11,7 +12,7 @@ import { KIND_LABEL, PAY_LABEL, type PayMethod, type ProgrammeKind, TRN_LIMIT } 
 export interface ProgrammeFormValue { kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; payMethod: PayMethod; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
 
 /** Makes a programme, or changes one. `approved`: the title, the fee and the billing are as they were approved, and a reason is asked. */
-export function ProgrammeForm({ id, value, approved, faculty, offered = [], onClose, onCreated }: { offered?: ProgrammeListView["offered"]; id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
+export function ProgrammeForm({ id, value, approved, faculty, offered = [], askId, onClose, onCreated }: { offered?: ProgrammeListView["offered"]; /** The session Incubation asked for: the kind stays. */ askId?: string; id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
   const { pending, run } = useAct();
   const [v, setV] = useState(value);
   const [reason, setReason] = useState("");
@@ -19,7 +20,7 @@ export function ProgrammeForm({ id, value, approved, faculty, offered = [], onCl
   const submit = () => {
     const data = { ...v, seats: typedNumber(v.seats) };
     if (id) run(() => updateProgrammeAction(id, data, reason), "Saved", onClose);
-    else run(() => createProgrammeAction(data), "Programme made", (r) => { onClose(); onCreated?.(r.id); });
+    else run(() => (askId ? programmeForSessionAction(askId, data) : createProgrammeAction(data)), "Programme made", (r) => { onClose(); onCreated?.(r.id); });
   };
   const list = faculty.filter((f) => f.isActive || v.facultyIds.includes(f.id));
   const start = (id: string) => {
@@ -35,7 +36,7 @@ export function ProgrammeForm({ id, value, approved, faculty, offered = [], onCl
       ) : null}
       <Field label="Kind" required helper={v.kind === "VISIT" ? "Approved by Admin and then the AGM. Every head of department is told." : "Approved by Accounts and then the HR and Admin head."}>
         {(p) => (
-          <select {...p} value={v.kind} disabled={approved} onChange={(e) => set({ kind: e.target.value as ProgrammeKind })} className={fieldCls}>
+          <select {...p} value={v.kind} disabled={approved || !!askId} onChange={(e) => set({ kind: e.target.value as ProgrammeKind })} className={fieldCls}>
             {(Object.keys(KIND_LABEL) as ProgrammeKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         )}

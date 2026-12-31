@@ -114,6 +114,7 @@ async function main() {
     "/purchase/enquiries/[id]": (await one(sql`select lead_id as id from pur_enquiries limit 1`)) ?? (await one(sql`select id from leads where deleted_at is null limit 1`)) ?? NONE,
     "/documents/[id]": (await one(sql`select id from doc_documents limit 1`)) ?? NONE,
     "/incubation/[id]": (await one(sql`select tenant_id as id from inc_profiles limit 1`)) ?? NONE,
+    "/incubation/applicants/[id]": (await one(sql`select id from inc_applicants limit 1`)) ?? NONE,
     "/training/[id]": (await one(sql`select id from trn_programmes limit 1`)) ?? NONE,
     "/purchase/grn/[id]": (await one(sql`select id from pur_grns limit 1`)) ?? NONE,
     "/purchase/orders/[id]": (await one(sql`select id from pur_orders limit 1`)) ?? NONE,

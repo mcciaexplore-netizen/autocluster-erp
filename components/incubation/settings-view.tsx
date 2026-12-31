@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { HistoryList } from "@/components/documents/ui";
 import { Section } from "@/components/maintenance/ui";
-import { FormDialog, Tag, useAct } from "@/components/projects/ui";
+import { fieldCls, FormDialog, Tag, useAct } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { saveIncubationSettingsAction, saveServiceCategoryAction } from "@/lib/actions/incubation";
+import { saveDiscountAction } from "@/lib/actions/incubation-more";
 import type { IncubationSettingsView } from "@/lib/incubation-data";
 import { Box, Pick } from "./ui";
 
@@ -14,7 +15,7 @@ type Category = IncubationSettingsView["categories"][number];
 /** Settings > Incubation. */
 export function IncubationSettings({ data }: { data: IncubationSettingsView }) {
   const { pending, run } = useAct();
-  const { categories, depts, history, ...start } = data;
+  const { categories, depts, history, discounts, ...start } = data;
   const [v, setV] = useState(start);
   const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
   const [line, setLine] = useState<Category | "new" | null>(null);
@@ -32,6 +33,17 @@ export function IncubationSettings({ data }: { data: IncubationSettingsView }) {
             <span>Make their rent bills in this ERP. Untick it when another body bills them, as an invoice carries the institute&apos;s GST number and bank account.</span>
           </label>
         </Section>
+        <Section title="Seats, stay and registration fee" hint="Accounts confirm the GST rate and the code. Until then no invoice is made for the fee.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Box v={v} set={set} k="seatsTotal" label="Seats of the centre" max={5} optional helper="Empty: seats are not counted." />
+            <Box v={v} set={set} k="stayMonths" label="Usual stay, in months" max={3} />
+            <Box v={v} set={set} k="fee" label="Registration fee, in rupees" max={20} optional helper="Before GST." />
+            <Box v={v} set={set} k="feeGstPct" label="GST on the fee (%)" max={6} optional />
+            <Box v={v} set={set} k="feeHsnSac" label="HSN/SAC code of the fee" max={8} optional />
+          </div>
+        </Section>
+        <Section title="The jury marks each of these from 1 to 5"><Box v={v} set={set} k="juryCriteria" label="One on each line" max={1500} rows={5} /></Section>
+        <Section title="Questions for the incubatees' feedback"><Box v={v} set={set} k="feedbackQuestions" label="One on each line" max={1500} rows={5} /></Section>
         <Section title="Stages of a start-up"><Box v={v} set={set} k="stages" label="One on each line" max={1500} rows={5} /></Section>
         <div className="flex justify-end"><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save the settings"}</Button></div>
       </form>
@@ -44,6 +56,9 @@ export function IncubationSettings({ data }: { data: IncubationSettingsView }) {
             </li>
           ))}
         </ul>
+      </Section>
+      <Section title="Discounts for incubatees" hint="In per cent of the usual rate, for each facility. Empty: no discount.">
+        <ul className="flex flex-col divide-y rounded-xl border">{discounts.map((d) => <Discount key={`${d.id}:${d.pct}`} d={d} />)}</ul>
       </Section>
       <Section title="What was changed here"><HistoryList rows={history} /></Section>
       {line ? <CategoryDialog c={line === "new" ? null : line} options={options} onClose={() => setLine(null)} /> : null}
@@ -61,5 +76,19 @@ function CategoryDialog({ c, options, onClose }: { c: Category | null; options: 
       <Pick v={v} set={set} k="deptCode" label="Goes to" empty="Choose the department" options={options} />
       <label className="flex items-center gap-3 text-base"><input type="checkbox" className="size-5" checked={v.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> Offered on new requests</label>
     </FormDialog>
+  );
+}
+
+function Discount({ d }: { d: IncubationSettingsView["discounts"][number] }) {
+  const { pending, run } = useAct();
+  const [pct, setPct] = useState(d.pct);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 p-3">
+      <span className="min-w-0 flex-1 basis-48 wrap-anywhere">{d.name} <span className="text-sm text-muted-foreground">({d.dept})</span></span>
+      <span className="flex items-center gap-2">
+        <input aria-label={`Discount on ${d.name}, in per cent`} inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} maxLength={6} className={`${fieldCls} w-24`} autoComplete="off" /> %
+        <Button type="button" size="sm" variant="outline" disabled={pending || pct.trim() === d.pct} onClick={() => run(() => saveDiscountAction(d.id, pct), "Saved")}>Save</Button>
+      </span>
+    </li>
   );
 }

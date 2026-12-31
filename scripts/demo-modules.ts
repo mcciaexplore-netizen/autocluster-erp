@@ -14,6 +14,7 @@ import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadDashboardDemo } from "./demo-dashboard";
 import { loadHrDemo } from "./demo-hr";
+import { loadIncubationDemo } from "./demo-incubation";
 import { loadInvoicingDemo } from "./demo-invoicing";
 import { DemoRun, type DemoOptions } from "./demo-kit";
 import { loadLevelDemo } from "./demo-levels";
@@ -53,5 +54,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadDashboardDemo(db, log, run);
   // Skill Development (Module 10): a programme list, trainers and four programmes. After the demo people exist.
   await loadTrainingDemo(db, log, run);
+  // Incubation (Module 10): enquiries, a jury, a mentor and two incubatees. After Skill Development.
+  await loadIncubationDemo(db, log, run);
   return run;
 }

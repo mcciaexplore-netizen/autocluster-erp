@@ -40,7 +40,7 @@ const setOff = (off: string[]) => db.update(s.settings).set({ disabledModules: o
 type R = { ok: boolean; message?: string; data?: unknown };
 const ok = <T,>(r: R): T => { expect(r.ok ? "ok" : r.message).toBe("ok"); return r.data as T; };
 const no = (r: R) => (r.ok ? "it was allowed" : r.message!);
-const base = { name: "Demo Volt Start", contactName: "", phone: "", email: "", pan: "", gstin: "", address: "1 Demo Road", founders: "Demo Founder", sector: "", stage: "Idea", startupNo: "", about: "", mentor: "", joinedOn: addDays(today, -30) };
+const base = { name: "Demo Volt Start", contactName: "", phone: "", email: "", pan: "", gstin: "", address: "1 Demo Road", founders: "Demo Founder", sector: "", stage: "Idea", startupNo: "", about: "", seats: "", joinedOn: addDays(today, -30) };
 
 describe.skipIf(!!process.env.SKIP_DB_TESTS)("Incubation (database)", () => {
   let act: typeof import("@/lib/actions/incubation");
@@ -106,11 +106,11 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Incubation (database)", () => {
     expect(await db.select().from(admTenants).where(eq(admTenants.name, base.name))).toHaveLength(0);
     inc = ok<{ id: string }>(await act.saveIncubateeAction(null, base)).id;
     expect(no(await act.saveIncubateeAction(null, base))).toMatch(/already a tenant with this name/);
-    ok(await act.saveIncubateeAction(inc, { ...base, mentor: "Demo Mentor", phone: "90001 00001" }));
+    ok(await act.saveIncubateeAction(inc, { ...base, seats: "4", phone: "90001 00001" }));
     expect((await db.select().from(admTenants).where(eq(admTenants.id, inc)))[0].phone).toBe("90001 00001");
     const v = await data.getIncubatee(inc);
-    expect(v.profile.mentor).toBe("Demo Mentor");
-    expect(v.history.map((h) => h.detail).join()).toMatch(/Changed the mentor/);
+    expect(v.profile.seats).toBe("4");
+    expect(v.history.map((h) => h.detail).join()).toMatch(/seats/i);
     plain = (await saveTenant(db, id.admin, { name: "Demo Plain Shop", contactName: "", phone: "", email: "", pan: "", gstin: "", address: "" })).id;
     await expect(data.getIncubatee(plain)).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
   });
@@ -200,7 +200,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Incubation (database)", () => {
 
   it("makes no draft when another body bills the incubatees", async () => {
     await as(id.admin);
-    const v = { entityName: "Demo Foundation", billedHere: false, billDeptCode: "INC", stages: "Idea\nPrototype" };
+    const v = { entityName: "Demo Foundation", billedHere: false, billDeptCode: "INC", stages: "Idea\nPrototype", seatsTotal: "", stayMonths: "18", fee: "", feeGstPct: "", feeHsnSac: "", juryCriteria: "Idea\nTeam", feedbackQuestions: "Space\nSupport" };
     expect(no(await act.saveIncubationSettingsAction({ ...v, entityName: " " }))).toMatch(/who bills the incubatees/);
     ok(await act.saveIncubationSettingsAction(v));
     await as(id.head);

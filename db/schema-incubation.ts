@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { appUsers, departments, flowRequests } from "./schema";
 import { admAgreements, admTenants } from "./schema-admin";
 
@@ -20,9 +20,20 @@ export const incSettings = pgTable(
     /** The department the rent bills are made under: it decides the number series. */
     billDeptCode: text("bill_dept_code").notNull().default("INC"),
     stages: jsonb("stages").$type<string[]>().notNull().default(["Idea", "Prototype", "First customers", "Growing"]),
+    /** The seats of the incubation centre; empty: not counted. */
+    seatsTotal: integer("seats_total"),
+    /** The usual length of a stay, offered on a new agreement. */
+    stayMonths: integer("stay_months").notNull().default(18),
+    /** The registration fee: before GST, with the GST rate and the code Accounts confirm. Empty until they do. */
+    feePaise: bigint("fee_paise", { mode: "number" }),
+    feeGstPct: numeric("fee_gst_pct", { precision: 5, scale: 2 }),
+    feeHsnSac: text("fee_hsn_sac").notNull().default(""),
+    /** What a jury marks from 1 to 5. */
+    juryCriteria: jsonb("jury_criteria").$type<string[]>().notNull().default(["Idea", "Team", "Market", "Readiness"]),
+    feedbackQuestions: jsonb("feedback_questions").$type<string[]>().notNull().default(["Space and facilities", "Mentoring", "Services and support", "Overall"]),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("inc_settings_one_row", sql`${t.id} = 1`)],
+  (t) => [check("inc_settings_seats_check", sql`${t.seatsTotal} is null or ${t.seatsTotal} between 0 and 10000`), check("inc_settings_stay_check", sql`${t.stayMonths} between 1 and 120`), check("inc_settings_fee_check", sql`(${t.feePaise} is null or ${t.feePaise} > 0) and (${t.feeGstPct} is null or ${t.feeGstPct} between 0 and 100)`), check("inc_settings_one_row", sql`${t.id} = 1`)],
 );
 
 /** Running numbers of the service requests, one row per financial year. */
@@ -39,7 +50,8 @@ export const incProfiles = pgTable(
     /** The government's start-up recognition number (DPIIT), when they have one. */
     startupNo: text("startup_no").notNull().default(""),
     about: text("about").notNull().default(""),
-    mentor: text("mentor").notNull().default(""),
+    /** How many seats of the incubation centre they use (Settings > Incubation has how many there are). */
+    seats: integer("seats").notNull().default(0),
     joinedOn: date("joined_on").notNull(),
     /** ACTIVE, GRADUATED or LEFT. */
     status: text("status").notNull().default("ACTIVE"),
@@ -49,7 +61,7 @@ export const incProfiles = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("inc_profiles_status_check", sql`${t.status} in ('ACTIVE', 'GRADUATED', 'LEFT')`)],
+  (t) => [check("inc_profiles_seats_check", sql`${t.seats} between 0 and 10000`), check("inc_profiles_status_check", sql`${t.status} in ('ACTIVE', 'GRADUATED', 'LEFT')`)],
 );
 
 /** The one refundable security deposit of an agreement. It is held money, not income: it is never on an invoice and has no GST. */

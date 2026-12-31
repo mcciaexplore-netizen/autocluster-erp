@@ -4,11 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Field } from "@/components/forms/field";
 import { fieldCls, Tag } from "@/components/projects/ui";
-import { DEPOSIT_STATUS, PROFILE_STATUS, REQUEST_STATUS, type DepositStatus, type ProfileStatus, type RequestStatus } from "@/lib/incubation/rules";
+import { APPLICANT_STATUS, type ApplicantStatus, DEPOSIT_STATUS, PROFILE_STATUS, REQUEST_STATUS, type DepositStatus, type ProfileStatus, type RequestStatus } from "@/lib/incubation/rules";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/incubation", label: "Incubatees" },
+  { href: "/incubation/applicants", label: "Asking to join" },
+  { href: "/incubation/jury", label: "Jury rounds" },
+  { href: "/incubation/people", label: "Mentors and jury" },
+  { href: "/incubation/sessions", label: "Sessions" },
   { href: "/incubation/requests", label: "Service requests" },
   { href: "/incubation/bills", label: "Rent bills" },
 ];
@@ -30,6 +34,8 @@ export function IncubationTabs({ all }: { all: boolean }) {
 
 const P = { ACTIVE: "ok", GRADUATED: "closed", LEFT: "cancelled" } as const;
 export const ProfileTag = ({ status }: { status: ProfileStatus }) => <Tag tone={P[status]}>{PROFILE_STATUS[status]}</Tag>;
+const A = { ENQUIRY: "soon", SELECTED: "ok", REJECTED: "cancelled", WITHDRAWN: "cancelled", JOINED: "closed" } as const;
+export const ApplicantTag = ({ status }: { status: ApplicantStatus }) => <Tag tone={A[status]}>{APPLICANT_STATUS[status]}</Tag>;
 const D = { DUE: "soon", HELD: "ok", SETTLED: "closed" } as const;
 export const DepositTag = ({ status }: { status: DepositStatus }) => <Tag tone={D[status]}>Deposit: {DEPOSIT_STATUS[status].toLowerCase()}</Tag>;
 const R = { OPEN: "soon", IN_PROGRESS: "info", DONE: "ok", CANCELLED: "cancelled" } as const;

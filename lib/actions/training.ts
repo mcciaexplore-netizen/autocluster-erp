@@ -14,21 +14,20 @@ import { cancelProgramme, cancelRegistration, createProgramme, giveCertificates,
 import { UserFacingError } from "@/db/quote-writer";
 import { MAX_ROWS } from "@/lib/training/columns";
 import { readImport } from "@/lib/training/excel";
-import { day, runAction, uuid } from "@/lib/actions/run-action";
+import { runAction, uuid } from "@/lib/actions/run-action";
+import { programmeInput, realDay } from "@/lib/actions/training-input";
 import { switchedOffModules } from "@/lib/module-switches";
 
 const M = { module: "training" } as const;
 const text = z.string().max(5000);
-const realDay = day.refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, { message: "This date does not exist. Please check it." });
 
-const programme = z.object({ kind: z.enum(["TRAINING", "VISIT", "AWARENESS"]), title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), payMethod: z.enum(["PERSON", "LUMP"]), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
 const person = z.object({ name: text, phone: text, email: text, organisation: text, designation: text, fee: text.nullable(), feeReason: text });
 
 export async function createProgrammeAction(data: unknown) {
-  return runAction("training.manage", async (me) => ({ id: await createProgramme(db, me, programme.parse(data)) }), M);
+  return runAction("training.manage", async (me) => ({ id: await createProgramme(db, me, programmeInput.parse(data)) }), M);
 }
 export async function updateProgrammeAction(id: string, data: unknown, reason: string) {
-  return runAction("training.manage", (me) => updateProgramme(db, me, uuid.parse(id), programme.parse(data), text.parse(reason)), M);
+  return runAction("training.manage", (me) => updateProgramme(db, me, uuid.parse(id), programmeInput.parse(data), text.parse(reason)), M);
 }
 export async function sendProgrammeAction(id: string, note: string) {
   return runAction("training.manage", (me) => sendProgramme(db, me, uuid.parse(id), text.parse(note)), M);

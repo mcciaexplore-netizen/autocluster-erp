@@ -16,6 +16,7 @@ import type { IncAgreement, IncubateeView } from "@/lib/incubation-data";
 import { EXTENSION_STATUS } from "@/lib/incubation/rules";
 import { AgreementDialog, DepositDialog, EndDialog, ExtendDialog, LeaveDialog, ReceiveDialog, RefundDialog } from "./agreement-dialogs";
 import { IncubateeForm } from "./incubatee-list";
+import { AlumniSection, FeedbackSection, FeeSection, MentorsSection, NeedsSection, UsageSection } from "./incubatee-more";
 import { RequestCard, RequestDialog } from "./requests-view";
 import { DepositTag, ProfileTag } from "./ui";
 
@@ -102,7 +103,7 @@ export function IncubateeDetail({ data }: { data: IncubateeView }) {
           description={data.leftOn ? `${formatDate(data.leftOn)}: ${data.leftReason}` : undefined}
           actions={data.manage ? (here ? <><Button type="button" variant="outline" onClick={() => setAsk("edit")}>Change the details</Button><Button type="button" variant="ghost" onClick={() => setAsk("leave")}>They are leaving</Button></> : <Button type="button" variant="outline" onClick={() => setAsk("back")}>Bring them back</Button>) : null}
         />
-        <ProfileTag status={data.status} />
+        <ProfileTag status={data.status} /> {data.more.applicantId ? <Link href={`/incubation/applicants/${data.more.applicantId}`} className={link}>Their enquiry and the jury</Link> : null}
       </div>
       <Section title="Profile">
         <dl className="grid gap-3 sm:grid-cols-3">
@@ -113,7 +114,7 @@ export function IncubateeDetail({ data }: { data: IncubateeView }) {
           <Fact label="Email">{p.email}</Fact>
           <Fact label="Sector">{p.sector}</Fact>
           <Fact label="Stage">{p.stage}</Fact>
-          <Fact label="Mentor">{p.mentor}</Fact>
+          <Fact label="Seats they use">{p.seats}</Fact>
           <Fact label="Start-up recognition number">{p.startupNo}</Fact>
           <Fact label="PAN">{p.pan}</Fact>
           <Fact label="GST number">{p.gstin}</Fact>
@@ -121,6 +122,9 @@ export function IncubateeDetail({ data }: { data: IncubateeView }) {
         </dl>
         {p.about ? <p className="mt-3 whitespace-pre-line wrap-anywhere">{p.about}</p> : null}
       </Section>
+      <AlumniSection data={data} />
+      <FeeSection data={data} />
+      <MentorsSection data={data} />
       <Section title="Agreements" hint="The space, the rent, the deposit and a longer stay." actions={data.manage && here ? <Button type="button" onClick={() => setAsk("agreement")}>Add an agreement</Button> : null}>
         {data.agreements.length ? <ul className="flex flex-col gap-3">{data.agreements.map((a) => <Agreement key={a.id} a={a} data={data} />)}</ul> : <p className="text-muted-foreground">No agreement yet.</p>}
         <p className="mt-3 text-sm text-muted-foreground">The Admin department keeps the electricity, the meter readings and a change of rent. {data.adminLink ? <Link href={data.adminLink} className={link}>Open them in Admin</Link> : null}</p>
@@ -128,6 +132,8 @@ export function IncubateeDetail({ data }: { data: IncubateeView }) {
       <Section title="Service requests" actions={data.manage && here ? <Button type="button" onClick={() => setAsk("request")}>New request</Button> : null}>
         {data.requests.length ? <ul className="flex flex-col gap-3">{data.requests.map((r) => <RequestCard key={r.id} r={r} manage={data.manage} categories={data.categories} />)}</ul> : <p className="text-muted-foreground">No service requests yet.</p>}
       </Section>
+      <NeedsSection data={data} />
+      <UsageSection data={data} />
       <Section title="Rent bills" hint={data.billedHere ? undefined : `${data.entityName} bills the incubatees, so no bill is made here.`}>
         <dl className="mb-3 grid gap-3 sm:grid-cols-4">
           <Fact label="Billed">{rupees(data.totals.billedPaise)}</Fact>
@@ -137,6 +143,7 @@ export function IncubateeDetail({ data }: { data: IncubateeView }) {
         </dl>
         {data.bills.length ? <ul className="flex flex-col gap-3">{data.bills.map((b) => <BillCard key={b.id} b={b} can={{ manage: false, seeInvoice: data.seeInvoice }} showTenant={false} />)}</ul> : <p className="text-muted-foreground">No rent bill yet.</p>}
       </Section>
+      <FeedbackSection data={data} />
       <Section title="History"><HistoryList rows={data.history} /></Section>
       {ask === "edit" ? <IncubateeForm id={p.id} value={p} stages={data.stages} onClose={close} /> : null}
       {ask === "agreement" ? <AgreementDialog data={data} onClose={close} /> : null}

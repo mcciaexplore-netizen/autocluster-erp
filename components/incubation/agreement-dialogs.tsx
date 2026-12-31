@@ -7,7 +7,7 @@ import { addIncubateeAgreementAction, askExtensionAction, closeIncubateeAction, 
 import { rupees } from "@/lib/admin/format";
 import { formatDate } from "@/lib/format";
 import type { IncAgreement, IncubateeView } from "@/lib/incubation-data";
-import { MONEY_MODES, monthsLater } from "@/lib/incubation/rules";
+import { lastDayOfStay, MONEY_MODES, monthsLater } from "@/lib/incubation/rules";
 import { typedNumber } from "@/lib/quotes/strict-number";
 import { Box, Pick } from "./ui";
 
@@ -21,15 +21,15 @@ function useForm<T extends Record<string, unknown>>(start: T) {
 }
 
 export function AgreementDialog({ data, onClose }: { data: IncubateeView } & Close) {
-  const { v, set, pending, run } = useForm({ spaceId: "", agreementNo: "", startsOn: data.today, endsOn: "", areaSqFt: "", monthlyRent: "", deposit: "", notes: "" });
+  const { v, set, pending, run } = useForm({ spaceId: "", agreementNo: "", startsOn: data.today, endsOn: lastDayOfStay(data.today, data.more.stayMonths), areaSqFt: "", monthlyRent: "", deposit: "", notes: "" });
   const [file, setFile] = useState<{ id: string; name: string } | null>(null);
   return (
     <FormDialog open wide onOpenChange={(o) => !o && onClose()} title="Add an agreement" submitLabel="Add the agreement" pending={pending} onSubmit={() => run(() => addIncubateeAgreementAction({ ...v, tenantId: data.profile.id, fileId: file?.id ?? null }), "Agreement added", onClose)}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Pick v={v} set={set} k="spaceId" label="Space" empty="Choose the space" options={data.spaces.map((s) => ({ value: s.id, label: s.name }))} helper={data.spaces.length ? undefined : "No space is in the list yet. The Admin department adds the spaces."} />
         <Box v={v} set={set} k="agreementNo" label="Agreement number" max={40} optional />
-        <Box v={v} set={set} k="startsOn" label="Starts on" type="date" />
-        <Box v={v} set={set} k="endsOn" label="Ends on" type="date" />
+        <Box v={v} set={(p) => set(p.startsOn ? { ...p, endsOn: lastDayOfStay(p.startsOn, data.more.stayMonths) } : p)} k="startsOn" label="Starts on" type="date" />
+        <Box v={v} set={set} k="endsOn" label="Ends on" type="date" helper={`${data.more.stayMonths} months suggested. You can change it.`} />
         <Box v={v} set={set} k="monthlyRent" label="Monthly rent, in rupees" max={20} helper="Before GST." />
         <Box v={v} set={set} k="deposit" label="Refundable security deposit, in rupees" max={20} optional helper="Held, not billed: it has no GST." />
       </div>
