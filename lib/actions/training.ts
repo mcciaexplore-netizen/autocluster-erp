@@ -6,11 +6,14 @@ import { db } from "@/db";
 import "@/db/flow-hooks";
 import { billProgramme, billRegistrations, recordProgrammeReceipt, recordTrainingReceipt } from "@/db/training-billing";
 import { saveFacultyEvaluation, saveFacultyFeedback } from "@/db/training-evaluation";
+import { importCatalogue, importPeople, saveCatalogueItem } from "@/db/training-import";
 import { askLateEntry, decideLateEntry } from "@/db/training-late";
 import { removeMoneyLine, saveMoneyLine } from "@/db/training-money";
 import { addProgrammeFiles, holdHall, releaseHall, removeProgrammeFile } from "@/db/training-hall";
 import { cancelProgramme, cancelRegistration, createProgramme, giveCertificates, register, saveAttendance, saveCommitteeMember, saveFaculty, saveFeedback, saveTrnSettings, sendProgramme, takeBackProgramme, updateProgramme, updateRegistration } from "@/db/training-writer";
 import { UserFacingError } from "@/db/quote-writer";
+import { MAX_ROWS } from "@/lib/training/columns";
+import { readImport } from "@/lib/training/excel";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
 import { switchedOffModules } from "@/lib/module-switches";
 
@@ -77,6 +80,25 @@ export async function billTrainingAction(programmeId: string, registrationIds: s
     const to = z.union([z.object({ companyId: uuid }), z.object({ person: z.object({ address: text, city: text, stateCode: z.string().max(2), pincode: z.string().max(10) }) })], { message: "Please choose who is billed." }).parse(billTo);
     return billRegistrations(db, me, uuid.parse(programmeId), z.array(uuid).max(500).parse(registrationIds), to);
   }, M);
+}
+const rowsOf = z.array(z.object({ rowNo: z.number().int().min(1).max(100000), raw: z.record(z.string().max(40), z.string().max(3000)) })).max(MAX_ROWS);
+
+/** Reads the uploaded file and checks every row. Nothing is saved yet. `programmeId` null: the programme list. */
+export async function checkTrainingImportAction(programmeId: string | null, data: FormData) {
+  return runAction("training.manage", async (me) => {
+    const file = data.get("file");
+    if (!(file instanceof File) || !file.size) throw new UserFacingError("Please choose the filled-in Excel or CSV file first.");
+    if (!/\.(xlsx|csv)$/i.test(file.name)) throw new UserFacingError("Please upload an Excel file (.xlsx) or a .csv file. An older .xls file can be saved as .xlsx in Excel.");
+    const rows = await readImport(programmeId === null ? "list" : "people", new Uint8Array(await file.arrayBuffer()), file.name);
+    return { rows, result: programmeId === null ? await importCatalogue(db, me, rows, true) : await importPeople(db, me, uuid.parse(programmeId), rows, true) };
+  }, M);
+}
+/** Saves the good rows: every row is checked again here. */
+export async function importTrainingAction(programmeId: string | null, rows: unknown) {
+  return runAction("training.manage", (me) => (programmeId === null ? importCatalogue(db, me, rowsOf.parse(rows), false) : importPeople(db, me, uuid.parse(programmeId), rowsOf.parse(rows), false)), M);
+}
+export async function saveCatalogueItemAction(id: number | null, data: unknown) {
+  return runAction("training.manage", (me) => saveCatalogueItem(db, me, id === null ? null : z.number().int().parse(id), z.object({ title: text, kind: z.enum(["TRAINING", "VISIT", "AWARENESS"]), fee: text, payMethod: z.enum(["PERSON", "LUMP"]), description: text, isActive: z.boolean() }).parse(data)), M);
 }
 /** A programme with one fee for all. */
 export async function billProgrammeAction(programmeId: string, companyId: string) {

@@ -233,6 +233,7 @@ const NEEDS: Record<string, Need[]> = {
   addServiceRequestAction: p("incubation.manage"), moveServiceRequestAction: p("incubation.manage"), resendServiceRequestAction: p("incubation.manage"),
   saveIncubationSettingsAction: p("incubation.settings"), saveServiceCategoryAction: p("incubation.settings"),
   // Skill Development (Module 10): the writers also ask that the right is held in the Skill Development department, and faculty is kept by its head (training.db.test.ts).
+  checkTrainingImportAction: p("training.manage"), importTrainingAction: p("training.manage"), saveCatalogueItemAction: p("training.manage"),
   billProgrammeAction: p("training.manage"), recordProgrammeReceiptAction: p("training.manage"), saveMoneyLineAction: p("training.manage"), removeMoneyLineAction: p("training.manage"), saveFacultyFeedbackAction: p("training.manage"), saveFacultyEvaluationAction: p("training.manage"), askLateEntryAction: p("training.manage"), decideLateEntryAction: p("training.view"), // the writer: only the AGM or the MD
   holdHallAction: p("training.manage"), releaseHallAction: p("training.manage"), addProgrammeFilesAction: p("training.manage"), removeProgrammeFileAction: p("training.manage"),
   createProgrammeAction: p("training.manage"), updateProgrammeAction: p("training.manage"), sendProgrammeAction: p("training.manage"), takeBackProgrammeAction: p("training.manage"), cancelProgrammeAction: p("training.manage"),

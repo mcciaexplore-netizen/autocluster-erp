@@ -15,7 +15,7 @@ import type { DB, Tx } from "./client";
 import { DOC_ENTITY, lockDoc } from "./invoicing-doc-writer";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
-import { figuresOf } from "./invoicing-pay-figures";
+import { notesTotals } from "./invoicing-note-writer";
 import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
@@ -24,9 +24,24 @@ import { UserFacingError } from "./quote-writer";
 import { tellTrainingPaid } from "./training-money";
 import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
 
-export { figuresOf, type Figures } from "./invoicing-pay-figures";
-
 type Conn = DB | Tx;
+
+export interface Figures {
+  grandPaise: number;
+  debitPaise: number;
+  creditPaise: number;
+  receivedPaise: number;
+  tdsPaise: number;
+  balancePaise: number;
+}
+
+/** What was invoiced, adjusted by notes, and received, for one raised tax invoice. */
+export async function figuresOf(db: Conn, doc: Pick<InvoiceDoc, "id" | "grandTotal" | "invoiceId">): Promise<Figures> {
+  const notes = await notesTotals(db, doc.id);
+  const [paid] = doc.invoiceId ? await db.select({ a: sql<string>`coalesce(sum(${payments.amount}), 0)`, t: sql<string>`coalesce(sum(${payments.tdsAmount}), 0)` }).from(payments).where(eq(payments.invoiceId, doc.invoiceId)) : [{ a: "0", t: "0" }];
+  const f = { grandPaise: toPaise(doc.grandTotal), debitPaise: notes.debitsPaise, creditPaise: notes.creditsPaise, receivedPaise: toPaise(paid.a), tdsPaise: toPaise(paid.t) };
+  return { ...f, balancePaise: balanceOf(f) };
+}
 
 async function raisedTaxInvoice(tx: Tx, id: string): Promise<InvoiceDoc> {
   const d = await lockDoc(tx, id);

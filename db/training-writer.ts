@@ -25,7 +25,7 @@ export const PROGRAMME_SUBJECT = "trn_programme";
 export const PROGRAMME_RULE = "training_program";
 const VISIT_RULE = "industrial_visit";
 
-const rupees = (v: string, what: string): string => {
+export const rupees = (v: string, what: string): string => {
   if (!v.trim()) return "0.00";
   const p = parseRupees(v);
   if (p == null || p < 0) throw new UserFacingError(`Please write ${what} as a number, for example 2500.`);
@@ -194,21 +194,27 @@ function cleanPerson(v: RegistrationInput) {
 
 export async function register(db: DB, me: TrnUser, programmeId: string, input: RegistrationInput, today = todayInIndia()): Promise<string> {
   mustTraining(me, "training.manage");
-  const v = cleanPerson(input);
   return db.transaction(async (tx) => {
     const p = await lockProgramme(tx, programmeId);
     if (p.status !== "OPEN") throw new UserFacingError("Registration opens once the programme is approved.");
     await mustBeOpenForEntry(tx, p, today);
-    if ((await seatsTaken(tx, programmeId)) >= p.seats) throw new UserFacingError(`All ${p.seats} seats are taken.`);
-    const [same] = await tx.select({ id: trnRegistrations.id }).from(trnRegistrations).where(and(eq(trnRegistrations.programmeId, programmeId), eq(trnRegistrations.status, "REGISTERED"), sql`lower(${trnRegistrations.name}) = ${v.name.toLowerCase()}`, eq(trnRegistrations.phone, v.phone))).limit(1);
-    if (same) throw new UserFacingError(`${v.name} is already registered for this programme.`);
-    const base = p.payMethod === "LUMP" ? "0.00" : p.fee; // a lump sum is billed once, not for each person
-    const fee = input.fee == null || p.payMethod === "LUMP" ? base : rupees(input.fee, "the fee");
-    const why = fee === base ? "" : needReason(input.feeReason);
-    const [r] = await tx.insert(trnRegistrations).values({ ...v, programmeId, fee, createdBy: me.id }).returning({ id: trnRegistrations.id });
-    await trnLog(tx, at(programmeId), "registered", why ? withReason(`${v.name} registered, fee ${rs(fee)} instead of ${rs(p.fee)}.`, why) : `${v.name} registered.`, me.id);
-    return r.id;
+    return registerIn(tx, me, p, input);
   });
+}
+
+/** One person on a programme that is locked and open: also each row of an Excel file (db/training-import.ts). */
+export async function registerIn(tx: Tx, me: TrnUser, p: typeof trnProgrammes.$inferSelect, input: RegistrationInput): Promise<string> {
+  const v = cleanPerson(input);
+  const programmeId = p.id;
+  if ((await seatsTaken(tx, programmeId)) >= p.seats) throw new UserFacingError(`All ${p.seats} seats are taken.`);
+  const [same] = await tx.select({ id: trnRegistrations.id }).from(trnRegistrations).where(and(eq(trnRegistrations.programmeId, programmeId), eq(trnRegistrations.status, "REGISTERED"), sql`lower(${trnRegistrations.name}) = ${v.name.toLowerCase()}`, eq(trnRegistrations.phone, v.phone))).limit(1);
+  if (same) throw new UserFacingError(`${v.name} is already registered for this programme.`);
+  const base = p.payMethod === "LUMP" ? "0.00" : p.fee; // a lump sum is billed once, not for each person
+  const fee = input.fee == null || p.payMethod === "LUMP" ? base : rupees(input.fee, "the fee");
+  const why = fee === base ? "" : needReason(input.feeReason);
+  const [r] = await tx.insert(trnRegistrations).values({ ...v, programmeId, fee, createdBy: me.id }).returning({ id: trnRegistrations.id });
+  await trnLog(tx, at(programmeId), "registered", why ? withReason(`${v.name} registered, fee ${rs(fee)} instead of ${rs(p.fee)}.`, why) : `${v.name} registered.`, me.id);
+  return r.id;
 }
 
 export async function updateRegistration(db: DB, me: TrnUser, id: string, input: RegistrationInput, today = todayInIndia()): Promise<void> {

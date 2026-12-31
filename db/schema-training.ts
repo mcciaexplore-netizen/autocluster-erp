@@ -202,6 +202,23 @@ export const trnFeedback = pgTable("trn_feedback", {
   recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** The programmes Skill Development offers. A new programme can be started from one; nothing depends on it afterwards. Starts empty. */
+export const trnCatalogue = pgTable(
+  "trn_catalogue",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    kind: text("kind").notNull().default("TRAINING"),
+    fee: numeric("fee", { precision: 12, scale: 2 }).notNull().default("0"),
+    payMethod: text("pay_method").notNull().default("PERSON"),
+    description: text("description").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("trn_catalogue_title_uq").on(sql`lower(${t.title})`), check("trn_catalogue_kind_check", sql`${t.kind} in ('TRAINING','VISIT','AWARENESS')`), check("trn_catalogue_pay_check", sql`${t.payMethod} in ('PERSON','LUMP')`), check("trn_catalogue_fee_check", sql`${t.fee} >= 0`)],
+);
+
 /** The budget of a programme: income and expenses, planned and actual. Fees are not here: they come from the invoices and receipts. */
 export const trnMoneyLines = pgTable(
   "trn_money_lines",

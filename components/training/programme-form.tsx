@@ -4,13 +4,14 @@ import { useState } from "react";
 import { Field } from "@/components/forms/field";
 import { FormDialog, fieldCls, useAct } from "@/components/projects/ui";
 import { createProgrammeAction, updateProgrammeAction } from "@/lib/actions/training";
+import type { ProgrammeListView } from "@/lib/training-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
 import { KIND_LABEL, PAY_LABEL, type PayMethod, type ProgrammeKind, TRN_LIMIT } from "@/lib/training/rules";
 
 export interface ProgrammeFormValue { kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; payMethod: PayMethod; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
 
 /** Makes a programme, or changes one. `approved`: the title, the fee and the billing are as they were approved, and a reason is asked. */
-export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated }: { id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
+export function ProgrammeForm({ id, value, approved, faculty, offered = [], onClose, onCreated }: { offered?: ProgrammeListView["offered"]; id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
   const { pending, run } = useAct();
   const [v, setV] = useState(value);
   const [reason, setReason] = useState("");
@@ -21,8 +22,17 @@ export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated
     else run(() => createProgrammeAction(data), "Programme made", (r) => { onClose(); onCreated?.(r.id); });
   };
   const list = faculty.filter((f) => f.isActive || v.facultyIds.includes(f.id));
+  const start = (id: string) => {
+    const c = offered.find((x) => String(x.id) === id);
+    if (c) set({ title: c.title, kind: c.kind, fee: Number(c.fee) ? String(Number(c.fee)) : "", payMethod: c.payMethod, description: c.description });
+  };
   return (
     <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={id ? "Change the programme" : "New programme"} description={approved ? "The kind, the title, the fee and the billing were approved, so they stay as they are." : undefined} submitLabel={id ? "Save" : "Make the programme"} pending={pending} onSubmit={submit}>
+      {!id && offered.length ? (
+        <Field label="From the programme list" optional helper="Fills the title, kind, fee and description. You can change them.">
+          {(p) => <select {...p} defaultValue="" onChange={(e) => start(e.target.value)} className={fieldCls}><option value="">Not from the list</option>{offered.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
+        </Field>
+      ) : null}
       <Field label="Kind" required helper={v.kind === "VISIT" ? "Approved by Admin and then the AGM. Every head of department is told." : "Approved by Accounts and then the HR and Admin head."}>
         {(p) => (
           <select {...p} value={v.kind} disabled={approved} onChange={(e) => set({ kind: e.target.value as ProgrammeKind })} className={fieldCls}>

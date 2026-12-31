@@ -22,6 +22,7 @@ import { loadMaintenanceDemo } from "./demo-maintenance";
 import { loadPaymentDeskDemo } from "./demo-payment-desk";
 import { loadProjectsDemo } from "./demo-projects";
 import { loadPurchaseDemo } from "./demo-purchase";
+import { loadTrainingDemo } from "./demo-training";
 import { loadQuotesDemo } from "./demo-quotes";
 
 export async function loadModuleDemos(db: DB, url: string, log: (m: string) => void, opts: DemoOptions = {}): Promise<DemoRun> {
@@ -50,5 +51,7 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadMaintenanceDemo(db, log, run);
   // Management dashboard (Module 11): made-up targets and budgets (not ACDRI's), and a payment advice linked to the demo order. After the Purchase and Payment Desk demos.
   await loadDashboardDemo(db, log, run);
+  // Skill Development (Module 10): a programme list, trainers and four programmes. After the demo people exist.
+  await loadTrainingDemo(db, log, run);
   return run;
 }

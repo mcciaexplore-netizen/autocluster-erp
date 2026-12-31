@@ -9,13 +9,13 @@ import { canTraining, SKILL_DEPT_CODES } from "../lib/training/access";
 import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers } from "./schema";
+import { appUsers, settings } from "./schema";
 import { trnCounters, trnHistory, trnSettings } from "./schema-training";
 
 export const TRAINING_AREA = "Skill Development";
 export const SKILL = SKILL_DEPT_CODES[0];
 export type TrnUser = Pick<CurrentUser, "id" | "grants">;
-export type TrnEntity = "programme" | "faculty" | "committee" | "settings";
+export type TrnEntity = "programme" | "faculty" | "committee" | "settings" | "list";
 
 export async function getTrnSettings(db: DB | Tx) {
   const [row] = await db.select().from(trnSettings).where(eq(trnSettings.id, 1));
@@ -54,7 +54,13 @@ export async function mayKeepFaculty(db: DB | Tx, me: TrnUser): Promise<boolean>
   return !!(await loadDirectory(db)).heads.get(SKILL)?.includes(me.id);
 }
 
-const PREFIX = { PROGRAMME: "ACDRI/SKILL", CERTIFICATE: "ACDRI/SKILL/C", RECEIPT: "ACDRI/SKILL/R" } as const;
+const PREFIX = { PROGRAMME: "SKILL", CERTIFICATE: "SKILL/C", RECEIPT: "SKILL/R" } as const;
+
+/** The organisation's short name as the enquiry numbers in Settings start with it: ACDRI/EN gives ACDRI. */
+export async function orgShort(tx: DB | Tx): Promise<string> {
+  const [s] = await tx.select({ p: settings.leadPrefix }).from(settings).where(eq(settings.id, 1));
+  return (s?.p ?? "ACDRI/EN").split("/")[0] || "ACDRI";
+}
 
 /** The next number of a kind, for example ACDRI/SKILL/2026-27/0001. The row is locked, so two people never get the same one. */
 export async function nextNumber(tx: Tx, kind: keyof typeof PREFIX, day: string): Promise<string> {
@@ -64,5 +70,5 @@ export async function nextNumber(tx: Tx, kind: keyof typeof PREFIX, day: string)
     .values({ kind, fy, last: 1 })
     .onConflictDoUpdate({ target: [trnCounters.kind, trnCounters.fy], set: { last: sql`${trnCounters.last} + 1` } })
     .returning({ last: trnCounters.last });
-  return `${PREFIX[kind]}/${fy}/${String(c.last).padStart(4, "0")}`;
+  return `${await orgShort(tx)}/${PREFIX[kind]}/${fy}/${String(c.last).padStart(4, "0")}`;
 }

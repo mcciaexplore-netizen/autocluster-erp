@@ -10,13 +10,14 @@ import { cancelProgrammeAction, cancelRegistrationAction, giveCertificatesAction
 import { formatDate } from "@/lib/format";
 import type { PersonView, ProgrammeView } from "@/lib/training-data";
 import { kindLabel } from "@/lib/training/rules";
+import { ImportDialog } from "./import-dialog";
 import { LateNotice, MoneySection, TrainersSection } from "./money-and-trainers";
 import { HallSection, PapersSection } from "./hall-and-papers";
 import { BillDialog, FeedbackDialog, PersonDialog, ReceiptDialog } from "./person-dialogs";
 import { ProgrammeForm } from "./programme-form";
 import { money, ProgrammeTag, ReasonDialog } from "./ui";
 
-type Open = { kind: "edit" | "send" | "back" | "cancel" | "add" | "bill" } | { kind: "person" | "drop" | "feedback" | "receipt"; r: PersonView } | null;
+type Open = { kind: "edit" | "send" | "back" | "cancel" | "add" | "bill" | "import" } | { kind: "person" | "drop" | "feedback" | "receipt"; r: PersonView } | null;
 
 export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
   const { p, manage } = data;
@@ -71,6 +72,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
             manage && live ? (
               <>
                 {data.billable && toBill.length ? <Button type="button" variant="outline" onClick={() => setOpen({ kind: "bill" })}>Start an invoice</Button> : null}
+                {live && !data.late.locked && data.taken < p.seats ? <Button type="button" variant="outline" onClick={() => setOpen({ kind: "import" })}>Import from Excel</Button> : null}
                 {live && !data.late.locked ? <Button type="button" disabled={data.taken >= p.seats} onClick={() => setOpen({ kind: "add" })}>{data.taken >= p.seats ? "All seats taken" : "Register a person"}</Button> : null}
               </>
             ) : null
@@ -122,6 +124,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
       {open?.kind === "back" ? <ReasonDialog title="Take back" description="The programme becomes a draft again." submitLabel="Take back" okMessage="Taken back" act={(n) => takeBackProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "cancel" ? <ReasonDialog title="Cancel the programme" submitLabel="Cancel the programme" okMessage="Programme cancelled" act={(n) => cancelProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "drop" ? <ReasonDialog title={`Cancel ${open.r.name}'s registration`} submitLabel="Cancel the registration" okMessage="Registration cancelled" act={(n) => cancelRegistrationAction(open.r.id, n)} onClose={close} /> : null}
+      {open?.kind === "import" ? <ImportDialog programmeId={p.id} onClose={close} /> : null}
       {open?.kind === "add" ? <PersonDialog programmeId={p.id} r={null} lump={p.payMethod === "LUMP"} fee={p.payMethod === "LUMP" ? "0" : p.fee} onClose={close} /> : null}
       {open?.kind === "person" ? <PersonDialog programmeId={p.id} r={open.r} lump={p.payMethod === "LUMP"} fee={open.r.fee} onClose={close} /> : null}
       {open?.kind === "feedback" ? <FeedbackDialog name={open.r.name} given={open.r.feedback} questions={data.questions} save={(s, c) => saveFeedbackAction(open.r.id, s, c)} onClose={close} /> : null}

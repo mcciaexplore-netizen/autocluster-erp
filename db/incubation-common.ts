@@ -7,6 +7,7 @@ import { canIncubation, INC_DEPT_CODES } from "../lib/incubation/access";
 import { financialYear } from "../lib/pricing";
 import { getAdmSettings } from "./admin-common";
 import { billSettingsOf } from "./admin-rent-bill-writer";
+import { orgShort } from "./training-common";
 import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
@@ -58,7 +59,7 @@ export async function nextRequestNumber(tx: Tx, today: string): Promise<string> 
     .values({ kind: "REQUEST", fy, last: 1 })
     .onConflictDoUpdate({ target: [incCounters.kind, incCounters.fy], set: { last: sql`${incCounters.last} + 1` } })
     .returning({ last: incCounters.last });
-  return `ACDRI/INC/${fy}/${String(c.last).padStart(4, "0")}`;
+  return `${await orgShort(tx)}/INC/${fy}/${String(c.last).padStart(4, "0")}`;
 }
 
 /** The head of a department; when nobody is named, its assistant managers. */

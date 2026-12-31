@@ -2,29 +2,53 @@
  * The money of a training programme (Module 10): the budget with its income and expenses, and what has been paid of the invoices. Money received on an
  * invoice is recorded only in Invoicing and read from there; money without an invoice is on a "receipt only" programme's receipts. Free of Next.js imports.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { balanceOf } from "../lib/invoicing/dues";
+import { parseRupees } from "../lib/money-input";
 import { toPaise } from "../lib/pricing";
 import type { DB, Tx } from "./client";
-import { figuresOf } from "./invoicing-pay-figures";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { invoiceDocs } from "./schema";
+import { invoiceDocs, payments } from "./schema";
 import { trnMoneyLines, trnProgrammes, trnRegistrations } from "./schema-training";
 import { mustTraining, SKILL, trnLog, words, type TrnUser } from "./training-common";
-import { liveInvoice } from "./training-invoice";
-import { parseRupees } from "../lib/money-input";
 
 export interface InvoiceMoney { id: string; number: string | null; status: string; billedPaise: number; receivedPaise: number; owedPaise: number }
 
-/** What an invoice comes to and what came in (tax deducted at source counts as paid). A draft is not billed yet. */
-export async function invoiceMoney(db: DB | Tx, docId: string | null): Promise<InvoiceMoney | null> {
-  const live = await liveInvoice(db, docId);
-  if (!live) return null;
-  if (live.status !== "RAISED") return { ...live, billedPaise: 0, receivedPaise: 0, owedPaise: 0 };
-  const [d] = await db.select().from(invoiceDocs).where(eq(invoiceDocs.id, live.id));
-  const f = await figuresOf(db, d);
-  return { ...live, billedPaise: f.grandPaise + f.debitPaise - f.creditPaise, receivedPaise: f.receivedPaise + f.tdsPaise, owedPaise: Math.max(0, f.balancePaise) };
+/**
+ * For each invoice a bill was started on: the invoice that counts now (the one that replaced it, after a cancellation), what it comes to and what came in.
+ * Tax deducted at source counts as paid. A draft is not billed yet. An id without a live invoice is not in the answer. Read in bulk, for reports.
+ */
+export async function invoiceMoneyOf(db: DB | Tx, startIds: (string | null)[]): Promise<Map<string, InvoiceMoney>> {
+  const starts = [...new Set(startIds.filter((x): x is string => !!x))];
+  const out = new Map<string, InvoiceMoney>();
+  if (!starts.length) return out;
+  const cols = { id: invoiceDocs.id, number: invoiceDocs.number, status: invoiceDocs.status, grand: invoiceDocs.grandTotal, invoiceId: invoiceDocs.invoiceId, replacesId: invoiceDocs.replacesId };
+  const live = new Map<string, Awaited<ReturnType<typeof first>>[number]>();
+  const first = () => db.select(cols).from(invoiceDocs).where(inArray(invoiceDocs.id, starts));
+  let at = (await first()).map((d) => ({ start: d.id, d }));
+  for (let i = 0; at.length && i < 20; i++) {
+    const gone = at.filter((x) => x.d.status === "CANCELLED");
+    for (const x of at) if (x.d.status !== "CANCELLED") live.set(x.start, x.d);
+    const next = gone.length ? await db.select(cols).from(invoiceDocs).where(inArray(invoiceDocs.replacesId, gone.map((x) => x.d.id))).orderBy(desc(invoiceDocs.createdAt)) : [];
+    at = gone.flatMap((x) => { const d = next.find((n) => n.replacesId === x.d.id); return d ? [{ start: x.start, d }] : []; });
+  }
+  const raised = [...live.values()].filter((d) => d.status === "RAISED");
+  const invoiceIds = raised.flatMap((d) => (d.invoiceId ? [d.invoiceId] : []));
+  const [notes, paid] = await Promise.all([
+    raised.length ? db.select({ ref: invoiceDocs.refDocId, kind: invoiceDocs.kind, total: sql<string>`coalesce(sum(${invoiceDocs.grandTotal}), 0)` }).from(invoiceDocs).where(and(inArray(invoiceDocs.refDocId, raised.map((d) => d.id)), eq(invoiceDocs.status, "RAISED"))).groupBy(invoiceDocs.refDocId, invoiceDocs.kind) : [],
+    invoiceIds.length ? db.select({ id: payments.invoiceId, a: sql<string>`coalesce(sum(${payments.amount}), 0)`, t: sql<string>`coalesce(sum(${payments.tdsAmount}), 0)` }).from(payments).where(inArray(payments.invoiceId, invoiceIds)).groupBy(payments.invoiceId) : [],
+  ]);
+  for (const [start, d] of live) {
+    const base = { id: d.id, number: d.number, status: d.status };
+    if (d.status !== "RAISED") { out.set(start, { ...base, billedPaise: 0, receivedPaise: 0, owedPaise: 0 }); continue; }
+    const note = (k: string) => toPaise(notes.find((n) => n.ref === d.id && n.kind === k)?.total ?? "0");
+    const p = paid.find((x) => x.id === d.invoiceId);
+    const f = { grandPaise: toPaise(d.grand), debitPaise: note("DEBIT"), creditPaise: note("CREDIT"), receivedPaise: toPaise(p?.a ?? "0"), tdsPaise: toPaise(p?.t ?? "0") };
+    out.set(start, { ...base, billedPaise: f.grandPaise + f.debitPaise - f.creditPaise, receivedPaise: f.receivedPaise + f.tdsPaise, owedPaise: Math.max(0, balanceOf(f)) });
+  }
+  return out;
 }
 
 export interface MoneyLineInput { side: "INCOME" | "EXPENSE"; label: string; planned: string; actual: string; note: string }
@@ -72,9 +96,8 @@ export async function programmeMoney(db: DB | Tx, p: typeof trnProgrammes.$infer
     db.select().from(trnMoneyLines).where(and(eq(trnMoneyLines.programmeId, p.id), isNull(trnMoneyLines.removedAt))).orderBy(asc(trnMoneyLines.id)),
     db.select({ id: trnRegistrations.id, doc: trnRegistrations.invoiceDocId, got: trnRegistrations.receivedAmount }).from(trnRegistrations).where(eq(trnRegistrations.programmeId, p.id)),
   ]);
-  const byStart = new Map<string, InvoiceMoney | null>();
-  for (const id of new Set([p.invoiceDocId, ...regs.map((r) => r.doc)])) if (id) byStart.set(id, await invoiceMoney(db, id));
-  const docs = [...new Map([...byStart.values()].filter((d) => d != null).map((d) => [d.id, d])).values()];
+  const byStart = await invoiceMoneyOf(db, [p.invoiceDocId, ...regs.map((r) => r.doc)]);
+  const docs = [...new Map([...byStart.values()].map((d) => [d.id, d])).values()];
   const sum = (f: (d: InvoiceMoney) => number) => docs.reduce((n, d) => n + f(d), 0);
   const receipts = regs.reduce((n, r) => n + toPaise(r.got ?? "0"), 0) + toPaise(p.receivedAmount ?? "0");
   const total = (side: string, k: "planned" | "actual") => lines.filter((l) => l.side === side).reduce((n, l) => n + toPaise(l[k] ?? "0"), 0);

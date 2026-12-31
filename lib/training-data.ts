@@ -6,11 +6,12 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
 import { crmCompanies, departments, files, settings, venueHalls } from "@/db/schema";
-import { trnAttendance, trnCommittee, trnFaculty, trnFacultyEvaluations, trnFacultyFeedback, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammeFiles, trnProgrammes, trnRegistrations } from "@/db/schema-training";
+import { trnAttendance, trnCatalogue, trnCommittee, trnFaculty, trnFacultyEvaluations, trnFacultyFeedback, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammeFiles, trnProgrammes, trnRegistrations } from "@/db/schema-training";
 import { getTrnSettings, mayKeepFaculty, SKILL } from "@/db/training-common";
 import { heldHall } from "@/db/training-hall";
 import { lateState } from "@/db/training-late";
 import { programmeMoney } from "@/db/training-money";
+import { trainingReport } from "@/db/training-report";
 import { loadDirectory } from "@/db/org-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -19,7 +20,8 @@ import { sheetOrg } from "@/lib/quotes-data";
 import { blobEnv } from "@/lib/blob";
 import { todayInIndia } from "@/lib/tickets";
 import { canTraining } from "@/lib/training/access";
-import { attendedEnough, averages, datesText, daysOf, fillCertificate, type PayMethod, type ProgrammeKind, shownStatus } from "@/lib/training/rules";
+import { attendedEnough, averages, datesText, daysOf, fillCertificate, KIND_LABEL, type PayMethod, type ProgrammeKind, shownStatus, STATUS_LABEL } from "@/lib/training/rules";
+import { periodOf } from "@/lib/training/period";
 import { slotLabel } from "@/lib/venues/slots";
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -37,16 +39,34 @@ const facultyOptions = () => db.select({ id: trnFaculty.id, name: trnFaculty.nam
 export async function getProgrammeList() {
   const { manage } = await who();
   const today = todayInIndia();
-  const [rows, faculty] = await Promise.all([
+  const [offered, rows, faculty] = await Promise.all([
+    db.select().from(trnCatalogue).where(eq(trnCatalogue.isActive, true)).orderBy(asc(trnCatalogue.title)),
     db.select({ p: trnProgrammes, taken: sql<number>`(select count(*)::int from trn_registrations r where r.programme_id = ${trnProgrammes.id} and r.status = 'REGISTERED')` }).from(trnProgrammes).orderBy(desc(trnProgrammes.startsOn), desc(trnProgrammes.number)),
     facultyOptions(),
   ]);
   return {
     manage, today, faculty,
+    offered: offered.map((c) => ({ id: c.id, title: c.title, kind: c.kind as ProgrammeKind, fee: c.fee, payMethod: c.payMethod as PayMethod, description: c.description })),
     rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, payMethod: p.payMethod, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
   };
 }
 export type ProgrammeListView = Awaited<ReturnType<typeof getProgrammeList>>;
+
+export async function getCatalogue() {
+  const { manage } = await who();
+  const [rows, history] = await Promise.all([db.select().from(trnCatalogue).orderBy(asc(trnCatalogue.title)), historyOf(["list"])]);
+  return { manage, history, rows: rows.map((c) => ({ id: c.id, title: c.title, kind: c.kind as ProgrammeKind, fee: c.fee, payMethod: c.payMethod as PayMethod, description: c.description, isActive: c.isActive })) };
+}
+export type CatalogueView = Awaited<ReturnType<typeof getCatalogue>>;
+
+export async function getTrainingReport(q: Record<string, string | undefined>) {
+  await who();
+  const today = todayInIndia();
+  const period = periodOf(q, today);
+  const kind = q.kind && Object.hasOwn(KIND_LABEL, q.kind) ? q.kind : "";
+  const status = q.status && Object.hasOwn(STATUS_LABEL, q.status) ? q.status : "";
+  return { period, kind, status, report: await trainingReport(db, { from: period.from, to: period.to, kind, status }, today) };
+}
 
 export async function getProgramme(id: string) {
   const { me, manage } = await who();

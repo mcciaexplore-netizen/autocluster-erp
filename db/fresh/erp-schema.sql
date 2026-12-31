@@ -4584,6 +4584,21 @@ CREATE TABLE "trn_attendance" (
 	CONSTRAINT "trn_attendance_pk" PRIMARY KEY("registration_id","day")
 );
 
+CREATE TABLE "trn_catalogue" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"title" text NOT NULL,
+	"kind" text DEFAULT 'TRAINING' NOT NULL,
+	"fee" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"pay_method" text DEFAULT 'PERSON' NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_catalogue_kind_check" CHECK ("trn_catalogue"."kind" in ('TRAINING','VISIT','AWARENESS')),
+	CONSTRAINT "trn_catalogue_pay_check" CHECK ("trn_catalogue"."pay_method" in ('PERSON','LUMP')),
+	CONSTRAINT "trn_catalogue_fee_check" CHECK ("trn_catalogue"."fee" >= 0)
+);
+
 CREATE TABLE "trn_committee" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
@@ -5835,6 +5850,7 @@ CREATE UNIQUE INDEX "doc_versions_document_version_uq" ON "doc_versions" USING b
 CREATE UNIQUE INDEX "doc_versions_one_current_uq" ON "doc_versions" USING btree ("document_id") WHERE "doc_versions"."status" = 'CURRENT';
 CREATE UNIQUE INDEX "doc_versions_one_open_uq" ON "doc_versions" USING btree ("document_id") WHERE "doc_versions"."status" in ('DRAFT', 'CHECKING', 'APPROVING');
 CREATE INDEX "doc_versions_file_idx" ON "doc_versions" USING btree ("file_id");
+CREATE UNIQUE INDEX "trn_catalogue_title_uq" ON "trn_catalogue" USING btree (lower("title"));
 CREATE INDEX "trn_history_entity_idx" ON "trn_history" USING btree ("entity_kind","entity_id");
 CREATE INDEX "trn_late_requests_programme_idx" ON "trn_late_requests" USING btree ("programme_id");
 CREATE INDEX "trn_money_lines_programme_idx" ON "trn_money_lines" USING btree ("programme_id");

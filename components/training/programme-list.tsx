@@ -68,7 +68,7 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
       ) : (
         <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{data.rows.length ? "No programme matches." : "No training programmes yet."}</p>
       )}
-      {adding ? <ProgrammeForm id={null} value={{ kind: "TRAINING", title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", payMethod: "PERSON", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
+      {adding ? <ProgrammeForm offered={data.offered} id={null} value={{ kind: "TRAINING", title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", payMethod: "PERSON", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
     </div>
   );
 }

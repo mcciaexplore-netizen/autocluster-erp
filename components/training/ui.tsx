@@ -11,17 +11,19 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/training", label: "Programmes" },
+  { href: "/training/list", label: "Programme list" },
   { href: "/training/people", label: "Faculty and committee" },
+  { href: "/training/reports", label: "Report" },
 ];
 
 /** On a phone the strip scrolls sideways inside its own box, and the page itself never does. */
 export function TrainingNav() {
   const path = usePathname();
-  const people = path.startsWith("/training/people");
+  const here = TABS.slice(1).find((t) => path.startsWith(t.href)) ?? TABS[0];
   return (
     <nav aria-label="Skill Development sections" className="mb-5 flex gap-1 overflow-x-auto border-b pb-3">
-      {TABS.map((t, i) => {
-        const on = i === 1 ? people : !people;
+      {TABS.map((t) => {
+        const on = t === here;
         return (
           <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={cn("inline-flex h-11 shrink-0 items-center rounded-xl px-4 text-base font-medium", on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary")}>
             {t.label}

@@ -173,7 +173,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     ok(await act.saveFeedbackAction(a, [5, 4, 3, 2], "Demo comment"));
     expect((await data.getProgramme(p)).averages.map((x) => x.average)).toEqual([5, 4, 3, 2]);
     expect(ok<{ given: number }>(await act.giveCertificatesAction(p)).given).toBe(1);
-    expect((await reg(a)).certificateNo).toMatch(/^ACDRI\/SKILL\/C\/\d{4}-\d{2}\/\d{4}$/);
+    expect((await reg(a)).certificateNo).toMatch(/^DMC\/SKILL\/C\/\d{4}-\d{2}\/\d{4}$/);
     expect((await reg(b)).certificateNo).toBeNull();
     expect(no(await act.giveCertificatesAction(p))).toMatch(/Nobody is waiting/);
     expect(no(await act.saveAttendanceAction(p, today, []))).toMatch(/already has a certificate/);
@@ -391,9 +391,99 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     expect(no(await act.recordTrainingReceiptAction(a, { ...pay, amount: "400" }))).toMatch(/500/);
     expect(no(await act.recordTrainingReceiptAction(a, { ...pay, receivedOn: addDays(today, 1) }))).toMatch(/future/);
     expect(await data.getTrainingPaper(a, "receipt")).toBeNull();
-    expect(ok<{ receiptNo: string }>(await act.recordTrainingReceiptAction(a, pay)).receiptNo).toMatch(/^ACDRI\/SKILL\/R\//);
+    expect(ok<{ receiptNo: string }>(await act.recordTrainingReceiptAction(a, pay)).receiptNo).toMatch(/^DMC\/SKILL\/R\//);
     expect(no(await act.recordTrainingReceiptAction(a, pay))).toMatch(/already given/);
     expect(await data.getTrainingPaper(a, "receipt")).toMatchObject({ amount: "500.00", mode: "UPI" });
+  });
+
+  const filled = async (kind: "list" | "people", rows: string[][]) => {
+    const ExcelJS = (await import("exceljs")).default;
+    const { importTemplate } = await import("@/lib/training/excel");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(((await importTemplate(kind)) as Uint8Array<ArrayBuffer>).buffer);
+    for (const x of rows) wb.worksheets[0].addRow(x);
+    const form = new FormData();
+    form.set("file", new File([(await wb.xlsx.writeBuffer()) as ArrayBuffer], "filled.xlsx"));
+    return form;
+  };
+  type Checked = { rows: unknown; result: { good: number; bad: { rowNo: number; problem: string }[] } };
+
+  it("imports the programme list: the check saves nothing, a bad or repeated row is named, the good ones are saved", async () => {
+    await as(id.head);
+    const { trnCatalogue } = await import("@/db/schema-training");
+    const c = ok<Checked>(await act.checkTrainingImportAction(null, await filled("list", [["Demo Welding", "", "1500"], ["demo welding", "", "10"], ["Demo Visit", "Industrial visit", "", "One sum for the whole programme"], ["Demo Odd", "Party", ""], ["", "", "5"], ["Demo Fee", "", "1,5"]])));
+    expect(c.result.good).toBe(2);
+    expect(c.result.bad.map((b) => b.rowNo)).toEqual([4, 6, 7, 8]);
+    expect(c.result.bad.map((b) => b.problem).join(" ")).toMatch(/already in the list.*The kind is one of.*write the title.*fee as a number/);
+    expect(await db.select().from(trnCatalogue)).toHaveLength(0);
+    ok(await act.importTrainingAction(null, c.rows));
+    expect((await data.getProgrammeList()).offered.map((o) => [o.title, o.kind, o.payMethod, o.fee])).toEqual([["Demo Visit", "VISIT", "LUMP", "0.00"], ["Demo Welding", "TRAINING", "PERSON", "1500.00"]]);
+    expect(no(await act.importTrainingAction(null, c.rows))).toMatch(/None of these rows/);
+    const { rows, history } = await data.getCatalogue();
+    expect(history).toHaveLength(1);
+    ok(await act.saveCatalogueItemAction(rows[0].id, { ...rows[0], isActive: false }));
+    expect((await data.getProgrammeList()).offered).toHaveLength(1);
+    await as(id.accounts);
+    expect(no(await act.importTrainingAction(null, c.rows))).toMatch(/permission|Only the Skill/);
+    const wrong = new FormData();
+    wrong.set("file", new File(["Colour\nRed"], "x.csv"));
+    await as(id.head);
+    expect(no(await act.checkTrainingImportAction(null, wrong))).toMatch(/columns are missing: Title/);
+  });
+
+  it("imports participants by the same rules as typing them: seats, repeats and fees", async () => {
+    const p = await openProgramme({ seats: 3 });
+    await add(p, "Demo Already", 91);
+    const c = ok<Checked>(await act.checkTrainingImportAction(p, await filled("people", [["Demo Already", "90001 00091"], ["Demo New", "90001 00092", "", "Demo Company"], ["Demo Bad", "12"], ["Demo Cheap", "90001 00093", "", "", "", "100"], ["Demo Cheap", "90001 00093", "", "", "", "100", "Student rate"], ["Demo Too Many", "90001 00094"]])));
+    expect(c.result.good).toBe(2);
+    expect(c.result.bad.map((b) => b.problem).join(" ")).toMatch(/already registered.*phone number.*write why.*All 3 seats/);
+    expect((await data.getProgramme(p)).taken).toBe(1);
+    ok(await act.importTrainingAction(p, c.rows));
+    const people = (await data.getProgramme(p)).people;
+    expect(people.map((x) => [x.name, x.fee])).toEqual(expect.arrayContaining([["Demo New", "1000.00"], ["Demo Cheap", "100.00"]]));
+    expect(people).toHaveLength(3);
+  });
+
+  it("reports the programmes of a period with who came and the money, the same on the page and in Excel", async () => {
+    const start = "2031-05-14"; // no other programme starts near it
+    const p = await openProgramme({ startsOn: start, endsOn: start, receiptOnly: true, fee: "400", title: "Demo in the report" });
+    const a = await add(p, "Demo Rep", 95, { organisation: "Demo Company" });
+    ok(await act.recordTrainingReceiptAction(a, { amount: "400", receivedOn: today, mode: "Cash", reference: "" }));
+    ok(await act.saveMoneyLineAction(p, null, { side: "EXPENSE", label: "Tea", planned: "", actual: "150.25", note: "" }));
+    const off = await openProgramme({ startsOn: start, endsOn: start, title: "Demo cancelled" });
+    ok(await act.cancelProgrammeAction(off, "Trainer is ill"));
+    for (const q of [{ by: "week", on: "2031-05-12" }, { by: "month", on: "2031-05-31" }, { by: "year", on: "2032-03-31" }, { by: "dates", from: start, to: start }]) {
+      const { report } = await data.getTrainingReport(q);
+      expect(report.rows.map((x) => x.title), q.by).toEqual(["Demo in the report"]);
+      expect(report.totals, q.by).toMatchObject({ registered: 1, attended: 0, receivedPaise: 40000, expensesPaise: 15025, netPaise: 24975 });
+    }
+    expect((await data.getTrainingReport({ by: "week", on: "2031-05-19" })).report.rows).toEqual([]);
+    expect((await data.getTrainingReport({ by: "month", on: start, status: "CANCELLED" })).report.rows.map((x) => x.title)).toEqual(["Demo cancelled"]);
+    const { reportWorkbook } = await import("@/lib/training/excel");
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(((await reportWorkbook((await data.getTrainingReport({ by: "month", on: start })).report)) as Uint8Array<ArrayBuffer>).buffer);
+    const last = wb.worksheets[0].getRow(3);
+    expect([wb.worksheets[0].getRow(2).getCell(12).value, last.getCell(1).value, last.getCell(18).value]).toEqual(["Demo Company", "Total", 249.75]);
+    await as(id.otherHead);
+    await expect(data.getTrainingReport({})).rejects.toMatchObject(FORBIDDEN);
+  });
+
+  it("agrees with Invoicing on an invoice that was cancelled and replaced, and one with a credit note", async () => {
+    const { invoiceMoneyOf } = await import("@/db/training-money");
+    const { figuresOf } = await import("@/db/invoicing-pay-writer");
+    const p = await openProgramme();
+    const doc = ok<{ id: string }>(await act.billTrainingAction(p, [await add(p, "Demo Chain", 96)], { companyId: id.company })).id;
+    await raiseInvoiceDoc(db, doc, id.accounts);
+    await db.transaction((tx) => applyInvoiceCancel(tx, doc, "Wrong company", id.accounts));
+    expect((await invoiceMoneyOf(db, [doc, null])).size).toBe(0);
+    const next = await startReplacementDraft(db, doc, id.accounts);
+    await raiseInvoiceDoc(db, next.id, id.accounts);
+    const note = await (await import("@/db/invoicing-note-writer")).startNoteDraft(db, next.id, "CREDIT", id.accounts);
+    await db.update(s.invoiceDocs).set({ status: "RAISED", grandTotal: "118.00" }).where(eq(s.invoiceDocs.id, note.id));
+    const m = (await invoiceMoneyOf(db, [doc])).get(doc)!;
+    const [d] = await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, next.id));
+    expect(m).toMatchObject({ id: next.id, billedPaise: 106200, receivedPaise: 0, owedPaise: (await figuresOf(db, d)).balancePaise });
   });
 
   const titles = async (who: string, part: string) => (await db.select().from(hrNotifications).where(eq(hrNotifications.userId, who))).map((n) => n.title).filter((x) => x.includes(part));

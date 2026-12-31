@@ -183,6 +183,22 @@ CREATE TABLE IF NOT EXISTS "trn_settings" (
 	CONSTRAINT "trn_settings_attendance_check" CHECK ("trn_settings"."min_attendance_pct" between 0 and 100)
 );
 
+CREATE TABLE IF NOT EXISTS "trn_catalogue" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"title" text NOT NULL,
+	"kind" text DEFAULT 'TRAINING' NOT NULL,
+	"fee" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"pay_method" text DEFAULT 'PERSON' NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_catalogue_kind_check" CHECK ("trn_catalogue"."kind" in ('TRAINING','VISIT','AWARENESS')),
+	CONSTRAINT "trn_catalogue_pay_check" CHECK ("trn_catalogue"."pay_method" in ('PERSON','LUMP')),
+	CONSTRAINT "trn_catalogue_fee_check" CHECK ("trn_catalogue"."fee" >= 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "trn_catalogue_title_uq" ON "trn_catalogue" USING btree (lower("title"));
+
 CREATE TABLE IF NOT EXISTS "trn_money_lines" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"programme_id" uuid NOT NULL,
