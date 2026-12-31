@@ -1,7 +1,8 @@
 /**
  * npm run db:reset
  * Wipes ALL data (customers, quotations, tickets, rate card, settings) and reloads clean demo data.
- * Only for demo databases (DEMO_MODE=true). Asks you to type RESET first.
+ * Only for demo databases (DEMO_MODE=true). Shows the name of the database and asks you to type that name first; wipe() refuses a database
+ * that was not named like this (unless it has "test" in its name: the databases the tests use).
  *
  * Sturdy on purpose:
  * 1. The database part runs in one transaction. If the link to the database drops, it is tried
@@ -17,6 +18,7 @@ import { isConnectionDrop } from "../db/client";
 import { isDemoMode, NOT_DEMO_MESSAGE } from "../lib/auth/demo-mode";
 import { deleteStoredFiles, storedFilePaths } from "./blob-files";
 import { loadDemoData, scriptDb, wipe } from "./demo-data";
+import { currentDatabaseName } from "./wipe-guard";
 import { clearStagedFiles, uploadStagedFiles } from "./demo-files";
 import { scriptBlobFolder } from "./demo-orders";
 
@@ -31,12 +33,13 @@ async function main() {
   }
   const { db, pool, where } = scriptDb();
   try {
+    const name = await currentDatabaseName(db);
     console.log(`\nThis will DELETE every customer, quotation, order, uploaded file and setting in ${where}`);
-    console.log("and load clean demo data instead. This cannot be undone.\n");
+    console.log(`(the database called "${name}") and load clean demo data instead. This cannot be undone.\n`);
     const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = (await rl.question("Type RESET to continue: ")).trim();
+    const answer = (await rl.question(`Type the database name (${name}) to continue: `)).trim();
     rl.close();
-    if (answer !== "RESET") {
+    if (!name || answer !== name) {
       console.log("Cancelled. Nothing was changed.");
       process.exitCode = 1;
       return;
@@ -49,7 +52,7 @@ async function main() {
       try {
         await db.transaction(async (tx) => {
           console.log("Wiping data...");
-          await wipe(tx);
+          await wipe(tx, answer);
           console.log("Loading demo data...");
           await loadDemoData(tx, { orders: { blobFolder }, crm: true, inventory: true, planning: true });
         });

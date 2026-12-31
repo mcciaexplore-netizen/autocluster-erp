@@ -16,7 +16,7 @@ The demo company is **Demo Manufacturing Co., Pune**, with numbers like DMC/QT/â
    DEMO_COMPANY=generic BLOB_FOLDER=live node --env-file=.env.local.neon node_modules/tsx/dist/cli.mjs scripts/reset.ts
    ```
 
-   - Type `RESET` when asked.
+   - Type the database name it shows when asked (it names the database before it asks).
    - It takes about 5 to 8 minutes, and **the website pauses until it finishes**. Don't reset while anyone is using the site.
    - It ends with "Done. The database now holds clean demo data."
    - To show AutoCluster itself instead, use `DEMO_COMPANY=acdri`: the same data with the ACDRI name and ACDRI/â€¦ numbers (the numbers in this script then start with ACDRI/ instead of DMC/).
