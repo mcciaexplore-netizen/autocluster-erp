@@ -92,6 +92,10 @@ export const PERMISSIONS = {
   "documents.view": { area: "Documents & NABL", label: "Open Documents & NABL: the current documents of their own departments and the common ones, and the NABL scope" },
   "documents.manage": { area: "Documents & NABL", label: "Manage Documents & NABL like the Quality Manager: register and withdraw documents, see every version, the NABL scope, audits and the usage page" },
   "documents.settings": { area: "Documents & NABL", label: "Set up Documents & NABL: the Quality Manager, document types, the printed words and the reminder days (Settings > Documents)" },
+  // Skill Development (Module 10). Rights limited to own departments count only in the Skill Development department (lib/training/access.ts).
+  "training.view": { area: "Skill Development", label: "Open Skill Development: programmes, registrations, attendance, feedback, certificates, faculty and committee", scoped: true },
+  "training.manage": { area: "Skill Development", label: "Run training programmes: make them and send them for approval, register people, mark attendance, record feedback, give certificates, start invoices and record receipts", scoped: true },
+  "training.settings": { area: "Skill Development", label: "Set up Skill Development: feedback questions, GST, certificate wording, and the faculty (Settings > Skill Development)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -245,7 +249,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view", "training.view"],
   },
   {
     name: "Planner",

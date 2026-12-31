@@ -86,6 +86,9 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "admin.manage", file: "2026-12-admin-permissions.sql", levels: [4, 5, 10], statement: /'admin\.manage' FROM "roles" r WHERE .*authority_level IN \(4, 5, 10\)/ },
     { permission: "admin.rates", file: "2026-12-admin-permissions.sql", levels: [10], statement: /'admin\.rates' FROM "roles" r WHERE .*authority_level IN \(10\)/ },
     { permission: "admin.settings", file: "2026-12-admin-permissions.sql", levels: [], statement: /'admin\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ }, // no level: Admin only
+    { permission: "training.view", file: "2026-12-training-permissions.sql", levels: [4, 5, 10, 11, 12, 13], statement: /'training\.view' FROM "roles" r WHERE .*authority_level IN \(4, 5, 10, 11, 12, 13\)/ },
+    { permission: "training.manage", file: "2026-12-training-permissions.sql", levels: [4, 5], statement: /'training\.manage' FROM "roles" r WHERE .*authority_level IN \(4, 5\)/ },
+    { permission: "training.settings", file: "2026-12-training-permissions.sql", levels: [], statement: /'training\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ },
     // Module 11, the Management dashboard
     { permission: "dashboard.view", file: "2026-12-dashboard-permissions.sql", levels: [4, 5, 11, 12, 13], statement: /'dashboard\.view' FROM "roles" r WHERE .*authority_level IN \(4, 5, 11, 12, 13\)/ },
     { permission: "dashboard.targets", file: "2026-12-dashboard-permissions.sql", levels: [11], statement: /'dashboard\.targets' FROM "roles" r WHERE .*authority_level IN \(11\)/ },

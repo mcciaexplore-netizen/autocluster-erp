@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard" | "admin" | "documents";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard" | "admin" | "documents" | "training";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -29,6 +29,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "dashboard", label: "Management dashboard", description: "One page of cards for management: enquiries, quotations, projects, lab work, invoicing, purchase and stock, maintenance and approvals, by day, week, month, quarter, half-year, year or any dates. It only reads what the other modules already hold.", permissions: ["dashboard."] },
   { key: "admin", label: "Admin", description: "The Admin department's own records: tenants, spaces and agreements with every rent period kept, rent and electricity, space-wise expenses, housekeeping and security bills, and Admin maintenance requests.", permissions: ["admin."] },
   { key: "documents", label: "Documents & NABL", description: "Controlled documents with versions and approval, each lab's NABL scope with expiry reminders and the check on test reports, internal audits and non-conformities, and how much the ERP is used.", permissions: ["documents."] },
+  { key: "training", label: "Skill Development", description: "Training programmes with approval, registration, attendance, feedback and certificates, the faculty and the committee, and the draft GST invoice or receipt of a paid programme.", permissions: ["training."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },

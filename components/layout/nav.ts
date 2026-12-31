@@ -1,10 +1,10 @@
 import { can, type Grants } from "@/lib/auth/can";
 import type { Permission } from "@/lib/auth/permissions";
 import { ADMIN_DEPT_CODES } from "@/lib/admin/access";
-import { AudioLines, BadgeCheck, Briefcase, Building2, Contact, LayoutDashboard, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileCheck2, FileText, FlaskConical, FolderKanban, Handshake, Home, Package, ReceiptIndianRupee, ReceiptText, Settings, ShoppingCart, SquareKanban, Tags, Users, UsersRound, Wrench, type LucideIcon } from "lucide-react";
+import { AudioLines, BadgeCheck, Briefcase, Building2, Contact, LayoutDashboard, UtensilsCrossed, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, FileCheck2, FileText, FlaskConical, FolderKanban, GraduationCap, Handshake, Home, Package, ReceiptIndianRupee, ReceiptText, Settings, ShoppingCart, SquareKanban, Tags, Users, UsersRound, Wrench, type LucideIcon } from "lucide-react";
 
 /** Who sees Settings in the menu: anyone with one of its tabs (components/users/settings-tabs.tsx). */
-export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "documents.settings", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings", "invoicing.settings", "purchase.settings", "purchase.import", "maintenance.settings", "dashboard.settings", "dashboard.targets", "admin.settings"];
+export const SETTINGS_PERMS: Permission[] = ["settings.edit", "users.manage", "documents.settings", "training.settings", "crm.routing.view", "venues.view", "openings.manage", "payadv.setup", "approvals.setup", "hr.setup", "attendance.admin", "org.setup", "lab.settings", "invoicing.settings", "purchase.settings", "purchase.import", "maintenance.settings", "dashboard.settings", "dashboard.targets", "admin.settings"];
 
 /**
  * `short` is used in the phone bottom bar. `bar: true` items sit in the phone bottom bar;
@@ -26,6 +26,7 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   // Admin (Module 10): the Admin department, Accounts, the AGM and the MD. Rights of a head of department or an Assistant Manager are limited to their own departments, so only the Admin department counts.
   { href: "/admin", label: "Admin", icon: Briefcase, perms: ["admin.view"], depts: ADMIN_DEPT_CODES },
   { href: "/documents", label: "Documents & NABL", short: "Documents", icon: FileCheck2, perms: ["documents.view"] },
+  { href: "/training", label: "Skill Development", short: "Training", icon: GraduationCap, perms: ["training.view"] },
   { href: "/my-approvals", label: "My approvals", short: "Approvals", icon: BadgeCheck, perms: ["org.requests"] },
   { href: "/orders", label: "Orders & Billing", short: "Orders", icon: SquareKanban, bar: true, perms: ["orders.view"] },
   { href: "/planning", label: "Planning", icon: CalendarClock, perms: ["planning.view"] },

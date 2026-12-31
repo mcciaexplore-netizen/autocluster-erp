@@ -34,6 +34,8 @@ const AREAS: [RegExp, string][] = [
   [/^\/dashboard/, "the Management dashboard"],
   [/^\/settings\/admin/, "the Admin set-up"],
   [/^\/admin/, "Admin"],
+  [/^\/settings\/training/, "the Skill Development set-up"],
+  [/^\/training/, "Skill Development"],
   [/^\/settings\/documents/, "the Documents set-up"],
   [/^\/documents\/usage/, "the usage page"],
   [/^\/documents/, "Documents & NABL"],

@@ -107,3 +107,5 @@
 2026-12-feasibility-three-answers.sql
 2026-12-quotation-signoff-mode.sql
 2026-12-quotation-line-hsn.sql
+2026-12-training-module.sql
+2026-12-training-permissions.sql
