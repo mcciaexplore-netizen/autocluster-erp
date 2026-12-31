@@ -45,6 +45,7 @@ import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { mayOpenFile } from "@/lib/file-access";
+import { WITH_VENDOR } from "@/lib/lab/feasibility-reason";
 import { defaultReviewer } from "@/lib/lab/reviewers";
 import { DEFAULT_TEMPLATES } from "@/lib/lab/templates";
 import { addDays, todayInIndia } from "@/lib/tickets";
@@ -371,9 +372,18 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       expect((await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.id, formId)))[0].status).toBe("DRAFT");
     });
 
-    it("the overall decision is needed before approval", async () => {
+    it("the overall decision is needed before the form is checked, and before approval", async () => {
       await saveFeasibility(db, formId, { ...FEAS, decision: "" }, exec);
-      await checkFeasibility(db, formId, asst);
+      await expect(checkFeasibility(db, formId, asst)).rejects.toThrow(/choose the feasibility decision first .* and save the form/);
+      expect((await db.select().from(s.labFeasibility).where(eq(s.labFeasibility.id, formId)))[0]).toMatchObject({ status: "DRAFT", checkedBy: null });
+      for (const decision of ["Feasible", "Not feasible", WITH_VENDOR]) {
+        const reason = decision === "Feasible" ? {} : { reason: "Other", reasonNote: "Demo reason" };
+        await saveFeasibility(db, formId, { ...FEAS, decision, ...reason, rows: [{ ...FEAS.rows[0], withVendor: decision === WITH_VENDOR }] }, exec);
+        await checkFeasibility(db, formId, asst);
+        await sendBackFeasibility(db, formId, asst, "Trying the next decision.");
+      }
+      // A form checked without a decision before this rule still can't be approved.
+      await db.update(s.labFeasibility).set({ status: "CHECKED", decision: "" }).where(eq(s.labFeasibility.id, formId));
       await expect(approveFeasibility(db, formId, hod)).rejects.toThrow(/feasibility decision/);
     });
   });

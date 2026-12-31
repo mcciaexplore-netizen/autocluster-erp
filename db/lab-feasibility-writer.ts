@@ -152,7 +152,13 @@ export async function saveFeasibility(db: DB, id: string, raw: FeasibilityInput,
   });
 }
 
-export const checkFeasibility = (db: DB, id: string, userId: string) => db.transaction((tx) => checkDoc(tx, FEAS_ENTITY, id, userId));
+/** Draft -> Checked. The saved form must have its decision: without one there is nothing to check, and the HOD could not approve it. */
+export const checkFeasibility = (db: DB, id: string, userId: string) =>
+  db.transaction(async (tx) => {
+    const f = await lockDoc(tx, FEAS_ENTITY, id);
+    if (f.status === "DRAFT" && !f.decision.trim()) throw new UserFacingError("Please choose the feasibility decision first (feasible in-house, feasible with vendor help, or not feasible) and save the form. Then it can be checked.");
+    await checkDoc(tx, FEAS_ENTITY, id, userId);
+  });
 export const approveFeasibility = (db: DB, id: string, userId: string) =>
   db.transaction(async (tx) => {
     const [f] = await tx.select().from(labFeasibility).where(eq(labFeasibility.id, id));
