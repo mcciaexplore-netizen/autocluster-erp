@@ -506,6 +506,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   <Input
                     className={LINE_INPUT}
                     list={l.pcs ? undefined : "facility-list"}
+                    title={l.facility || undefined}
                     value={l.facility}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -517,7 +518,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   />
                 </LineCell>
                 <LineCell label="HSN/SAC" as="div">
-                  <LineValue>{lineCode(facilityOf(l.facility)?.hsnSac, sacCode) || "–"}</LineValue>
+                  <LineValue>{lineCode(facilityOf(l.facility)?.hsnSac, sacCode || data.defaults.sacCode) || "–"}</LineValue>
                 </LineCell>
                 {l.facility.trim() && !onList && !l.pcs ? (
                   <LineCell label="Unit of this line">
@@ -554,7 +555,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   </LineCell>
                 )}
                 <LineCell label={`Rate ${unit.per} (Rs)`}>
-                  <Input className={cn(LINE_INPUT, "xl:text-right")} inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} aria-invalid={!!rateProblem(l)} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
+                  <Input className={cn(LINE_INPUT, "xl:text-right", l.pcs && "bg-secondary")} inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} aria-invalid={!!rateProblem(l)} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
                 </LineCell>
                 <LineCell label="Discount" as="div" className="hidden xl:flex">
                   <LineValue right>{linesDiscountPct || "–"}</LineValue>
@@ -570,7 +571,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                 </LineCell>
                 <div className="hidden xl:block">
                   {lines.length > 1 ? (
-                    <Button type="button" size="icon" variant="ghost" className="size-7 xl:mt-1" onClick={() => removeLine(l.key)} aria-label={`Remove line ${i + 1}`}>
+                    <Button type="button" size="icon" variant="ghost" className="size-6 xl:mt-1.5" onClick={() => removeLine(l.key)} aria-label={`Remove line ${i + 1}`}>
                       <Trash2 aria-hidden />
                     </Button>
                   ) : null}

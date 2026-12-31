@@ -66,7 +66,7 @@ export function AcdriAdds({ index, addKind, addText, bad, onChange }: { index: n
   return (
     <span className="flex min-w-0 gap-1">
       <Input inputMode="decimal" className={LINE_INPUT} value={addText} maxLength={15} aria-invalid={bad} onChange={(e) => onChange({ addText: e.target.value })} aria-label={`What ACDRI adds on line ${index + 1}`} />
-      <select className={cn(selectCls, LINE_INPUT, "w-14 shrink-0 px-2 xl:w-10 xl:px-1")} value={addKind} onChange={(e) => onChange({ addKind: e.target.value as AddKind })} aria-label={`Rupees or percent on line ${index + 1}`}>
+      <select className={cn(selectCls, LINE_INPUT, "w-14 shrink-0 px-2 xl:w-9 xl:px-0.5")} value={addKind} onChange={(e) => onChange({ addKind: e.target.value as AddKind })} aria-label={`Rupees or percent on line ${index + 1}`}>
         <option value="RS">₹</option>
         <option value="PCT">%</option>
       </select>

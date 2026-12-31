@@ -4,14 +4,14 @@ import { cn } from "@/lib/utils";
  * The lines of the quotation form: one table on a computer (from 1280 px), a card for each line on a phone or tablet. It is one set of boxes laid out
  * two ways, so what is typed never depends on the width of the window.
  */
-const COLUMNS = "xl:grid-cols-[1.25rem_minmax(9rem,1.5fr)_minmax(7.5rem,1.1fr)_4.75rem_5rem_4rem_5rem_3rem_5.25rem_6.75rem_5.75rem_1.75rem]";
+const COLUMNS = "xl:grid-cols-[1rem_minmax(7rem,1.4fr)_minmax(6.5rem,1.1fr)_4.75rem_4rem_3.5rem_4.75rem_2.75rem_5rem_7.25rem_5.25rem_1.5rem]";
 /** The table never gets narrower than this; a narrower window scrolls the table, not the page. */
-const TABLE = "xl:min-w-[60rem]";
+const TABLE = "xl:min-w-[57rem]";
 
 /** A box of a line: full size on a card, small in the table. */
-export const LINE_INPUT = "xl:h-9 xl:rounded-lg xl:px-2 xl:py-1 xl:text-sm";
+export const LINE_INPUT = "xl:h-9 xl:rounded-lg xl:px-1.5 xl:py-1 xl:text-sm";
 
-const HEADS: readonly [string, boolean][] = [["", false], ["Test details", false], ["Facility", false], ["HSN/SAC", false], ["Unit", false], ["Qty", true], ["Rate (₹)", true], ["Disc %", true], ["Vendor cost (₹)", true], ["ACDRI adds", false], ["Amount (₹)", true], ["", false]];
+const HEADS: readonly [string, boolean][] = [["", false], ["Test details", false], ["Facility", false], ["HSN/SAC", false], ["Unit", false], ["Qty", true], ["Rate (₹)", true], ["Disc %", true], ["Vendor cost", true], ["ACDRI adds", false], ["Amount (₹)", true], ["", false]];
 
 export function LineTable({ children }: { children: React.ReactNode }) {
   return (
@@ -45,8 +45,8 @@ export function LineCell({ label, className, as: Tag = "label", children }: { la
 
 /** A value that is worked out or locked, shown in the place of a box. */
 export function LineValue({ children, right = false }: { children: React.ReactNode; right?: boolean }) {
-  return <span className={cn("flex min-h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums wrap-anywhere xl:min-h-9 xl:rounded-lg xl:px-2", right && "xl:justify-end")}>{children}</span>;
+  return <span className={cn("flex min-h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums wrap-anywhere xl:min-h-9 xl:rounded-lg xl:px-1.5", right && "xl:justify-end")}>{children}</span>;
 }
 
 /** What is said about a line, under it. */
-export const LineNotes = ({ children }: { children: React.ReactNode }) => <div className="sm:col-span-full xl:pl-6">{children}</div>;
+export const LineNotes = ({ children }: { children: React.ReactNode }) => <div className="sm:col-span-full xl:pl-5">{children}</div>;
