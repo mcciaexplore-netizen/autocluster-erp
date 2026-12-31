@@ -10,14 +10,14 @@ export default defineConfig({
     fileParallelism: false,
     projects: [
       // tests/unit holds the plain tests (no database) that belong to tests/ because they use its helpers: nothing outside tests/ may import from tests/ (Issue #55).
-      { extends: true, test: { name: "unit", include: ["lib/**/*.test.ts", "tests/unit/**/*.test.ts"] } },
+      { extends: true, test: { name: "unit", setupFiles: ["tests/guard-connections.ts"], include: ["lib/**/*.test.ts", "tests/unit/**/*.test.ts"] } },
       {
         extends: true,
         test: {
           name: "db",
           include: ["tests/**/*.db.test.ts"],
           globalSetup: ["tests/db-setup.ts"],
-          setupFiles: ["tests/payadv-reset.ts"],
+          setupFiles: ["tests/guard-connections.ts", "tests/use-test-database.ts", "tests/payadv-reset.ts"],
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

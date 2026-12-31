@@ -6,13 +6,12 @@
  */
 import { Client } from "pg";
 import { beforeAll, expect } from "vitest";
-import { assertTestDatabase } from "./db-guard";
+import { testDatabaseUrl } from "./db-guard";
 
 beforeAll(async () => {
   if (process.env.SKIP_DB_TESTS) return;
   if (!/payadv/.test(expect.getState().testPath ?? "")) return;
-  const url = process.env.TEST_DATABASE_URL ?? `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
-  assertTestDatabase(url); // it truncates tables: only ever in a database named for tests (Issue #119)
+  const url = testDatabaseUrl();
   const client = new Client({ connectionString: url });
   await client.connect();
   try {

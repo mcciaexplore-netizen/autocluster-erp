@@ -19,6 +19,7 @@ import { giveLevel, giveRole, inDepartment, person, userFor } from "./maintenanc
 
 let current: CurrentUser | null = null;
 vi.mock("server-only", () => ({}));
+vi.mock("@/db", () => ({ get db() { return db; } }));
 vi.mock("next/server", async (o) => ({ ...(await o<object>()), connection: async () => {} }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, forbidden: () => { throw new Error("FORBIDDEN"); }, redirect: () => { throw new Error("REDIRECT"); } }));
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: async () => current }));

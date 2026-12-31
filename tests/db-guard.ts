@@ -32,3 +32,15 @@ export function assertTestDatabase(address: string): void {
   const problem = testDatabaseProblem(address);
   if (problem) throw new Error(problem);
 }
+
+/** The address the database tests use: TEST_DATABASE_URL, else acdri_test on this computer. Checked every time it is read, wherever the value came from. */
+export function testDatabaseUrl(): string {
+  const url = process.env.TEST_DATABASE_URL || `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
+  assertTestDatabase(url);
+  return url;
+}
+
+/** Why a connection may not be opened from a test, or null. Looks at where the driver would really connect, so it does not matter which variable or file the address came from. */
+export function testConnectionProblem(host: string | null | undefined, database: string | null | undefined): string | null {
+  return testDatabaseProblem(`postgres://${host || "no-host"}/${encodeURIComponent(database ?? "")}`);
+}

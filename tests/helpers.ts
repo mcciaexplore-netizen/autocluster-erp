@@ -3,8 +3,9 @@ import { createQuotation } from "@/db/quote-writer";
 import * as s from "@/db/schema";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { eq, sql } from "drizzle-orm";
+import { testDatabaseUrl } from "./db-guard";
 
-export const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
+export const TEST_DB_URL = testDatabaseUrl();
 
 export function testDb() {
   const pool = createPool(TEST_DB_URL, 12);

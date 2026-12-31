@@ -5,12 +5,10 @@
  */
 import { execSync } from "node:child_process";
 import { Client } from "pg";
-import { assertTestDatabase } from "./db-guard";
-
-export const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? `postgres://${process.env.USER ?? "postgres"}@localhost:5432/acdri_test`;
+import { testDatabaseUrl } from "./db-guard";
 
 export default async function setup() {
-  assertTestDatabase(TEST_DB_URL); // refuses a name without "test" or a database that is not on this computer, before anything connects or is dropped
+  const TEST_DB_URL = testDatabaseUrl(); // refuses a name without "test" or a database that is not on this computer, before anything connects or is dropped
   const u = new URL(TEST_DB_URL);
   const admin = new Client({ connectionString: `${u.protocol}//${u.username}${u.password ? ":" + u.password : ""}@${u.host}/postgres` });
   try {
