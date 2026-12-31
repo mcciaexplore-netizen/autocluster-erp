@@ -224,6 +224,9 @@ When Pratik says "put X live":
 7. Check https://erp.autoclusterpune.org/api/health shows `{"ok":true}`, and sign in.
 
    **Install record**
+   - **31 Dec 2026, 6:35 pm (hotfix):** `b941994` (merge of #167; same files as 95ea70b). It replaced `311354e`, which is the version to go back to; snapshot `erpone-before-hotfix-2026-12-31`.
+     - Only #156 (a form can't be saved while its file is uploading) and #161 (a click opens the file picker; DWG and DXF accepted). No database change.
+     - Pratham checked both on Preview before the install. The full install of `0c204b0` waits for the retest of #150 and the walkthroughs, and for Pratik's go-ahead.
    - **30 Dec 2026, 5:46 pm:** `311354e` (merge of #136; same files as preview 44aa8f4: #118, #124, #125). No database files. It replaced `afcd7f5`, which is the version to go back to; snapshot `erpone-before-install-2026-12-30b`.
    - **30 Dec 2026, 2:46 pm (hotfix):** `afcd7f5` (merge of #127; same files as 69dc815). It replaced `19809ad`.
      - Only #126: the people in Settings > Organisation and the alternate authorised signatory save without a reason. No database change, so no rehearsal. Snapshot `erpone-before-hotfix-2026-12-30`.
