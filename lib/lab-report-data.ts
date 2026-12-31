@@ -3,7 +3,7 @@
  * Same rules as lib/lab-data.ts: the signed-in person is checked first, and a switched-off module refuses every loader.
  */
 import "server-only";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { getDocSettings } from "@/db/documents-common";
@@ -226,18 +226,20 @@ export async function getLabHome(): Promise<LabHome> {
   await ensureLabDefaults(db);
   const s = await getLabSettings(db);
   const today = todayInIndia();
-  const [feas, cards, sheets, reports] = await Promise.all([
-    db.select({ f: labFeasibility, leadNo: leads.leadNo }).from(labFeasibility).innerJoin(leads, eq(leads.id, labFeasibility.leadId)).orderBy(desc(labFeasibility.updatedAt)).limit(100),
-    db.select({ c: labJobCards, ref: projects.ref, dept: projects.deptCode, customer: leads.companyName }).from(labJobCards).innerJoin(projects, eq(projects.id, labJobCards.projectId)).innerJoin(leads, eq(leads.id, projects.leadId)).orderBy(desc(labJobCards.updatedAt)).limit(100),
-    db.select({ s: labSheets, t: labTemplates.name, ref: projects.ref }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).innerJoin(labJobCards, eq(labJobCards.id, labSheets.cardId)).innerJoin(projects, eq(projects.id, labJobCards.projectId)).orderBy(desc(labSheets.updatedAt)).limit(100),
-    db.select().from(labReports).orderBy(desc(labReports.updatedAt)).limit(200),
+  const [feas, cards, sheets, reports, kept] = await Promise.all([
+    db.select({ f: labFeasibility, leadNo: leads.leadNo }).from(labFeasibility).innerJoin(leads, eq(leads.id, labFeasibility.leadId)).orderBy(sql`${labFeasibility.status} = 'APPROVED'`, desc(labFeasibility.createdAt)).limit(200),
+    db.select({ c: labJobCards, ref: projects.ref, dept: projects.deptCode, customer: leads.companyName }).from(labJobCards).innerJoin(projects, eq(projects.id, labJobCards.projectId)).innerJoin(leads, eq(leads.id, projects.leadId)).orderBy(sql`${labJobCards.status} = 'APPROVED'`, desc(labJobCards.createdAt)).limit(200),
+    db.select({ s: labSheets, t: labTemplates.name, ref: projects.ref }).from(labSheets).innerJoin(labTemplates, eq(labTemplates.id, labSheets.templateId)).innerJoin(labJobCards, eq(labJobCards.id, labSheets.cardId)).innerJoin(projects, eq(projects.id, labJobCards.projectId)).orderBy(sql`${labSheets.status} = 'APPROVED'`, desc(labSheets.createdAt)).limit(200),
+    db.select().from(labReports).orderBy(sql`${labReports.status} in ('ISSUED', 'CANCELLED')`, desc(labReports.createdAt)).limit(200),
+    // Every report whose sample is still kept, however old: the alert must not depend on what the list shows.
+    db.select().from(labReports).where(isNull(labReports.disposedAt)),
   ]);
   const flowStages = new Map(
     (await db.select({ s: flowRequests.subjectId, stage: flowRequests.stage, payload: flowRequests.payload }).from(flowRequests).where(and(eq(flowRequests.subjectKind, "lab_report"), eq(flowRequests.status, "WAITING"))))
       .filter((f) => (f.payload as { kind?: string } | null)?.kind !== "EDIT")
       .map((f) => [f.s ?? "", f.stage]),
   );
-  const due = reports
+  const due = kept
     .filter((r) => disposalDue(r.content.reportDate, s.sampleRetentionMonths, today, !!r.disposedAt) && (r.status === "AUTHORISED" || r.status === "ISSUED" || r.status === "AMENDING" || r.issuedAmendNo !== null))
     .map((r) => {
       const dueOn = retentionDueOn(r.content.reportDate!, s.sampleRetentionMonths);
