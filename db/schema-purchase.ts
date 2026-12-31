@@ -429,6 +429,8 @@ export const purOrders = pgTable(
     totalPaise: bigint("total_paise", { mode: "number" }).notNull().default(0),
     /** The fixed-rate contract this order is placed under: it needs no new quotation or PCS. */
     contractId: uuid("contract_id").references(() => purVendorContracts.id, { onDelete: "set null" }),
+    /** Files uploaded with it (files.id). */
+    fileIds: uuid("file_ids").array().notNull().default(sql`'{}'::uuid[]`),
     closedReason: text("closed_reason"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),

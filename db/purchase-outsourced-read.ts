@@ -38,11 +38,13 @@ export interface OutsourcedRequest {
 }
 
 /** The purchase requests linked to this project (or its enquiry), oldest first, with the statement and the orders made from each. */
-export async function outsourcedOnProject(db: DB | Tx, link: { projectId: string; leadId: string | null }): Promise<OutsourcedRequest[]> {
+export async function outsourcedOnProject(db: DB | Tx, link: { projectId: string | null; leadId: string | null }): Promise<OutsourcedRequest[]> {
+  const mine = [...(link.projectId ? [eq(purRequests.projectId, link.projectId)] : []), ...(link.leadId ? [eq(purRequests.leadId, link.leadId)] : [])];
+  if (!mine.length) return [];
   const requests = await db
     .select({ id: purRequests.id, requestNo: purRequests.requestNo, title: purRequests.title, status: purRequests.status, deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy })
     .from(purRequests)
-    .where(link.leadId ? or(eq(purRequests.projectId, link.projectId), eq(purRequests.leadId, link.leadId)) : eq(purRequests.projectId, link.projectId))
+    .where(or(...mine))
     .orderBy(asc(purRequests.createdAt), asc(purRequests.requestNo));
   if (!requests.length) return [];
   const ids = requests.map((r) => r.id);

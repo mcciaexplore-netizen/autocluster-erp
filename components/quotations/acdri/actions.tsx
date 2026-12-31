@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, CheckCircle2, Download, FilePlus2, Pencil, Printer, RefreshCw, Send, XCircle } from "lucide-react";
+import { Ban, CheckCircle2, Download, FilePlus2, Handshake, Pencil, Printer, RefreshCw, Send, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useCan } from "@/components/auth/permissions-provider";
 import { useAskReason } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
-import { askQuotationApprovalAction, cancelQuotationAction, setQuotationStatusAction } from "@/lib/actions/quotes-acdri";
+import { askNegotiateAgainAction, askQuotationApprovalAction, cancelQuotationAction, setQuotationStatusAction } from "@/lib/actions/quotes-acdri";
 
 /** The buttons on a quotation: print and PDF, edit while a draft, send, the customer's answer, revise, cancel, ask for approval again. */
 export function AcdriActions({
@@ -21,6 +21,7 @@ export function AcdriActions({
   canAsk,
   pdfBlock,
   acceptBlock,
+  canNegotiate,
 }: {
   id: string;
   quoteNo: string;
@@ -34,6 +35,8 @@ export function AcdriActions({
   pdfBlock: string | null;
   /** Why the customer's yes cannot be recorded yet (a revision waits for approval), or null. */
   acceptBlock: string | null;
+  /** It has work done by a vendor: Purchase can be asked for a better price. */
+  canNegotiate: boolean;
 }) {
   const router = useRouter();
   const can = useCan();
@@ -79,6 +82,13 @@ export function AcdriActions({
       });
       if (!reason) return;
       finish(await askQuotationApprovalAction(id, reason), "Asked. You can follow it in My approvals.");
+    });
+
+  const negotiate = () =>
+    start(async () => {
+      const said = await askReason({ title: "Ask Purchase to negotiate again", description: "Write what the customer asked for. Purchase gets it on the bell and goes back to the vendor. This quotation keeps its price until a new one is approved.", confirmLabel: "Ask Purchase" });
+      if (!said) return;
+      finish(await askNegotiateAgainAction(id, said), "Purchase has been told.");
     });
 
   const live = !cancelled;
@@ -153,6 +163,11 @@ export function AcdriActions({
                 <XCircle aria-hidden /> Customer did not accept
               </Button>
             </>
+          ) : null}
+          {canNegotiate ? (
+            <Button type="button" variant="outline" onClick={negotiate} disabled={pending} className="h-auto min-h-10 max-w-full py-2 whitespace-normal">
+              <Handshake aria-hidden /> Ask Purchase to negotiate again
+            </Button>
           ) : null}
           {can("quotes.edit") ? (
             <Button type="button" variant="ghost" onClick={cancel} disabled={pending}>

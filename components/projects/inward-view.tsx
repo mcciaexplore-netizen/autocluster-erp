@@ -3,6 +3,7 @@
 import { ArrowDownToLine, Info, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { AttachedFiles, FilesToAttach, type AttachedFile } from "@/components/common/attached-files";
 import { DateRangeFilter } from "@/components/common/date-range-filter";
 import { EmptyState } from "@/components/common/empty-state";
 import { HistoryButton } from "@/components/common/history-button";
@@ -33,6 +34,7 @@ export function InwardView({ data }: { data: InwardData }) {
   const [receivedBy, setReceivedBy] = useState("");
   const [note, setNote] = useState("");
   const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
+  const [files, setFiles] = useState<AttachedFile[]>([]);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return data.rows.filter((r) => inRange(r.receivedOn, range) && (!s || `${r.number} ${r.ref} ${r.company}`.toLowerCase().includes(s)));
@@ -98,6 +100,7 @@ export function InwardView({ data }: { data: InwardData }) {
                 ))}
               </ul>
               {r.note ? <p className="mt-1 text-muted-foreground">{r.note}</p> : null}
+              <AttachedFiles files={r.files} />
               {r.returnedOn ? <p>Sent back to the customer on {formatDate(r.returnedOn)}.</p> : null}
               {r.cancelReason ? <p className="text-muted-foreground">Cancelled: {r.cancelReason}</p> : null}
               <div className="mt-1 flex flex-wrap gap-1">
@@ -137,11 +140,12 @@ export function InwardView({ data }: { data: InwardData }) {
         onSubmit={() => {
           if (data.notice) return;
           run(() => {
-            const rest = { receivedOn, receivedBy: receivedBy || null, note, items: toLines(items) };
+            const rest = { receivedOn, receivedBy: receivedBy || null, note, items: toLines(items), fileIds: files.map((f) => f.id) };
             return target === "PROJECT" ? recordInwardAction({ projectId, ...rest }) : recordLeadInwardAction({ leadId, ...rest });
           }, "Material recorded.", () => {
             setOpen(false);
             setItems([blankItem()]);
+            setFiles([]);
             setNote("");
           });
         }}
@@ -192,6 +196,7 @@ export function InwardView({ data }: { data: InwardData }) {
           </Labelled>
         </div>
         <ItemsEditor items={items} onChange={setItems} showReturnable />
+        <FilesToAttach label="Photos or papers that came with it (optional)" env={data.uploadEnv} files={files} onChange={setFiles} />
         <Labelled label="A note (optional)">
           <textarea className={textareaCls} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
         </Labelled>

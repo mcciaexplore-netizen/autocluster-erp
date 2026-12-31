@@ -33,6 +33,9 @@ import {
   leads,
   projectChallanItems,
   projectChallans,
+  crmCompanies,
+  files,
+  inwardReturns,
   projectDeliveries,
   projectEvents,
   projectPlanEntries,
@@ -58,6 +61,8 @@ import { challanLinks, ordersForChallan, type ChallanOrder } from "@/db/challan-
 import { returnedInward, type ReturnedItem } from "@/db/inward-return-read";
 import { challanState, daysLate, returnedByItem } from "@/lib/projects/challan";
 import { vendorReportsOf, type VendorReportFile } from "@/db/vendor-report-writer";
+import { sendableOn, type SentWith } from "@/db/project-delivery-writer";
+import { stateByCode } from "@/lib/india";
 import { blobEnv } from "@/lib/blob";
 import type { BlobEnv } from "@/lib/files";
 import { sharedState, type SharedState } from "@/lib/projects/shared";
@@ -70,6 +75,10 @@ import { todayInIndia } from "@/lib/tickets";
 
 const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+/** The names of uploaded files, by id. */
+const fileNames = async (ids: string[]) => new Map(ids.length ? (await db.select({ id: files.id, n: files.fileName }).from(files).where(inArray(files.id, [...new Set(ids)]))).map((f) => [f.id, f.n]) : []);
+const filesOf = (names: Map<string, string>, ids: string[]) => ids.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []));
 
 const userNames = async () => new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
 
@@ -306,9 +315,11 @@ export interface ProjectPage {
   plans: PlanSection[];
   notes: { id: string; roundNo: number; heldOn: string; note: string; emailSubject: string | null; by: string }[];
   emails: { id: string; subject: string }[];
-  inward: { id: string; number: string; receivedOn: string; receivedByName: string; note: string | null; cancelled: boolean; items: InwardItemRow[] }[];
+  inward: { id: string; number: string; receivedOn: string; receivedByName: string; note: string | null; cancelled: boolean; files: { id: string; name: string }[]; items: InwardItemRow[] }[];
   challans: ChallanRow[];
-  deliveries: { id: string; number: string; deliveredOn: string; sentByName: string; itemsNote: string | null; note: string | null; /** It took back returnable material. */ returned: boolean }[];
+  deliveries: { id: string; number: string; deliveredOn: string; sentByName: string; itemsNote: string | null; note: string | null; /** It took back returnable material. */ returned: boolean; sentWith: SentWith[] }[];
+  /** Raised invoices and issued test reports that can go with a delivery. */
+  canSend: SentWith[];
   vendors: { id: string; name: string }[];
   /** The vendors' approved purchase orders for this job, for a challan out. */
   orders: ChallanOrder[];
@@ -415,6 +426,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
       waiting: plan ? waitingPlan.filter((f) => f.subjectId === plan.id).map((f) => ({ id: f.id, summary: f.summary, special: isSpecialSummary(f.summary) })) : [],
     });
   }
+  const inwardFileNames = await fileNames(inwardRows.flatMap((e) => e.fileIds));
   const emailSubject = new Map(emails.map((e) => [e.id, e.subject]));
   const inwardItemRows = inwardRows.length ? await db.select().from(inwardItems).where(inArray(inwardItems.entryId, inwardRows.map((r) => r.id))).orderBy(asc(inwardItems.sortOrder)) : [];
   const [returnedRows, links, orders] = await Promise.all([returnedInward(db, inwardItemRows.map((i) => i.id)), challanLinks(db, challanRows), p.isOutsourced ? ordersForChallan(db, p) : Promise.resolve([])]);
@@ -486,6 +498,7 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
       receivedByName: e.receivedByName,
       note: e.note,
       cancelled: !!e.cancelledAt,
+      files: filesOf(inwardFileNames, e.fileIds),
       items: inwardItemRows.filter((i) => i.entryId === e.id).map((i) => ({ id: i.id, returned: returnedRows.get(i.id) ?? null, description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
     })),
     challans: challanRows.map((c) => {
@@ -511,7 +524,8 @@ export async function getProjectPage(id: string): Promise<ProjectPage | null> {
         items: items.map((i) => ({ id: i.id, description: i.description, quantity: i.quantity, unit: i.unit, returned: back.get(i.id) ?? 0 })),
       };
     }),
-    deliveries: deliveryRows.map((d) => ({ id: d.id, number: d.number, deliveredOn: d.deliveredOn, sentByName: d.sentByName, itemsNote: d.itemsNote, note: d.note, returned: [...returnedRows.values()].some((r) => r.deliveries.some((x) => x.number === d.number)) })),
+    canSend: can(me, "projects.material") ? await sendableOn(db, p.id, invoicingOn) : [],
+    deliveries: deliveryRows.map((d) => ({ id: d.id, number: d.number, deliveredOn: d.deliveredOn, sentByName: d.sentByName, itemsNote: d.itemsNote, note: d.note, sentWith: d.sentWith, returned: [...returnedRows.values()].some((r) => r.deliveries.some((x) => x.number === d.number)) })),
     vendors: vendorRows,
     orders,
     people: [...names].map(([uid, name]) => ({ id: uid, name })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -627,10 +641,12 @@ export interface InwardRow {
   note: string | null;
   cancelled: boolean;
   cancelReason: string | null;
+  files: { id: string; name: string }[];
   items: InwardItemRow[];
 }
 
 export interface InwardData {
+  uploadEnv: BlobEnv;
   rows: InwardRow[];
   notice: string | null;
   projects: { id: string; ref: string; company: string; deptCode: string | null }[];
@@ -677,6 +693,7 @@ export async function getInwardRegister(): Promise<InwardData> {
       : Promise.resolve([]),
   ]);
   const returnedRows = await returnedInward(db, items.filter((i) => i.returnable).map((i) => i.id));
+  const named = await fileNames([...rows, ...forLeads].flatMap((r) => r.e.fileIds));
   const byEntry = new Map<string, typeof items>();
   for (const i of items) byEntry.set(i.entryId, [...(byEntry.get(i.entryId) ?? []), i]);
   return {
@@ -694,6 +711,7 @@ export async function getInwardRegister(): Promise<InwardData> {
       note: r.e.note,
       cancelled: !!r.e.cancelledAt,
       cancelReason: r.e.cancelReason,
+      files: filesOf(named, r.e.fileIds),
       items: (byEntry.get(r.e.id) ?? []).map((i) => ({ id: i.id as string | null, returned: returnedRows.get(i.id) ?? null, description: i.description, quantity: i.quantity, unit: i.unit, returnable: i.returnable })),
     })), ...forLeads.map((r) => ({
       id: r.e.id,
@@ -709,6 +727,7 @@ export async function getInwardRegister(): Promise<InwardData> {
       note: r.e.note,
       cancelled: !!r.e.cancelledAt,
       cancelReason: r.e.cancelReason,
+      files: filesOf(named, r.e.fileIds),
       items: r.e.items.map((i) => ({ id: null, returned: null, description: i.description, quantity: String(i.quantity), unit: i.unit, returnable: i.returnable })),
     }))].sort((a, b) => b.receivedOn.localeCompare(a.receivedOn)),
     notice,
@@ -717,6 +736,7 @@ export async function getInwardRegister(): Promise<InwardData> {
     people: [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
     today: todayInIndia(),
     canRecord,
+    uploadEnv: blobEnv(),
   };
 }
 
@@ -833,6 +853,49 @@ export async function getChallanSheet(id: string): Promise<ChallanSheet | null> 
     org,
     by: r.c.createdBy ? names.get(r.c.createdBy) ?? "" : "",
   };
+}
+
+// ---- The delivery challan for the customer --------------------------------------------------------------------------------------------
+
+export interface DeliverySheet {
+  number: string;
+  deliveredOn: string;
+  sentByName: string;
+  ref: string;
+  customer: { name: string; address: string };
+  poNumber: string | null;
+  itemsNote: string | null;
+  note: string | null;
+  sentWith: SentWith[];
+  returned: { description: string; inwardNo: string; quantity: string; unit: string | null }[];
+  org: SheetOrg;
+}
+
+export async function getDeliverySheet(id: string): Promise<DeliverySheet | null> {
+  await connection();
+  await need("projects.view");
+  if (!isUuid(id)) return null;
+  const [r] = await db
+    .select({ d: projectDeliveries, ref: projects.ref, name: leads.companyName, poNumber: leads.poNumber, c: crmCompanies })
+    .from(projectDeliveries)
+    .innerJoin(projects, eq(projects.id, projectDeliveries.projectId))
+    .innerJoin(leads, eq(leads.id, projects.leadId))
+    .leftJoin(crmCompanies, eq(crmCompanies.id, leads.companyId))
+    .where(eq(projectDeliveries.id, id));
+  if (!r) return null;
+  const [org, returned] = await Promise.all([
+    sheetOrg(),
+    db
+      .select({ description: inwardItems.description, inwardNo: inwardEntries.number, quantity: inwardReturns.quantity, unit: inwardItems.unit })
+      .from(inwardReturns)
+      .innerJoin(inwardItems, eq(inwardItems.id, inwardReturns.inwardItemId))
+      .innerJoin(inwardEntries, eq(inwardEntries.id, inwardItems.entryId))
+      .where(and(eq(inwardReturns.deliveryId, id), isNull(inwardReturns.cancelledAt)))
+      .orderBy(asc(inwardEntries.number), asc(inwardItems.sortOrder)),
+  ]);
+  const c = r.c;
+  const address = c ? [c.addressLine1, c.addressLine2, [c.city, c.pincode].filter(Boolean).join(" "), stateByCode(c.stateCode)?.name].filter(Boolean).join(", ") : "";
+  return { number: r.d.number, deliveredOn: r.d.deliveredOn, sentByName: r.d.sentByName, ref: r.ref, customer: { name: c?.name ?? r.name, address }, poNumber: r.poNumber, itemsNote: r.d.itemsNote, note: r.d.note, sentWith: r.d.sentWith, returned, org };
 }
 
 // ---- Settings > Projects -------------------------------------------------------------------------------------------------------------

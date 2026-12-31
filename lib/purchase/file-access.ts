@@ -4,9 +4,9 @@
  * the file (the caller then goes on with its own rules), otherwise whether this person may open it. A fixed-rate contract's file opens for anyone who sees Purchase. A file a vendor sent back with its answer to a vendor enquiry, and the design files that go with one, open for anyone who sees Purchase. A request's files follow the request:
  * whoever may see the request may open them. Called from lib/file-access.ts.
  */
-import { eq, or } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { purEnquiryFiles, purEnquiryVendors, purGrns, purQuotes, purRequestFiles, purRequests, purVendorContracts, purVendorProfiles } from "@/db/schema-purchase";
+import { purEnquiryFiles, purEnquiryVendors, purGrns, purOrders, purQuotes, purRequestFiles, purRequests, purVendorContracts, purVendorProfiles } from "@/db/schema-purchase";
 import { can, type Grants } from "@/lib/auth/can";
 import { mayViewRequest, requestScopeOf } from "./access";
 
@@ -35,6 +35,8 @@ export async function mayOpenPurchaseFile(db: DB, me: Me, fileId: string): Promi
     if (can(me, "purchase.view")) return true;
   }
   const asked = [
+    // A vendor's order: its files follow the order's department, as the order page does.
+    ...(await db.select({ deptCode: purOrders.deptCode, requestedBy: purOrders.createdBy }).from(purOrders).where(sql`${fileId}::uuid = any(${purOrders.fileIds})`)),
     ...(await db
       .select({ deptCode: purRequests.deptCode, requestedBy: purRequests.requestedBy })
       .from(purRequestFiles)

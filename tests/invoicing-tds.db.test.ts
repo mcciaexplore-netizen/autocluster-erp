@@ -1,6 +1,8 @@
 /** TDS on receipts, the Monday lists (AGM, open customer POs), who hears about a late invoice, and the PO typed once on the enquiry. Made-up data only. */
 import { and, eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { customerPayments } from "@/db/invoicing-customer-read";
+import { addFollowUp } from "@/db/invoicing-followups";
 import { customerTotals } from "@/db/customer-totals";
 import { listDues, listTds, recordReceipt, removeReceipt, saveTdsDetails, sendAgmOverdueList, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { formFromQuotation } from "@/db/invoicing-so-writer";
@@ -115,6 +117,23 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("TDS and the weekly invoicing lists
     const { startInvoiceDraft, raiseInvoiceDoc } = await import("@/db/invoicing-doc-writer");
     await raiseInvoiceDoc(db, (await startInvoiceDraft(db, so.id, "TAX", kit.rita.id)).id, kit.rita.id);
     expect(await open()).toEqual([]);
+  });
+
+  it("shows one customer's invoices, payments and follow-up notes together, only for the departments the person sees", async () => {
+    const { createCompany } = await import("@/db/crm-company-writer");
+    const other = await createCompany(db, { name: "Demo Window Works", addressLine1: "Plot 2, Demo Estate", city: "Pune", stateCode: "27", pincode: "411019", gstRegistered: true, gstin: "27AAAAA0000A1Z5" } as never);
+    const paid = await kit.raisedInvoice({ company: other });
+    const open = await kit.raisedInvoice({ company: other });
+    await pay(paid.id, { amount: "16994.12" });
+    await pay(open.id, { amount: "100", tds: "10", tdsSection: "194J" });
+    await addFollowUp(db, paid.id, { method: "CALL", note: "Demo first call", promisedDate: "", nextFollowUpDate: "" }, kit.fiona.id);
+    await addFollowUp(db, open.id, { method: "EMAIL", note: "Demo second note", promisedDate: addDays(today, 5), nextFollowUpDate: "" }, kit.fiona.id);
+    const w = await customerPayments(db, other.id, null);
+    const of = (id: string) => w.invoices.find((i) => i.docId === id)!;
+    expect([of(paid.id).balancePaise, of(open.id).balancePaise]).toEqual([0, 1_699_412 - 11_000]);
+    expect(w.payments.find((p) => p.docId === open.id)).toMatchObject({ amountPaise: 10_000, tdsPaise: 1_000 });
+    expect(w.notes.slice(0, 2).map((n) => [n.note, n.docId])).toEqual([["Demo second note", open.id], ["Demo first call", paid.id]]);
+    expect(await customerPayments(db, other.id, ["PPF"])).toEqual({ invoices: [], payments: [], notes: [] });
   });
 
   it("filters the dues by due soon, overdue and more than 30 days", async () => {

@@ -165,7 +165,7 @@ const NEEDS: Record<string, Need[]> = {
   // Quotations (Module 4): the ACDRI quotation sheet, rates, the Test Request Form, Settings > Quotations, the customer history, and the approval flow
   createQuotationAction: p("quotes.edit"), updateQuotationAction: p("quotes.edit"), reviseQuotationAction: p("quotes.edit"), cancelQuotationAction: p("quotes.edit"),
   reopenPcsAction: p("purchase.quotes"), keepApprovedPcsAction: p("purchase.quotes"),
-  addNegotiationAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
+  addNegotiationAction: p("quotes.edit"), askNegotiateAgainAction: p("quotes.edit"), askQuotationApprovalAction: p("quotes.view"), addCompanyIssueAction: p("quotes.edit"),
   setQuotationStatusAction: [{ any: ["quotes.status"], args: ["00000000-0000-4000-8000-000000000000", "REJECTED"] }, { any: ["quotes.edit"], args: ["00000000-0000-4000-8000-000000000000", "SENT"] }],
   escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
   addCardRateAction: p("quotes.rates"), updateCardRateAction: p("quotes.rates"), endRateAction: p("quotes.rates"), addSpecialRateAction: p("quotes.rates"), addContractAction: p("quotes.rates"), endContractAction: p("quotes.rates"),
@@ -279,7 +279,7 @@ args: [{ kind: "CRM" }] },
   // Purchase (Module 8): requests (department-scoped inside) and Settings > Purchase
   saveRequestAction: p("purchase.request"), askRequestAction: p("purchase.request"),
   saveQuoteAction: p("purchase.quotes"), removeQuoteAction: p("purchase.quotes"), savePcsAction: p("purchase.quotes"), askPcsAction: p("purchase.quotes"),
-  createOrderAction: p("purchase.po"), saveOrderAction: p("purchase.po"), askOrderAction: p("purchase.po"), cancelOrderAction: p("purchase.po"), closeOrderAction: p("purchase.po"),
+  createOrderAction: p("purchase.po"), saveOrderAction: p("purchase.po"), addOrderFilesAction: p("purchase.po"), removeOrderFileAction: p("purchase.po"), askOrderAction: p("purchase.po"), cancelOrderAction: p("purchase.po"), closeOrderAction: p("purchase.po"),
   queueOrderEmailAction: p("purchase.po"), askAmendmentAction: p("purchase.request"),
   createGrnAction: p("purchase.grn", "purchase.emergency"), saveGrnAction: p("purchase.grn", "purchase.emergency"), cancelGrnAction: p("purchase.grn", "purchase.emergency"),
   addGrnReportAction: p("purchase.grn"), acceptGrnAction: p("purchase.grn"), askEmergencyGrnAction: p("purchase.emergency"), askGrnReversalAction: p("purchase.grn"),

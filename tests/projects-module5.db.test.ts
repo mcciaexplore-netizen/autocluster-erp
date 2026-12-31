@@ -25,7 +25,7 @@ import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { cancelChallan, createChallanIn, createChallanOut } from "@/db/project-challan-writer";
 import { returnedInward } from "@/db/inward-return-read";
 import { challanState } from "@/lib/projects/challan";
-import { recordDelivery, undoReturns } from "@/db/project-delivery-writer";
+import { recordDelivery, sendableOn, undoReturns } from "@/db/project-delivery-writer";
 import { challanLinks } from "@/db/challan-order-read";
 import { purGrns, purOrders, purPcs, purRequests } from "@/db/schema-purchase";
 import { cancelLeadInward, recordLeadInward, returnLeadInward } from "@/db/lead-inward-writer";
@@ -606,6 +606,28 @@ describe.skipIf(skip)("Projects (Module 5, database)", () => {
       await expect(undoReturns(db, d1.id, mat, "Wrong box was ticked")).rejects.toThrow(/No material is marked/);
       await send([{ itemId: sample.id, quantity: 1 }]);
       expect((await back())?.quantity).toBe(3);
+    });
+
+    it("files come with material in and open for people who see projects; a delivery names only this project's own invoices and reports", async () => {
+      const upload = async (name: string) => (await db.insert(s.files).values({ kind: "CRM", blobPath: `demo/${name}`, fileName: name, size: 10, mime: "image/png" }).returning())[0].id;
+      const photo = await upload("demo-part.png");
+      const p = await confirmedProject("Demo material with a photo");
+      const line = [{ description: "Demo bracket", quantity: 2, unit: "nos", returnable: true }];
+      await expect(recordInward(db, { projectId: p.project.id, receivedOn: today, receivedBy: null, note: "", items: line, fileIds: [crypto.randomUUID()] }, mat)).rejects.toThrow(/could not be found/);
+      const e = await recordInward(db, { projectId: p.project.id, receivedOn: today, receivedBy: null, note: "", items: line, fileIds: [photo, photo] }, mat);
+      expect((await db.select().from(s.inwardEntries).where(eq(s.inwardEntries.id, e.id)))[0].fileIds).toEqual([photo]);
+      const me = (perms: Permission[]) => ({ id: mat, teamMemberId: mat, grants: buildGrants([{ permissions: perms, scopeOwnDepartments: false }], { allDepartments: true, departments: [] }) });
+      const [f] = await db.select().from(s.files).where(eq(s.files.id, photo));
+      expect(await mayOpenFile(db, me(["projects.view"]), f)).toBe(true);
+      expect(await mayOpenFile(db, me(["purchase.view"]), f)).toBe(false);
+
+      const [item] = await db.select().from(s.inwardItems).where(eq(s.inwardItems.entryId, e.id));
+      const out = { projectId: p.project.id, deliveredOn: today, sentBy: null, itemsNote: "", note: "", returns: [{ itemId: item.id, quantity: 2 }] };
+      await expect(recordDelivery(db, { ...out, sentWithIds: [crypto.randomUUID()] }, mat)).rejects.toThrow(/not a raised invoice or issued report/);
+      const d = await recordDelivery(db, out, mat);
+      expect((await db.select().from(s.projectDeliveries).where(eq(s.projectDeliveries.id, d.id)))[0].sentWith).toEqual([]);
+      // The invoices and reports offered are the project's own.
+      expect(await sendableOn(db, p.project.id)).toEqual([]);
     });
 
     it("every step done closes the project, and moving a step back opens it again", async () => {

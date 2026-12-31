@@ -7,7 +7,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { lineProblem } from "@/lib/projects/challan";
 import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
-import type { DB } from "./client";
+import type { DB, Tx } from "./client";
+import { checkLabFiles } from "./lab-common";
 import { returnedInward } from "./inward-return-read";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
@@ -29,10 +30,20 @@ export interface InwardInput {
   receivedBy: string | null;
   note: string;
   items: InwardItemInput[];
+  /** Photos or papers that came with it (files.id). */
+  fileIds?: string[];
 }
 
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
 export const INWARD_ENTITY = "inward_entry";
+
+/** The uploaded files of an entry, each once. */
+export async function inwardFiles(tx: Tx, ids: string[] | undefined): Promise<string[]> {
+  const want = [...new Set(ids ?? [])];
+  if (want.length > 20) throw new UserFacingError("Please keep it to 20 files in one entry.");
+  await checkLabFiles(tx, want, "One of the files could not be found. Please upload it again.");
+  return want;
+}
 
 /** The checks on what was received, for a project and for an enquiry. */
 export function checkInward(input: Pick<InwardInput, "receivedOn" | "items">, today: string) {
@@ -65,7 +76,7 @@ export async function recordInward(db: DB, input: InwardInput, userId: string, t
     const number = await takeProjectNumber(tx, "INWARD", p.deptCode, input.receivedOn);
     const [e] = await tx
       .insert(inwardEntries)
-      .values({ projectId: p.id, number, receivedOn: input.receivedOn, receivedBy: receiver.id, receivedByName: receiver.name, note: note || null, createdBy: userId })
+      .values({ projectId: p.id, number, receivedOn: input.receivedOn, receivedBy: receiver.id, receivedByName: receiver.name, note: note || null, fileIds: await inwardFiles(tx, input.fileIds), createdBy: userId })
       .returning();
     await tx.insert(inwardItems).values(
       input.items.map((it, i) => ({ entryId: e.id, description: it.description.replace(/\s+/g, " ").trim(), quantity: String(it.quantity), unit: it.unit.trim() || null, returnable: it.returnable, note: it.note?.trim() || null, sortOrder: i })),

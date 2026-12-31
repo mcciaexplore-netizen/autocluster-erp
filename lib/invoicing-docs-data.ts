@@ -36,7 +36,11 @@ import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
 import { todayInIndia } from "@/lib/tickets";
 import { buyerGate } from "@/lib/invoicing/parties";
-import { salesOrders, settings } from "@/db/schema";
+import { crmCompanies, quotations, salesOrders, settings } from "@/db/schema";
+import { customerPayments, type CustomerPayments } from "@/db/invoicing-customer-read";
+import { outsourcedOnProject, type OutsourcedRequest } from "@/db/purchase-outsourced-read";
+import { moduleOn } from "@/lib/module-switches";
+import { mayViewRequest, requestScopeOf } from "@/lib/purchase/access";
 import { and, eq, ne } from "drizzle-orm";
 import { stateByCode } from "@/lib/india";
 
@@ -205,6 +209,8 @@ export interface SalesOrderPageData {
   wordsOnly: boolean;
   homeStateCode: string;
   homeStateName: string;
+  /** The vendor's part of the work, from Purchase: only the requests this person may see there, on the screen only, never on the PDF. */
+  outsourced: OutsourcedRequest[];
 }
 
 export async function getSalesOrderPage(id: string): Promise<SalesOrderPageData | null> {
@@ -217,8 +223,12 @@ export async function getSalesOrderPage(id: string): Promise<SalesOrderPageData 
   const dept = d.so.deptCode;
   const draft = d.so.status === "DRAFT";
   const confirmed = d.so.status === "CONFIRMED";
+  const scope = (await moduleOn("purchase")) ? requestScopeOf(me) : null;
+  const [from] = scope ? await db.select({ leadId: quotations.leadId }).from(quotations).where(eq(quotations.id, d.so.quotationId)) : [];
+  const outsourced = scope ? (await outsourcedOnProject(db, { projectId: d.so.projectId, leadId: from?.leadId ?? null })).filter((r) => mayViewRequest(scope, r)) : [];
   return {
     d,
+    outsourced,
     can: {
       edit: draft && can(me, "invoicing.so", { dept }),
       confirm: draft && can(me, "invoicing.so", { dept }),
@@ -352,6 +362,8 @@ export interface DuesPageData {
   credits: ReturnType<typeof creditsOf>;
   creditRows: DueDetail[];
   remindersOn: boolean;
+  /** One customer chosen: everything about their payments in one window. */
+  followUp: CustomerPayments | null;
   show: DuesShow;
   /** What these customers deducted as TDS on the invoices listed. */
   tdsPaise: number;
@@ -379,9 +391,12 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   // The customer's name is kept in the heading even when the dates asked for leave nothing of theirs on the screen.
   const first = mine[0] ?? myCredits[0];
   const show = readShow(one(sp.show));
+  const [chosen] = companyId ? await db.select({ id: crmCompanies.id, name: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, companyId)) : [];
+  const followUp = chosen ? await customerPayments(db, chosen.id, depts) : null;
+  const known = first ? { id: companyId!, name: first.company } : chosen && followUp?.invoices.length ? chosen : null;
   const rows = keepByDates(mine, range, dueRange).filter((r) => showsDue(show, r.dueDate, today));
   const creditRows = keepByDates(myCredits, range, dueRange);
-  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, show, tdsPaise: rows.reduce((a, r) => a + r.tdsPaise, 0), range, dueRange };
+  return { can: canOf(me), today, company: companyId ? known : null, followUp: known ? followUp : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, show, tdsPaise: rows.reduce((a, r) => a + r.tdsPaise, 0), range, dueRange };
 }
 
 // ---- TDS receivable -------------------------------------------------------------------------------------------------------------------

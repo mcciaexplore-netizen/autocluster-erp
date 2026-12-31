@@ -2910,6 +2910,8 @@ export const inwardEntries = pgTable(
     receivedOn: date("received_on").notNull(),
     receivedBy: uuid("received_by"),
     receivedByName: text("received_by_name").notNull(),
+    /** Files uploaded with it (files.id). */
+    fileIds: uuid("file_ids").array().notNull().default(sql`'{}'::uuid[]`),
     note: text("note"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelReason: text("cancel_reason"),
@@ -2954,6 +2956,8 @@ export const leadInwards = pgTable(
     receivedOn: date("received_on").notNull(),
     receivedBy: uuid("received_by"),
     receivedByName: text("received_by_name").notNull(),
+    /** Files uploaded with it (files.id). */
+    fileIds: uuid("file_ids").array().notNull().default(sql`'{}'::uuid[]`),
     note: text("note"),
     items: jsonb("items").$type<{ description: string; quantity: number; unit: string | null; returnable: boolean; note: string | null }[]>().notNull(),
     /** Sent back to the customer before any project. */
@@ -3117,6 +3121,8 @@ export const projectDeliveries = pgTable(
     sentByName: text("sent_by_name").notNull(),
     itemsNote: text("items_note"),
     note: text("note"),
+    /** The invoices and test reports that went with it, with their numbers as they were (printed on the delivery challan). */
+    sentWith: jsonb("sent_with").$type<{ kind: "INVOICE" | "REPORT"; id: string; number: string }[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t): PgTableExtraConfigValue[] => [

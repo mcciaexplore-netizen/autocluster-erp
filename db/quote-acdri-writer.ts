@@ -813,6 +813,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
     await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(current.witness ?? null, b)}${termsNote(current, b.content)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
 
+    if (!supplementary && q.leadId) await backToQuotationStage(tx, q.leadId, `${q.quoteNo} ${label}`);
     if (needsApproval && !askAllowed) {
       await tellAskers(tx, "quote_special_rate", b.content.deptCode, { title: "A revision needs your request for approval", body: `${label} of quotation ${q.quoteNo}: a special discount`, link: `/quotations/${id}`, key: `${rev.id}:toask` }, userId);
       return { id, quoteNo: q.quoteNo, label, applied: false, requestId: null as string | null, needsAsk: true };
@@ -838,6 +839,23 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     if (!supplementary) await applyRevision(tx, rev.id);
     return { id, quoteNo: q.quoteNo, label, applied: true, requestId: null as string | null, needsAsk: false };
   });
+}
+
+/**
+ * A revision puts the enquiry back at the Quotation step, from the steps between it and the customer's PO (Approvals to ERP Quotation). An enquiry that is
+ * won, lost, or already past those steps stays where it is, and a stage that asks questions first never stops the revision.
+ */
+async function backToQuotationStage(tx: Tx, leadId: string, what: string) {
+  const [lead] = await tx.select({ stageId: leads.stageId }).from(leads).where(and(eq(leads.id, leadId), isNull(leads.deletedAt)));
+  const stages = await tx.select().from(crmStages);
+  const now = stages.find((s) => s.id === lead?.stageId);
+  const to = stages.find((s) => s.key === "quotation" && s.type === "OPEN");
+  if (!now || !to || now.type !== "OPEN" || now.id === to.id || now.sortOrder < to.sortOrder || !(QUOTE_STAGE_KEYS as readonly string[]).includes(now.key ?? "")) return;
+  try {
+    await moveLead(tx, leadId, to.id, { message: `Moved back from ${now.name} to ${to.name}: quotation ${what} is being revised` });
+  } catch (e) {
+    if (!(e instanceof UserFacingError)) throw e;
+  }
 }
 
 /** Makes an approved (or approval-free) revision the live content of the quotation. */

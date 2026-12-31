@@ -447,6 +447,8 @@ export interface AcdriDetail {
   ask: { needed: boolean; mayAsk: boolean };
   /** Outsourced work whose approved vendor price is not the one on this quotation any more (only for people who quote): the PCS numbers. */
   vendorPriceChanged: string[];
+  /** It has work done by a vendor, and this person may ask Purchase to negotiate it again. */
+  mayAskNegotiate: boolean;
 }
 
 export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
@@ -514,6 +516,7 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
     lead,
     company: company ?? null,
     hasTickets: !!t,
+    mayAskNegotiate: !q.cancelledAt && (q.status === "DRAFT" || q.status === "SENT") && can(me, "quotes.edit") && content.lines.some((l) => l.pcsId) && (await moduleOn("purchase")),
     vendorPriceChanged: await (async () => {
       if (!q.leadId || q.cancelledAt || !can(me, "quotes.edit") || !content.lines.some((l) => l.pcsId) || !(await moduleOn("purchase"))) return [];
       const now = await approvedPcsOfLead(db, q.leadId);

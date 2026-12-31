@@ -14,6 +14,7 @@ export const inwardInput = z.object({
   receivedBy: uuid.nullable(),
   note: z.string().max(1000),
   items: z.array(z.object({ description: z.string().max(300), quantity: qty, unit: z.string().max(20), returnable: z.boolean(), note: z.string().max(300).optional() })).max(100),
+  fileIds: z.array(uuid).max(20).optional(),
 });
 
 export const leadInwardInput = inwardInput.omit({ projectId: true }).extend({ leadId: uuid });
@@ -39,6 +40,7 @@ export const deliveryInput = z.object({
   itemsNote: z.string().max(1000),
   note: z.string().max(1000),
   returns: z.array(z.object({ itemId: uuid, quantity: qty })).max(300).optional(),
+  sentWithIds: z.array(uuid).max(50).optional(),
 });
 
 /** How each field reads in a sentence. */

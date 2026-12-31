@@ -5,12 +5,13 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
-import type { DB } from "./client";
+import type { DB, Tx } from "./client";
 import { returnedInward, stillHere } from "./inward-return-read";
+import { issuedReportsFor } from "./invoicing-outbox-writer";
 import { completeStepsByKey, doerOf, recordEvent } from "./project-writer";
 import { takeProjectNumber } from "./project-numbers";
 import { UserFacingError } from "./quote-writer";
-import { appUsers, inwardEntries, inwardItems, inwardReturns, projectDeliveries, projects } from "./schema";
+import { appUsers, inwardEntries, inwardItems, inwardReturns, invoiceDocs, projectDeliveries, projects } from "./schema";
 
 export const DELIVERY_ENTITY = "project_delivery";
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
@@ -24,6 +25,19 @@ export interface DeliveryInput {
   note: string;
   /** The customer's returnable material that goes back with this delivery (inward_items.id and how much). */
   returns?: { itemId: string; quantity: number }[];
+  /** The raised invoices (invoice_docs.id) and issued test reports (lab_reports.id) that go with it. */
+  sentWithIds?: string[];
+}
+
+export type SentWith = { kind: "INVOICE" | "REPORT"; id: string; number: string };
+
+/** What can go with a delivery of this project: its raised tax invoices and its issued test reports. */
+export async function sendableOn(db: DB | Tx, projectId: string, invoices = true): Promise<SentWith[]> {
+  const [docs, reports] = await Promise.all([
+    invoices ? db.select({ id: invoiceDocs.id, number: invoiceDocs.number }).from(invoiceDocs).where(and(eq(invoiceDocs.projectId, projectId), eq(invoiceDocs.kind, "TAX"), eq(invoiceDocs.status, "RAISED"))).orderBy(asc(invoiceDocs.number)) : Promise.resolve([]),
+    issuedReportsFor(db, projectId),
+  ]);
+  return [...docs.map((d) => ({ kind: "INVOICE" as const, id: d.id, number: d.number ?? "" })), ...reports.map((r) => ({ kind: "REPORT" as const, id: r.id, number: r.number }))];
 }
 
 export async function recordDelivery(db: DB, input: DeliveryInput, userId: string, today: string = todayInIndia()) {
@@ -68,10 +82,13 @@ export async function recordDelivery(db: DB, input: DeliveryInput, userId: strin
       said.push(`${r.quantity}${l.i.unit ? ` ${l.i.unit}` : ""} ${l.i.description} (${l.number})`);
     }
     const itemsNote = (typedNote.length < 3 ? `Returned: ${said.join(", ")}` : typedNote).slice(0, 1000);
+    const wanted = [...new Set(input.sentWithIds ?? [])];
+    const sentWith = wanted.length ? (await sendableOn(tx, p.id)).filter((x) => wanted.includes(x.id)) : [];
+    if (sentWith.length !== wanted.length) throw new UserFacingError("An invoice or test report on the list is not a raised invoice or issued report of this project any more. Please refresh the page.");
     const number = await takeProjectNumber(tx, "DELIVERY", p.deptCode, input.deliveredOn);
     const [d] = await tx
       .insert(projectDeliveries)
-      .values({ projectId: p.id, number, deliveredOn: input.deliveredOn, sentBy: sender.id, sentByName: sender.name, itemsNote, note: input.note.replace(/\s+/g, " ").trim().slice(0, 1000) || null })
+      .values({ projectId: p.id, number, deliveredOn: input.deliveredOn, sentBy: sender.id, sentByName: sender.name, itemsNote, note: input.note.replace(/\s+/g, " ").trim().slice(0, 1000) || null, sentWith })
       .returning();
     if (returns.length) await tx.insert(inwardReturns).values(returns.map((r) => ({ inwardItemId: r.itemId, deliveryId: d.id, quantity: String(r.quantity) })));
     await recordEvent(tx, p.id, { kind: "DELIVERY", summary: `Material out: delivery challan ${number} on ${input.deliveredOn}, sent by ${sender.name}.${said.length ? ` Returned to the customer: ${said.join(", ")}.` : ""}`, by, entity: { type: DELIVERY_ENTITY, id: d.id }, data: { deliveryId: d.id, number } });

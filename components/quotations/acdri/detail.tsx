@@ -53,7 +53,7 @@ export async function AcdriDetailView({ d, autoPrint }: { d: AcdriDetail; autoPr
             <HistoryButton kind="quotation" id={q.id} name={q.quoteNo} />
           </div>
         </div>
-        <AcdriActions id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint && !pdfBlock} canAsk={d.ask.needed && d.ask.mayAsk} pdfBlock={pdfBlock} acceptBlock={acceptBlock(d.revisions)} />
+        <AcdriActions canNegotiate={d.mayAskNegotiate} id={q.id} quoteNo={q.quoteNo} status={q.status} approvalState={q.approvalState} cancelled={!!q.cancelledAt} autoPrint={autoPrint && !pdfBlock} canAsk={d.ask.needed && d.ask.mayAsk} pdfBlock={pdfBlock} acceptBlock={acceptBlock(d.revisions)} />
       </div>
 
       {d.company?.redFlag ? (

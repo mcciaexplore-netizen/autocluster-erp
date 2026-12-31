@@ -10,6 +10,12 @@ import { WITH_VENDOR } from "@/lib/lab/feasibility-reason";
 import { openProject, orderedStepsOf } from "@/db/project-writer";
 import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sendLateChallanNotices } from "@/db/challan-late-notices";
+import { askPurchaseToNegotiate } from "@/db/quote-negotiate-ask";
+import { renderToBuffer } from "@react-pdf/renderer";
+import { createElement } from "react";
+import { DeliveryPdf } from "@/lib/pdf/delivery-pdf";
+import { readPdf } from "@/lib/pdf/pdf-read";
 import { createCompany } from "@/db/crm-company-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { applyAcdriStages } from "@/db/crm-stage-setup";
@@ -35,7 +41,7 @@ import { saveSeries } from "@/db/purchase-settings-writer";
 import { buildGrants } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
-import { getBoard, getChallanSheet, getProjectPage } from "@/lib/projects-data";
+import { getBoard, getChallanSheet, getDeliverySheet, getProjectPage } from "@/lib/projects-data";
 import { emptyGrnInput } from "@/lib/purchase/grn";
 import { emptyOrderInput } from "@/lib/purchase/orders";
 import { getPcsSheet } from "@/lib/purchase-data";
@@ -372,6 +378,47 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     expect((await getAcdriDetail(q.id))!.vendorPriceChanged).toEqual([]);
   });
 
+  it("the person quoting asks Purchase to negotiate again: the Purchase desk gets it on the bell, and only while the vendor's price can still change", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    const plain = await createAcdriQuotation(db, sheet(lead, [{ testDetails: "Demo in-house test", facility: "Demo bench", ratePaise: 10_000, hours: 1, hsnSac: "998346" } as never]), quoter);
+    const told = async () => db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, c.purchase), like(hrNotifications.dedupeKey, `quote_negotiate:${w.requestId}%`)));
+    await expect(askPurchaseToNegotiate(db, q.id, "ok", quoter)).rejects.toThrow(/at least 5 letters/);
+    await expect(askPurchaseToNegotiate(db, plain.id, "Wants 5% less", quoter)).rejects.toThrow(/no work done by a vendor/);
+    expect((await askPurchaseToNegotiate(db, q.id, "The customer wants 5% less", quoter)).told).toBeGreaterThan(0);
+    const [n] = await told();
+    expect(n.link).toBe(`/purchase/quotations/${w.requestId}`);
+    expect(n.body).toContain("The customer wants 5% less");
+    // Asking changes no price and no status by itself.
+    expect((await pcsRow(w.pcsId)).status).toBe("APPROVED");
+    await reopenPcs(db, w.requestId, "The customer wants less.", c.purchase);
+    await expect(askPurchaseToNegotiate(db, q.id, "The customer asks again", quoter)).rejects.toThrow(/already negotiating/);
+    await db.update(purRequests).set({ status: "CONVERTED" }).where(eq(purRequests.id, w.requestId));
+    await expect(askPurchaseToNegotiate(db, q.id, "The customer asks again", quoter)).rejects.toThrow(/already made/);
+    expect(await told()).toHaveLength(1);
+  });
+
+  it("a revision puts the enquiry back at Quotation, but never one that is past the customer's PO, and a supplementary moves nothing", async () => {
+    const lead = await newLead();
+    const w = await approvedWork(lead);
+    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
+    await setAcdriStatus(db, q.id, "SENT", quoter);
+    const put = async (key: string) => db.update(s.leads).set({ stageId: (await db.select().from(s.crmStages).where(eq(s.crmStages.key, key)))[0].id }).where(eq(s.leads.id, lead));
+    const at = async () => (await db.select({ key: s.crmStages.key }).from(s.leads).innerJoin(s.crmStages, eq(s.crmStages.id, s.leads.stageId)).where(eq(s.leads.id, lead)))[0].key;
+    const revise = (kind: "REVISION" | "SUPPLEMENTARY", subject: string) => reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_100_000)], { subject }), quoter, { kind, reason: "The customer asked for it." });
+    await put("negotiation");
+    await revise("SUPPLEMENTARY", "Demo, extra");
+    expect(await at()).toBe("negotiation");
+    await revise("REVISION", "Demo, second subject");
+    expect(await at()).toBe("quotation");
+    const said = await db.select().from(s.leadEvents).where(eq(s.leadEvents.leadId, lead));
+    expect(said.some((e) => /Moved back from .* to .*is being revised/.test(e.message))).toBe(true);
+    await put("receipt_of_po");
+    await revise("REVISION", "Demo, third subject");
+    expect(await at()).toBe("receipt_of_po");
+  });
+
   it("the vendor did not move: the approval is put back without asking anyone, and nothing else can be kept that way", async () => {
     const lead = await newLead();
     const w = await approvedWork(lead);
@@ -530,6 +577,43 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const paper = await getChallanSheet(ch.id);
     expect(paper?.ref).toBe("DEMO/CH/1");
     expect(JSON.stringify(paper)).not.toContain(company.name);
+
+    // Late: one notice a day to the Purchase desk, from 09:00, until it is back.
+    const at = (day: string, hour: string) => new Date(`${day}T${hour}:10:00+05:30`);
+    const bells = async () => db.select().from(hrNotifications).where(and(eq(hrNotifications.userId, c.purchase), like(hrNotifications.dedupeKey, `challan_late:${ch.id}%`)));
+    await db.update(s.projectChallans).set({ expectedReturnOn: today }).where(eq(s.projectChallans.id, ch.id));
+    await sendLateChallanNotices(db, at(today, "10"));
+    await sendLateChallanNotices(db, at(addDays(today, 1), "08"));
+    expect(await bells()).toHaveLength(0);
+    await sendLateChallanNotices(db, at(addDays(today, 1), "09"));
+    await sendLateChallanNotices(db, at(addDays(today, 1), "15"));
+    expect(await bells()).toHaveLength(1);
+    await sendLateChallanNotices(db, at(addDays(today, 2), "09"));
+    const both = await bells();
+    expect(both).toHaveLength(2);
+    expect(`${both[0].title} ${both[0].body}`).toContain("DEMO/CO/1");
+    expect(`${both[0].title} ${both[0].body}`).not.toContain(company.name);
+    await db.update(s.projectChallans).set({ status: "RETURNED" }).where(eq(s.projectChallans.id, ch.id));
+    await sendLateChallanNotices(db, at(addDays(today, 3), "09"));
+    expect(await bells()).toHaveLength(2);
+  });
+
+  it("the delivery challan for the customer prints the material, the invoice and the report, and never a vendor or a price", async () => {
+    const lead = await newLead();
+    await db.update(s.leads).set({ companyId: company.id, poNumber: "DEMO-PO-9" }).where(eq(s.leads.id, lead));
+    const [p] = await db.insert(s.projects).values({ leadId: lead, ref: "DEMO/DL/1", deptCode: "ENV", isOutsourced: true } as typeof s.projects.$inferInsert).returning();
+    const [e] = await db.insert(s.inwardEntries).values({ projectId: p.id, number: "DEMO/IN/9", receivedOn: today, receivedByName: "Demo Store" }).returning();
+    const [i] = await db.insert(s.inwardItems).values({ entryId: e.id, description: "Demo bracket", quantity: "2", unit: "nos", returnable: true }).returning();
+    const [d] = await db.insert(s.projectDeliveries).values({ projectId: p.id, number: "DEMO/DC/9", deliveredOn: today, sentByName: "Demo Store", itemsNote: "Two tested parts",
+      sentWith: [{ kind: "INVOICE", id: crypto.randomUUID(), number: "DEMO-INV-1" }, { kind: "REPORT", id: crypto.randomUUID(), number: "DEMO-REP-1" }] }).returning();
+    await db.insert(s.inwardReturns).values({ inwardItemId: i.id, deliveryId: d.id, quantity: "2" });
+    as("Admin", c.admin);
+    const paper = (await getDeliverySheet(d.id))!;
+    expect(paper.customer.address).toBe("Plot 9, Demo Estate, Pune 411019, Maharashtra");
+    const pdf = new Uint8Array(await renderToBuffer(createElement(DeliveryPdf, { d: paper }) as never));
+    const text = JSON.stringify((await readPdf(pdf))).replace(/\s+/g, " ");
+    for (const w of ["DELIVERY CHALLAN", "DEMO/DC/9", "DEMO-PO-9", "DEMO-INV-1", "DEMO-REP-1", "DEMO/IN/9"]) expect(text).toContain(w);
+    expect(text).not.toMatch(/Shake Lab|Rs|₹/);
   });
 
   it("the vendor's price starts without the vendor's GST, which is on the PCS for reference only", async () => {

@@ -14,6 +14,7 @@ import { todayInIndia } from "@/lib/tickets";
 import { SHARED_WORDS, type SharedState } from "@/lib/projects/shared";
 import type { ChallanRow, InwardItemRow, ProjectPage } from "@/lib/projects-data";
 import { typedNumber } from "@/lib/quotes/strict-number";
+import { AttachedFiles, FilesToAttach, type AttachedFile } from "@/components/common/attached-files";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { FormDialog, Tag, useAct } from "./ui";
 import { VendorReportList } from "./vendor-report-list";
@@ -100,6 +101,7 @@ function InwardPanel({ data }: { data: ProjectPage }) {
   const [receivedBy, setReceivedBy] = useState("");
   const [note, setNote] = useState("");
   const [items, setItems] = useState<ItemDraft[]>([blankItem()]);
+  const [files, setFiles] = useState<AttachedFile[]>([]);
   const p = data.project;
   const canRecord = data.can.material && p.status !== "CANCELLED";
   const cancel = async (id: string, number: string) => {
@@ -142,6 +144,7 @@ function InwardPanel({ data }: { data: ProjectPage }) {
                 ))}
               </ul>
               {e.note ? <p className="mt-1 text-muted-foreground">{e.note}</p> : null}
+              <AttachedFiles files={e.files} />
               <div className="mt-1 flex gap-1">
                 <HistoryButton kind="inward_entry" id={e.id} name={`Inward ${e.number}`} />
                 {canRecord && !e.cancelled ? (
@@ -165,11 +168,12 @@ function InwardPanel({ data }: { data: ProjectPage }) {
         onSubmit={() => {
           if (data.notices.inward) return;
           run(
-            () => recordInwardAction({ projectId: p.id, receivedOn, receivedBy: receivedBy || null, note, items: toLines(items) }),
+            () => recordInwardAction({ projectId: p.id, receivedOn, receivedBy: receivedBy || null, note, items: toLines(items), fileIds: files.map((f) => f.id) }),
             "Material recorded.",
             () => {
               setOpen(false);
               setItems([blankItem()]);
+              setFiles([]);
               setNote("");
             },
           );
@@ -192,6 +196,7 @@ function InwardPanel({ data }: { data: ProjectPage }) {
           </Labelled>
         </div>
         <ItemsEditor items={items} onChange={setItems} showReturnable />
+        <FilesToAttach label="Photos or papers that came with it (optional)" env={data.uploadEnv} files={files} onChange={setFiles} />
         <Labelled label="A note (optional)">
           <textarea className={textareaCls} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
         </Labelled>
@@ -218,6 +223,8 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
     return i.id && i.returnable && left > 0 ? [{ id: i.id, number: e.number, description: i.description, unit: i.unit, left }] : [];
   }));
   const [back, setBack] = useState<Record<string, { on: boolean; quantity: string }>>({});
+  // Everything that can go with it is ticked until someone says otherwise.
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const backOf = (i: { id: string; left: number }) => back[i.id] ?? { on: true, quantity: String(i.left) };
   const p = data.project;
   const canRecord = data.can.material && p.status !== "CANCELLED";
@@ -279,6 +286,12 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
               </p>
               {d.itemsNote ? <p>{d.itemsNote}</p> : null}
               {d.note ? <p className="text-muted-foreground">{d.note}</p> : null}
+              {d.sentWith.length ? <p className="text-muted-foreground">Sent with it: {d.sentWith.map((x) => `${x.kind === "INVOICE" ? "invoice" : "test report"} ${x.number}`).join(", ")}</p> : null}
+              <Button asChild variant="outline" size="sm" className="mt-1 mr-1">
+                <a href={`/projects/deliveries/${d.id}/pdf`} target="_blank" rel="noreferrer">
+                  <Printer className="size-4" aria-hidden /> Print the delivery challan
+                </a>
+              </Button>
               <HistoryButton kind="project_delivery" id={d.id} name={`Delivery ${d.number}`} />
               {canRecord && d.returned ? (
                 <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => undo(d.id, d.number)}>
@@ -298,8 +311,9 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
         submitLabel={data.notices.delivery ? "Not set up yet" : "Save and give a challan number"}
         onSubmit={() => {
           if (data.notices.delivery) return;
-          run(() => recordDeliveryAction({ projectId: p.id, deliveredOn, sentBy: sentBy || null, itemsNote, note, returns: here.filter((i) => backOf(i).on).map((i) => ({ itemId: i.id, quantity: typedNumber(backOf(i).quantity, 3) })) }), "Delivery recorded.", () => {
+          run(() => recordDeliveryAction({ projectId: p.id, deliveredOn, sentBy: sentBy || null, itemsNote, note, sentWithIds: data.canSend.filter((x) => !leftOut.includes(x.id)).map((x) => x.id), returns: here.filter((i) => backOf(i).on).map((i) => ({ itemId: i.id, quantity: typedNumber(backOf(i).quantity, 3) })) }), "Delivery recorded.", () => {
             setOpen(false);
+            setLeftOut([]);
             setBack({});
             setItemsNote("");
             setNote("");
@@ -328,6 +342,17 @@ function DeliveryPanel({ data }: { data: ProjectPage }) {
             <VendorReportList files={data.vendorReports} />
             <p className="text-muted-foreground">Open it first: check that you want the customer to see the vendor&apos;s name. The invoice and the feedback link are on this page too.</p>
           </div>
+        ) : null}
+        {data.canSend.length ? (
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 text-sm font-medium">Goes with it (printed on the delivery challan)</legend>
+            {data.canSend.map((x) => (
+              <label key={x.id} className="flex min-h-11 items-center gap-3 text-sm wrap-anywhere">
+                <input type="checkbox" className="size-4 shrink-0 accent-[var(--primary)]" checked={!leftOut.includes(x.id)} onChange={(e) => setLeftOut(e.target.checked ? leftOut.filter((id) => id !== x.id) : [...leftOut, x.id])} />
+                {x.kind === "INVOICE" ? "Invoice" : "Test report"} {x.number}
+              </label>
+            ))}
+          </fieldset>
         ) : null}
         {here.length ? (
           <fieldset className="flex flex-col gap-2">

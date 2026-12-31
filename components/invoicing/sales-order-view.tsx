@@ -22,6 +22,7 @@ import { toPaise } from "@/lib/invoicing/calc";
 import { poAmountDifference } from "@/lib/invoicing/po-balance";
 import { previewDocument } from "@/lib/invoicing/preview";
 import type { InvoiceParty } from "@/lib/invoicing/types";
+import { OutsourcedWork } from "./project-panel";
 import { Fact, KIND_TAG, LinesEditor, Notice, PartyBlock, PartyFields, PhoneLines, StatusTag, TotalsBox, rs } from "./doc-parts";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
@@ -114,6 +115,12 @@ export function SalesOrderView({ data, uploadEnv }: { data: SalesOrderPageData; 
             See the request
           </Link>
         </Notice>
+      ) : null}
+      {data.outsourced.length ? (
+        <Panel title="Work done by a vendor">
+          <p className="mb-3 text-sm text-muted-foreground">For staff only: none of this is printed on the sales order or the invoice.</p>
+          <OutsourcedWork rows={data.outsourced} />
+        </Panel>
       ) : null}
       {so.status === "CANCELLED" ? (
         <Notice tone="info">

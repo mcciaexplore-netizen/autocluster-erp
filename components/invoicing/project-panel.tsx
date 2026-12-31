@@ -106,7 +106,8 @@ const PURCHASE_WORD = (s: string) => (s === "DRAFT" ? "Draft" : s === "ASKED" ? 
  * Outsourced work on this project, read from Purchase (MOM). Read only: a purchase request that names this project (or its enquiry), the
  * statement's figures and margin, and the orders made. Changes are made in Purchase; the links go there.
  */
-function OutsourcedWork({ rows }: { rows: NonNullable<ProjectInvoicingPanel["outsourced"]> }) {
+/** Also on the sales order screen. */
+export function OutsourcedWork({ rows }: { rows: NonNullable<ProjectInvoicingPanel["outsourced"]> }) {
   return (
     <div className="flex flex-col gap-2" data-testid="outsourced-work">
       <span className="font-medium">Outsourced work (from Purchase):</span>

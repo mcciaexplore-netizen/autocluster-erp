@@ -9,6 +9,7 @@ import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
 import { askAmendment, askOrder, cancelOrder, closeOrder, createOrder, orderDept, queueOrderEmail, saveOrder } from "@/db/purchase-order-writer";
+import { addOrderFiles, removeOrderFile } from "@/db/purchase-order-files";
 import { UserFacingError } from "@/db/quote-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { deptRefusal } from "@/lib/purchase/access";
@@ -43,6 +44,15 @@ export async function createOrderAction(requestId: string, input: z.input<typeof
 /** Changes a draft or a rejected order. */
 export async function saveOrderAction(id: string, input: z.input<typeof orderInput>) {
   return runAction("purchase.po", async (me) => saveOrder(db, uuid.parse(id), orderInput.parse(input) as Partial<OrderInput>, me.id), { module: "purchase" });
+}
+
+/** Files kept with the order: the signed copy, the vendor's acceptance, a drawing. */
+export async function addOrderFilesAction(id: string, fileIds: string[]) {
+  return runAction("purchase.po", async (me) => addOrderFiles(db, uuid.parse(id), z.array(uuid).max(20).parse(fileIds), me.id), { module: "purchase" });
+}
+
+export async function removeOrderFileAction(id: string, fileId: string, reason: string) {
+  return runAction("purchase.po", async (me) => removeOrderFile(db, uuid.parse(id), uuid.parse(fileId), why.parse(reason), me.id), { module: "purchase" });
 }
 
 /** Sends a draft order for approval (row 14). */

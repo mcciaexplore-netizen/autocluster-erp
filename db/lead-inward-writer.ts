@@ -8,7 +8,7 @@ import { cleanReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
 import { logLeadEvent } from "./lead-writer";
-import { checkInward, type InwardInput } from "./project-inward-writer";
+import { checkInward, inwardFiles, type InwardInput } from "./project-inward-writer";
 import { takeProjectNumber } from "./project-numbers";
 import { doerOf, recordEvent, type Doer } from "./project-writer";
 import { UserFacingError } from "./quote-writer";
@@ -37,7 +37,7 @@ export async function recordLeadInward(db: DB, input: LeadInwardInput, userId: s
     const items = input.items.map((it) => ({ description: it.description.replace(/\s+/g, " ").trim(), quantity: it.quantity, unit: it.unit.trim() || null, returnable: it.returnable, note: it.note?.trim() || null }));
     const [e] = await tx
       .insert(leadInwards)
-      .values({ leadId: lead.id, number, receivedOn: input.receivedOn, receivedBy: receiver.id, receivedByName: receiver.name, note: input.note.replace(/\s+/g, " ").trim().slice(0, 1000) || null, items, createdBy: userId })
+      .values({ leadId: lead.id, number, receivedOn: input.receivedOn, receivedBy: receiver.id, receivedByName: receiver.name, note: input.note.replace(/\s+/g, " ").trim().slice(0, 1000) || null, fileIds: await inwardFiles(tx, input.fileIds), items, createdBy: userId })
       .returning({ id: leadInwards.id });
     await logLeadEvent(tx, lead.id, "MATERIAL", `Material received for a feasibility check: inward number ${number}, ${items.length} ${items.length === 1 ? "item" : "items"}, received by ${receiver.name} on ${input.receivedOn}.`, { leadInwardId: e.id });
     return { id: e.id, number };
@@ -86,7 +86,7 @@ export async function cancelLeadInward(db: DB, id: string, reason: string) {
 export async function joinLeadInwards(tx: Tx, leadId: string, projectId: string, by: Doer) {
   const rows = await tx.select().from(leadInwards).where(and(eq(leadInwards.leadId, leadId), isNull(leadInwards.cancelledAt), isNull(leadInwards.returnedOn), isNull(leadInwards.inwardEntryId))).orderBy(asc(leadInwards.createdAt));
   for (const r of rows) {
-    const [e] = await tx.insert(inwardEntries).values({ projectId, number: r.number, receivedOn: r.receivedOn, receivedBy: r.receivedBy, receivedByName: r.receivedByName, note: r.note, createdBy: r.createdBy }).returning({ id: inwardEntries.id });
+    const [e] = await tx.insert(inwardEntries).values({ projectId, number: r.number, receivedOn: r.receivedOn, receivedBy: r.receivedBy, receivedByName: r.receivedByName, note: r.note, fileIds: r.fileIds, createdBy: r.createdBy }).returning({ id: inwardEntries.id });
     await tx.insert(inwardItems).values(r.items.map((it, i) => ({ entryId: e.id, description: it.description, quantity: String(it.quantity), unit: it.unit, returnable: it.returnable, note: it.note, sortOrder: i })));
     await tx.update(leadInwards).set({ inwardEntryId: e.id }).where(eq(leadInwards.id, r.id));
     await recordEvent(tx, projectId, { kind: "INWARD", summary: `Material received for the feasibility check joined the project: inward number ${r.number}, received by ${r.receivedByName} on ${r.receivedOn}.`, by, data: { inwardId: e.id, number: r.number } });

@@ -975,6 +975,7 @@ CREATE TABLE "inward_entries" (
 	"received_on" date NOT NULL,
 	"received_by" uuid,
 	"received_by_name" text NOT NULL,
+	"file_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"note" text,
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
@@ -1452,6 +1453,7 @@ CREATE TABLE "lead_inwards" (
 	"received_on" date NOT NULL,
 	"received_by" uuid,
 	"received_by_name" text NOT NULL,
+	"file_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"note" text,
 	"items" jsonb NOT NULL,
 	"returned_on" date,
@@ -1836,6 +1838,7 @@ CREATE TABLE "project_deliveries" (
 	"sent_by_name" text NOT NULL,
 	"items_note" text,
 	"note" text,
+	"sent_with" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -4005,6 +4008,7 @@ CREATE TABLE "pur_orders" (
 	"notes" text DEFAULT '' NOT NULL,
 	"total_paise" bigint DEFAULT 0 NOT NULL,
 	"contract_id" uuid,
+	"file_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"closed_reason" text,
 	"closed_at" timestamp with time zone,
 	"flow_request_id" uuid,

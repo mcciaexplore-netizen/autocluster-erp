@@ -5,6 +5,7 @@
  * cancel, negotiation rounds, and the customer escalation. Every action checks its permission; every edit, cancellation and
  * revision asks for a reason (lib/reason.ts), which is kept in the History pop-up.
  */
+import { askPurchaseToNegotiate } from "@/db/quote-negotiate-ask";
 import "@/db/flow-hooks";
 import { z } from "zod";
 import { db } from "@/db";
@@ -60,6 +61,14 @@ export async function addNegotiationAction(quotationId: string, input: { heldOn:
   return runAction("quotes.edit", async (me) => {
     const v = z.object({ heldOn: day, note: z.string().max(2500), emailId: uuid.nullish() }).parse(input);
     return addNegotiation(db, uuid.parse(quotationId), v, me.id);
+  });
+}
+
+/** Asks Purchase to go back to the vendor for a better price on the outsourced work of this quotation. */
+export async function askNegotiateAgainAction(id: string, said: string) {
+  return runAction("quotes.edit", async (me) => {
+    if (!(await moduleOn("purchase"))) throw new UserFacingError("Purchase is switched off in Settings > Modules.");
+    return askPurchaseToNegotiate(db, uuid.parse(id), z.string().max(600).parse(said), me.id);
   });
 }
 

@@ -5,6 +5,7 @@ import type { DuesPageData } from "@/lib/invoicing-docs-data";
 import { AGE_BUCKETS, daysOverdue, daysSince, DUES_SHOW, type DuesShow } from "@/lib/invoicing/dues";
 import { rangeQuery } from "@/lib/invoicing/list-range";
 import { Notice } from "./doc-parts";
+import { FollowUpForm, FollowUpNotes } from "./follow-up-notes";
 import { rupees } from "./format";
 import { ListDateFilter } from "./list-date-filter";
 
@@ -30,6 +31,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
           What is still to be paid on raised tax invoices, after credit and debit notes, payments and TDS. The age is counted from the due date: &quot;0-30 days&quot; is due today up to 30 days late. The list also shows how many days have passed since the invoice date.
         </p>
       </div>
+      {data.company && data.followUp ? <CustomerWindow p={data.followUp} canNote={data.can.payments} today={today} /> : null}
       {data.company ? (
         <div>
           <Button asChild variant="outline" size="sm">
@@ -256,6 +258,61 @@ export function DuesView({ data }: { data: DuesPageData }) {
         </section>
       ) : null}
     </div>
+  );
+}
+
+/** One customer's payments in one window: every invoice, what came in, and the follow-up notes. */
+function CustomerWindow({ p, canNote, today }: { p: NonNullable<DuesPageData["followUp"]>; canNote: boolean; today: string }) {
+  const owing = p.invoices.filter((i) => i.balancePaise > 0);
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border bg-card p-4">
+      <h2 className="text-base font-semibold">Payment follow-up</h2>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">Invoices ({p.invoices.length})</h3>
+          <ul className="mt-1 flex max-h-80 flex-col divide-y overflow-y-auto text-sm">
+            {p.invoices.map((i) => (
+              <li key={i.docId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+                <Link href={`/invoicing/invoices/${i.docId}`} className={linkCls}>
+                  {i.number}
+                </Link>
+                <span className="tabular-nums">
+                  {rupees(i.grandPaise)} · {i.balancePaise > 0 ? <strong>{rupees(i.balancePaise)} to be paid</strong> : i.balancePaise < 0 ? `${rupees(-i.balancePaise)} in credit` : "Paid"}
+                </span>
+                <span className="w-full text-xs text-muted-foreground">
+                  {formatDate(i.docDate)}
+                  {i.balancePaise > 0 && i.dueDate ? ` · due ${formatDate(i.dueDate)}, ${lateText(daysOverdue(i.dueDate, today)).toLowerCase()}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">Payments received ({p.payments.length})</h3>
+          {p.payments.length ? (
+            <ul className="mt-1 flex max-h-80 flex-col divide-y overflow-y-auto text-sm">
+              {p.payments.map((x) => (
+                <li key={x.id} className="py-2 wrap-anywhere">
+                  <span className="font-medium tabular-nums">{rupees(x.amountPaise)}</span>
+                  {x.tdsPaise ? ` + TDS ${rupees(x.tdsPaise)}` : ""} on {formatDate(x.paidOn)}
+                  <span className="block text-xs text-muted-foreground">
+                    Invoice {x.number}
+                    {x.reference ? ` · ${x.reference}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">Nothing has been received yet.</p>
+          )}
+        </div>
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold">Follow-ups</h3>
+        <FollowUpNotes notes={p.notes} />
+        {canNote && owing.length ? <FollowUpForm invoices={owing} today={today} /> : null}
+      </div>
+    </section>
   );
 }
 

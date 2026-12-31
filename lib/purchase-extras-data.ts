@@ -249,3 +249,11 @@ export async function getGrnVendorReport(grnId: string) {
   if (!project) return null;
   return { project, files: await vendorReportsOf(db, project.id), canAdd: can(me, "purchase.grn"), seesProject: can(me, "projects.view") };
 }
+
+/** The files kept with a vendor's order. Call it only after getOrderPage has let the person in. */
+export async function getOrderFiles(orderId: string) {
+  const me = await need("purchase.view");
+  const [o] = await db.select({ ids: purOrders.fileIds, status: purOrders.status }).from(purOrders).where(eq(purOrders.id, orderId));
+  const rows = o?.ids.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, o.ids)).orderBy(asc(files.uploadedAt), asc(files.fileName)) : [];
+  return { files: rows, canEdit: !!o && o.status !== "CANCELLED" && can(me, "purchase.po") };
+}

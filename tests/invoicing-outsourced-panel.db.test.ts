@@ -8,7 +8,9 @@
  * - a person sees only the requests Purchase lets them see; a limited panel or a person without Purchase gets nothing;
  * - it only reads: nothing in Purchase changes.
  */
-import { sql } from "drizzle-orm";
+import { addOrderFiles, removeOrderFile } from "@/db/purchase-order-files";
+import { mayOpenPurchaseFile } from "@/lib/purchase/file-access";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { outsourcedOnProject } from "@/db/purchase-outsourced-read";
 import * as s from "@/db/schema";
@@ -59,6 +61,21 @@ describe.skipIf(skip)("Invoicing: outsourced work on the project panel", () => {
     await db.insert(purOrders).values({ poNo: "DEMO-PO-1", requestId: ids.env, pcsId: pcs.id, vendorId: vendor.id, deptCode: "ENV", status: "APPROVED", totalPaise: 944000 });
   }, 240_000);
   afterAll(() => pool.end());
+
+  it("files are kept with a vendor's order: added once, opened by Purchase people of its department, taken off with a reason", async () => {
+    const [o] = await db.select().from(purOrders).where(eq(purOrders.poNo, "DEMO-PO-1"));
+    const [f] = await db.insert(s.files).values({ kind: "CRM", blobPath: "demo/signed.pdf", fileName: "signed.pdf", size: 10, mime: "application/pdf" }).returning();
+    await expect(addOrderFiles(db, o.id, [crypto.randomUUID()], c.purchase)).rejects.toThrow(/could not be found/);
+    expect(await addOrderFiles(db, o.id, [f.id, f.id], c.purchase)).toEqual({ added: 1 });
+    await expect(addOrderFiles(db, o.id, [f.id], c.purchase)).rejects.toThrow(/choose a file/);
+    const head = (dept: string) => ({ ...userAs("HOD", crypto.randomUUID(), { allDepartments: false, departments: [dept] }), teamMemberId: "" });
+    expect(await mayOpenPurchaseFile(db, head("PPF"), f.id)).toBe(false);
+    expect(await mayOpenPurchaseFile(db, head("ENV"), f.id)).toBe(true);
+    await expect(removeOrderFile(db, o.id, f.id, "", c.purchase)).rejects.toThrow();
+    await removeOrderFile(db, o.id, f.id, "The wrong file was added", c.purchase);
+    expect((await db.select().from(purOrders).where(eq(purOrders.id, o.id)))[0].fileIds).toEqual([]);
+    expect(await mayOpenPurchaseFile(db, head("ENV"), f.id)).toBeNull();
+  });
 
   it("lists the requests of the project and of its enquiry, with the statement and the orders", async () => {
     const rows = await outsourcedOnProject(db, { projectId, leadId });

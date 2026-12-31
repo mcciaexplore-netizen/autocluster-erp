@@ -6,7 +6,7 @@
  */
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { appUsers, crmCertificates, crmNdas, deptPeople, jobApplications, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
+import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
 import { docSettings } from "@/db/schema-documents";
 import { moduleIsOn } from "@/db/module-switch";
 import { can, type Grants } from "@/lib/auth/can";
@@ -111,6 +111,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onPurchase === true) return true;
   // Uploaded with the same box but kept by a project: the vendor's report of an outsourced job.
   if (onVendorReport.some((perm) => can(me, perm))) return true;
+  // Uploaded with the same box but kept by the inward register: photos and papers of the customer's material.
+  if (can(me, "projects.view") && (await onInward(db, fileId))) return true;
   // Uploaded with the same box but kept by Maintenance: a machine's photo and a calibration certificate (maintenance.view), an AMC contract and a visit report (maintenance.amc).
   if (onMaintenance.some((perm) => can(me, perm))) return true;
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
@@ -162,6 +164,13 @@ async function invoicingFilePermissions(db: DB, me: Me, fileId: string): Promise
   // The customer PO follows the sales order, so a head of department opens only the POs of their own departments' orders.
   const mayPo = pos.some((o) => seesDept(viewDepts(me), o.dept));
   return [...(pictures.length ? (["invoicing.settings"] as const) : []), ...(mayPo ? (["invoicing.view"] as const) : [])];
+}
+
+/** Whether an entry of the inward register (of a project, or of an enquiry's feasibility check) keeps this file. */
+async function onInward(db: DB, fileId: string): Promise<boolean> {
+  const has = sql`${fileId}::uuid = any(file_ids)`;
+  const [a, b] = await Promise.all([db.select({ id: inwardEntries.id }).from(inwardEntries).where(has).limit(1), db.select({ id: leadInwards.id }).from(leadInwards).where(has).limit(1)]);
+  return a.length > 0 || b.length > 0;
 }
 
 /** The vendor's report of an outsourced project follows the project ("projects.view"); one that came with a goods receipt opens for Purchase too. */

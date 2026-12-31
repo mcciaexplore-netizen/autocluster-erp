@@ -6,6 +6,7 @@
  */
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
+import { sendLateChallanNotices } from "@/db/challan-late-notices";
 import { sendFollowUpNotices } from "@/db/follow-up-notices";
 import { sendAgmOverdueList, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
@@ -49,6 +50,13 @@ export async function GET(request: Request) {
         return null;
       })
     : { skipped: "Purchase is switched off." };
+  // Projects: items a vendor has not sent back by the expected date.
+  const challans = (await moduleOn("projects"))
+    ? await sendLateChallanNotices(db, now).catch((e) => {
+        console.error("[cron] Late challan notices failed:", e instanceof Error ? e.message : "unknown error");
+        return null;
+      })
+    : null;
   const venues = (await moduleOn("venues")) ? await venueEvery15Minutes(db, now) : "skipped: Venues is switched off";
   // Maintenance: machine statuses, preventive requests, and (from 09:00 India time) calibration, AMC and preventive reminders.
   const maintenance = (await moduleOn("maintenance")) ? await maintenanceEvery15Minutes(db, now).catch((e) => {
@@ -65,5 +73,5 @@ export async function GET(request: Request) {
         console.error("documents job", e);
         return "failed: see the server log";
       }) : "skipped: Documents is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, challans, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
 }
