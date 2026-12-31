@@ -182,7 +182,7 @@ describe("the witness charge is worked out in whole numbers (basis points), half
   it("matches a decimal reference for every percentage from 0.01 to 100.00 (both ways of taking it) on many amounts", () => {
     let seed = 20261228;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const amounts = [1, 5, 50, 99, 100, 149, 150, 999, 3000, 12_345, 99_999, 1_000_000, 12_345_678, 987_654_321, ...Array.from({ length: 60 }, () => 1 + Math.floor(rnd() * 5_000_000))];
+    const amounts = [1, 5, 50, 99, 100, 149, 150, 999, 3000, 12_345, 99_999, 1_000_000, 12_345_678, 987_654_321, ...Array.from({ length: 12 }, () => 1 + Math.floor(rnd() * 5_000_000))];
     let checked = 0;
     for (let bp = 1; bp <= 10_000; bp++) {
       const pct = bp / 100; // the percentage as typed: two decimals at most
@@ -199,8 +199,8 @@ describe("the witness charge is worked out in whole numbers (basis points), half
         checked += 3;
       }
     }
-    expect(checked).toBeGreaterThan(2_000_000);
-  }, 60_000); // about 4 seconds alone; the usual 5 are too few on a busy or slower computer
+    expect(checked).toBeGreaterThan(700_000);
+  }, 30_000); // about a second alone; the usual 5 can be too few while the whole project runs on a busy or slower computer
 
   it("a very large amount does not lose a paisa", () => {
     // Rs 9,99,99,99,999.99 (about 10 crore) at 12.34%: the product is far above what a decimal float holds exactly

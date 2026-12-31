@@ -76,11 +76,11 @@ openssl rand -base64 48
 
 ```zsh
 npm run db:seed    # loads demo data into an EMPTY database; stops if customers already exist
-npm run db:reset   # WIPES everything and reloads clean demo data; asks you to type RESET
+npm run db:reset   # WIPES everything and reloads clean demo data; shows the database name and asks you to type it
 npm run crm:seed   # adds ONLY the CRM demo (team + 12 enquiries) if there are no enquiries yet; never changes customers, quotations or orders
 ```
 
-Use `npm run db:reset` before a demo. It works on whichever database `.env.local` points to, and says which one before asking.
+Use `npm run db:reset` before a demo. It works on whichever database `.env.local` points to, and says which one (host and database name) before asking; the wipe itself refuses unless you typed that exact name or the name has "test" in it.
 
 The demo data fills the Orders & Billing board with every situation:
 - 2 services **Waiting for PO**

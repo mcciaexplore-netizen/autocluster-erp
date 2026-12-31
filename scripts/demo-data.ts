@@ -24,6 +24,7 @@ import { ensureAppUsersForTeam } from "../db/user-writer";
 import { loadVenueBookingsDemo, loadVenueDemo } from "./demo-venues";
 import { loadWebsiteEnquiriesDemo } from "./demo-website-enquiries";
 import { loadOpeningsDemo } from "./demo-openings";
+import { assertWipeAllowed } from "./wipe-guard";
 
 // Local development: read .env.local. When a database is passed in another way (e.g. --env-file for
 // Preview or live), don't mix in .env.local: its DEMO_MODE must not apply to another database.
@@ -52,7 +53,12 @@ export async function isEmpty(db: DB | Tx) {
   return Number(counts.rows[0].n) === 0;
 }
 
-export async function wipe(db: DB | Tx) {
+/**
+ * Empties every table. Refuses first (see wipe-guard.ts) unless the database has "test" in its name or `confirmedName` is its exact name,
+ * so a wrong address in .env.local can never wipe a database nobody named.
+ */
+export async function wipe(db: DB | Tx, confirmedName?: string) {
+  await assertWipeAllowed(db, confirmedName);
   await db.execute(
     sql`TRUNCATE job_openings, venue_booking_events, venue_refunds, venue_payments, venue_bookings, venue_counters, venue_days, venue_halls, email_log, website_routes, api_requests, api_rate_hits, gst_companies, website_files, lead_files, activity_log, sign_in_attempts, shared_devices, user_roles, user_departments, role_permissions, roles, app_users, auth_sessions, auth_accounts, auth_verifications, auth_users, job_time_logs, job_events, job_files, job_bookings, jobs, machine_blocks, machine_services, machines, holidays, inv_reorder_sends, inv_count_lines, inv_counts, inv_service_materials, inv_movements, inv_documents, inv_batches, inv_supplier_items, inv_item_departments, inv_items, inv_suppliers, inv_counters, inv_categories, inv_units, inv_purposes, inv_adjust_reasons, lead_events, crm_activities, lead_tags, lead_services, lead_departments, leads, lead_counters, crm_stage_changes, crm_stages, crm_sources, crm_lost_reasons, crm_tags, team_members, ticket_events, follow_ups, payments, tickets, invoices, purchase_orders, billing_exports, files, ticket_counters, quotation_items, quotations, quote_counters, customer_services, customer_departments, customers, services, departments, settings, pa_attachments, pa_audit_log, pa_authorities, pa_branches, pa_cash_voucher_items, pa_departments, pa_designations, pa_document_rules, pa_employee_authorities, pa_employees, pa_member_roles, pa_options, pa_org_members, pa_organizations, pa_payment_entries, pa_refund_requests, pa_refund_review_history, pa_refund_reviews, pa_request_approvals, pa_request_types, pa_requests, pa_roles, pa_serial_counters, pa_vendor_bank_accounts, pa_vendor_requests, pa_vendors, pa_workflow_stages, pa_workflows RESTART IDENTITY CASCADE`,
   );
