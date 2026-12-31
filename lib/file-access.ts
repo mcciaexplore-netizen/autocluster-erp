@@ -7,7 +7,7 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
-import { admAgreements, admExpenses, admHistory, admVendorBills } from "@/db/schema-admin";
+import { admAgreements, admExpenses, admHistory, admRequests, admVendorBills } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
 import { incProfiles } from "@/db/schema-incubation";
 import { incNeedNotes } from "@/db/schema-incubation-more";
@@ -126,7 +126,7 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onMaintenance.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Admin (a tenant's agreement), Incubation (the same) or Skill Development (a programme's papers).
   if (onModule10) return true;
-  // Uploaded with the same box but kept by Admin: an expense's bill (stage A4), a housekeeping or security vendor's bill (stage A5).
+  // Uploaded with the same box but kept by Admin: an expense's bill (stage A4), a housekeeping or security vendor's bill (stage A5), the photo of a request (stage A6).
   if (onAdmin) return true;
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
   if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
@@ -207,19 +207,36 @@ async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<bool
  *  - the bill or voucher of an expense (stage A4) and a vendor's bill in the register of housekeeping and security bills (stage A5) open for whoever may see
  *    Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD. So does the OLD bill of either, kept in its History when a
  *    change replaced or removed it (Issues #189, #190).
+ *  - the photo or paper of a request to Admin (stage A6) opens for the person who raised it, the Admin people (admin.manage in the Admin department: Level 10, the
+ *    Admin role, the head of the Admin department), the AGM (Level 12) and the MD (Level 13). Accounts and everyone else, including the other heads who raised
+ *    requests of their own, are refused.
  * A head of another department, an Assistant Manager of another department, an execution-level login and everyone else are refused.
  */
 async function mayOpenAdminFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [expenses, bills, replaced] = await Promise.all([
+  const [expenses, bills, replaced, requests] = await Promise.all([
     db.select({ id: admExpenses.id }).from(admExpenses).where(eq(admExpenses.fileId, fileId)).limit(1),
     db.select({ id: admVendorBills.id }).from(admVendorBills).where(eq(admVendorBills.fileId, fileId)).limit(1),
     // The old bill of an expense or a bill that a change replaced or removed stays with that change in History (Issues #189, #190).
     db.select({ id: admHistory.id }).from(admHistory).where(and(eq(admHistory.fileId, fileId), inArray(admHistory.entityKind, ["expense", "vendor_bill"]))).limit(1),
+    db.select({ raisedBy: admRequests.raisedBy }).from(admRequests).where(eq(admRequests.fileId, fileId)),
   ]);
-  if (!expenses.length && !bills.length && !replaced.length) return false;
+  if (!expenses.length && !bills.length && !replaced.length && !requests.length) return false;
   if (!(await moduleIsOn(db, "admin"))) return false;
-  return canAdmin(me, "admin.view");
+  if ((expenses.length || bills.length || replaced.length) && canAdmin(me, "admin.view")) return true;
+  if (!requests.length) return false;
+  if (requests.some((r) => r.raisedBy === me.id) || canAdmin(me, "admin.manage")) return true;
+  const levels = (
+    await db
+      .select({ level: roles.authorityLevel })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(eq(userRoles.userId, me.id), sql`${roles.authorityLevel} is not null`))
+  ).map((r) => Number(r.level));
+  return levels.some((n) => (REQUEST_FILE_LEVELS as readonly number[]).includes(n));
 }
+
+/** The levels, besides the Admin people and whoever raised a request, that may open its photo: the AGM and the MD. */
+const REQUEST_FILE_LEVELS = [12, 13] as const;
 
 /** The vendor's report of an outsourced project follows the project ("projects.view"); one that came with a goods receipt opens for Purchase too. */
 async function vendorReportPermissions(db: DB, fileId: string): Promise<("projects.view" | "purchase.view")[]> {

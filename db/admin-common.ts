@@ -9,7 +9,7 @@ import { appUsers, crmCertificates, crmNdas, files, invoiceSettings } from "./sc
 import { admHistory, admSettings, type AdmSettings } from "./schema-admin";
 
 export const ADMIN_AREA = "Admin";
-export type AdmEntity = "space" | "tenant" | "agreement" | "expense" | "expense_head" | "vendor_bill" | "bill_service";
+export type AdmEntity = "space" | "tenant" | "agreement" | "expense" | "expense_head" | "vendor_bill" | "bill_service" | "request" | "request_list";
 
 export const uuidLike = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 

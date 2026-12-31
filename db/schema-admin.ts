@@ -413,7 +413,67 @@ export const admVendorBills = pgTable(
   ],
 );
 
+/**
+ * Stage A6, Settings > Admin: the two lists a maintenance request is filed under: categories (building, electrical...) and places (where in the building).
+ * Admin's own lists; the categories start with five names, the places start empty. An entry is never deleted: one no longer used is made inactive.
+ */
+export const admRequestLists = pgTable(
+  "adm_request_lists",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** CATEGORY or PLACE. */
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("adm_request_lists_kind_check", sql`${t.kind} in ('CATEGORY', 'PLACE')`), uniqueIndex("adm_request_lists_name_key").on(t.kind, sql`lower(${t.name})`)],
+);
+
+/**
+ * Stage A6: a maintenance request to the Admin department (the building: a tap, a light, a lock). Raised by a head of department or someone in Admin; handled
+ * by the Admin department: Open, In progress, Done or Cancelled. "Action taken" says what was done, with the date it was done. Never deleted. A request carries
+ * no cost (costs go in the A4 expenses). Machine maintenance is Module 9's, not this.
+ */
+export const admRequests = pgTable(
+  "adm_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** A running number people can quote ("ADM-0012"). */
+    no: serial("no").notNull(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => admRequestLists.id, { onDelete: "restrict" }),
+    placeId: uuid("place_id").references(() => admRequestLists.id, { onDelete: "restrict" }),
+    /** Where exactly, in the person's own words ("second floor, near the lift"). */
+    whereText: text("where_text").notNull().default(""),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** OPEN, IN_PROGRESS, DONE or CANCELLED. */
+    status: text("status").notNull().default("OPEN"),
+    actionTaken: text("action_taken").notNull().default(""),
+    doneOn: date("done_on"),
+    /** One optional photo or file. */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    raisedBy: uuid("raised_by").references(() => appUsers.id, { onDelete: "set null" }),
+    raisedByName: text("raised_by_name").notNull().default(""),
+    raisedAt: timestamp("raised_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_requests_status_check", sql`${t.status} in ('OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED')`),
+    check("adm_requests_done_check", sql`${t.status} <> 'DONE' or ${t.doneOn} is not null`),
+    uniqueIndex("adm_requests_no_key").on(t.no),
+    index("adm_requests_status_idx").on(t.status, t.raisedAt),
+    index("adm_requests_raised_by_idx").on(t.raisedBy),
+  ],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
+export type AdmRequestList = typeof admRequestLists.$inferSelect;
+export type AdmRequest = typeof admRequests.$inferSelect;
 export type AdmBillService = typeof admBillServices.$inferSelect;
 export type AdmVendorBill = typeof admVendorBills.$inferSelect;
 export type AdmExpenseHead = typeof admExpenseHeads.$inferSelect;

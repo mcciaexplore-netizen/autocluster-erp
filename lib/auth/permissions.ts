@@ -85,6 +85,7 @@ export const PERMISSIONS = {
   // Admin (Module 10, part 1): the Admin department's records. A head of department or an Assistant Manager holds these only for their own department, so only the Admin department's heads use them.
   "admin.view": { area: "Admin", label: "Open Admin: tenants, spaces, agreements, rent and electricity, expenses, bills and maintenance requests", scoped: true },
   "admin.manage": { area: "Admin", label: "Add and change tenants, spaces and agreements, record meter readings and space-wise expenses", scoped: true },
+  "admin.request": { area: "Admin", label: "Raise a maintenance request to the Admin department (a head of department) and see the requests you raised" },
   "admin.rates": { area: "Admin", label: "Ask to change a rent or electricity rate (it goes through the approval table: Admin asks, the HR and Admin head approves, then the MD)" },
   "admin.settings": { area: "Admin", label: "Set up Admin: when agreement-expiry reminders go out and the yearly rent increase (Settings > Admin)" },
   // Documents and NABL (Module 11). What a person sees is decided in db/documents-access.ts: their own departments' documents and the common ones. The

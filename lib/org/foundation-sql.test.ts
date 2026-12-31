@@ -93,6 +93,7 @@ describe("db/manual/2026-12-foundation.sql", () => {
     { permission: "incubation.manage", file: "2026-12-incubation-permissions.sql", levels: [4, 5], statement: /'incubation\.manage' FROM "roles" r WHERE .*authority_level IN \(4, 5\)/ },
     { permission: "incubation.money", file: "2026-12-incubation-permissions.sql", levels: [11], statement: /'incubation\.money' FROM "roles" r WHERE .*authority_level = 11/ },
     { permission: "incubation.settings", file: "2026-12-incubation-permissions.sql", levels: [], statement: /'incubation\.settings' FROM "roles" r WHERE r\.name = 'Admin'/ },
+    { permission: "admin.request", file: "2026-12-admin-requests.sql", levels: [4, 10], statement: /'admin\.request' FROM "roles" r WHERE .*authority_level IN \(4, 10\)/ },
     // Module 11, the Management dashboard
     { permission: "dashboard.view", file: "2026-12-dashboard-permissions.sql", levels: [4, 5, 11, 12, 13], statement: /'dashboard\.view' FROM "roles" r WHERE .*authority_level IN \(4, 5, 11, 12, 13\)/ },
     { permission: "dashboard.targets", file: "2026-12-dashboard-permissions.sql", levels: [11], statement: /'dashboard\.targets' FROM "roles" r WHERE .*authority_level IN \(11\)/ },

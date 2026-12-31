@@ -25,6 +25,8 @@ export const NAV: { href: string; label: string; short?: string; icon: LucideIco
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, perms: ["dashboard.view"] },
   // Admin (Module 10): the Admin department, Accounts, the AGM and the MD. Rights of a head of department or an Assistant Manager are limited to their own departments, so only the Admin department counts.
   { href: "/admin", label: "Admin", icon: Briefcase, perms: ["admin.view"], depts: ADMIN_DEPT_CODES },
+  // A head of department raises a maintenance request to the Admin department here without opening Admin (A6). The Admin department finds it in its own tab too.
+  { href: "/admin-requests", label: "Admin requests", short: "Requests", icon: Wrench, perms: ["admin.request"] },
   { href: "/documents", label: "Documents & NABL", short: "Documents", icon: FileCheck2, perms: ["documents.view"] },
   { href: "/training", label: "Skill Development", short: "Training", icon: GraduationCap, perms: ["training.view"] },
   { href: "/incubation", label: "Incubation", icon: Rocket, perms: ["incubation.view"] },
