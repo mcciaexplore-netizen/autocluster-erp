@@ -7,18 +7,21 @@ import { formatDate } from "../lib/format";
 import { parseRupees } from "../lib/money-input";
 import { withReason } from "../lib/reason";
 import { todayInIndia } from "../lib/tickets";
-import { attendedEnough, datesText, daysOf, parseQuestions, TRN_LIMIT } from "../lib/training/rules";
+import { attendedEnough, datesText, daysOf, KIND_LABEL, kindLabel, parseQuestions, type ProgrammeKind, TRN_LIMIT } from "../lib/training/rules";
 import { adminPeople } from "./admin-jobs";
 import type { DB, Tx } from "./client";
 import { cancelFlow, raiseFlow } from "./flow-writer";
 import { sendNotices } from "./notice-writer";
+import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
 import { invoiceDocs, type FlowRequest } from "./schema";
 import { trnAttendance, trnCommittee, trnFaculty, trnFeedback, trnProgrammeFaculty, trnProgrammes, trnRegistrations, trnSettings } from "./schema-training";
 import { getTrnSettings, mayKeepFaculty, mustTraining, needReason, nextNumber, SKILL, trnLog, words, type TrnUser } from "./training-common";
+import { heldHall, releaseHall } from "./training-hall";
 
 export const PROGRAMME_SUBJECT = "trn_programme";
 export const PROGRAMME_RULE = "training_program";
+const VISIT_RULE = "industrial_visit";
 
 const rupees = (v: string, what: string): string => {
   if (!v.trim()) return "0.00";
@@ -47,7 +50,7 @@ const at = (id: string) => ({ kind: "programme" as const, id });
 // ---- Programmes -----------------------------------------------------------------------------------------------------------------------
 
 export interface ProgrammeInput {
-  title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: number; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[];
+  kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: number; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[];
 }
 
 function cleanProgramme(v: ProgrammeInput) {
@@ -56,7 +59,8 @@ function cleanProgramme(v: ProgrammeInput) {
   if (daysOf(v.startsOn, v.endsOn).length > 366) throw new UserFacingError("A programme can run for one year at most. Please check the dates.");
   if (!Number.isInteger(v.seats) || v.seats < 1 || v.seats > 10000) throw new UserFacingError("Please write the number of seats as a whole number, 1 or more.");
   const fee = rupees(v.fee, "the fee");
-  return { title, description: words(v.description, TRN_LIMIT.text, "the description", false), startsOn: v.startsOn, endsOn: v.endsOn, timing: words(v.timing, TRN_LIMIT.timing, "the timing", false), venue: words(v.venue, TRN_LIMIT.venue, "the venue"), seats: v.seats, fee, receiptOnly: v.receiptOnly, gstApplies: v.gstApplies };
+  if (!(v.kind in KIND_LABEL)) throw new UserFacingError("Please choose the kind of programme.");
+  return { kind: v.kind, title, description: words(v.description, TRN_LIMIT.text, "the description", false), startsOn: v.startsOn, endsOn: v.endsOn, timing: words(v.timing, TRN_LIMIT.timing, "the timing", false), venue: words(v.venue, TRN_LIMIT.venue, "the venue"), seats: v.seats, fee, receiptOnly: v.receiptOnly, gstApplies: v.gstApplies };
 }
 
 async function setFaculty(tx: Tx, programmeId: string, ids: string[]) {
@@ -82,8 +86,8 @@ export async function createProgramme(db: DB, me: TrnUser, input: ProgrammeInput
   });
 }
 
-const FIELD: [keyof ReturnType<typeof cleanProgramme>, string][] = [["title", "Title"], ["description", "Description"], ["startsOn", "First day"], ["endsOn", "Last day"], ["timing", "Timing"], ["venue", "Venue"], ["seats", "Seats"], ["fee", "Fee"], ["receiptOnly", "Receipt only"], ["gstApplies", "GST applies"]];
-const shown = (k: string, v: unknown) => (k === "startsOn" || k === "endsOn" ? formatDate(String(v)) : k === "fee" ? rs(String(v)) : typeof v === "boolean" ? (v ? "yes" : "no") : String(v) || "nothing");
+const FIELD: [keyof ReturnType<typeof cleanProgramme>, string][] = [["kind", "Kind"], ["title", "Title"], ["description", "Description"], ["startsOn", "First day"], ["endsOn", "Last day"], ["timing", "Timing"], ["venue", "Venue"], ["seats", "Seats"], ["fee", "Fee"], ["receiptOnly", "Receipt only"], ["gstApplies", "GST applies"]];
+const shown = (k: string, v: unknown) => (k === "kind" ? kindLabel(String(v)) : k === "startsOn" || k === "endsOn" ? formatDate(String(v)) : k === "fee" ? rs(String(v)) : typeof v === "boolean" ? (v ? "yes" : "no") : String(v) || "nothing");
 
 /** A draft is changed freely. After approval the title, the fee and how it is billed stay as they were approved; the rest can change, with a reason. */
 export async function updateProgramme(db: DB, me: TrnUser, id: string, input: ProgrammeInput, reason: string): Promise<void> {
@@ -94,9 +98,10 @@ export async function updateProgramme(db: DB, me: TrnUser, id: string, input: Pr
     if (p.status === "CANCELLED") throw new UserFacingError("This programme was cancelled.");
     if (p.status === "WAITING") throw new UserFacingError("This programme is waiting for approval. Take it back first to change it.");
     const changes = FIELD.filter(([k]) => String(p[k]) !== String(v[k]));
+    if ((p.startsOn !== v.startsOn || p.endsOn !== v.endsOn) && (await heldHall(tx, p.venueBookingId))?.live) throw new UserFacingError("A hall is held for the present dates. Release the hall first, change the dates, then hold it again.");
     let why = "";
     if (p.status === "OPEN") {
-      if (p.title !== v.title || p.fee !== v.fee || p.receiptOnly !== v.receiptOnly || p.gstApplies !== v.gstApplies) throw new UserFacingError("The title, the fee and how it is billed were approved, so they cannot change now. Cancel this programme and make a new one instead.");
+      if (p.kind !== v.kind || p.title !== v.title || p.fee !== v.fee || p.receiptOnly !== v.receiptOnly || p.gstApplies !== v.gstApplies) throw new UserFacingError("The kind, the title, the fee and how it is billed were approved, so they cannot change now. Cancel this programme and make a new one instead.");
       why = needReason(reason);
       if (v.seats < (await seatsTaken(tx, id))) throw new UserFacingError("More people than that are already registered.");
       const [marked] = await tx.select({ day: trnAttendance.day }).from(trnAttendance).innerJoin(trnRegistrations, eq(trnRegistrations.id, trnAttendance.registrationId)).where(and(eq(trnRegistrations.programmeId, id), sql`(${trnAttendance.day} < ${v.startsOn} or ${trnAttendance.day} > ${v.endsOn})`)).limit(1);
@@ -105,20 +110,20 @@ export async function updateProgramme(db: DB, me: TrnUser, id: string, input: Pr
     await tx.update(trnProgrammes).set({ ...v, updatedAt: new Date() }).where(eq(trnProgrammes.id, id));
     await setFaculty(tx, id, input.facultyIds);
     const detail = changes.length ? changes.map(([k, l]) => `${l}: ${shown(k, p[k])} to ${shown(k, v[k])}`).join("; ") : "Details saved";
-    if (p.status === "OPEN" && (["startsOn", "endsOn", "timing", "venue", "seats"] as const).some((k) => p[k] !== v[k])) await tellAdmin(tx, p, "changed", `Now ${datesText(v.startsOn, v.endsOn)}${v.timing ? `, ${v.timing},` : ""} at ${v.venue}, ${v.seats} seats.`, `:${Date.now()}`);
+    if (p.status === "OPEN" && (["startsOn", "endsOn", "timing", "venue", "seats"] as const).some((k) => p[k] !== v[k])) await tellOthers(tx, p, "changed", `Now ${datesText(v.startsOn, v.endsOn)}${v.timing ? `, ${v.timing},` : ""} at ${v.venue}, ${v.seats} seats.`, `:${Date.now()}`);
     await trnLog(tx, at(id), "changed", why ? withReason(`${detail}.`, why) : `${detail}.`, me.id);
   });
 }
 
-/** Sends a draft through the approval table's row 18: Accounts first, then the HR and Admin head. */
+/** Sends a draft through the approval table: row 18 (Accounts, then the HR and Admin head), or row 19 for an industrial visit (Admin, then the AGM). */
 export async function sendProgramme(db: DB, me: TrnUser, id: string, note: string): Promise<void> {
   mustTraining(me, "training.manage");
   await db.transaction(async (tx) => {
     const p = await lockProgramme(tx, id);
     if (p.status !== "DRAFT") throw new UserFacingError("Only a draft is sent for approval.");
     const flow = await raiseFlow(tx, {
-      ruleKey: PROGRAMME_RULE, subjectKind: PROGRAMME_SUBJECT, subjectId: id, subjectLabel: `${p.number}: ${p.title}`, link: `/training/${id}`, deptCode: SKILL,
-      summary: `Training programme "${p.title}" ${datesText(p.startsOn, p.endsOn)} at ${p.venue}: ${p.seats} seats, ${Number(p.fee) > 0 ? `${rs(p.fee)} a person${p.receiptOnly ? " (receipt only)" : p.gstApplies ? " before GST" : ", no GST"}` : "free"}`,
+      ruleKey: p.kind === "VISIT" ? VISIT_RULE : PROGRAMME_RULE, subjectKind: PROGRAMME_SUBJECT, subjectId: id, subjectLabel: `${p.number}: ${p.title}`, link: `/training/${id}`, deptCode: SKILL,
+      summary: `${kindLabel(p.kind)} "${p.title}" ${datesText(p.startsOn, p.endsOn)} at ${p.venue}: ${p.seats} seats, ${Number(p.fee) > 0 ? `${rs(p.fee)} a person${p.receiptOnly ? " (receipt only)" : p.gstApplies ? " before GST" : ", no GST"}` : "free"}`,
       reason: needReason(note), requestedBy: me.id,
       // Who may ask is the module's right (training.manage); the table still says who approves.
       checkRequester: false,
@@ -142,12 +147,13 @@ export async function programmeDecided(tx: Tx, req: FlowRequest, how: "approved"
   if (p.status !== "WAITING" || p.flowRequestId !== req.id) return;
   await tx.update(trnProgrammes).set({ status: how === "approved" ? "OPEN" : "DRAFT", updatedAt: new Date() }).where(eq(trnProgrammes.id, p.id));
   await trnLog(tx, at(p.id), how, how === "approved" ? "Approved. Registration is open." : `The approval was ${how}. The programme is a draft again.`, null);
-  if (how === "approved") await tellAdmin(tx, p, "approved", `${datesText(p.startsOn, p.endsOn)} at ${p.venue}, ${p.seats} seats. Please plan the room and the arrangements.`);
+  if (how === "approved") await tellOthers(tx, p, "approved", `${datesText(p.startsOn, p.endsOn)} at ${p.venue}, ${p.seats} seats. Please plan the room and the arrangements.`);
 }
 
-/** Row 18 of the approval table: Skill Development informs Admin. They get the facts in the notice, as they may not open the programme itself. */
-async function tellAdmin(tx: Tx, p: { id: string; number: string; title: string }, what: "approved" | "changed" | "cancelled", body: string, once = "") {
-  await sendNotices(tx, "training", (await adminPeople(tx)).map((userId) => ({ userId, title: `Training programme ${what}: ${p.title}`, body: `${p.number}. ${body}`, key: `${what}:${p.id}${once}` })));
+/** Row 18 of the approval table: Skill Development informs Admin. Of an industrial visit every head of department is told too. They get the facts in the notice, as they may not open the programme itself. */
+async function tellOthers(tx: Tx, p: { id: string; number: string; title: string; kind: string }, what: "approved" | "changed" | "cancelled", body: string, once = "") {
+  const heads = p.kind === "VISIT" ? [...(await loadDirectory(tx)).heads.values()].flat() : [];
+  await sendNotices(tx, "training", [...new Set([...(await adminPeople(tx)), ...heads])].map((userId) => ({ userId, title: `${kindLabel(p.kind)} ${what}: ${p.title}`, body: `${p.number}. ${body}`, key: `${what}:${p.id}${once}` })));
 }
 
 export async function cancelProgramme(db: DB, me: TrnUser, id: string, reason: string): Promise<void> {
@@ -163,7 +169,8 @@ export async function cancelProgramme(db: DB, me: TrnUser, id: string, reason: s
     if (bill) throw new UserFacingError("People on this programme have invoices. Please cancel or discard those in Invoicing first.");
     await tx.update(trnProgrammes).set({ status: "CANCELLED", cancelReason: why, updatedAt: new Date() }).where(eq(trnProgrammes.id, id));
     await trnLog(tx, at(id), "cancelled", withReason("Programme cancelled.", why), me.id);
-    if (p.status === "OPEN") await tellAdmin(tx, p, "cancelled", `It was planned for ${datesText(p.startsOn, p.endsOn)} at ${p.venue}.`);
+    if ((await heldHall(tx, p.venueBookingId))?.live) await releaseHall(tx, me, id, why);
+    if (p.status === "OPEN") await tellOthers(tx, p, "cancelled", `It was planned for ${datesText(p.startsOn, p.endsOn)} at ${p.venue}.`);
   });
 }
 

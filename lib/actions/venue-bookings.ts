@@ -86,7 +86,7 @@ export async function approveBookingAction(id: string): Promise<Result> {
   if (!g.ok) return g;
   try {
     const b = await approveBooking(db, uuid.parse(id), actor(g.me), new Date());
-    await log("approved", b.id, `Approved ${b.bookingNo} (${b.companyName}); to be paid by ${formatDate(b.payByAt!)}`);
+    await log("approved", b.id, `Approved ${b.bookingNo} (${b.companyName}); ${b.payByAt ? `to be paid by ${formatDate(b.payByAt)}` : "no charge"}`);
     refresh();
     return { ok: true };
   } catch (e) {

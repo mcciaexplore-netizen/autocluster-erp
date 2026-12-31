@@ -9,7 +9,7 @@ import { fieldCls } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { ProgrammeListView } from "@/lib/training-data";
-import { STATUS_LABEL, type ShownStatus } from "@/lib/training/rules";
+import { KIND_LABEL, kindLabel, type ProgrammeKind, STATUS_LABEL, type ShownStatus } from "@/lib/training/rules";
 import { ProgrammeForm } from "./programme-form";
 import { money, ProgrammeTag } from "./ui";
 
@@ -18,8 +18,9 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
   const [adding, setAdding] = useState(false);
   const [find, setFind] = useState("");
   const [status, setStatus] = useState("");
+  const [kind, setKind] = useState("");
   const f = find.trim().toLowerCase();
-  const rows = data.rows.filter((r) => (!f || `${r.number} ${r.title} ${r.venue}`.toLowerCase().includes(f)) && (status ? r.status === status : true));
+  const rows = data.rows.filter((r) => (!f || `${r.number} ${r.title} ${r.venue}`.toLowerCase().includes(f)) && (status ? r.status === status : true) && (kind ? r.kind === kind : true));
   return (
     <div>
       <PageHeader
@@ -32,8 +33,12 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
           ) : null
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <input type="search" aria-label="Find a programme" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by title, number or venue" className={fieldCls} autoComplete="off" />
+        <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className={fieldCls}>
+          <option value="">Every kind</option>
+          {(Object.keys(KIND_LABEL) as ProgrammeKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
         <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className={fieldCls}>
           <option value="">All programmes</option>
           {(Object.keys(STATUS_LABEL) as ShownStatus[]).map((s) => (
@@ -53,7 +58,7 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
                   <ProgrammeTag status={r.status} />
                 </span>
                 <span className="text-sm text-muted-foreground wrap-anywhere">
-                  {formatDate(r.startsOn)}
+                  {r.kind === "TRAINING" ? "" : `${kindLabel(r.kind)} · `}{formatDate(r.startsOn)}
                   {r.endsOn !== r.startsOn ? ` to ${formatDate(r.endsOn)}` : ""} · {r.venue} · {r.taken} of {r.seats} seats taken · {r.fee > 0 ? money(r.fee) : "Free"} · {r.number}
                 </span>
               </Link>
@@ -63,7 +68,7 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
       ) : (
         <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{data.rows.length ? "No programme matches." : "No training programmes yet."}</p>
       )}
-      {adding ? <ProgrammeForm id={null} value={{ title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
+      {adding ? <ProgrammeForm id={null} value={{ kind: "TRAINING", title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
     </div>
   );
 }

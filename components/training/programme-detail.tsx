@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { cancelProgrammeAction, cancelRegistrationAction, giveCertificatesAction, saveAttendanceAction, sendProgrammeAction, takeBackProgrammeAction } from "@/lib/actions/training";
 import { formatDate } from "@/lib/format";
 import type { PersonView, ProgrammeView } from "@/lib/training-data";
+import { kindLabel } from "@/lib/training/rules";
+import { HallSection, PapersSection } from "./hall-and-papers";
 import { BillDialog, FeedbackDialog, PersonDialog, ReceiptDialog } from "./person-dialogs";
 import { ProgrammeForm } from "./programme-form";
 import { money, ProgrammeTag, ReasonDialog } from "./ui";
@@ -27,7 +29,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
     <div className="flex flex-col gap-4">
       <PageHeader
         title={p.title}
-        description={p.number}
+        description={`${kindLabel(p.kind)} ${p.number}`}
         actions={
           manage ? (
             <>
@@ -55,6 +57,9 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
         </dl>
         {p.description ? <p className="mt-4 whitespace-pre-line text-base wrap-anywhere">{p.description}</p> : null}
       </Section>
+
+      <HallSection data={data} />
+      <PapersSection data={data} />
 
       {live || data.people.length ? (
         <Section
@@ -107,7 +112,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
         <HistoryList rows={data.history} />
       </Section>
 
-      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, facultyIds: p.facultyIds }} /> : null}
+      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ kind: p.kind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, facultyIds: p.facultyIds }} /> : null}
       {open?.kind === "send" ? <ReasonDialog title="Send for approval" label="Note for the approvers" submitLabel="Send" okMessage="Sent for approval" act={(n) => sendProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "back" ? <ReasonDialog title="Take back" description="The programme becomes a draft again." submitLabel="Take back" okMessage="Taken back" act={(n) => takeBackProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "cancel" ? <ReasonDialog title="Cancel the programme" submitLabel="Cancel the programme" okMessage="Programme cancelled" act={(n) => cancelProgrammeAction(p.id, n)} onClose={close} /> : null}

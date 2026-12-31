@@ -2589,6 +2589,7 @@ CREATE TABLE "venue_bookings" (
 	"tier_hours" integer,
 	"start_time" text,
 	"end_time" text,
+	"internal" boolean DEFAULT false NOT NULL,
 	"meal_included" boolean DEFAULT false NOT NULL,
 	"event_name" text NOT NULL,
 	"event_description" text,
@@ -4637,9 +4638,19 @@ CREATE TABLE "trn_programme_faculty" (
 	CONSTRAINT "trn_programme_faculty_pk" PRIMARY KEY("programme_id","faculty_id")
 );
 
+CREATE TABLE "trn_programme_files" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"file_id" uuid NOT NULL,
+	"added_by" uuid,
+	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"removed_at" timestamp with time zone
+);
+
 CREATE TABLE "trn_programmes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"number" text NOT NULL,
+	"kind" text DEFAULT 'TRAINING' NOT NULL,
 	"title" text NOT NULL,
 	"description" text DEFAULT '' NOT NULL,
 	"starts_on" date NOT NULL,
@@ -4653,9 +4664,11 @@ CREATE TABLE "trn_programmes" (
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"flow_request_id" uuid,
 	"cancel_reason" text,
+	"venue_booking_id" uuid,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_programmes_kind_check" CHECK ("trn_programmes"."kind" in ('TRAINING','VISIT','AWARENESS')),
 	CONSTRAINT "trn_programmes_status_check" CHECK ("trn_programmes"."status" in ('DRAFT','WAITING','OPEN','CANCELLED')),
 	CONSTRAINT "trn_programmes_days_check" CHECK ("trn_programmes"."ends_on" >= "trn_programmes"."starts_on"),
 	CONSTRAINT "trn_programmes_seats_check" CHECK ("trn_programmes"."seats" between 1 and 10000),
@@ -5382,7 +5395,11 @@ ALTER TABLE "trn_feedback" ADD CONSTRAINT "trn_feedback_recorded_by_app_users_id
 ALTER TABLE "trn_history" ADD CONSTRAINT "trn_history_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programme_faculty" ADD CONSTRAINT "trn_programme_faculty_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "trn_programme_faculty" ADD CONSTRAINT "trn_programme_faculty_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "public"."trn_faculty"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_added_by_app_users_id_fk" FOREIGN KEY ("added_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_venue_booking_id_venue_bookings_id_fk" FOREIGN KEY ("venue_booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_registrations" ADD CONSTRAINT "trn_registrations_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_registrations" ADD CONSTRAINT "trn_registrations_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE no action ON UPDATE no action;
@@ -5741,6 +5758,8 @@ CREATE UNIQUE INDEX "doc_versions_one_current_uq" ON "doc_versions" USING btree 
 CREATE UNIQUE INDEX "doc_versions_one_open_uq" ON "doc_versions" USING btree ("document_id") WHERE "doc_versions"."status" in ('DRAFT', 'CHECKING', 'APPROVING');
 CREATE INDEX "doc_versions_file_idx" ON "doc_versions" USING btree ("file_id");
 CREATE INDEX "trn_history_entity_idx" ON "trn_history" USING btree ("entity_kind","entity_id");
+CREATE INDEX "trn_programme_files_programme_idx" ON "trn_programme_files" USING btree ("programme_id");
+CREATE INDEX "trn_programme_files_file_idx" ON "trn_programme_files" USING btree ("file_id");
 CREATE UNIQUE INDEX "trn_programmes_number_uq" ON "trn_programmes" USING btree ("number");
 CREATE INDEX "trn_programmes_starts_idx" ON "trn_programmes" USING btree ("starts_on");
 CREATE INDEX "trn_registrations_programme_idx" ON "trn_registrations" USING btree ("programme_id");

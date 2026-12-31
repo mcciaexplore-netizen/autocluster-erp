@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { appUsers, crmCompanies, flowRequests, invoiceDocs } from "./schema";
+import { appUsers, crmCompanies, files, flowRequests, invoiceDocs, venueBookings } from "./schema";
 
 /**
  * ERPOne Module 10: Skill Development. Every table here is prefixed trn_. A programme, a registration and a faculty member are never deleted: a programme or
@@ -63,6 +63,8 @@ export const trnProgrammes = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     number: text("number").notNull(),
+    /** TRAINING, VISIT (an industrial visit: the approval table's row 19) or AWARENESS. */
+    kind: text("kind").notNull().default("TRAINING"),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     startsOn: date("starts_on").notNull(),
@@ -80,6 +82,8 @@ export const trnProgrammes = pgTable(
     status: text("status").notNull().default("DRAFT"),
     flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),
     cancelReason: text("cancel_reason"),
+    /** The hall held for it in Venues, without a price. */
+    venueBookingId: uuid("venue_booking_id").references(() => venueBookings.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -87,11 +91,26 @@ export const trnProgrammes = pgTable(
   (t) => [
     uniqueIndex("trn_programmes_number_uq").on(t.number),
     index("trn_programmes_starts_idx").on(t.startsOn),
+    check("trn_programmes_kind_check", sql`${t.kind} in ('TRAINING','VISIT','AWARENESS')`),
     check("trn_programmes_status_check", sql`${t.status} in ('DRAFT','WAITING','OPEN','CANCELLED')`),
     check("trn_programmes_days_check", sql`${t.endsOn} >= ${t.startsOn}`),
     check("trn_programmes_seats_check", sql`${t.seats} between 1 and 10000`),
     check("trn_programmes_fee_check", sql`${t.fee} >= 0`),
   ],
+);
+
+/** The flyer, the mail and other papers of a programme. A removed one stays on record. */
+export const trnProgrammeFiles = pgTable(
+  "trn_programme_files",
+  {
+    id: serial("id").primaryKey(),
+    programmeId: uuid("programme_id").notNull().references(() => trnProgrammes.id),
+    fileId: uuid("file_id").notNull().references(() => files.id),
+    addedBy: uuid("added_by").references(() => appUsers.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+  },
+  (t) => [index("trn_programme_files_programme_idx").on(t.programmeId), index("trn_programme_files_file_idx").on(t.fileId)],
 );
 
 export const trnProgrammeFaculty = pgTable(

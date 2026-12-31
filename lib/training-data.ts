@@ -5,17 +5,20 @@ import { forbidden, notFound } from "next/navigation";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
-import { crmCompanies, departments, settings } from "@/db/schema";
-import { trnAttendance, trnCommittee, trnFaculty, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammes, trnRegistrations } from "@/db/schema-training";
+import { crmCompanies, departments, files, settings, venueHalls } from "@/db/schema";
+import { trnAttendance, trnCommittee, trnFaculty, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammeFiles, trnProgrammes, trnRegistrations } from "@/db/schema-training";
 import { getTrnSettings, mayKeepFaculty, SKILL } from "@/db/training-common";
+import { heldHall } from "@/db/training-hall";
 import { liveInvoice } from "@/db/training-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { switchedOffModules } from "@/lib/module-switches";
 import { sheetOrg } from "@/lib/quotes-data";
+import { blobEnv } from "@/lib/blob";
 import { todayInIndia } from "@/lib/tickets";
 import { canTraining } from "@/lib/training/access";
-import { attendedEnough, averages, datesText, daysOf, fillCertificate, shownStatus } from "@/lib/training/rules";
+import { attendedEnough, averages, datesText, daysOf, fillCertificate, type ProgrammeKind, shownStatus } from "@/lib/training/rules";
+import { slotLabel } from "@/lib/venues/slots";
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -38,7 +41,7 @@ export async function getProgrammeList() {
   ]);
   return {
     manage, today, faculty,
-    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
+    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
   };
 }
 export type ProgrammeListView = Awaited<ReturnType<typeof getProgrammeList>>;
@@ -60,7 +63,11 @@ export async function getProgramme(id: string) {
   ]);
   const ids = regs.map((r) => r.id);
   const billable = manage && p.status === "OPEN" && !p.receiptOnly && !off.includes("invoicing");
-  const [marks, feedback, companies, line] = await Promise.all([
+  const holds = manage && !off.includes("venues") && p.status !== "CANCELLED" && p.endsOn >= today;
+  const [hall, halls, papers, marks, feedback, companies, line] = await Promise.all([
+    heldHall(db, p.venueBookingId),
+    holds ? db.select({ id: venueHalls.id, name: venueHalls.name, byTime: sql<boolean>`${venueHalls.pricingMode} = 'hourly'`, from: venueHalls.openFrom, to: venueHalls.openTo }).from(venueHalls).where(eq(venueHalls.isActive, true)).orderBy(asc(venueHalls.name)) : [],
+    db.select({ id: trnProgrammeFiles.id, fileId: files.id, name: files.fileName }).from(trnProgrammeFiles).innerJoin(files, eq(files.id, trnProgrammeFiles.fileId)).where(and(eq(trnProgrammeFiles.programmeId, id), isNull(trnProgrammeFiles.removedAt))).orderBy(asc(trnProgrammeFiles.id)),
     ids.length ? db.select({ r: trnAttendance.registrationId, day: trnAttendance.day, present: trnAttendance.present }).from(trnAttendance).where(inArray(trnAttendance.registrationId, ids)) : [],
     ids.length ? db.select().from(trnFeedback).where(inArray(trnFeedback.registrationId, ids)) : [],
     billable ? db.select({ id: crmCompanies.id, name: crmCompanies.name }).from(crmCompanies).where(isNull(crmCompanies.deletedAt)).orderBy(asc(crmCompanies.name)) : [],
@@ -82,8 +89,10 @@ export async function getProgramme(id: string) {
   const here = people.filter((x) => x.cancelled == null);
   return {
     manage, today, billable, faculty, homeState: st?.home ?? "", companies, days, markedDays: [...new Set(marks.map((m) => m.day))].sort(), minAttendancePct: set.minAttendancePct, questions: set.questions, history,
-    p: { id: p.id, number: p.number, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, fee: p.fee, receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
+    p: { id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, fee: p.fee, receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
     waitingFor: line?.waitingFor ?? "",
+    halls, papers, uploadEnv: blobEnv(),
+    hall: hall ? { name: hall.hall, bookingNo: hall.bookingNo, live: hall.live, time: hall.startTime && hall.endTime ? slotLabel(hall.startTime, hall.endTime) : "", state: hall.status === "REQUESTED" ? ("WAITING" as const) : hall.live ? ("CONFIRMED" as const) : ("GONE" as const), why: hall.why ?? hall.cancelled ?? "" } : null,
     people, taken: here.length,
     averages: averages(feedback.filter((f) => here.some((r) => r.id === f.registrationId))),
     certificatesDue: p.status === "OPEN" && p.endsOn <= today ? here.filter((r) => r.enough && !r.certificateNo).length : 0,

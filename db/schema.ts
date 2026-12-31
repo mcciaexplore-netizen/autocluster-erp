@@ -1904,6 +1904,8 @@ export const venueBookings = pgTable(
     tierHours: integer("tier_hours"),
     startTime: text("start_time"),
     endTime: text("end_time"),
+    /** true: a department holds the hall for its own programme. No price, no emails; Admin confirms or declines it. */
+    internal: boolean("internal").notNull().default(false),
     /** Is a meal part of the booking? Staff are taken to Meal management to arrange it. */
     mealIncluded: boolean("meal_included").notNull().default(false),
     eventName: text("event_name").notNull(),

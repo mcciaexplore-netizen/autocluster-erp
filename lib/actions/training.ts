@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import "@/db/flow-hooks";
 import { billRegistrations, recordTrainingReceipt } from "@/db/training-billing";
+import { addProgrammeFiles, holdHall, releaseHall, removeProgrammeFile } from "@/db/training-hall";
 import { cancelProgramme, cancelRegistration, createProgramme, giveCertificates, register, saveAttendance, saveCommitteeMember, saveFaculty, saveFeedback, saveTrnSettings, sendProgramme, takeBackProgramme, updateProgramme, updateRegistration } from "@/db/training-writer";
 import { UserFacingError } from "@/db/quote-writer";
 import { day, runAction, uuid } from "@/lib/actions/run-action";
@@ -14,7 +15,7 @@ const M = { module: "training" } as const;
 const text = z.string().max(5000);
 const realDay = day.refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, { message: "This date does not exist. Please check it." });
 
-const programme = z.object({ title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
+const programme = z.object({ kind: z.enum(["TRAINING", "VISIT", "AWARENESS"]), title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
 const person = z.object({ name: text, phone: text, email: text, organisation: text, designation: text, fee: text.nullable(), feeReason: text });
 
 export async function createProgrammeAction(data: unknown) {
@@ -31,6 +32,23 @@ export async function takeBackProgrammeAction(id: string, reason: string) {
 }
 export async function cancelProgrammeAction(id: string, reason: string) {
   return runAction("training.manage", (me) => cancelProgramme(db, me, uuid.parse(id), text.parse(reason)), M);
+}
+/** Asks Admin for a hall in Venues, without charge. */
+export async function holdHallAction(programmeId: string, data: unknown) {
+  return runAction("training.manage", async (me) => {
+    if ((await switchedOffModules()).includes("venues")) throw new UserFacingError("Venues is switched off, so a hall cannot be held.");
+    const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Please choose the time.").nullable();
+    return holdHall(db, me, uuid.parse(programmeId), z.object({ hallId: z.uuid({ message: "Please choose the hall." }), startTime: time, endTime: time }).parse(data));
+  }, M);
+}
+export async function releaseHallAction(programmeId: string, reason: string) {
+  return runAction("training.manage", (me) => releaseHall(db, me, uuid.parse(programmeId), text.parse(reason)), M);
+}
+export async function addProgrammeFilesAction(programmeId: string, fileIds: string[]) {
+  return runAction("training.manage", (me) => addProgrammeFiles(db, me, uuid.parse(programmeId), z.array(uuid).max(20).parse(fileIds)), M);
+}
+export async function removeProgrammeFileAction(id: number) {
+  return runAction("training.manage", (me) => removeProgrammeFile(db, me, z.number().int().parse(id)), M);
 }
 export async function registerPersonAction(programmeId: string, data: unknown) {
   return runAction("training.manage", async (me) => ({ id: await register(db, me, uuid.parse(programmeId), person.parse(data)) }), M);

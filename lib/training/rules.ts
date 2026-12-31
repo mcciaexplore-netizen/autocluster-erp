@@ -4,6 +4,10 @@ import { formatDate } from "@/lib/format";
 export const TRN_LIMIT = { title: 200, venue: 200, timing: 80, text: 2000, name: 120, short: 160, phone: 20, email: 160 } as const;
 export const RECEIPT_MODES = ["UPI", "Bank transfer", "Cheque", "Cash", "Card"] as const;
 
+export const KIND_LABEL = { TRAINING: "Training programme", VISIT: "Industrial visit", AWARENESS: "Awareness session" } as const;
+export type ProgrammeKind = keyof typeof KIND_LABEL;
+export const kindLabel = (k: string): string => KIND_LABEL[k as ProgrammeKind] ?? k;
+
 export type ProgrammeStatus = "DRAFT" | "WAITING" | "OPEN" | "CANCELLED";
 export type ShownStatus = ProgrammeStatus | "FINISHED";
 export const STATUS_LABEL: Record<ShownStatus, string> = { DRAFT: "Draft", WAITING: "Waiting for approval", OPEN: "Open for registration", FINISHED: "Finished", CANCELLED: "Cancelled" };

@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS "trn_history" (
 CREATE TABLE IF NOT EXISTS "trn_programmes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"number" text NOT NULL,
+	"kind" text DEFAULT 'TRAINING' NOT NULL,
 	"title" text NOT NULL,
 	"description" text DEFAULT '' NOT NULL,
 	"starts_on" date NOT NULL,
@@ -59,16 +60,37 @@ CREATE TABLE IF NOT EXISTS "trn_programmes" (
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"flow_request_id" uuid,
 	"cancel_reason" text,
+	"venue_booking_id" uuid,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_programmes_kind_check" CHECK ("trn_programmes"."kind" in ('TRAINING','VISIT','AWARENESS')),
 	CONSTRAINT "trn_programmes_status_check" CHECK ("trn_programmes"."status" in ('DRAFT','WAITING','OPEN','CANCELLED')),
 	CONSTRAINT "trn_programmes_days_check" CHECK ("trn_programmes"."ends_on" >= "trn_programmes"."starts_on"),
 	CONSTRAINT "trn_programmes_seats_check" CHECK ("trn_programmes"."seats" between 1 and 10000),
 	CONSTRAINT "trn_programmes_fee_check" CHECK ("trn_programmes"."fee" >= 0),
 	CONSTRAINT "trn_programmes_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "flow_requests"("id") ON DELETE set null,
+	CONSTRAINT "trn_programmes_venue_booking_id_venue_bookings_id_fk" FOREIGN KEY ("venue_booking_id") REFERENCES "venue_bookings"("id") ON DELETE set null,
 	CONSTRAINT "trn_programmes_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "app_users"("id") ON DELETE set null
 );
+
+CREATE TABLE IF NOT EXISTS "trn_programme_files" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"file_id" uuid NOT NULL,
+	"added_by" uuid,
+	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"removed_at" timestamp with time zone,
+	CONSTRAINT "trn_programme_files_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "trn_programmes"("id"),
+	CONSTRAINT "trn_programme_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "files"("id"),
+	CONSTRAINT "trn_programme_files_added_by_app_users_id_fk" FOREIGN KEY ("added_by") REFERENCES "app_users"("id") ON DELETE set null
+);
+
+CREATE INDEX IF NOT EXISTS "trn_programme_files_programme_idx" ON "trn_programme_files" USING btree ("programme_id");
+CREATE INDEX IF NOT EXISTS "trn_programme_files_file_idx" ON "trn_programme_files" USING btree ("file_id");
+
+-- A hall held by a department for its own programme: no price, no emails.
+ALTER TABLE "venue_bookings" ADD COLUMN IF NOT EXISTS "internal" boolean DEFAULT false NOT NULL;
 
 CREATE TABLE IF NOT EXISTS "trn_programme_faculty" (
 	"programme_id" uuid NOT NULL,

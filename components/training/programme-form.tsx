@@ -5,9 +5,9 @@ import { Field } from "@/components/forms/field";
 import { FormDialog, fieldCls, useAct } from "@/components/projects/ui";
 import { createProgrammeAction, updateProgrammeAction } from "@/lib/actions/training";
 import { typedNumber } from "@/lib/quotes/strict-number";
-import { TRN_LIMIT } from "@/lib/training/rules";
+import { KIND_LABEL, type ProgrammeKind, TRN_LIMIT } from "@/lib/training/rules";
 
-export interface ProgrammeFormValue { title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
+export interface ProgrammeFormValue { kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
 
 /** Makes a programme, or changes one. `approved`: the title, the fee and the billing are as they were approved, and a reason is asked. */
 export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated }: { id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
@@ -22,7 +22,14 @@ export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated
   };
   const list = faculty.filter((f) => f.isActive || v.facultyIds.includes(f.id));
   return (
-    <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={id ? "Change the programme" : "New programme"} description={approved ? "The title, the fee and the billing were approved, so they stay as they are." : undefined} submitLabel={id ? "Save" : "Make the programme"} pending={pending} onSubmit={submit}>
+    <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={id ? "Change the programme" : "New programme"} description={approved ? "The kind, the title, the fee and the billing were approved, so they stay as they are." : undefined} submitLabel={id ? "Save" : "Make the programme"} pending={pending} onSubmit={submit}>
+      <Field label="Kind" required helper={v.kind === "VISIT" ? "Approved by Admin and then the AGM. Every head of department is told." : "Approved by Accounts and then the HR and Admin head."}>
+        {(p) => (
+          <select {...p} value={v.kind} disabled={approved} onChange={(e) => set({ kind: e.target.value as ProgrammeKind })} className={fieldCls}>
+            {(Object.keys(KIND_LABEL) as ProgrammeKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          </select>
+        )}
+      </Field>
       <Field label="Title" required>
         {(p) => <input {...p} value={v.title} disabled={approved} onChange={(e) => set({ title: e.target.value })} maxLength={TRN_LIMIT.title} className={fieldCls} autoComplete="off" />}
       </Field>

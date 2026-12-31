@@ -8,8 +8,12 @@ import { ensureFoundation } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
+import { admAgreements, admSpaces, admTenants } from "@/db/schema-admin";
+import { incProfiles } from "@/db/schema-incubation";
 import { trnHistory, trnProgrammes, trnRegistrations } from "@/db/schema-training";
+import { approveBooking, declineBooking } from "@/db/venue-booking-writer";
 import type { CurrentUser } from "@/lib/auth/current-user";
+import { mayOpenFile } from "@/lib/file-access";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { saveNumberRule } from "@/db/invoicing-settings-writer";
@@ -27,14 +31,14 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 
 const today = todayInIndia();
 const FORBIDDEN = { digest: "NEXT_HTTP_ERROR_FALLBACK;403" };
-const id = { admin: "", head: "", helper: "", otherHead: "", accounts: "", hrHead: "", worker: "", office: "", company: "" };
+const id = { admin: "", head: "", helper: "", otherHead: "", accounts: "", hrHead: "", worker: "", office: "", agm: "", company: "" };
 const as = async (who: string) => { current = await userFor(db, who); };
 const setOff = (off: string[]) => db.update(s.settings).set({ disabledModules: off }).where(eq(s.settings.id, 1));
 type R = { ok: boolean; message?: string; data?: unknown };
 const ok = <T,>(r: R): T => { expect(r.ok ? "ok" : r.message).toBe("ok"); return r.data as T; };
 const no = (r: R) => (r.ok ? "it was allowed" : r.message!);
 
-const base = { title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, fee: "1,000", receiptOnly: false, gstApplies: true, facultyIds: [] as string[] };
+const base = { kind: "TRAINING", title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, fee: "1,000", receiptOnly: false, gstApplies: true, facultyIds: [] as string[] };
 const who = (name: string, n: number, more = {}) => ({ name, phone: `90001 0${String(n).padStart(4, "0")}`, email: "", organisation: "", designation: "", fee: null, feeReason: "", ...more });
 
 describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () => {
@@ -46,8 +50,9 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     const p = ok<{ id: string }>(await act.createProgrammeAction({ ...base, ...more })).id;
     ok(await act.sendProgrammeAction(p, "Yearly plan"));
     const [row] = await db.select().from(trnProgrammes).where(eq(trnProgrammes.id, p));
-    await decideFlow(db, row.flowRequestId!, id.accounts, "APPROVE", "Fine with us");
-    await decideFlow(db, row.flowRequestId!, id.hrHead, "APPROVE", "Fine with us");
+    const [first, last] = row.kind === "VISIT" ? [id.office, id.agm] : [id.accounts, id.hrHead];
+    await decideFlow(db, row.flowRequestId!, first, "APPROVE", "Fine with us");
+    await decideFlow(db, row.flowRequestId!, last, "APPROVE", "Fine with us");
     return p;
   };
   const reg = async (id: string) => (await db.select().from(trnRegistrations).where(eq(trnRegistrations.id, id)))[0];
@@ -61,7 +66,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     await saveNumberRule(db, "TAX_INVOICE", { prefix: "", pattern: "{dept}/{fy4}{seq5}", scope: "DEPARTMENT", reset: "YEAR", startNo: 1 });
     act = await import("@/lib/actions/training");
     data = await import("@/lib/training-data");
-    for (const k of ["admin", "head", "helper", "otherHead", "accounts", "hrHead", "worker", "office"] as const) id[k] = await person(db, `Demo Trn ${k}`);
+    for (const k of ["admin", "head", "helper", "otherHead", "accounts", "hrHead", "worker", "office", "agm"] as const) id[k] = await person(db, `Demo Trn ${k}`);
     await giveRole(db, id.admin, "Admin");
     await giveLevel(db, id.head, 4); await inDepartment(db, id.head, "SKILL");
     await giveLevel(db, id.helper, 5); await inDepartment(db, id.helper, "SKILL");
@@ -69,6 +74,10 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     await giveLevel(db, id.accounts, 11);
     await giveLevel(db, id.worker, 6);
     await db.insert(s.deptPeople).values({ deptCode: "ADMIN", userId: id.office, position: "HEAD" });
+    await giveLevel(db, id.agm, 12); await giveLevel(db, id.office, 10); await inDepartment(db, id.office, "ADMIN");
+    await db.insert(s.deptPeople).values({ deptCode: "RPL", userId: id.otherHead, position: "HEAD" }).onConflictDoNothing();
+    await db.delete(s.orgLeaders);
+    await db.insert(s.orgLeaders).values({ position: "AGM", userId: id.agm });
     await db.delete(s.deptPeople).where(eq(s.deptPeople.deptCode, "SKILL"));
     await db.insert(s.deptPeople).values({ deptCode: "SKILL", userId: id.head, position: "HEAD" });
     await db.delete(s.orgLeaders).where(eq(s.orgLeaders.position, HR_ADMIN_HEAD_POSITION));
@@ -252,6 +261,94 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     ok(await act.updateProgrammeAction(p, { ...base, title: "Demo told", venue: "Demo hall" }, "Room is taken"));
     ok(await act.cancelProgrammeAction(p, "Trainer is ill"));
     expect(await told()).toEqual(["Training programme approved", "Training programme cancelled", "Training programme changed"]);
+  });
+
+  it("sends an industrial visit to Admin and the AGM, and tells every head of department once it is approved", async () => {
+    const seen = async (who: string) => (await db.select().from(hrNotifications).where(eq(hrNotifications.userId, who))).filter((n) => n.title.includes("Demo factory visit")).map((n) => n.title);
+    await as(id.head);
+    const p = ok<{ id: string }>(await act.createProgrammeAction({ ...base, kind: "VISIT", title: "Demo factory visit" })).id;
+    ok(await act.sendProgrammeAction(p, "Yearly plan"));
+    const flow = (await db.select().from(trnProgrammes).where(eq(trnProgrammes.id, p)))[0].flowRequestId!;
+    await expect(decideFlow(db, flow, id.accounts, "APPROVE", "Not mine")).rejects.toThrow();
+    await decideFlow(db, flow, id.office, "APPROVE", "Fine with us");
+    expect(await seen(id.otherHead)).toEqual([]);
+    await decideFlow(db, flow, id.agm, "APPROVE", "Fine with us");
+    expect((await data.getProgramme(p)).p).toMatchObject({ kind: "VISIT", status: "OPEN" });
+    expect(await seen(id.otherHead)).toEqual(["Industrial visit approved: Demo factory visit"]);
+    expect(no(await act.updateProgrammeAction(p, { ...base, title: "Demo factory visit" }, "Only a training"))).toMatch(/were approved/);
+  });
+
+  it("holds a hall without charge, which Admin confirms, and frees it when the programme is cancelled", async () => {
+    const days = { startsOn: addDays(today, 40), endsOn: addDays(today, 41), title: "Demo in a hall" };
+    const halls = await db.select().from(s.venueHalls).where(eq(s.venueHalls.isActive, true));
+    const day = halls.find((h) => h.pricingMode !== "hourly" && h.hallType !== "exhibition")!;
+    const bookingOf = async (p: string) => { const [x] = await db.select().from(trnProgrammes).where(eq(trnProgrammes.id, p)); return (await db.select().from(s.venueBookings).where(eq(s.venueBookings.id, x.venueBookingId!)))[0]; };
+    const p = await openProgramme(days);
+    const other = await openProgramme({ ...days, title: "Demo same days" });
+    const mails = (await db.select().from(s.emailLog)).length;
+    const hold = { hallId: day.id, startTime: null, endTime: null };
+    await setOff(["venues"]);
+    await as(id.head);
+    expect(no(await act.holdHallAction(p, hold))).toMatch(/Venues is switched off/);
+    await setOff([]);
+    await as(id.head);
+    ok(await act.holdHallAction(p, hold));
+    expect(await bookingOf(p)).toMatchObject({ internal: true, status: "REQUESTED", totalPaise: 0, securityDepositPaise: 0, pencilExpiresAt: null });
+    expect((await data.getProgramme(p)).hall).toMatchObject({ name: day.name, state: "WAITING" });
+    expect((await db.select().from(hrNotifications).where(eq(hrNotifications.userId, id.office))).some((n) => n.title.startsWith("Hall asked for a programme"))).toBe(true);
+    // The hall is taken for everybody else, the days cannot move under it, and one programme holds one hall.
+    expect(no(await act.holdHallAction(other, hold))).toMatch(/aren't free/);
+    expect(no(await act.holdHallAction(p, hold))).toMatch(/already held/);
+    expect(no(await act.updateProgrammeAction(p, { ...base, ...days, endsOn: addDays(today, 42) }, "One day more"))).toMatch(/Release the hall first/);
+    await approveBooking(db, (await bookingOf(p)).id, { name: "Demo Office", userId: id.office }, new Date());
+    expect(await bookingOf(p)).toMatchObject({ status: "CONFIRMED", payByAt: null });
+    expect((await data.getProgramme(p)).hall).toMatchObject({ state: "CONFIRMED" });
+    expect((await db.select().from(hrNotifications).where(eq(hrNotifications.userId, id.head))).map((n) => n.title)).toContain("Hall confirmed: Demo in a hall");
+    expect((await db.select().from(s.emailLog)).length).toBe(mails); // nobody is emailed
+    ok(await act.cancelProgrammeAction(p, "Trainer is ill"));
+    expect((await bookingOf(p)).status).toBe("CANCELLED");
+    // Free again: declined by Admin with the reason shown, then asked for again and released.
+    ok(await act.holdHallAction(other, hold));
+    await declineBooking(db, (await bookingOf(other)).id, "Painting work", { name: "Demo Office", userId: id.office }, new Date());
+    expect((await data.getProgramme(other)).hall).toMatchObject({ state: "GONE", why: "Painting work" });
+    ok(await act.holdHallAction(other, hold));
+    expect(no(await act.releaseHallAction(other, ""))).toMatch(/write why/);
+    ok(await act.releaseHallAction(other, "Held online instead"));
+    expect(no(await act.releaseHallAction(other, "Held online instead"))).toMatch(/No hall is held/);
+  });
+
+  it("holds an hourly hall only for its time", async () => {
+    const hourly = (await db.select().from(s.venueHalls).where(eq(s.venueHalls.isActive, true))).find((h) => h.pricingMode === "hourly")!;
+    const p = await openProgramme({ startsOn: addDays(today, 50), endsOn: addDays(today, 50), title: "Demo by the hour" });
+    expect(no(await act.holdHallAction(p, { hallId: hourly.id, startTime: null, endTime: null }))).toMatch(/start time/);
+    ok(await act.holdHallAction(p, { hallId: hourly.id, startTime: "10:00", endTime: "12:00" }));
+    expect((await data.getProgramme(p)).hall!.time).toMatch(/10.*12/);
+  });
+
+  it("keeps a flyer that only Skill Development and those who see it can open, and a tenant's agreement for Admin and an incubatee's for Incubation", async () => {
+    const file = async (kind: "CRM" | "PO") => (await db.insert(s.files).values({ kind, blobPath: `demo/flyer-${kind}-${Math.random()}`, fileName: "demo-flyer.pdf", size: 10, mime: "application/pdf" }).returning())[0];
+    const p = await openProgramme({ title: "Demo papers" });
+    const f = await file("CRM");
+    expect(no(await act.addProgrammeFilesAction(p, [(await file("PO")).id]))).toMatch(/could not be found/);
+    ok(await act.addProgrammeFilesAction(p, [f.id]));
+    const opens = async (who: string, x = f) => mayOpenFile(db, (await userFor(db, who)) as never, x);
+    expect([await opens(id.head), await opens(id.helper), await opens(id.agm), await opens(id.otherHead), await opens(id.worker)]).toEqual([true, true, true, false, false]);
+    const paper = (await data.getProgramme(p)).papers[0];
+    expect(paper.name).toBe("demo-flyer.pdf");
+    ok(await act.removeProgrammeFileAction(paper.id));
+    expect((await data.getProgramme(p)).papers).toEqual([]);
+    expect(await opens(id.head)).toBe(false);
+    // The agreement of a tenant.
+    const g = await file("CRM");
+    const [t] = await db.insert(admTenants).values({ name: "Demo Agreement Tenant" }).returning();
+    const [sp] = await db.insert(admSpaces).values({ name: "Demo agreement room" }).returning();
+    await db.insert(admAgreements).values({ tenantId: t.id, spaceId: sp.id, startsOn: today, endsOn: addDays(today, 100), fileId: g.id });
+    expect([await opens(id.office, g), await opens(id.head, g), await opens(id.worker, g)]).toEqual([true, false, false]);
+    const incHead = await person(db, "Demo Trn incubation head");
+    await giveLevel(db, incHead, 4); await inDepartment(db, incHead, "INC");
+    expect(await opens(incHead, g)).toBe(false);
+    await db.insert(incProfiles).values({ tenantId: t.id, joinedOn: today });
+    expect(await opens(incHead, g)).toBe(true);
   });
 
   it("bills the participant themselves, kept once in the CRM, with IGST for another state", async () => {

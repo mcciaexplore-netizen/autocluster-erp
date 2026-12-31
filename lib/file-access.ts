@@ -7,12 +7,18 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
+import { admAgreements } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
+import { incProfiles } from "@/db/schema-incubation";
+import { trnProgrammeFiles } from "@/db/schema-training";
 import { moduleIsOn } from "@/db/module-switch";
+import { canAdmin } from "@/lib/admin/access";
 import { can, type Grants } from "@/lib/auth/can";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
+import { canIncubation } from "@/lib/incubation/access";
 import { mayOpenPurchaseFile } from "@/lib/purchase/file-access";
+import { canTraining } from "@/lib/training/access";
 
 type Me = { id: string; grants: Grants; teamMemberId: string };
 
@@ -89,7 +95,7 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onVendorReport, onMaintenance] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onVendorReport, onMaintenance, onModule10] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
@@ -98,6 +104,7 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
     mayOpenPurchaseFile(db, me, fileId),
     vendorReportPermissions(db, fileId),
     maintenanceFilePermissions(db, fileId),
+    mayOpenModule10File(db, me, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
@@ -115,6 +122,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (can(me, "projects.view") && (await onInward(db, fileId))) return true;
   // Uploaded with the same box but kept by Maintenance: a machine's photo and a calibration certificate (maintenance.view), an AMC contract and a visit report (maintenance.amc).
   if (onMaintenance.some((perm) => can(me, perm))) return true;
+  // Uploaded with the same box but kept by Admin (a tenant's agreement), Incubation (the same) or Skill Development (a programme's papers).
+  if (onModule10) return true;
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
   if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
   if (!can(me, "crm.view")) return false;
@@ -171,6 +180,20 @@ async function onInward(db: DB, fileId: string): Promise<boolean> {
   const has = sql`${fileId}::uuid = any(file_ids)`;
   const [a, b] = await Promise.all([db.select({ id: inwardEntries.id }).from(inwardEntries).where(has).limit(1), db.select({ id: leadInwards.id }).from(leadInwards).where(has).limit(1)]);
   return a.length > 0 || b.length > 0;
+}
+
+/**
+ * What Module 10 keeps: a tenant's agreement opens for Admin's pages (admin.view), an incubatee's agreement for Incubation's too (incubation.view), a training
+ * programme's flyer or mail for Skill Development (training.view). Each right counts only where the department may see its own pages, and only while the module is on.
+ */
+async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<boolean> {
+  const [agreements, papers] = await Promise.all([
+    db.select({ incubatee: incProfiles.tenantId }).from(admAgreements).leftJoin(incProfiles, eq(incProfiles.tenantId, admAgreements.tenantId)).where(eq(admAgreements.fileId, fileId)),
+    db.select({ id: trnProgrammeFiles.id }).from(trnProgrammeFiles).where(and(eq(trnProgrammeFiles.fileId, fileId), isNull(trnProgrammeFiles.removedAt))).limit(1),
+  ]);
+  if (agreements.length && canAdmin(me, "admin.view") && (await moduleIsOn(db, "admin"))) return true;
+  if (agreements.some((a) => a.incubatee) && canIncubation(me, "incubation.view") && (await moduleIsOn(db, "incubation"))) return true;
+  return papers.length > 0 && canTraining(me, "training.view") && (await moduleIsOn(db, "training"));
 }
 
 /** The vendor's report of an outsourced project follows the project ("projects.view"); one that came with a goods receipt opens for Purchase too. */

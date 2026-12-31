@@ -20,7 +20,9 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
 import { appUsers, customers, settings, venueBookingEvents, venueBookings, venueCounters, venueDays, venueHalls, venuePayments, venueRefunds } from "./schema";
+import { sendNotices } from "./notice-writer";
 import { UserFacingError } from "./quote-writer";
+import { trnProgrammes } from "./schema-training";
 import { linkedTakenDays, lockHallGroup } from "./venue-links";
 import { bookedSlotsBetween, type BookedSlot } from "./venue-writer";
 import { formatQuoteNo, financialYear } from "@/lib/pricing";
@@ -436,6 +438,32 @@ async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEn
 
 export const datesText = (b: { eventStart: string; eventEnd: string }) => (b.eventStart === b.eventEnd ? formatDate(b.eventStart) : `${formatDate(b.eventStart)} to ${formatDate(b.eventEnd)}`);
 
+/**
+ * A hall held by one of the institute's own departments for a programme: a request without a price that an Admin confirms or declines like any other.
+ * It has no hold to run out and nobody is emailed; the person who asked is told in the bell. Runs inside the caller's transaction.
+ */
+export async function createInternalHold(tx: Tx, d: { hallId: string; eventStart: string; eventEnd: string; startTime: string | null; endTime: string | null; eventName: string; guests: number; department: string; contact: string; email: string; notes: string }, by: Actor, now: Date) {
+  const [found] = await tx.select().from(venueHalls).where(eq(venueHalls.id, d.hallId));
+  if (!found || !found.isActive) throw new UserFacingError("That hall isn't active.");
+  // A hall that has no price yet can still be held: nothing is charged.
+  const hall = { ...found, dayPricePaise: found.dayPricePaise ?? 0, setupDayPricePaise: found.setupDayPricePaise ?? 0 };
+  const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: null, startTime: d.startTime, endTime: d.endTime }, now);
+  const [row] = await tx
+    .insert(venueBookings)
+    .values({ ...draft.values, priceLines: [], subtotalPaise: 0, gstPaise: 0, securityDepositPaise: 0, totalPaise: 0, internal: true, source: "STAFF", paymentChoice: "STAFF", status: "REQUESTED", eventName: d.eventName, guests: d.guests, companyName: d.department, contactName: d.contact, email: d.email, phone: "", notes: d.notes, createdBy: by.name, createdByUserId: by.userId })
+    .returning();
+  if (!draft.slot) await claimDays(tx, hall.id, draft.dates, BOOKING_STATUS.REQUESTED.day!, row.id, by.name, { start: row.eventStart, end: row.eventEnd });
+  await addEvent(tx, row.id, "CREATED", `Asked for by ${by.name} (${d.department}), without charge: ${hall.name}, ${datesText(row)}${row.startTime && row.endTime ? `, ${slotLabel(row.startTime, row.endTime)}` : ""}; waiting for approval`, by.name);
+  return { ...row, hall: hall.name };
+}
+
+/** Tells the person who asked for an internal hold what became of it. */
+async function tellHolder(tx: Tx, b: Booking, what: string, by: Actor) {
+  if (!b.internal || !b.createdByUserId || b.createdByUserId === by.userId) return;
+  const [p] = await tx.select({ id: trnProgrammes.id }).from(trnProgrammes).where(eq(trnProgrammes.venueBookingId, b.id));
+  await sendNotices(tx, "training", [{ userId: b.createdByUserId, title: `Hall ${what}: ${b.eventName}`, body: `${b.bookingNo}, ${datesText(b)}. ${b.declinedReason ?? b.cancelReason ?? ""}`.trim(), link: p ? `/training/${p.id}` : undefined, key: `hall-${b.status}:${b.id}` }]);
+}
+
 // ---- Decisions and changes ---------------------------------------------------------------------------
 
 /** The split rule, the other way round: someone who recorded a payment on a booking can't decide on it. */
@@ -455,6 +483,14 @@ export async function approveBooking(db: DB, id: string, by: Actor, now: Date) {
     const b = await lockBooking(tx, id);
     if (b.status !== "REQUESTED") throw new UserFacingError(`Only requests can be approved; this booking is ${BOOKING_STATUS[b.status as BookingStatus].label.toLowerCase()}.`);
     await refuseIfRecordedPayment(tx, id, by, "approve");
+    if (b.internal) {
+      if (b.blockedStart < todayInIndia(now)) throw new UserFacingError("The first booked day has already passed, so this request can't be approved. Decline it instead.");
+      const [row] = await tx.update(venueBookings).set({ status: "CONFIRMED", pencilExpiresAt: null, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
+      await markDays(tx, id, BOOKING_STATUS.CONFIRMED.day!);
+      await addEvent(tx, id, "APPROVED", `Confirmed by ${by.name}; no charge`, by.name);
+      await tellHolder(tx, row, "confirmed", by);
+      return row;
+    }
     const payByAt = approvalPayBy(now, rules.venueApprovalPayDays, b.blockedStart);
     if (!payByAt) throw new UserFacingError("The first booked day has already passed, so this request can't be approved. Decline it instead.");
     const [row] = await tx.update(venueBookings).set({ status: "APPROVED", payByAt, pencilExpiresAt: null, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
@@ -477,6 +513,7 @@ export async function declineBooking(db: DB, id: string, reason: string, by: Act
     const [row] = await tx.update(venueBookings).set({ status: "DECLINED", declinedReason: why, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
     await freeDays(tx, id);
     await addEvent(tx, id, "DECLINED", `Declined by ${by.name}: ${why}`, by.name);
+    await tellHolder(tx, row, "declined", by);
     return row;
   });
   await notifyBooking(db, b.id, "declined", { reason: why });
@@ -528,6 +565,7 @@ export async function cancelBooking(db: DB, id: string, input: { reason: string;
     const changed = refund !== preview.refundPaise ? ` (policy: ${formatINRWhole(preview.refundPaise)}, ${preview.pct}%)` : "";
     await addEvent(tx, id, "CANCELLED", `Cancelled by ${by.name}: ${why}. Refund ${formatINRWhole(refund)}${changed}`, by.name, { refundPaise: refund, policyPaise: preview.refundPaise, pct: preview.pct });
     if (refund > 0) await planRefunds(tx, row, refund, "CANCELLED", by, why);
+    await tellHolder(tx, row, "cancelled", by);
     return row;
   });
   await notifyBooking(db, b.id, "cancelled");

@@ -36,7 +36,7 @@ const ONCE: VenueEmailKind[] = ["received", "declined", "confirmed", "expired", 
 export async function venueBookingEmail(db: DB | Tx, bookingId: string, kind: VenueEmailKind, extra: NotifyExtra = {}) {
   const [row] = await db.select({ b: venueBookings, hall: venueHalls.name }).from(venueBookings).innerJoin(venueHalls, eq(venueHalls.id, venueBookings.hallId)).where(eq(venueBookings.id, bookingId));
   const [s] = await db.select().from(settings).where(eq(settings.id, 1));
-  if (!row || !s) return null;
+  if (!row || !s || row.b.internal) return null; // a department's own hold: nobody outside is told, the bell tells the person who asked
   const t = venueTemplates(s.venueEmails)[kind];
   if (!t.on && !extra.force) return null;
   const b = row.b;
