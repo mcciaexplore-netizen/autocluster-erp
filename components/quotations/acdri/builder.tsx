@@ -12,11 +12,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations/ui";
 import { CustomerHistoryButton } from "@/components/quotations/acdri/customer-history";
-import { PartsPanel, OutsourcedPanel, OutsourcedPrice } from "@/components/quotations/acdri/outsourced";
+import { LINE_INPUT, LineCell, LineNotes, LineRow, LineTable, LineValue } from "@/components/quotations/acdri/line-cells";
+import { AcdriAdds, OutsourcedNotes, OutsourcedPanel, PartsPanel } from "@/components/quotations/acdri/outsourced";
 import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
+import { lineCode, startingCode } from "@/lib/quotes/line-codes";
+import { cn } from "@/lib/utils";
 import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
 import { OUTSOURCED_FACILITY, outsourcedPrice, type AddKind, untouchedLine } from "@/lib/quotes/outsourced";
@@ -81,7 +84,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const [subject, setSubject] = useState(ex?.subject ?? lead?.title ?? "");
   const [quoteDate, setQuoteDate] = useState(ex?.quoteDate ?? data.today);
   const [validUntil, setValidUntil] = useState(ex?.validUntil ?? addDaysIso(data.today, data.defaults.validityDays));
-  const [sacCode, setSacCode] = useState(ex?.sacCode ?? data.defaults.sacCode);
+  /** Null until it is typed: a new quotation then takes the code its facilities share, else the usual one (Settings). */
+  const [typedSac, setTypedSac] = useState<string | null>(ex?.sacCode ?? null);
   const [leadTime, setLeadTime] = useState(ex ? String(ex.leadTimeDays ?? "") : String(data.defaults.leadTimeDays ?? ""));
   const [contactId, setContactId] = useState<string>(ex?.contactId ?? data.contacts[0]?.id ?? "");
   const startContact = data.contacts.find((c) => c.id === (ex?.contactId ?? data.contacts[0]?.id));
@@ -197,7 +201,10 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     return live.length ? p < Math.min(...live) : isBelow(p, authFor(l));
   });
   const certs = data.company.certificates;
+  const linesDiscountPct = tickedPct + (specialPct ?? 0);
+  const sacCode = typedSac ?? startingCode(lines.filter((l) => !l.pcs && l.facility.trim()).map((l) => facilityOf(l.facility)?.hsnSac ?? ""), data.defaults.sacCode);
 
+  const removeLine = (key: number) => setLines((ls) => ls.filter((x) => x.key !== key));
   const setLine = (key: number, patch: Partial<FormLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pickContact = (id: string) => {
     setContactId(id);
@@ -434,8 +441,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           <Labelled label="Valid until">
             <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
           </Labelled>
-          <Labelled label="SAC code" hint="From Settings > Quotations; change it here for this quotation if needed.">
-            <Input value={sacCode} onChange={(e) => setSacCode(e.target.value)} maxLength={40} />
+          <Labelled label="HSN/SAC code" hint="The code of the facilities below when they share one, else the one in Settings > Quotations. Change it here for this quotation if needed.">
+            <Input value={sacCode} onChange={(e) => setTypedSac(e.target.value)} maxLength={40} />
           </Labelled>
           <Labelled label="Lead time (days)" hint="Shown in the terms.">
             <Input inputMode="numeric" value={leadTime} onChange={(e) => setLeadTime(e.target.value)} maxLength={4} />
@@ -469,7 +476,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           ))}
         </datalist>
         {!deptCode ? <p className="mb-3 text-sm text-muted-foreground">Choose the department first: its facility list appears when you write the facility.</p> : facilities.length === 0 ? <p className="mb-3 text-sm text-muted-foreground">This department has no facility list yet (Settings &gt; Quotations). Write the facility and the rate by hand.</p> : null}
-        <ol className="flex flex-col gap-4">
+        <LineTable>
           {lines.map((l, i) => {
             const a = authFor(l);
             const unit = l.pcs ? QUOTE_UNITS.PER_JOB : unitOfLine(l);
@@ -480,74 +487,97 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
             const rateP = parsed[i].ratePaise;
             const dev = a && rateP > 0 && isDeviation(rateP, a);
             return (
-              <li key={l.key} className="rounded-xl border p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="font-medium">Line {i + 1}</span>
+              <LineRow key={l.key}>
+                <div className="flex items-center justify-between font-medium sm:col-span-full xl:col-span-1 xl:min-h-9 xl:text-sm">
+                  <span>
+                    <span className="xl:sr-only">Line </span>
+                    {i + 1}
+                  </span>
                   {lines.length > 1 ? (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={`Remove line ${i + 1}`}>
+                    <Button type="button" size="sm" variant="ghost" className="xl:hidden" onClick={() => removeLine(l.key)} aria-label={`Remove line ${i + 1}`}>
                       <Trash2 aria-hidden /> Remove
                     </Button>
                   ) : null}
                 </div>
-                <div className="grid gap-3 sm:grid-cols-[2fr_1.4fr_1fr_0.8fr_1fr]">
-                  <Labelled label="Test details">
-                    <textarea className={textareaCls} rows={2} value={l.testDetails} onChange={(e) => setLine(l.key, { testDetails: e.target.value })} maxLength={600} />
-                  </Labelled>
-                  <Labelled label="Facility used">
-                    <Input
-                      list={l.pcs ? undefined : "facility-list"}
-                      value={l.facility}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (l.pcs) return setLine(l.key, { facility: v });
-                        const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, listRateOf(v)) : null;
-                        setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
-                      }}
-                      maxLength={200}
-                    />
-                  </Labelled>
-                  <Labelled label={`Rate ${unit.per} (Rs)`}>
-                    <Input inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} aria-invalid={!!rateProblem(l)} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
-                  </Labelled>
-                  {l.pcs ? (
-                    <div className="flex flex-col gap-1.5 text-base font-medium">
-                      <span>Jobs</span>
-                      <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5">1</span>
-                    </div>
-                  ) : unit.twoBoxes ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Labelled label="Hours">
-                        <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
-                      </Labelled>
-                      <Labelled label="Samples">
-                        <Input inputMode="numeric" value={l.samples} onChange={(e) => setLine(l.key, { samples: e.target.value })} />
-                      </Labelled>
-                    </div>
-                  ) : (
-                    <Labelled label={unit.qtyBox}>
-                      <Input inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
-                    </Labelled>
-                  )}
-                  <div className="flex flex-col gap-1.5 text-base font-medium">
-                    <span>Value (Rs)</span>
-                    <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(lineValuePaise(parsed[i]))}</span>
-                  </div>
-                </div>
-                {l.pcs ? <OutsourcedPrice index={i} vendorPaise={l.pcs.vendorPaise} from={statement ? `PCS ${statement.pcsNo}, ${statement.vendorName}` : ""} addKind={l.pcs.addKind} addText={l.pcs.addText} discountPct={tickedPct + (specialPct ?? 0)} onChange={(patch) => setLine(l.key, { pcs: { ...l.pcs!, ...patch } })} /> : null}
+                <LineCell label="Test details" className="sm:col-span-full xl:col-span-1">
+                  <textarea className={cn(textareaCls, "xl:min-h-9 xl:rounded-lg xl:px-2 xl:py-1.5 xl:text-sm")} rows={2} value={l.testDetails} onChange={(e) => setLine(l.key, { testDetails: e.target.value })} maxLength={600} />
+                </LineCell>
+                <LineCell label="Facility used">
+                  <Input
+                    className={LINE_INPUT}
+                    list={l.pcs ? undefined : "facility-list"}
+                    value={l.facility}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (l.pcs) return setLine(l.key, { facility: v });
+                      const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, listRateOf(v)) : null;
+                      setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
+                    }}
+                    maxLength={200}
+                  />
+                </LineCell>
+                <LineCell label="HSN/SAC" as="div">
+                  <LineValue>{lineCode(facilityOf(l.facility)?.hsnSac, sacCode) || "–"}</LineValue>
+                </LineCell>
                 {l.facility.trim() && !onList && !l.pcs ? (
-                  <div className="mt-2 max-w-xs">
-                    <Labelled label="Unit of this line" hint="A facility that is not on the list is charged per hour unless you choose another unit.">
-                      <select className={selectCls} value={l.unitCode} onChange={(e) => setLine(l.key, { unitCode: e.target.value })} aria-label={`Unit of line ${i + 1}`}>
-                        <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per}</option>
-                        {QUOTE_UNIT_CODES.filter((c) => c !== DEFAULT_QUOTE_UNIT).map((c) => (
-                          <option key={c} value={c}>
-                            {QUOTE_UNITS[c].per}
-                          </option>
-                        ))}
-                      </select>
-                    </Labelled>
+                  <LineCell label="Unit of this line">
+                    <select className={cn(selectCls, LINE_INPUT, "xl:px-1")} value={l.unitCode} onChange={(e) => setLine(l.key, { unitCode: e.target.value })} aria-label={`Unit of line ${i + 1}`}>
+                      <option value="">{QUOTE_UNITS[DEFAULT_QUOTE_UNIT].per}</option>
+                      {QUOTE_UNIT_CODES.filter((c) => c !== DEFAULT_QUOTE_UNIT).map((c) => (
+                        <option key={c} value={c}>
+                          {QUOTE_UNITS[c].per}
+                        </option>
+                      ))}
+                    </select>
+                  </LineCell>
+                ) : (
+                  <LineCell label="Unit" as="div" className="hidden xl:flex">
+                    <LineValue>{unit.per}</LineValue>
+                  </LineCell>
+                )}
+                {l.pcs ? (
+                  <LineCell label="Jobs" as="div">
+                    <LineValue right>1</LineValue>
+                  </LineCell>
+                ) : unit.twoBoxes ? (
+                  <div className="grid grid-cols-2 gap-2 xl:grid-cols-1 xl:gap-1">
+                    <LineCell label="Hours">
+                      <Input className={cn(LINE_INPUT, "xl:text-right")} inputMode="decimal" title="Hours" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} placeholder="Hours" />
+                    </LineCell>
+                    <LineCell label="Samples">
+                      <Input className={cn(LINE_INPUT, "xl:text-right")} inputMode="numeric" title="Samples" value={l.samples} onChange={(e) => setLine(l.key, { samples: e.target.value })} placeholder="Samples" />
+                    </LineCell>
                   </div>
-                ) : null}
+                ) : (
+                  <LineCell label={unit.qtyBox}>
+                    <Input className={cn(LINE_INPUT, "xl:text-right")} inputMode="decimal" value={l.hours} onChange={(e) => setLine(l.key, { hours: e.target.value })} />
+                  </LineCell>
+                )}
+                <LineCell label={`Rate ${unit.per} (Rs)`}>
+                  <Input className={cn(LINE_INPUT, "xl:text-right")} inputMode="decimal" readOnly={!!l.pcs} value={l.pcs ? paiseToRupees(parsed[i].ratePaise) : l.rate} aria-invalid={!!rateProblem(l)} onChange={(e) => setLine(l.key, { rate: e.target.value })} />
+                </LineCell>
+                <LineCell label="Discount" as="div" className="hidden xl:flex">
+                  <LineValue right>{linesDiscountPct || "–"}</LineValue>
+                </LineCell>
+                <LineCell label="Vendor's cost, before GST (Rs)" as="div" className={l.pcs ? undefined : "hidden xl:flex"}>
+                  <LineValue right>{l.pcs ? paiseToRupees(l.pcs.vendorPaise) : "–"}</LineValue>
+                </LineCell>
+                <LineCell label="ACDRI adds" as="div" className={l.pcs ? undefined : "hidden xl:flex"}>
+                  {l.pcs ? <AcdriAdds index={i} addKind={l.pcs.addKind} addText={l.pcs.addText} bad={!!qtyProblem(l)} onChange={(patch) => setLine(l.key, { pcs: { ...l.pcs!, ...patch } })} /> : <LineValue>–</LineValue>}
+                </LineCell>
+                <LineCell label="Value (Rs)" as="div">
+                  <LineValue right>{paiseToRupees(lineValuePaise(parsed[i]))}</LineValue>
+                </LineCell>
+                <div className="hidden xl:block">
+                  {lines.length > 1 ? (
+                    <Button type="button" size="icon" variant="ghost" className="size-7 xl:mt-1" onClick={() => removeLine(l.key)} aria-label={`Remove line ${i + 1}`}>
+                      <Trash2 aria-hidden />
+                    </Button>
+                  ) : null}
+                </div>
+                <LineNotes>
+                {l.pcs ? <OutsourcedNotes vendorPaise={l.pcs.vendorPaise} from={statement ? `PCS ${statement.pcsNo}, ${statement.vendorName}` : ""} addKind={l.pcs.addKind} addText={l.pcs.addText} discountPct={linesDiscountPct} /> : null}
+                {l.facility.trim() && !onList && !l.pcs ? <p className="mt-2 text-sm text-muted-foreground">A facility that is not on the list is charged per hour unless you choose another unit.</p> : null}
                 {rateProblem(l) ? (
                   <p role="alert" className="mt-2 text-sm text-destructive">
                     {rateProblem(l)}
@@ -571,10 +601,12 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                 ) : l.facility.trim() && !l.pcs ? (
                   <p className="mt-2 text-sm text-muted-foreground">{facilities.length && !facilityOf(l.facility) ? "This facility is not on the department's list, so type the rate." : "No authorised rate is set for this facility yet, so type the rate."}{noListRate(l) ? " It needs approval before the quotation is sent." : ""}</p>
                 ) : null}
-              </li>
+                </LineNotes>
+              </LineRow>
             );
           })}
-        </ol>
+        </LineTable>
+        {linesDiscountPct > 0 ? <p className="mt-3 text-sm text-muted-foreground">The amounts are before the discount of {linesDiscountPct}%, which is taken off once, in the total below.</p> : null}
         {deviations ? (
           <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             {deviations} line{deviations === 1 ? "" : "s"} differ{deviations === 1 ? "s" : ""} from the authorised rate. When you save, an approval request goes to the approvers in the approval table (row 1) and the quotation cannot be sent until it is approved.

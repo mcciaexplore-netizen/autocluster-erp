@@ -139,6 +139,13 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     const data = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
     if ("error" in data) throw new Error(data.error);
     expect(data.outsourced).toEqual([expect.objectContaining({ pcsId: w.pcsId, pcsNo: w.pcsNo, vendorName: "Demo Shake Lab", vendorPaise: 1_000_000, acdriPaise: null, marginPct: 15 })]);
+    // Each facility comes with its own HSN / SAC code (Settings > Invoicing), "" when it has none.
+    const [fac] = await db.insert(s.quoteFacilities).values({ deptCode: "ENV", name: "Demo printed parts" }).returning();
+    await db.insert(s.quoteFacilities).values({ deptCode: "ENV", name: "Demo plain rig" });
+    await db.insert(s.invoiceFacilityCodes).values({ facilityId: fac.id, code: "39269099" });
+    const coded = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
+    if ("error" in coded) throw new Error(coded.error);
+    expect(["Demo printed parts", "Demo plain rig"].map((name) => coded.facilities.find((f) => f.name === name)?.hsnSac)).toEqual(["39269099", ""]);
     await db.update(s.settings).set({ disabledModules: ["purchase"] }).where(eq(s.settings.id, 1));
     const off = await getBuilderData({ leadId: lead, mode: "new", uploadEnv: "local" });
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));

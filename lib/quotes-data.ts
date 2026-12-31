@@ -18,6 +18,7 @@ import { rateKindForQuotation } from "@/db/quote-rate-kind";
 import { readWitnessSettings, trfSaysWitnessed } from "@/db/quote-witness";
 import { pctText, type WitnessBase } from "@/lib/quotes/witness";
 import {
+  invoiceFacilityCodes,
   activityLog,
   appUsers,
   companyIssues,
@@ -256,7 +257,7 @@ export interface BuilderData {
   contacts: { id: string; name: string; designation: string | null; phones: string[]; emails: string[] }[];
   departments: { code: string; name: string }[];
   /** `ratePaise` is the OEM rate (OEM, Tier 1, Tier 2); `rateMsmePaise` the MSME rate (Issue #113); `unitCode` the unit both are per (Issue #114), empty = per hour. */
-  facilities: { deptCode: string; name: string; ratePaise: number | null; rateMsmePaise: number | null; unitCode: string }[];
+  facilities: { deptCode: string; name: string; ratePaise: number | null; rateMsmePaise: number | null; unitCode: string; /** Its HSN / SAC code (Settings > Invoicing); "" when none is set. */ hsnSac: string }[];
   /** Which list rate this customer gets, by the enquiry's (else the company's) customer type, and why not when it cannot be told (Issue #113). */
   rateKind: { kind: "MSME" | "OEM" | null; problem: string; types: string[]; tags: string[] };
   rateRows: RateRow[];
@@ -382,6 +383,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
   const labs = await db.select({ code: departments.code, name: departments.name }).from(departments).where(and(eq(departments.isLab, true), eq(departments.isActive, true))).orderBy(asc(departments.sortOrder));
   const facs = await db.select().from(quoteFacilities).where(eq(quoteFacilities.isActive, true)).orderBy(asc(quoteFacilities.sortOrder), asc(quoteFacilities.name));
+  const codeOfFacility = new Map((await db.select().from(invoiceFacilityCodes)).map((x) => [x.facilityId, x.code]));
   const rates = await db.select().from(quoteRates).where(and(eq(quoteRates.companyId, c.id), eq(quoteRates.status, "ACTIVE")));
   const kinds = await db.select().from(quoteDiscountKinds);
   const terms = await db.select().from(crmPaymentTerms).where(eq(crmPaymentTerms.isActive, true)).orderBy(asc(crmPaymentTerms.sortOrder), asc(crmPaymentTerms.name));
@@ -392,7 +394,7 @@ export async function getBuilderData(opts: { leadId?: string | null; quotationId
     company: { id: c.id, name: c.name, addressLines: [c.addressLine1, c.addressLine2].filter((x): x is string => !!x && !!x.trim()), city: c.city, pincode: c.pincode, gstin: c.gstin, redFlag: c.redFlag, redFlagReason: c.redFlagReason, certificates: certs },
     contacts: contacts.map((x) => ({ id: x.id, name: x.name, designation: x.designation, phones: phones.filter((p) => p.contactId === x.id).map((p) => p.number), emails: emails.filter((e) => e.contactId === x.id).map((e) => e.email) })),
     departments: labs,
-    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name, ratePaise: f.ratePerHour != null ? toPaise(f.ratePerHour) : null, rateMsmePaise: f.rateMsme != null ? toPaise(f.rateMsme) : null, unitCode: f.unitCode ?? "" })),
+    facilities: facs.map((f) => ({ deptCode: f.deptCode, name: f.name, ratePaise: f.ratePerHour != null ? toPaise(f.ratePerHour) : null, rateMsmePaise: f.rateMsme != null ? toPaise(f.rateMsme) : null, unitCode: f.unitCode ?? "", hsnSac: codeOfFacility.get(f.id) ?? "" })),
     rateKind: await rateKindForQuotation(db, c.id, leadId, c.name),
     rateRows: rates.map((r) => ({ kind: r.kind as RateRow["kind"], facility: r.facility, deptCode: r.deptCode, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, status: r.status })),
     discountKinds: DISCOUNT_KINDS.map((d) => {

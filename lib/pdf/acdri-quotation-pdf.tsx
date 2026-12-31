@@ -48,7 +48,7 @@ export function AcdriQuotationPdf({ sheet }: { sheet: SheetModel }) {
         <Text style={s.title}>Quotation</Text>
         <F l="Quotation reference no" v={sheet.refNo} />
         <F l="Date" v={formatDate(sheet.date)} />
-        <F l="SAC code" v={sheet.sacCode} />
+        <F l="HSN/SAC code" v={sheet.sacCode} />
         <F l="Quotation to" v={sheet.to.name} />
         <F l="Address" v={sheet.to.addressLines.join(", ")} />
         <F l="GST number" v={sheet.to.gstin} />

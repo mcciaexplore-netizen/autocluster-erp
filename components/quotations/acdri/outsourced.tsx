@@ -3,7 +3,9 @@
 import { Plus, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Labelled, Panel, selectCls } from "@/components/quotations/ui";
+import { LINE_INPUT } from "@/components/quotations/acdri/line-cells";
+import { Panel, selectCls } from "@/components/quotations/ui";
+import { cn } from "@/lib/utils";
 import { formatINR } from "@/lib/pricing";
 import { afterDiscount, outsourcedPrice, type AddKind } from "@/lib/quotes/outsourced";
 import type { FeasibilityPart } from "@/db/crm-outsource-writer";
@@ -59,27 +61,25 @@ export function OutsourcedPanel({ items, used, onAdd }: { items: ApprovedPcs[]; 
   );
 }
 
-/** The price of one outsourced line: the vendor's price (read only) and what ACDRI adds, in rupees or percent. */
-export function OutsourcedPrice({ index, vendorPaise, from, addKind, addText, discountPct, onChange }: { index: number; vendorPaise: number; /** "PCS no, vendor" when known. */ from: string; addKind: AddKind; addText: string; /** The quotation's discounts together, in percent. */ discountPct: number; onChange: (patch: { addKind?: AddKind; addText?: string }) => void }) {
+/** What ACDRI adds to the vendor's price on one outsourced line, in rupees or percent. */
+export function AcdriAdds({ index, addKind, addText, bad, onChange }: { index: number; addKind: AddKind; addText: string; bad: boolean; onChange: (patch: { addKind?: AddKind; addText?: string }) => void }) {
+  return (
+    <span className="flex min-w-0 gap-1">
+      <Input inputMode="decimal" className={LINE_INPUT} value={addText} maxLength={15} aria-invalid={bad} onChange={(e) => onChange({ addText: e.target.value })} aria-label={`What ACDRI adds on line ${index + 1}`} />
+      <select className={cn(selectCls, LINE_INPUT, "w-14 shrink-0 px-2 xl:w-10 xl:px-1")} value={addKind} onChange={(e) => onChange({ addKind: e.target.value as AddKind })} aria-label={`Rupees or percent on line ${index + 1}`}>
+        <option value="RS">₹</option>
+        <option value="PCT">%</option>
+      </select>
+    </span>
+  );
+}
+
+/** Said under an outsourced line: where its price comes from, and what is wrong or still open. */
+export function OutsourcedNotes({ vendorPaise, from, addKind, addText, discountPct }: { vendorPaise: number; /** "PCS no, vendor" when known. */ from: string; addKind: AddKind; addText: string; /** The quotation's discounts together, in percent. */ discountPct: number }) {
   const price = outsourcedPrice(vendorPaise, addKind, addText);
   return (
-    <div className="mt-3 rounded-lg border bg-muted/40 p-3">
-      <p className="mb-2 text-sm text-muted-foreground wrap-anywhere">Outsourced work{from ? ` (${from})` : ""}. Only you and other ACDRI staff see this box.</p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1.5 text-base font-medium">
-          <span>Vendor&apos;s price, before GST</span>
-          <span className="flex h-11 items-center rounded-xl bg-secondary px-3.5 tabular-nums">{formatINR(vendorPaise)}</span>
-        </div>
-        <Labelled label="ACDRI adds">
-          <Input inputMode="decimal" value={addText} maxLength={15} aria-invalid={price == null} onChange={(e) => onChange({ addText: e.target.value })} aria-label={`What ACDRI adds on line ${index + 1}`} />
-        </Labelled>
-        <Labelled label="In">
-          <select className={selectCls} value={addKind} onChange={(e) => onChange({ addKind: e.target.value as AddKind })} aria-label={`Rupees or percent on line ${index + 1}`}>
-            <option value="RS">Rupees</option>
-            <option value="PCT">Percent of the vendor&apos;s price</option>
-          </select>
-        </Labelled>
-      </div>
+    <>
+      <p className="mt-2 text-sm text-muted-foreground wrap-anywhere">Outsourced work{from ? ` (${from})` : ""}. The vendor&apos;s cost is before GST. Only ACDRI staff see the vendor&apos;s cost and what ACDRI adds.</p>
       {price == null ? (
         <p role="alert" className="mt-2 text-sm text-destructive">
           Please write what ACDRI adds in digits, for example 1500 or 12.5. No letters or signs.
@@ -89,6 +89,6 @@ export function OutsourcedPrice({ index, vendorPaise, from, addKind, addText, di
       ) : !addText.trim() ? (
         <p className="mt-2 text-sm text-amber-800">Nothing is added yet: the price is the vendor&apos;s own.</p>
       ) : null}
-    </div>
+    </>
   );
 }

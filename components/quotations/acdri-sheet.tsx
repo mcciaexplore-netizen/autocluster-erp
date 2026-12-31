@@ -24,7 +24,7 @@ export function AcdriSheet({ sheet, notApproved }: { sheet: SheetModel; /** A li
       <dl className="mb-4 grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-[11rem_minmax(0,1fr)] print:grid-cols-[11rem_minmax(0,1fr)]">
         <Row label="Quotation reference no" value={sheet.refNo} strong />
         <Row label="Date" value={formatDate(sheet.date)} />
-        <Row label="SAC code" value={sheet.sacCode} />
+        <Row label="HSN/SAC code" value={sheet.sacCode} />
         <Row label="Quotation to" value={sheet.to.name} strong />
         <Row label="Address" value={sheet.to.addressLines.join(", ")} />
         <Row label="GST number" value={sheet.to.gstin} />
