@@ -11,7 +11,7 @@ import { customerTotals, type CustomerTotals } from "@/db/customer-totals";
 import { mayAsk } from "@/db/flow-writer";
 import { loadDirectory } from "@/db/org-writer";
 import { SIGNOFF_DEFAULTS } from "@/db/quote-acdri-writer";
-import { MAKER_TOKEN } from "@/lib/quotes/sign-lines";
+import { approverSigns, MAKER_TOKEN, signoffMode, type SignoffMode } from "@/lib/quotes/sign-lines";
 import { partsOfLead, type FeasibilityPart } from "@/db/crm-outsource-writer";
 import { approvedPcsOfLead, type ApprovedPcs } from "@/db/quote-pcs-read";
 import { rateKindForQuotation } from "@/db/quote-rate-kind";
@@ -32,6 +32,7 @@ import {
   departments,
   files,
   flowRequests,
+  flowSteps,
   leadDepartments,
   leads,
   crmLeadItems,
@@ -95,6 +96,7 @@ export interface QuoteSettingsData {
   validityDays: number;
   orgName: string;
   discountKinds: { key: string; label: string; pct: string }[];
+  signoffMode: SignoffMode;
   signoffs: { position: number; label: string; token: string; signatureFileId: string | null; holders: string }[];
   depts: { code: string; name: string; terms: string; trfIntro: string; trfExtraQuestions: string; facilities: { id: string; name: string; rate: string; rateMsme: string; unitCode: string; active: boolean }[] }[];
   /**
@@ -151,6 +153,7 @@ export async function getQuoteSettings(): Promise<QuoteSettingsData> {
     validityDays: row.quoteValidityDays,
     orgName: row.orgName,
     discountKinds: DISCOUNT_KINDS.map((d) => ({ key: d.key, label: known.get(d.key)?.label ?? d.label, pct: s(known.get(d.key)?.pct) })),
+    signoffMode: signoffMode(row.quoteSignoffMode),
     signoffs: signRows.map((g) => ({
       position: g.position,
       label: g.label,
@@ -177,8 +180,51 @@ export async function sheetOrg(): Promise<SheetOrg> {
   return { isoLine: r.quoteIsoLine, orgName: r.orgName, letterhead: r.quoteLetterhead, website: r.quoteWebsite, registeredOffice: r.quoteRegisteredOffice, cin: r.quoteCin, chequePayee: r.quoteChequePayee };
 }
 
-/** Created by / Checked by / Approved by: the people come from the roles in Settings; a signature picture shows when one was uploaded. */
-export async function sheetSigns(quotationId: string): Promise<SheetSign[]> {
+/**
+ * Created by / Checked by / Approved by, for each version of a quotation. "Actual approvers" (the default): the maker, and the people who approved
+ * the request of that version. "Fixed names": the holders of the roles in Settings, with a signature picture when one was uploaded.
+ */
+async function sheetSigns(q: typeof quotations.$inferSelect, versions: { id: string; kind: string; no: number; requestId: string | null }[]): Promise<{ now: SheetSign[]; of: Map<string, SheetSign[]> }> {
+  const quotationId = q.id;
+  const [set] = await db.select({ mode: settings.quoteSignoffMode }).from(settings).where(eq(settings.id, 1));
+  if (signoffMode(set?.mode) === "FIXED") {
+    const signs = await fixedSigns(quotationId);
+    return { now: signs, of: new Map(versions.map((v) => [v.id, signs])) };
+  }
+  const rows = await db.select().from(quoteSignoffs).orderBy(asc(quoteSignoffs.position));
+  const lines = rows.length ? rows : SIGNOFF_DEFAULTS;
+  // The first issue is approved through the quotation itself; every revision through its own request. A version never borrows another one's approval.
+  const requestOf = (v: { kind: string; requestId: string | null }) => (v.kind === "ORIGINAL" ? q.approvalRequestId : v.requestId);
+  const ids = [q.approvalRequestId, ...versions.map(requestOf)].filter(isUuid);
+  const steps = ids.length
+    ? await db
+        .select({ requestId: flowSteps.requestId, stage: flowSteps.stage, action: flowSteps.action, userId: flowSteps.userId, name: appUsers.fullName })
+        .from(flowSteps)
+        .innerJoin(flowRequests, and(eq(flowRequests.id, flowSteps.requestId), eq(flowRequests.status, "APPROVED")))
+        .innerJoin(appUsers, eq(appUsers.id, flowSteps.userId))
+        .where(inArray(flowSteps.requestId, ids))
+        .orderBy(asc(flowSteps.id))
+    : [];
+  const names = new Map(steps.map((x) => [x.userId, x.name]));
+  const maker = await makerName(quotationId);
+  const signsOf = (request: string | null) => approverSigns(lines, maker, request, steps, (id) => names.get(id) ?? "");
+  const live = q.revisionNo > 0 ? versions.find((v) => (v.kind === "REVISION" || v.kind === "AMENDMENT") && v.no === q.revisionNo) : undefined;
+  return { now: signsOf(live ? live.requestId : q.approvalRequestId), of: new Map(versions.map((v) => [v.id, signsOf(requestOf(v))])) };
+}
+
+/** Whoever made this quotation (its first "created" line in the History). */
+async function makerName(quotationId: string): Promise<string> {
+  const [made] = await db
+    .select({ n: appUsers.fullName })
+    .from(activityLog)
+    .innerJoin(appUsers, eq(appUsers.id, activityLog.userId))
+    .where(and(eq(activityLog.entityType, "quotation"), eq(activityLog.entityId, quotationId), eq(activityLog.action, "created")))
+    .orderBy(asc(activityLog.id))
+    .limit(1);
+  return made?.n ?? "";
+}
+
+async function fixedSigns(quotationId: string): Promise<SheetSign[]> {
   const rows = await db.select().from(quoteSignoffs).orderBy(asc(quoteSignoffs.position));
   const list = rows.length ? rows : SIGNOFF_DEFAULTS.map((d) => ({ ...d, signatureFileId: null as string | null }));
   const dir = await loadDirectory(db);
@@ -187,14 +233,7 @@ export async function sheetSigns(quotationId: string): Promise<SheetSign[]> {
   for (const g of list) {
     if (g.token === MAKER_TOKEN) {
       // Whoever made this quotation. No picture: an uploaded one belongs to one person, and the maker differs from quotation to quotation.
-      const [made] = await db
-        .select({ n: appUsers.fullName })
-        .from(activityLog)
-        .innerJoin(appUsers, eq(appUsers.id, activityLog.userId))
-        .where(and(eq(activityLog.entityType, "quotation"), eq(activityLog.entityId, quotationId), eq(activityLog.action, "created")))
-        .orderBy(asc(activityLog.id))
-        .limit(1);
-      out.push({ label: g.label, name: made?.n ?? "", signature: null });
+      out.push({ label: g.label, name: await makerName(quotationId), signature: null });
       continue;
     }
     const ids = resolveApprovers([g.token], {}, dir).userIds;
@@ -416,8 +455,8 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   if (!q || q.layout !== "ACDRI") return null;
   const { contentOfQuotation } = await import("@/db/quote-acdri-writer");
   const content = await contentOfQuotation(db, id);
-  const [org, signs, labels] = await Promise.all([sheetOrg(), sheetSigns(id), discountLabels()]);
   const revRows = await db.select().from(quoteRevisions).where(eq(quoteRevisions.quotationId, id)).orderBy(asc(quoteRevisions.createdAt));
+  const [org, signs, labels] = await Promise.all([sheetOrg(), sheetSigns(q, revRows), discountLabels()]);
   const users = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const emailIds = revRows.map((r) => r.emailId).filter(isUuid);
   const negs = await db.select().from(quoteNegotiations).where(eq(quoteNegotiations.quotationId, id)).orderBy(asc(quoteNegotiations.roundNo));
@@ -448,12 +487,12 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
   const { tickets } = await import("@/db/schema");
   const [t] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.quotationId, id)).limit(1);
   const [trf] = q.leadId ? await db.select({ id: trfForms.id, status: trfForms.status }).from(trfForms).where(eq(trfForms.leadId, q.leadId)).orderBy(desc(trfForms.createdAt)).limit(1) : [];
-  const make = (c: QuoteContent, label: string) => buildSheet({ content: c, quoteNo: q.quoteNo, revLabel: label, org, signs, discountLabels: labels });
+  const make = (c: QuoteContent, label: string, who: SheetSign[]) => buildSheet({ content: c, quoteNo: q.quoteNo, revLabel: label, org, signs: who, discountLabels: labels });
   return {
     q,
     // The vendor's price of outsourced work stays on the server: only the quotation form (for people who quote) shows it.
     content: { ...content, lines: content.lines.map((l) => ({ ...l, vendorPaise: undefined })) },
-    sheet: make(content, q.revLabel),
+    sheet: make(content, q.revLabel, signs.now),
     revisions: revRows.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -466,7 +505,7 @@ export async function getAcdriDetail(id: string): Promise<AcdriDetail | null> {
       emailSubject: r.emailId ? (mailSubject.get(r.emailId) ?? null) : null,
       emailFile: fileOf(r.emailFileId),
       poFile: fileOf(r.poFileId),
-      sheet: make(r.snapshot, r.kind === "ORIGINAL" ? "" : r.label),
+      sheet: make(r.snapshot, r.kind === "ORIGINAL" ? "" : r.label, signs.of.get(r.id) ?? []),
     })),
     negotiations: negs.map((n) => ({ id: n.id, roundNo: n.roundNo, heldOn: n.heldOn, note: n.note, emailSubject: n.emailId ? (mailSubject.get(n.emailId) ?? null) : null, by: n.createdBy ? (users.get(n.createdBy) ?? "") : "" })),
     flows: flows.map((f) => ({ id: f.id, status: f.status, stage: f.stage, summary: f.summary, requestedAt: f.requestedAt.toISOString() })),

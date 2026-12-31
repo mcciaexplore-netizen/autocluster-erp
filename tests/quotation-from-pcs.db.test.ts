@@ -26,7 +26,7 @@ import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
 import { acceptGrn, createGrn } from "@/db/purchase-grn-writer";
 import { askOrder, createOrder } from "@/db/purchase-order-writer";
 import { approvedPcsOfLead } from "@/db/quote-pcs-read";
-import { contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
+import { askQuotationApproval, contentOfQuotation, createAcdriQuotation, ensureQuoteDefaults, reviseAcdriQuotation, setAcdriStatus, updateAcdriQuotation, type QuoteSheetInput } from "@/db/quote-acdri-writer";
 import { quoteBlockOf } from "@/db/quote-gate";
 import * as s from "@/db/schema";
 import { hrNotifications } from "@/db/schema-attendance";
@@ -238,19 +238,57 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     expect(detail!.vendorPriceChanged).toEqual([]);
   });
 
-  it("a sign-off line can print the person who made the quotation, not everyone who holds a role", async () => {
+  it("sign-off names: the real approvers of each version and the maker; fixed names print the role holders (Issue #160)", async () => {
     const lead = await newLead();
     const w = await approvedWork(lead);
-    setActorResolver(async () => ({ userId: quoter, onBehalfOfUserId: null, ip: null, userAgent: null }) as never);
-    const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)]), quoter);
-    setActorResolver(async () => null);
-    as("Admin", c.admin);
-    const first = async () => (await getAcdriDetail(q.id))!.sheet.signs[0];
-    const [was] = await db.select().from(s.quoteSignoffs).where(eq(s.quoteSignoffs.position, 1));
-    await db.update(s.quoteSignoffs).set({ token: "maker" }).where(eq(s.quoteSignoffs.position, 1));
-    expect(await first()).toEqual({ label: "Created by", name: "Demo Quoter", signature: null });
-    await db.update(s.quoteSignoffs).set({ token: was.token }).where(eq(s.quoteSignoffs.position, 1));
-    expect((await first()).name).not.toBe("Demo Quoter");
+    const make = async (over = {}) => {
+      setActorResolver(async () => ({ userId: quoter, onBehalfOfUserId: null, ip: null, userAgent: null }) as never);
+      const q = await createAcdriQuotation(db, sheet(lead, [job(w.pcsId, 1_100_000)], over), quoter).finally(() => setActorResolver(async () => null));
+      as("Admin", c.admin);
+      return q;
+    };
+    const signs = async (id: string) => (await getAcdriDetail(id))!.sheet.signs.map((x) => `${x.label}: ${x.name}`);
+    const nameOf = async (id: string) => (await db.select({ n: s.appUsers.fullName }).from(s.appUsers).where(eq(s.appUsers.id, id)))[0].n;
+    const [hod, agm, md] = [await nameOf(c.hod), await nameOf(c.agm), await nameOf(c.md)];
+    const made = "Created by: Demo Quoter";
+    // No approval was needed: only the maker.
+    const plain = await make();
+    expect(await signs(plain.id)).toEqual([made]);
+    // A special discount: nobody until it is approved, then the AGM (first) and the MD (final).
+    const q = await make({ specialDiscountPct: 5 });
+    expect(q.needsAsk).toBe(true);
+    const { id: ask } = await askQuotationApproval(db, q.id, c.hod, "The customer brings regular work.");
+    await decideFlow(db, ask, c.agm, "APPROVE", "Fine by me.");
+    expect(await signs(q.id)).toEqual([made]);
+    await decideFlow(db, ask, c.md, "APPROVE", "Go ahead.");
+    expect(await signs(q.id)).toEqual([made, `Checked by: ${agm}`, `Approved by: ${md}`]);
+    // A revision that needed no approval shows none; the first issue keeps its own.
+    await setAcdriStatus(db, q.id, "SENT", quoter);
+    await reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_100_000)], { specialDiscountPct: 5, subject: "Demo, another subject" }), quoter, { kind: "REVISION", reason: "Another subject was asked." });
+    expect(await signs(q.id)).toEqual([made]);
+    // A revision with other payment terms goes to the head of the department, then the AGM or the MD: those are printed on it.
+    const other = (await db.select().from(s.crmPaymentTerms)).find((x) => x.id !== term)!;
+    const r2 = await reviseAcdriQuotation(db, q.id, sheet(lead, [job(w.pcsId, 1_100_000)], { specialDiscountPct: 5, paymentTermId: other.id }), quoter, { kind: "REVISION", reason: "Other payment terms were asked." });
+    await decideFlow(db, r2.requestId!, c.hod, "APPROVE", "The terms are fine.");
+    await decideFlow(db, r2.requestId!, c.agm, "APPROVE", "Agreed.");
+    expect(await signs(q.id)).toEqual([made, `Checked by: ${hod}`, `Approved by: ${agm}`]);
+    const versions = (await getAcdriDetail(q.id))!.revisions.map((r) => r.sheet.signs.length);
+    expect(versions).toEqual([3, 1, 3]);
+
+    // Fixed names: the role holders on every quotation, as before; "Created by" can be the maker there too.
+    await db.update(s.settings).set({ quoteSignoffMode: "FIXED" }).where(eq(s.settings.id, 1));
+    try {
+      const fixed = await signs(plain.id);
+      expect(fixed).toHaveLength(3);
+      expect(fixed[0]).not.toBe(made);
+      expect(fixed[1]).toContain(agm);
+      const [was] = await db.select().from(s.quoteSignoffs).where(eq(s.quoteSignoffs.position, 1));
+      await db.update(s.quoteSignoffs).set({ token: "maker" }).where(eq(s.quoteSignoffs.position, 1));
+      expect((await signs(plain.id))[0]).toBe(made);
+      await db.update(s.quoteSignoffs).set({ token: was.token }).where(eq(s.quoteSignoffs.position, 1));
+    } finally {
+      await db.update(s.settings).set({ quoteSignoffMode: "APPROVERS" }).where(eq(s.settings.id, 1));
+    }
   });
 
   it("refuses a PCS that is not approved or belongs to another enquiry, the same work twice, and a typed price for the job", async () => {

@@ -2296,6 +2296,7 @@ CREATE TABLE "settings" (
 	"quote_cin" text DEFAULT '' NOT NULL,
 	"quote_cheque_payee" text DEFAULT '' NOT NULL,
 	"quote_sac_code" text DEFAULT '' NOT NULL,
+	"quote_signoff_mode" text DEFAULT 'APPROVERS' NOT NULL,
 	"quote_tax_rate" numeric(5, 2),
 	"quote_lead_time_days" integer,
 	"quote_max_discount_pct" numeric(5, 2),

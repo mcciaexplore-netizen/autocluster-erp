@@ -386,6 +386,8 @@ export const settings = pgTable("settings", {
   quoteCin: text("quote_cin").notNull().default(""),
   quoteChequePayee: text("quote_cheque_payee").notNull().default(""),
   quoteSacCode: text("quote_sac_code").notNull().default(""),
+  /** Who is printed at the foot of a quotation: APPROVERS (the people who really approved it) or FIXED (the role holders of quote_signoffs). */
+  quoteSignoffMode: text("quote_signoff_mode").notNull().default("APPROVERS"),
   /** Empty = the sheet says "Tax as applicable". */
   quoteTaxRate: numeric("quote_tax_rate", { precision: 5, scale: 2 }),
   quoteLeadTimeDays: integer("quote_lead_time_days"),

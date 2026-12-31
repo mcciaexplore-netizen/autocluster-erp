@@ -170,7 +170,7 @@ const NEEDS: Record<string, Need[]> = {
   escalateCompanyAction: p("quotes.view"), customerHistoryAction: p("quotes.view"),
   addCardRateAction: p("quotes.rates"), updateCardRateAction: p("quotes.rates"), endRateAction: p("quotes.rates"), addSpecialRateAction: p("quotes.rates"), addContractAction: p("quotes.rates"), endContractAction: p("quotes.rates"),
   buildTrfAction: p("quotes.trf"), markTrfAction: p("quotes.trf"), sendOutboxAction: p("quotes.trf"),
-  saveQuoteSettingsAction: p("settings.edit"), saveWitnessSettingsAction: p("quotes.witness"), saveDeptQuoteSettingsAction: p("settings.edit"), saveFacilityAction: p("settings.edit"), saveSignoffAction: p("settings.edit"),
+  saveQuoteSettingsAction: p("settings.edit"), saveWitnessSettingsAction: p("quotes.witness"), saveDeptQuoteSettingsAction: p("settings.edit"), saveFacilityAction: p("settings.edit"), saveSignoffAction: p("settings.edit"), saveSignoffModeAction: p("settings.edit"),
   askApprovalAction: p("org.requests"), decideApprovalAction: p("org.requests"), withdrawApprovalAction: p("org.requests"),
   // Projects (Module 5): the board and project page, the plans (only the head of a department changes one; the Execution team starts tests and asks), material in, challans and deliveries, and Settings > Projects
   openProjectAction: p("projects.edit"), setPromiseDateAction: p("projects.edit"), holdProjectAction: p("projects.edit"), resumeProjectAction: p("projects.edit"),

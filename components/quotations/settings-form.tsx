@@ -9,10 +9,10 @@ import { Labelled, Panel, selectCls, textareaCls } from "@/components/quotations
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction, saveWitnessSettingsAction } from "@/lib/actions/quote-settings";
+import { saveDeptQuoteSettingsAction, saveFacilityAction, saveQuoteSettingsAction, saveSignoffAction, saveSignoffModeAction, saveWitnessSettingsAction } from "@/lib/actions/quote-settings";
 import { COUNTER_RESET_LABEL, COUNTER_RESETS, COUNTER_SCOPE_LABEL, COUNTER_SCOPES, counterChoiceProblem, counterPatternProblem, DEFAULT_NUMBER_PATTERN, formatQuoteNumber, patternProblem } from "@/lib/quotes/number";
 import { tokenLabel } from "@/lib/org/approval-table";
-import { MAKER_LABEL, MAKER_TOKEN } from "@/lib/quotes/sign-lines";
+import { MAKER_LABEL, MAKER_TOKEN, SIGNOFF_MODE_LABEL, SIGNOFF_MODES, type SignoffMode } from "@/lib/quotes/sign-lines";
 import { formatINR } from "@/lib/pricing";
 import type { FacilityGap } from "@/lib/quotes/facility-gaps";
 import { TERMS_PLACEHOLDERS } from "@/lib/quotes/terms";
@@ -432,10 +432,33 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
       toast.success("Sign-off line saved.");
       router.refresh();
     });
+  const fixed = data.signoffMode === "FIXED";
+  const saveMode = (mode: SignoffMode) =>
+    start(async () => {
+      const r = await saveSignoffModeAction({ mode });
+      if (!r.ok) return void toast.error(r.message);
+      toast.success("Saved.");
+      router.refresh();
+    });
   const patch = (i: number, p: Partial<(typeof rows)[number]>) => setRows((o) => o.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return (
     <Panel title="Sign-off lines">
-      <p className="mb-4 text-sm text-muted-foreground">The three lines at the foot of the sheet. The name printed is whoever holds the role in Settings &gt; Organisation. Upload a signature picture (PNG or JPG) to print it above the name.</p>
+      <div className="mb-4 max-w-sm">
+        <Labelled label="Names to print">
+          <select className={selectCls} value={data.signoffMode} disabled={pending} onChange={(e) => saveMode(e.target.value as SignoffMode)} aria-label="Names to print">
+            {SIGNOFF_MODES.map((m) => (
+              <option key={m} value={m}>
+                {SIGNOFF_MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+      </div>
+      <p className="mb-4 text-sm text-muted-foreground">
+        {fixed
+          ? "The three lines at the foot of every quotation. The name printed is whoever holds the role in Settings > Organisation, or the person who made the quotation. Upload a signature picture (PNG or JPG) to print it above the name."
+          : "Only the people who really approved that quotation in the ERP are printed. A line nobody approved is left out, so a quotation that needed no approval shows only who created it. Signature pictures are not printed with this choice."}
+      </p>
       <ul className="flex flex-col gap-4">
         {rows.map((s, i) => (
           <li key={s.position} className="rounded-xl border p-4">
@@ -443,6 +466,9 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
               <Labelled label="Line">
                 <Input value={s.label} onChange={(e) => patch(i, { label: e.target.value })} maxLength={60} />
               </Labelled>
+              {!fixed ? (
+                <p className="self-end text-sm text-muted-foreground">{s.position === 1 ? "Prints the person who made the quotation." : s.position === 2 ? "Prints whoever gave the first approval." : "Prints whoever gave the final approval."}</p>
+              ) : (
               <Labelled label="Role" hint={s.holders ? `Today: ${s.holders}` : "Nobody holds this role yet."}>
                 <select className={selectCls} value={s.token} onChange={(e) => patch(i, { token: e.target.value })} aria-label={`Role for ${s.label}`}>
                   {[...new Set([...ROLE_TOKENS, s.token])].map((t) => (
@@ -452,8 +478,9 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
                   ))}
                 </select>
               </Labelled>
+              )}
             </div>
-            <div className="mt-3">
+            {fixed ? <div className="mt-3">
               <p className="mb-1 font-medium">Signature picture</p>
               {s.token === MAKER_TOKEN ? <p className="mb-1 text-sm text-muted-foreground">Not printed on this line: the person differs from quotation to quotation.</p> : null}
               {s.signatureFileId ? (
@@ -468,7 +495,7 @@ function Signoffs({ data, uploadEnv }: { data: QuoteSettingsData; uploadEnv: Blo
               ) : (
                 <FileDropzone env={uploadEnv} multiple={false} onUploaded={(f) => patch(i, { signatureFileId: f[0]?.id ?? null })} id={`signature-${s.position}`} />
               )}
-            </div>
+            </div> : null}
             <div className="mt-3">
               <Button type="button" onClick={() => save(i)} disabled={pending}>
                 <Save aria-hidden /> Save this line

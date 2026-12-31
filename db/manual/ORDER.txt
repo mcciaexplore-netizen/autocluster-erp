@@ -105,3 +105,4 @@
 2026-12-documents-module.sql
 2026-12-documents-permissions.sql
 2026-12-feasibility-three-answers.sql
+2026-12-quotation-signoff-mode.sql

@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { ensureQuoteDefaults } from "@/db/quote-acdri-writer";
 import { saveWitnessSettings } from "@/db/quote-witness";
 import { UserFacingError } from "@/db/quote-writer";
-import { MAKER_TOKEN } from "@/lib/quotes/sign-lines";
+import { MAKER_TOKEN, SIGNOFF_MODE_LABEL, SIGNOFF_MODES } from "@/lib/quotes/sign-lines";
 import { files, quoteDeptSettings, quoteDiscountKinds, quoteFacilities, quoteSignoffs, settings } from "@/db/schema";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { logActivity } from "@/lib/activity";
@@ -167,6 +167,18 @@ export async function saveFacilityAction(input: z.input<typeof facility>) {
     }
     // The History line says what the rates and the unit are now and what they were (the values after the save, so a box that was left out shows as it is).
     if (now) await logActivity({ area: "Settings", action: "changed", summary: facilityHistoryLine(now.deptCode, before ?? null, now), entityType: "settings", entityId: null });
+    return {};
+  }, { module: "quotations" });
+}
+
+const signoffModeInput = z.object({ mode: z.enum(SIGNOFF_MODES) });
+
+/** Who is printed at the foot of a quotation: the people who really approved it (the default), or the role holders chosen for each line. */
+export async function saveSignoffModeAction(input: z.input<typeof signoffModeInput>) {
+  return runAction("settings.edit", async () => {
+    const v = signoffModeInput.parse(input);
+    await db.update(settings).set({ quoteSignoffMode: v.mode }).where(eq(settings.id, 1));
+    await logActivity({ area: "Settings", action: "changed", summary: `Names at the foot of a quotation: ${SIGNOFF_MODE_LABEL[v.mode]}.`, entityType: "settings", entityId: null });
     return {};
   }, { module: "quotations" });
 }
