@@ -10,7 +10,8 @@ export const instant = false;
 
 /** The same pages for everyone, made at build time. */
 export function generateStaticParams() {
-  return COMING_SOON.map((m) => ({ slug: m.slug }));
+  // Next.js needs at least one page to build; while nothing is coming soon, this one says "not found".
+  return COMING_SOON.length ? COMING_SOON.map((m) => ({ slug: m.slug })) : [{ slug: "none" }];
 }
 
 export async function generateMetadata({ params }: PageProps<"/soon/[slug]">): Promise<Metadata> {

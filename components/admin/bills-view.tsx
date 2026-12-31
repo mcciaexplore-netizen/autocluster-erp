@@ -85,7 +85,8 @@ export function BillCard({ b, can, showTenant = true }: { b: BillRowView; can: {
   );
 }
 
-export function BillsView({ data }: { data: BillsPageData }) {
+/** `make`, `path` and `hint`: Incubation shows the same page for its incubatees (their drafts are made under its own department). */
+export function BillsView({ data, make = makeRentDraftsAction, path = "/admin/bills", hint }: { data: BillsPageData; make?: typeof makeRentDraftsAction; path?: string; hint?: string }) {
   const router = useRouter();
   const { pending, run } = useAct();
   const [result, setResult] = useState<DraftRun | null>(null);
@@ -94,7 +95,7 @@ export function BillsView({ data }: { data: BillsPageData }) {
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4">
         <Field label="Month" className="min-w-0 flex-1 sm:max-w-xs">
           {(p) => (
-            <select {...p} className={fieldCls} value={data.month} onChange={(e) => router.push(`/admin/bills?month=${e.target.value}`)}>
+            <select {...p} className={fieldCls} value={data.month} onChange={(e) => router.push(`${path}?month=${e.target.value}`)}>
               {data.months.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -104,7 +105,7 @@ export function BillsView({ data }: { data: BillsPageData }) {
           )}
         </Field>
         {data.can.manage ? (
-          <Button type="button" disabled={pending || !!data.settingsProblem} onClick={() => run(() => makeRentDraftsAction({ month: data.month }), undefined, (r) => setResult(r))}>
+          <Button type="button" disabled={pending || !!data.settingsProblem} onClick={() => run(() => make({ month: data.month }), undefined, (r) => setResult(r))}>
             {pending ? "Making the drafts…" : "Make this month's drafts"}
           </Button>
         ) : null}
@@ -112,6 +113,7 @@ export function BillsView({ data }: { data: BillsPageData }) {
           {data.waiting ? `${data.waiting} agreement${data.waiting === 1 ? " has" : "s have"} no bill for this month yet.` : "Every agreement that runs in this month has its bill."} One draft is made for each agreement and month; pressing the button again makes no
           duplicate. Accounts check and raise the drafts in Invoicing.
         </p>
+        {hint ? <p className="basis-full text-sm text-muted-foreground">{hint}</p> : null}
         {data.settingsProblem ? (
           <p role="alert" className="basis-full text-sm font-medium text-destructive">
             {data.settingsProblem}

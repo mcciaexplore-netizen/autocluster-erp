@@ -13,6 +13,7 @@ import { todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
 import { admLog, getAdmSettings, needReason } from "./admin-common";
 import { noticeRentDraftsWaiting } from "./admin-bill-notices";
+import { partyIs, type BillParty } from "./admin-party";
 import { ensureTenantCompany, TENANT_TAG } from "./admin-party-company";
 import { getInvoiceSettings } from "./invoicing-common";
 import { docForm, lockDoc } from "./invoicing-doc-writer";
@@ -101,6 +102,8 @@ export interface MakeDraftsOptions {
   month: string;
   /** Only these agreements (default: every agreement that runs in the month). */
   agreementIds?: string[];
+  /** Whose bills: Admin's own tenants (the default) or the incubatees, who are billed by Incubation under its own settings. */
+  party?: BillParty;
   /** The label of the company made from a party on its first bill. */
   tagName?: string;
   /** The settings the bills are made under (default: Settings > Admin > Rent bills). */
@@ -122,7 +125,7 @@ export async function makeRentDrafts(db: DB, userId: string, opts: MakeDraftsOpt
     .from(admAgreements)
     .innerJoin(admTenants, eq(admTenants.id, admAgreements.tenantId))
     .innerJoin(admSpaces, eq(admSpaces.id, admAgreements.spaceId))
-    .where(eq(admTenants.status, "ACTIVE"))
+    .where(and(eq(admTenants.status, "ACTIVE"), partyIs(opts.party ?? "TENANT")))
     .orderBy(asc(admTenants.name), asc(admSpaces.name));
   const run: DraftRun = { month: opts.month, made: [], skipped: [], told: 0 };
   for (const a of all) {

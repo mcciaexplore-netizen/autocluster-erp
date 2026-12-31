@@ -3,7 +3,7 @@
  * and the rent bill settings. Reads only. A server file.
  */
 import "server-only";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agreementsWithoutBill } from "@/db/admin-bill-notices";
 import { getAdmSettings } from "@/db/admin-common";
@@ -12,6 +12,7 @@ import { billRowsWhere, tenantBillTotals } from "@/db/admin-rent-bill-read";
 import { billSettingsOf } from "@/db/admin-rent-bill-writer";
 import { crmCompanies, departments } from "@/db/schema";
 import { admAgreements, admRentBills, admTenants } from "@/db/schema-admin";
+import { partyIs } from "@/db/admin-party";
 import { needAdmin } from "@/lib/admin-module-data";
 import { canAdmin } from "@/lib/admin/access";
 import type { BillSettingsView, BillsPageData, TenantBillingView } from "@/lib/admin/bill-views";
@@ -25,7 +26,7 @@ import { forbidden, notFound } from "next/navigation";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function lastMonths(today: string): { value: string; label: string }[] {
+export function lastMonths(today: string): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
   let m = monthOf(today);
   for (let i = 0; i < 18; i++) {
@@ -43,7 +44,7 @@ export async function getBillsPage(monthParam?: string): Promise<BillsPageData> 
   const today = todayInIndia();
   const current = monthOf(today);
   const month = isMonthStart(monthParam) && monthParam <= current ? monthParam : current;
-  const [rows, waiting, settings] = await Promise.all([billRowsWhere(db, eq(admRentBills.month, month)), agreementsWithoutBill(db, month), getAdmSettings(db)]);
+  const [rows, waiting, settings] = await Promise.all([billRowsWhere(db, and(eq(admRentBills.month, month), partyIs("TENANT"))!), agreementsWithoutBill(db, month), getAdmSettings(db)]);
   return {
     can: { manage: canAdmin(me, "admin.manage"), seeInvoice: can(me, "invoicing.view") },
     today,

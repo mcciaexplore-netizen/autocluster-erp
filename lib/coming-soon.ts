@@ -2,7 +2,7 @@
  * "Coming soon" modules: shown in the sidebar and on /soon/<slug> so people can see the full plan.
  * Nothing here is a working feature and nothing touches the database.
  */
-import { Rocket, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 /** The shape of the faded sketch on the module's page (grey placeholders only, no data). */
 export type SketchKind = "register" | "calendar" | "approvals" | "dashboard" | "portal" | "sync" | "documents" | "batches" | "venues" | "milestones";
@@ -19,20 +19,8 @@ export interface ComingSoonModule {
   sketch: SketchKind;
 }
 
-const PLANNING = { label: "Planning", href: "/planning" };
-const CRM = { label: "CRM", href: "/crm" };
-
-export const COMING_SOON: ComingSoonModule[] = [
-  {
-    slug: "incubation",
-    name: "Incubation",
-    icon: Rocket,
-    summary: "Start-ups from the website's Incubation Centre form, from application to onboarding, with space, mentoring and fees.",
-    bullets: [],
-    worksWith: [CRM, PLANNING],
-    sketch: "milestones",
-  },
-];
+/** Empty since Incubation was built: the sidebar then shows no "Coming soon" part. */
+export const COMING_SOON: ComingSoonModule[] = [];
 
 /** Is this "Works with" link another coming-soon module? (It then shows the "Soon" badge.) */
 export const isSoonHref = (href: string) => href.startsWith("/soon/");

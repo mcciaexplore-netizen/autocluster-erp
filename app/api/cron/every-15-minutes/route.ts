@@ -13,6 +13,7 @@ import { sendDisposalReminders } from "@/db/lab-report-writer";
 import { sendOpenPoNotices } from "@/db/open-po-notices";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
 import { adminEvery15Minutes } from "@/db/admin-jobs";
+import { incubationEvery15Minutes } from "@/db/incubation-jobs";
 import { documentsEvery15Minutes } from "@/db/documents-jobs";
 import { maintenanceEvery15Minutes } from "@/db/maintenance-jobs";
 import { sendTrfReminders } from "@/db/trf-writer";
@@ -68,10 +69,15 @@ export async function GET(request: Request) {
         console.error("admin job", e);
         return "failed: see the server log";
       }) : "skipped: Admin is switched off";
+  // Incubation: from 09:00 India time, stays about to end and the month's rent drafts, once each.
+  const incubation = (await moduleOn("incubation")) ? await incubationEvery15Minutes(db, now).catch((e) => {
+        console.error("incubation job", e);
+        return "failed: see the server log";
+      }) : "skipped: Incubation is switched off";
   // Documents and NABL (from 09:00 India time): certificates about to end and documents due for review, once each.
   const documents = (await moduleOn("documents")) ? await documentsEvery15Minutes(db, now).catch((e) => {
         console.error("documents job", e);
         return "failed: see the server log";
       }) : "skipped: Documents is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, challans, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, challans, venues, maintenance, admin, incubation, documents }, { headers: { "Cache-Control": "no-store" } });
 }

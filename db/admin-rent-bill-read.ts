@@ -2,7 +2,7 @@
  * What the rent bill screens show about each bill (stage A3): the bill's invoice (draft, raised or cancelled), what it comes to, what has been received
  * (cash and tax deducted at source) and what is still owed. Reads only. Kept free of Next.js imports so tests can use it.
  */
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, sql, type SQL } from "drizzle-orm";
 import type { BillRowView } from "../lib/admin/bill-views";
 import { toPaise } from "../lib/invoicing/calc";
 import { balanceOf } from "../lib/invoicing/dues";
@@ -10,7 +10,7 @@ import type { DB, Tx } from "./client";
 import { invoiceDocs } from "./schema";
 import { admAgreements, admRentBills, admSpaces, admTenants } from "./schema-admin";
 
-type Where = ReturnType<typeof eq> | ReturnType<typeof inArray>;
+type Where = SQL;
 
 /** The bills matching a condition on adm_rent_bills (the newest month first). */
 export async function billRowsWhere(db: DB | Tx, where: Where): Promise<BillRowView[]> {

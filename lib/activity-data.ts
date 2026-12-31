@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { moneyView, need } from "@/lib/auth/guard";
 import { hideRupees } from "@/lib/money-text";
 
-export const ACTIVITY_AREAS = ["Sign-in", "Users", "Roles", "Settings", "CRM", "Customers", "Quotations", "Orders", "Planning", "Inventory", "Venues", "Rate Card", "Events", "Attendance", "Organisation", "Lab work", "Invoicing", "Documents & NABL", "Skill Development"] as const;
+export const ACTIVITY_AREAS = ["Sign-in", "Users", "Roles", "Settings", "CRM", "Customers", "Quotations", "Orders", "Planning", "Inventory", "Venues", "Rate Card", "Events", "Attendance", "Organisation", "Lab work", "Invoicing", "Documents & NABL", "Skill Development", "Incubation"] as const;
 
 export interface ActivityFilters {
   user?: string;

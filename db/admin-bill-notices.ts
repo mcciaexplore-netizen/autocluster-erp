@@ -13,6 +13,7 @@ import { loadDirectory } from "./org-writer";
 import { holding } from "./purchase-notices";
 import { hrNotifications } from "./schema-attendance";
 import { admAgreements, admRentBills, admSpaces, admTenants } from "./schema-admin";
+import { partyIs, type BillParty } from "./admin-party";
 
 /** The authority level of Accounts (Finance) in the approval table. */
 export const ACCOUNTS_LEVEL = 11;
@@ -45,13 +46,13 @@ export async function noticeRentDraftsWaiting(db: DB | Tx, month: string): Promi
 }
 
 /** The agreements that run in the month and have no rent bill row for it yet. */
-export async function agreementsWithoutBill(db: DB | Tx, month: string): Promise<{ id: string; tenant: string; space: string }[]> {
+export async function agreementsWithoutBill(db: DB | Tx, month: string, party: BillParty = "TENANT"): Promise<{ id: string; tenant: string; space: string }[]> {
   const rows = await db
     .select({ id: admAgreements.id, tenant: admTenants.name, space: admSpaces.name, startsOn: admAgreements.startsOn, endsOn: admAgreements.endsOn, status: admAgreements.status, endedOn: admAgreements.endedOn })
     .from(admAgreements)
     .innerJoin(admTenants, eq(admTenants.id, admAgreements.tenantId))
     .innerJoin(admSpaces, eq(admSpaces.id, admAgreements.spaceId))
-    .where(and(eq(admTenants.status, "ACTIVE"), sql`not exists (select 1 from adm_rent_bills b where b.agreement_id = ${admAgreements.id} and b.month = ${month})`));
+    .where(and(eq(admTenants.status, "ACTIVE"), partyIs(party), sql`not exists (select 1 from adm_rent_bills b where b.agreement_id = ${admAgreements.id} and b.month = ${month})`));
   return rows.filter((r) => anchorDay(r, month)).map((r) => ({ id: r.id, tenant: r.tenant, space: r.space }));
 }
 

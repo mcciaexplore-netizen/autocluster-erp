@@ -4,7 +4,7 @@ import { MODULES, type ModuleKey } from "@/lib/modules";
 /** The first part of a page's address, and the module it belongs to. Pages not listed (Profile, Settings) are always on. */
 const MODULE_OF: Record<string, ModuleKey> = {
   crm: "crm", customers: "customers", quotations: "quotations", projects: "projects", lab: "lab", invoicing: "invoicing", maintenance: "maintenance",
-  dashboard: "dashboard", admin: "admin", documents: "documents", training: "training", "my-approvals": "organisation", orders: "orders", planning: "planning", inventory: "inventory", purchase: "purchase",
+  dashboard: "dashboard", admin: "admin", documents: "documents", training: "training", incubation: "incubation", "my-approvals": "organisation", orders: "orders", planning: "planning", inventory: "inventory", purchase: "purchase",
   venues: "venues", "rate-card": "ratecard", events: "events", "payment-desk": "payment-desk", approvals: "approvals", hr: "hr", "hr-hub": "hr",
   attendance: "attendance", meals: "meals", "audio-translation": "audio",
 };

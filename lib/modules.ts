@@ -8,7 +8,7 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type ModuleKey =
   | "crm" | "customers" | "quotations" | "projects" | "lab" | "invoicing" | "orders" | "planning" | "inventory" | "ratecard"
-  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard" | "admin" | "documents" | "training";
+  | "events" | "venues" | "openings" | "payment-desk" | "approvals" | "hr" | "attendance" | "audio" | "meals" | "organisation" | "purchase" | "maintenance" | "dashboard" | "admin" | "documents" | "training" | "incubation";
 
 export interface ModuleInfo {
   key: ModuleKey;
@@ -30,6 +30,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "admin", label: "Admin", description: "The Admin department's own records: tenants, spaces and agreements with every rent period kept, rent and electricity, space-wise expenses, housekeeping and security bills, and Admin maintenance requests.", permissions: ["admin."] },
   { key: "documents", label: "Documents & NABL", description: "Controlled documents with versions and approval, each lab's NABL scope with expiry reminders and the check on test reports, internal audits and non-conformities, and how much the ERP is used.", permissions: ["documents."] },
   { key: "training", label: "Skill Development", description: "Training programmes with approval, registration, attendance, feedback and certificates, the faculty and the committee, and the draft GST invoice or receipt of a paid programme.", permissions: ["training."] },
+  { key: "incubation", label: "Incubation", description: "Incubatees with their profile, space, agreement and refundable deposit, a longer stay with approval, monthly rent bills, and service requests to other departments. Works with Admin's spaces and rent bill settings.", permissions: ["incubation."] },
   { key: "orders", label: "Orders & Billing", description: "Purchase orders, tickets, invoices and payments.", permissions: ["orders.", "insights.orders"] },
   { key: "planning", label: "Planning", description: "Machine bookings, jobs and Today on the shop floor.", permissions: ["planning.", "insights.planning"] },
   { key: "inventory", label: "Inventory", description: "Stock, items, suppliers and stock counts.", permissions: ["inventory.", "insights.inventory"] },

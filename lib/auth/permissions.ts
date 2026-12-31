@@ -96,6 +96,11 @@ export const PERMISSIONS = {
   "training.view": { area: "Skill Development", label: "Open Skill Development: programmes, registrations, attendance, feedback, certificates, faculty and committee", scoped: true },
   "training.manage": { area: "Skill Development", label: "Run training programmes: make them and send them for approval, register people, mark attendance, record feedback, give certificates, start invoices and record receipts", scoped: true },
   "training.settings": { area: "Skill Development", label: "Set up Skill Development: feedback questions, GST, certificate wording, and the faculty (Settings > Skill Development)" },
+  // Incubation (Module 10). Rights limited to own departments count only in the Incubation department, except for the service requests sent to a department (lib/incubation/access.ts).
+  "incubation.view": { area: "Incubation", label: "Open Incubation: incubatees, agreements, deposits, rent bills and service requests (another department sees only the requests sent to it)", scoped: true },
+  "incubation.manage": { area: "Incubation", label: "Run Incubation: incubatees, agreements, longer stays, draft rent bills and service requests (another department works only on the requests sent to it)", scoped: true },
+  "incubation.money": { area: "Incubation", label: "Record an incubatee's security deposit received and refunded" },
+  "incubation.settings": { area: "Incubation", label: "Set up Incubation: who bills the incubatees, the stages and the service list (Settings > Incubation)" },
   // Orders & Billing
   "orders.view": { area: "Orders & Billing", label: "See the Orders board and tickets" },
   "orders.po": { area: "Orders & Billing", label: "Add purchase orders" },
@@ -249,7 +254,7 @@ export const DEFAULT_ROLES: DefaultRole[] = ([
     name: "Accounts",
     description: "Purchase orders, invoices, payments and reminders. Sees everything else.",
     scopeOwnDepartments: false,
-    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view", "training.view"],
+    permissions: ["crm.view", "customers.view", "quotes.view", ...pick("orders."), ...pick("invoicing.").filter((p) => p !== "invoicing.override"), "planning.view", "inventory.view", "purchase.view", "venues.view", "venues.payments.record", "ratecard.view", "insights.orders", "money.sale_prices", "money.stock_costs", "projects.view", "lab.view", "projects.steps", ...MODULE_DOORS, "payadv.finance", "dashboard.view", "dashboard.view_spend", "dashboard.targets", "admin.view", "training.view", "incubation.view", "incubation.money"],
   },
   {
     name: "Planner",
