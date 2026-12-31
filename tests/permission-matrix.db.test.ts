@@ -256,6 +256,8 @@ const NEEDS: Record<string, Need[]> = {
   saveRentBillSettingsAction: p("admin.settings", "invoicing.settings"),
   // Admin (Module 10, A4): adding and changing an expense need admin.manage in Admin; the list of heads needs admin.settings
   addExpenseAction: p("admin.manage"), changeExpenseAction: p("admin.manage"), saveExpenseHeadAction: p("admin.settings"),
+  // Admin (Module 10, A5): the housekeeping and security register: adding and revising a bill need admin.manage in Admin; the list of services needs admin.settings
+  addVendorBillAction: p("admin.manage"), reviseVendorBillAction: p("admin.manage"), saveBillServiceAction: p("admin.settings"),
   // Management dashboard (Module 11): Settings > Dashboard
   saveDashboardSettingsAction: p("dashboard.settings"),
   saveFigureAction: p("dashboard.targets"), removeFigureAction: p("dashboard.targets"),

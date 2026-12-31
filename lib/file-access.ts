@@ -7,7 +7,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
-import { admAgreements, admExpenses } from "@/db/schema-admin";
+import { admAgreements, admExpenses, admVendorBills } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
 import { incProfiles } from "@/db/schema-incubation";
 import { incNeedNotes } from "@/db/schema-incubation-more";
@@ -126,7 +126,7 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onMaintenance.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Admin (a tenant's agreement), Incubation (the same) or Skill Development (a programme's papers).
   if (onModule10) return true;
-  // Uploaded with the same box but kept by Admin: an expense's bill (Module 10, stage A4).
+  // Uploaded with the same box but kept by Admin: an expense's bill (stage A4), a housekeeping or security vendor's bill (stage A5).
   if (onAdmin) return true;
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
   if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
@@ -204,12 +204,16 @@ async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<bool
 /**
  * What Admin keeps besides a tenant's agreement (Module 10, part 1), uploaded with the same box. Each file is judged by what it is attached to, and only while
  * Admin is switched on:
- *  - the bill or voucher of an expense (stage A4) opens for whoever may see Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD.
+ *  - the bill or voucher of an expense (stage A4) and a vendor's bill in the register of housekeeping and security bills (stage A5) open for whoever may see
+ *    Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD.
  * A head of another department, an Assistant Manager of another department, an execution-level login and everyone else are refused.
  */
 async function mayOpenAdminFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [expenses] = await Promise.all([db.select({ id: admExpenses.id }).from(admExpenses).where(eq(admExpenses.fileId, fileId)).limit(1)]);
-  if (!expenses.length) return false;
+  const [expenses, bills] = await Promise.all([
+    db.select({ id: admExpenses.id }).from(admExpenses).where(eq(admExpenses.fileId, fileId)).limit(1),
+    db.select({ id: admVendorBills.id }).from(admVendorBills).where(eq(admVendorBills.fileId, fileId)).limit(1),
+  ]);
+  if (!expenses.length && !bills.length) return false;
   if (!(await moduleIsOn(db, "admin"))) return false;
   return canAdmin(me, "admin.view");
 }

@@ -1,6 +1,7 @@
 import { bigint, boolean, check, date, index, integer, numeric, pgTable, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { appUsers, crmCompanies, departments, files, flowRequests, invoiceDocs } from "./schema";
+import { appUsers, crmCompanies, departments, files, flowRequests, invoiceDocs, vendors } from "./schema";
+import { paRequests } from "./schema-payadv";
 
 /**
  * ERPOne Module 10, part 1: Admin. Every table here is prefixed adm_. This file starts with the module's settings; the tenants, spaces, agreements,
@@ -350,7 +351,64 @@ export const admExpenses = pgTable(
   ],
 );
 
+/**
+ * Stage A5, Settings > Admin: the services of the housekeeping and security register (housekeeping, security...). Admin's own list, empty until it is filled
+ * in. A service is never deleted: one no longer used is made inactive, and the old bills keep it.
+ */
+export const admBillServices = pgTable(
+  "adm_bill_services",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("adm_bill_services_name_key").on(sql`lower(${t.name})`)],
+);
+
+/**
+ * Stage A5: one bill of a vendor (from Purchase's vendor list) for a service, for the month it covers. A register only: nothing is paid or approved here.
+ * The optional Payment Desk request is read, never written: the register shows its status. A revision is this same bill changed with a reason; the old values
+ * stay in Admin's History. Never deleted.
+ */
+export const admVendorBills = pgTable(
+  "adm_vendor_bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vendorId: uuid("vendor_id")
+      .notNull()
+      .references(() => vendors.id, { onDelete: "restrict" }),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => admBillServices.id, { onDelete: "restrict" }),
+    /** The first day of the month the bill covers. */
+    month: date("month").notNull(),
+    billNo: text("bill_no").notNull(),
+    billDate: date("bill_date").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    narration: text("narration").notNull().default(""),
+    /** The bill itself, uploaded with the drag-and-drop box. */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    /** The Payment Desk request this bill was sent for, found by its number: read only here. */
+    paymentRequestId: uuid("payment_request_id").references(() => paRequests.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_vendor_bills_month_check", sql`extract(day from ${t.month}) = 1`),
+    check("adm_vendor_bills_amount_check", sql`${t.amountPaise} > 0`),
+    index("adm_vendor_bills_month_idx").on(t.month),
+    index("adm_vendor_bills_vendor_idx").on(t.vendorId, t.serviceId, t.month),
+    index("adm_vendor_bills_request_idx").on(t.paymentRequestId),
+  ],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
+export type AdmBillService = typeof admBillServices.$inferSelect;
+export type AdmVendorBill = typeof admVendorBills.$inferSelect;
 export type AdmExpenseHead = typeof admExpenseHeads.$inferSelect;
 export type AdmExpense = typeof admExpenses.$inferSelect;
 export type AdmRentBill = typeof admRentBills.$inferSelect;

@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { adviceStateText, billTotals, describeBillChange, vendorListsService, type BillFacts, type BillLine } from "./vendor-bills";
+
+const L = (serviceId: string, serviceName: string, vendorId: string, vendorName: string, amountPaise: number): BillLine => ({ serviceId, serviceName, vendorId, vendorName, amountPaise });
+
+describe("the totals of a period", () => {
+  it("adds up per service and per vendor within it, services by name", () => {
+    const t = billTotals([L("s2", "Security", "v1", "Demo Guards", 300_000), L("s1", "Housekeeping", "v2", "Demo Cleaners", 100_000), L("s1", "Housekeeping", "v3", "Demo Brooms", 50_000), L("s1", "Housekeeping", "v2", "Demo Cleaners", 25_000)]);
+    expect(t.grandPaise).toBe(475_000);
+    expect(t.byService.map((s) => [s.name, s.totalPaise])).toEqual([["Housekeeping", 175_000], ["Security", 300_000]]);
+    expect(t.byService[0].vendors).toEqual([
+      { vendorId: "v3", name: "Demo Brooms", totalPaise: 50_000 },
+      { vendorId: "v2", name: "Demo Cleaners", totalPaise: 125_000 },
+    ]);
+  });
+  it("no bills: nothing", () => {
+    expect(billTotals([])).toEqual({ grandPaise: 0, byService: [] });
+  });
+});
+
+describe("what a revision says", () => {
+  const before: BillFacts = { vendorName: "Demo Cleaners", serviceName: "Housekeeping", month: "2026-11-01", billNo: "HK-11", billDate: "2026-12-01", amountPaise: 100_000, narration: "", fileId: null, adviceNo: "" };
+  it("names only what changed, with old and new", () => {
+    expect(describeBillChange(before, { ...before, amountPaise: 110_000, billNo: "HK-11A" })).toEqual(["bill number HK-11 to HK-11A", "amount ₹1,000.00 to ₹1,100.00"]);
+    expect(describeBillChange(before, { ...before, month: "2026-10-01", vendorName: "Demo Brooms", serviceName: "Security" })).toEqual(["vendor Demo Cleaners to Demo Brooms", "service Housekeeping to Security", "month covered 2026-11 to 2026-10"]);
+    expect(describeBillChange(before, { ...before, narration: "late", fileId: "f1", adviceNo: "PA/0001" })).toEqual(["narration changed", "bill file attached", "linked to Payment Desk request PA/0001"]);
+    expect(describeBillChange({ ...before, adviceNo: "PA/0001" }, { ...before, adviceNo: "PA/0002" })).toEqual(["Payment Desk request PA/0001 to PA/0002"]);
+    expect(describeBillChange({ ...before, adviceNo: "PA/0001" }, before)).toEqual(["link to Payment Desk request PA/0001 removed"]);
+  });
+  it("nothing changed: nothing said", () => {
+    expect(describeBillChange(before, { ...before })).toEqual([]);
+  });
+});
+
+describe("the state of a Payment Desk request", () => {
+  it("is put in plain words, and payment done wins", () => {
+    expect(adviceStateText({ status: "SUBMITTED", paymentDoneAt: null })).toBe("Waiting for approval");
+    expect(adviceStateText({ status: "APPROVED", paymentDoneAt: null })).toBe("Approved, payment not done yet");
+    expect(adviceStateText({ status: "APPROVED", paymentDoneAt: "2026-12-12T09:00:00.000Z" })).toBe("Paid on 2026-12-12");
+    expect(adviceStateText({ status: "SENT_BACK", paymentDoneAt: null })).toBe("Sent back to the person who made it");
+    expect(adviceStateText({ status: "REJECTED", paymentDoneAt: null })).toBe("Rejected");
+    expect(adviceStateText({ status: "ODD", paymentDoneAt: null })).toBe("ODD");
+  });
+});
+
+describe("does Purchase list the vendor for the service", () => {
+  it("ignores capitals and lets either word contain the other", () => {
+    expect(vendorListsService(["Housekeeping and cleaning", "Pest control"], "housekeeping")).toBe(true);
+    expect(vendorListsService(["Security"], "Security guards")).toBe(true);
+    expect(vendorListsService(["Printing"], "Security")).toBe(false);
+    expect(vendorListsService([], "Security")).toBe(false);
+    expect(vendorListsService(["Security"], "  ")).toBe(false);
+  });
+});
