@@ -1793,6 +1793,11 @@ export const venueHalls = pgTable(
     pricingMode: text("pricing_mode").notNull().default("day"),
     /** Day-priced halls: the day rate (paise). Exhibition halls: the event-day rate. */
     dayPricePaise: bigint("day_price_paise", { mode: "number" }),
+    /**
+     * The second day rate, for a booking that is an exhibition (stage A7). null = the hall has one rate only, and every booking is charged the day rate above.
+     * Only day-priced halls have one. A booking picks one of the two (venue_bookings.rate_kind); the website's booking form always uses the day rate.
+     */
+    exhibitionDayPricePaise: bigint("exhibition_day_price_paise", { mode: "number" }),
     /** Exhibition halls: the set-up day rate (paise). */
     setupDayPricePaise: bigint("setup_day_price_paise", { mode: "number" }),
     hourlyTiers: jsonb("hourly_tiers").$type<VenueTier[]>().notNull().default(sql`'[]'::jsonb`),
@@ -1908,6 +1913,11 @@ export const venueBookings = pgTable(
     internal: boolean("internal").notNull().default(false),
     /** Is a meal part of the booking? Staff are taken to Meal management to arrange it. */
     mealIncluded: boolean("meal_included").notNull().default(false),
+    /**
+     * Which day rate the booking is charged (stage A7): STANDARD (the hall's day rate) or EXHIBITION (the hall's exhibition day rate, only for a hall that has
+     * one). A website booking is always STANDARD. The price itself is kept in price_lines, so a later change of the hall's rates never changes this booking.
+     */
+    rateKind: text("rate_kind").notNull().default("STANDARD"),
     eventName: text("event_name").notNull(),
     eventDescription: text("event_description"),
     expoType: text("expo_type"),
@@ -1957,6 +1967,7 @@ export const venueBookings = pgTable(
     ...timestamps,
   },
   (t) => [
+    check("venue_bookings_rate_kind_check", sql`${t.rateKind} in ('STANDARD', 'EXHIBITION')`),
     uniqueIndex("venue_bookings_no_idx").on(t.bookingNo),
     uniqueIndex("venue_bookings_code_idx").on(t.code),
     index("venue_bookings_hall_idx").on(t.hallId, t.blockedStart),

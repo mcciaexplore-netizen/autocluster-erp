@@ -53,7 +53,15 @@ export const BOARD_COLUMNS: { key: string; title: string; statuses: BookingStatu
 
 // ---- Dates and prices -------------------------------------------------------------------------------
 
+/** Which of a hall's two day rates a booking is charged (stage A7). A hall with no exhibition rate has the standard one only. */
+export const RATE_KINDS = ["STANDARD", "EXHIBITION"] as const;
+export type RateKind = (typeof RATE_KINDS)[number];
+export const RATE_KIND_LABEL: Record<RateKind, string> = { STANDARD: "Standard rate", EXHIBITION: "Exhibition rate" };
+export const isRateKind = (v: unknown): v is RateKind => typeof v === "string" && (RATE_KINDS as readonly string[]).includes(v);
+
 export interface QuoteHall extends HallPricing {
+  /** The exhibition day rate (paise); empty = the hall has one rate only. */
+  exhibitionDayPricePaise?: number | null;
   name: string;
   gstPct: string | number;
   securityDepositPaise: number;
@@ -78,11 +86,22 @@ export class QuoteError extends Error {}
  * A booking's price: each event day at that date's price (the event-day rate for an exhibition hall,
  * the day rate, or the chosen duration for an hourly hall), plus an exhibition hall's two set-up
  * days, GST (rounded to the rupee, as the website), and the hall's security deposit (no GST).
+ *
+ * `rateKind` EXHIBITION (stage A7) charges every event day at the hall's exhibition day rate instead. That rate is one flat rate: a date's own price set on the
+ * calendar belongs to the standard rate and does not change it. The set-up and dismantling days of an exhibition-type hall are charged as before. A hall with
+ * no exhibition rate refuses it, so nobody is charged a rate the hall does not have. STANDARD (the default) is exactly the price as it was before A7.
  */
-export function quoteBooking(hall: QuoteHall, eventStart: string, eventEnd: string, tierHours: number | null, overrides: Map<string, DayOverride>) {
+export function quoteBooking(hall: QuoteHall, eventStart: string, eventEnd: string, tierHours: number | null, overrides: Map<string, DayOverride>, rateKind: RateKind = "STANDARD") {
   const lines: VenuePriceLine[] = [];
   const event = datesBetween(eventStart, eventEnd);
+  const exhibitionRate = rateKind === "EXHIBITION";
+  if (exhibitionRate && hall.pricingMode === "hourly") throw new QuoteError("The exhibition rate is only for halls priced by the day.");
+  if (exhibitionRate && hall.exhibitionDayPricePaise == null) throw new QuoteError(`The ${hall.name} has no exhibition rate. Please choose the standard rate.`);
   for (const d of event) {
+    if (exhibitionRate) {
+      lines.push({ date: d, label: `${hall.hallType === "exhibition" ? "Event day" : "Day"} (exhibition rate), ${longDate(d)}`, paise: hall.exhibitionDayPricePaise as number });
+      continue;
+    }
     const p = priceForDate(hall, overrides.get(d));
     if (hall.pricingMode === "hourly") {
       const tier = p.tiers.find((t) => t.hours === tierHours);
@@ -197,6 +216,8 @@ export const staffBookingSchema = z.object({
   hallId: z.string().uuid(),
   eventStart: z.string().refine(isDate, "Choose the event's from date."),
   eventEnd: z.string().refine(isDate, "Choose the event's to date."),
+  /** Stage A7: which day rate to charge, for a hall that has an exhibition rate. Left out = the standard rate. */
+  rateKind: z.enum(RATE_KINDS).optional(),
   /** Hourly halls: the duration to charge, when the slot is given by a start time and a length rather than an end time. */
   tierHours: z.number().int().positive().nullable().optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, "Choose a start time.").nullable(),

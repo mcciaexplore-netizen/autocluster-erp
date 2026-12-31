@@ -44,6 +44,8 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [meal, setMeal] = useState<"yes" | "no">("no");
+  // Stage A7: a hall with a second (exhibition) day rate lets the booking pick one of the two.
+  const [rateKind, setRateKind] = useState<"STANDARD" | "EXHIBITION">("STANDARD");
   const [canOpenMeals, setCanOpenMeals] = useState(false);
   const [f, setF] = useState({ companyName: "", gstin: "", contactName: "", phone: "", email: "", eventName: "", layout: "", guests: "", needs: "", notes: "" });
   const [check, setCheck] = useState<Check | null>(null);
@@ -65,12 +67,14 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
   }, [hallSlug]);
 
   const slot = !!hall && isSlotHall(hall);
+  const hasExhibitionRate = !!hall && hall.exhibitionDayPricePaise != null;
+  const chosenRate = hasExhibitionRate ? rateKind : "STANDARD";
 
   useEffect(() => {
     if (!hall || !isDate(start) || !isDate(end)) return;
     let live = true;
     const t = setTimeout(() => {
-      checkRangeAction(hall.id, start, end, null, slot ? startTime || null : null, slot ? endTime || null : null).then((r) => {
+      checkRangeAction(hall.id, start, end, null, slot ? startTime || null : null, slot ? endTime || null : null, chosenRate).then((r) => {
         if (live && r.ok) setCheck(r.check);
       });
     }, 250);
@@ -78,7 +82,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
       live = false;
       clearTimeout(t);
     };
-  }, [hall, slot, start, end, startTime, endTime]);
+  }, [hall, slot, start, end, startTime, endTime, chosenRate]);
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -91,6 +95,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
         hallId: hall.id,
         eventStart: start,
         eventEnd: end,
+        rateKind: chosenRate,
         tierHours: null,
         startTime: slot ? startTime : null,
         endTime: slot ? endTime : null,
@@ -140,6 +145,7 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                   value={hallId}
                   onValueChange={(v) => {
                     setHallId(v);
+                    setRateKind("STANDARD");
                     const h = halls.find((x) => x.id === v);
                     if (h) {
                       setStartTime(h.openFrom);
@@ -161,6 +167,25 @@ export function StaffBookingDialog({ hallSlug, date, onClose, onBooked }: { hall
                 </Select>
               )}
             </Field>
+            {hasExhibitionRate && hall ? (
+              <fieldset className="flex flex-col gap-2 sm:col-span-2">
+                <legend className="mb-1 text-base font-medium">Which rate?</legend>
+                {(
+                  [
+                    ["STANDARD", "Standard rate", hall.dayPricePaise],
+                    ["EXHIBITION", "Exhibition rate", hall.exhibitionDayPricePaise],
+                  ] as const
+                ).map(([value, label, paise]) => (
+                  <label key={value} className="flex items-center gap-3 rounded-xl border p-3">
+                    <input type="radio" name="rate-kind" checked={rateKind === value} onChange={() => setRateKind(value)} className="size-5" />
+                    <span className="font-medium">
+                      {label}
+                      {paise != null ? <span className="ml-2 font-normal text-muted-foreground">{rupees(paise)} a day</span> : null}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
             <Field label="Event from date" required>
               {(p) => (
                 <Input

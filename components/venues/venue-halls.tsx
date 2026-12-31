@@ -74,8 +74,9 @@ export function VenueHallsView({ data }: { data: VenueHalls }) {
 
 function priceLine(h: VenueHallRow) {
   if (h.pricingMode === "hourly") return `By duration: ${h.hourlyTiers.map((t) => `${t.hours} h ${formatINRShort(t.pricePaise)}`).join(", ")} (whole date taken)`;
-  if (h.hallType === "exhibition") return `Event day ${formatINRShort(h.dayPricePaise)}, set-up day ${formatINRShort(h.setupDayPricePaise)} (one before and after each event)`;
-  return `Day rate ${formatINRShort(h.dayPricePaise)}`;
+  const exhibition = h.exhibitionDayPricePaise != null ? `; exhibition rate ${formatINRShort(h.exhibitionDayPricePaise)}` : "";
+  if (h.hallType === "exhibition") return `Event day ${formatINRShort(h.dayPricePaise)}${exhibition}, set-up day ${formatINRShort(h.setupDayPricePaise)} (one before and after each event)`;
+  return `Day rate ${formatINRShort(h.dayPricePaise)}${exhibition}`;
 }
 
 function Chip({ on, yes, no, icon }: { on: boolean; yes: string; no: string; icon?: React.ReactNode }) {
@@ -93,6 +94,7 @@ const EMPTY = {
   hallType: "standard" as "standard" | "exhibition",
   pricingMode: "day" as "day" | "hourly",
   dayPrice: "",
+  exhibitionPrice: "",
   setupDayPrice: "",
   tiers: [{ hours: "4", price: "" }],
   openFrom: "08:00",
@@ -118,6 +120,7 @@ const toForm = (h: VenueHallRow): Form => ({
   hallType: h.hallType === "exhibition" ? "exhibition" : "standard",
   pricingMode: h.pricingMode === "hourly" ? "hourly" : "day",
   dayPrice: rupeesText(h.dayPricePaise),
+  exhibitionPrice: rupeesText(h.exhibitionDayPricePaise),
   setupDayPrice: rupeesText(h.setupDayPricePaise),
   tiers: h.hourlyTiers.length ? h.hourlyTiers.map((t) => ({ hours: String(t.hours), price: rupeesText(t.pricePaise) })) : EMPTY.tiers,
   openFrom: h.openFrom,
@@ -164,6 +167,7 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
     const day = f.pricingMode === "day";
     const exhibition = f.hallType === "exhibition";
     const dayPricePaise = day ? money("dayPrice", f.dayPrice, true, errs) : null;
+    const exhibitionDayPricePaise = day ? money("exhibitionPrice", f.exhibitionPrice, false, errs) : null;
     const setupDayPricePaise = exhibition ? money("setupDayPrice", f.setupDayPrice, true, errs) : null;
     const securityDepositPaise = money("securityDeposit", f.securityDeposit || "0", true, errs) ?? 0;
     const hourlyTiers = !day
@@ -192,6 +196,7 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
         hallType: f.hallType,
         pricingMode: exhibition ? "day" : f.pricingMode,
         dayPricePaise,
+        exhibitionDayPricePaise,
         setupDayPricePaise,
         hourlyTiers,
         openFrom: f.openFrom,
@@ -293,6 +298,9 @@ function HallSheet({ hall, halls, onClose }: { hall: VenueHallRow | null; halls:
                   {(p) => <Input {...p} inputMode="decimal" value={f.setupDayPrice} onChange={(e) => set({ setupDayPrice: e.target.value })} />}
                 </Field>
               ) : null}
+              <Field label="Exhibition day rate (₹)" optional helper="Leave empty if the hall has one rate only. With a rate here, staff choose Standard or Exhibition when they make a booking; the website always uses the day rate." error={errors.exhibitionPrice}>
+                {(p) => <Input {...p} inputMode="decimal" value={f.exhibitionPrice} onChange={(e) => set({ exhibitionPrice: e.target.value })} />}
+              </Field>
             </div>
           ) : (
             <fieldset className="flex flex-col gap-3 rounded-xl border p-3">

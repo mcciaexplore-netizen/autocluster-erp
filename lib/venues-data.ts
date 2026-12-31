@@ -24,6 +24,7 @@ const hallOut = (h: typeof venueHalls.$inferSelect) => ({
   hallType: h.hallType,
   pricingMode: h.pricingMode,
   dayPricePaise: h.dayPricePaise,
+  exhibitionDayPricePaise: h.exhibitionDayPricePaise,
   setupDayPricePaise: h.setupDayPricePaise,
   hourlyTiers: h.hourlyTiers,
   openFrom: h.openFrom,

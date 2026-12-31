@@ -31,7 +31,7 @@ import { formatDate } from "@/lib/format";
 import { todayInIndia } from "@/lib/tickets";
 import { refundPct } from "@/lib/venues/rules";
 import { isSlotHall, slotLabel, slotsOverlap, type Slot } from "@/lib/venues/slots";
-import { approvalPayBy, BOOKING_STATUS, blockedRange, canBeTakenOver, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, requestHoldUntil, staffBookingSchema, venueFlow, type BookingStatus, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
+import { approvalPayBy, BOOKING_STATUS, blockedRange, canBeTakenOver, datesBetween, daysBefore, depositLimits, hourlyTimes, isActive, QuoteError, quoteBooking, requestHoldUntil, staffBookingSchema, venueFlow, type BookingStatus, type RateKind, type StaffBookingInput, type WebsiteBookingInput } from "@/lib/venues/booking-rules";
 import { notifyBooking, type NotifyExtra } from "@/lib/venues/notify";
 import type { VenueEmailKind } from "@/lib/venues/emails";
 
@@ -261,7 +261,7 @@ export async function createStaffBooking(db: DB, input: StaffBookingInput, by: A
   if (!hall || !hall.isActive) throw new UserFacingError("That hall isn't active.");
   const rules = await venueRules(db);
   const b = await db.transaction(async (tx) => {
-    const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: d.tierHours ?? null, startTime: d.startTime, endTime: d.endTime ?? null }, now);
+    const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: d.tierHours ?? null, startTime: d.startTime, endTime: d.endTime ?? null, rateKind: d.rateKind }, now);
     if (d.customerId) {
       const [c] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.id, d.customerId));
       if (!c) throw new UserFacingError("That customer could not be found.");
@@ -312,7 +312,7 @@ export interface RangeCheck {
 }
 
 /** Before booking: are these dates (and, for an hourly hall, this time) free, and what would they cost? (No lock: a preview only.) */
-export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime?: string | null; endTime?: string | null }, now: Date): Promise<RangeCheck> {
+export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime?: string | null; endTime?: string | null; rateKind?: RateKind }, now: Date): Promise<RangeCheck> {
   const { blockedStart, blockedEnd } = blockedRange(hall.hallType, d.eventStart, d.eventEnd);
   const base = { blockedStart, blockedEnd, conflicts: [], booked: [], times: null, quote: null };
   if (d.eventEnd < d.eventStart) return { ...base, problem: "The end date must be on or after the start date." };
@@ -346,7 +346,7 @@ export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: strin
     conflicts.sort((a, b) => a.date.localeCompare(b.date) || (a.clash?.from ?? "").localeCompare(b.clash?.from ?? ""));
     if (problem) return { blockedStart, blockedEnd, conflicts, booked, times: null, quote: null, problem };
     try {
-      const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : d.tierHours, overrides);
+      const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : d.tierHours, overrides, d.rateKind ?? "STANDARD");
       return { blockedStart, blockedEnd, conflicts, booked, times, quote, problem: null };
     } catch (e) {
       if (e instanceof QuoteError) return { blockedStart, blockedEnd, conflicts, booked, times, quote: null, problem: e.message };
@@ -363,7 +363,7 @@ export async function checkRange(db: DB | Tx, hall: Hall, d: { eventStart: strin
     ...linked.map((l) => ({ date: l.date, role: roleOf(l.date, d.eventStart, d.eventEnd), status: l.status === "BLOCKED" || l.status === "STAFF_HOLD" ? l.status : "BOOKED", pencilled: false })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   try {
-    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, null, overrides);
+    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, null, overrides, d.rateKind ?? "STANDARD");
     return { blockedStart, blockedEnd, conflicts, booked: [], times: null, quote, problem: null };
   } catch (e) {
     if (e instanceof QuoteError) return { blockedStart, blockedEnd, conflicts, booked: [], times: null, quote: null, problem: e.message };
@@ -389,7 +389,7 @@ export async function slotConflicts(db: DB | Tx, hallId: string, dates: string[]
 }
 
 /** Checks the dates, works out the price and the number. Inside a transaction holding the hall's lock. */
-async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime: string | null; endTime?: string | null }, now: Date) {
+async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEnd: string; tierHours: number | null; startTime: string | null; endTime?: string | null; rateKind?: RateKind }, now: Date) {
   if (d.eventEnd < d.eventStart) throw new UserFacingError("The end date must be on or after the start date.");
   const { blockedStart, blockedEnd } = blockedRange(hall.hallType, d.eventStart, d.eventEnd);
   if (blockedStart < todayInIndia(now)) throw new UserFacingError(hall.hallType === "exhibition" ? "The set-up day (the day before the event) can't be in the past." : "The first day can't be in the past.");
@@ -404,7 +404,8 @@ async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEn
       if (taken.blocked.length) throw new DatesTakenError(taken.blocked.map((date) => ({ date, role: roleOf(date, d.eventStart, d.eventEnd) })));
       if (taken.clashes.length) throw new SlotTakenError(taken.clashes);
     }
-    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : null, await overridesFor(tx, hall.id, blockedStart, blockedEnd));
+    const rateKind = d.rateKind ?? "STANDARD";
+    const quote = quoteBooking(hall, d.eventStart, d.eventEnd, times ? times.tierHours : null, await overridesFor(tx, hall.id, blockedStart, blockedEnd), rateKind);
     const no = await nextBookingNo(tx, now);
     return {
       dates,
@@ -419,6 +420,7 @@ async function draftBooking(tx: Tx, hall: Hall, d: { eventStart: string; eventEn
         eventEnd: d.eventEnd,
         blockedStart,
         blockedEnd,
+        rateKind,
         tierHours: times ? times.tierHours : null,
         startTime: times?.startTime ?? null,
         endTime: times?.endTime ?? null,
@@ -441,6 +443,7 @@ export const datesText = (b: { eventStart: string; eventEnd: string }) => (b.eve
 /**
  * A hall held by one of the institute's own departments for a programme: a request without a price that an Admin confirms or declines like any other.
  * It has no hold to run out and nobody is emailed; the person who asked is told in the bell. Runs inside the caller's transaction.
+ * It is never charged, so it never takes the hall's exhibition rate (`rateKind` is always STANDARD here, whatever the hall has), and confirming it needs no note.
  */
 export async function createInternalHold(tx: Tx, d: { hallId: string; eventStart: string; eventEnd: string; startTime: string | null; endTime: string | null; eventName: string; guests: number; department: string; contact: string; email: string; notes: string }, by: Actor, now: Date) {
   const [found] = await tx.select().from(venueHalls).where(eq(venueHalls.id, d.hallId));
@@ -450,7 +453,7 @@ export async function createInternalHold(tx: Tx, d: { hallId: string; eventStart
   const draft = await draftBooking(tx, hall, { eventStart: d.eventStart, eventEnd: d.eventEnd, tierHours: null, startTime: d.startTime, endTime: d.endTime }, now);
   const [row] = await tx
     .insert(venueBookings)
-    .values({ ...draft.values, priceLines: [], subtotalPaise: 0, gstPaise: 0, securityDepositPaise: 0, totalPaise: 0, internal: true, source: "STAFF", paymentChoice: "STAFF", status: "REQUESTED", eventName: d.eventName, guests: d.guests, companyName: d.department, contactName: d.contact, email: d.email, phone: "", notes: d.notes, createdBy: by.name, createdByUserId: by.userId })
+    .values({ ...draft.values, priceLines: [], subtotalPaise: 0, gstPaise: 0, securityDepositPaise: 0, totalPaise: 0, rateKind: "STANDARD", internal: true, source: "STAFF", paymentChoice: "STAFF", status: "REQUESTED", eventName: d.eventName, guests: d.guests, companyName: d.department, contactName: d.contact, email: d.email, phone: "", notes: d.notes, createdBy: by.name, createdByUserId: by.userId })
     .returning();
   if (!draft.slot) await claimDays(tx, hall.id, draft.dates, BOOKING_STATUS.REQUESTED.day!, row.id, by.name, { start: row.eventStart, end: row.eventEnd });
   await addEvent(tx, row.id, "CREATED", `Asked for by ${by.name} (${d.department}), without charge: ${hall.name}, ${datesText(row)}${row.startTime && row.endTime ? `, ${slotLabel(row.startTime, row.endTime)}` : ""}; waiting for approval`, by.name);
@@ -473,28 +476,41 @@ async function refuseIfRecordedPayment(tx: Tx, id: string, by: Actor, what: stri
   if (p) throw new UserFacingError(`You recorded a payment on this booking, so someone else has to ${what} it.`);
 }
 
+/** The longest note that may go with an approval (stage A7). */
+export const APPROVAL_NOTE_MAX = 1000;
+
 /**
  * Approve a request. The visitor gets the payment link (online payments on) or the bank details and
  * the amount (off), and has the set days to pay (not past the first day).
+ *
+ * The approver may write a note: it is OPTIONAL. If one is typed it is kept in the booking's History with their name and is NOT put in any email to the customer
+ * (the emails are made from the booking, never from its History). Declining (a reason the visitor sees) and cancelling (a reason) still need their reason.
+ *
+ * A hall held without charge for one of the institute's own departments (a Skill Development programme, `internal`) is confirmed the same way: nobody is
+ * emailed and nothing is to be paid, and it is never charged.
  */
-export async function approveBooking(db: DB, id: string, by: Actor, now: Date) {
+export async function approveBooking(db: DB, id: string, by: Actor, now: Date, narration: string = "") {
+  const note = (narration ?? "").trim().replace(/\s+/g, " ");
+  if (note.length > APPROVAL_NOTE_MAX) throw new UserFacingError(`Please keep the note under ${APPROVAL_NOTE_MAX} letters.`);
+  const noted = note ? `. Note: ${note}` : "";
   const rules = await venueRules(db);
   const b = await db.transaction(async (tx) => {
     const b = await lockBooking(tx, id);
     if (b.status !== "REQUESTED") throw new UserFacingError(`Only requests can be approved; this booking is ${BOOKING_STATUS[b.status as BookingStatus].label.toLowerCase()}.`);
     await refuseIfRecordedPayment(tx, id, by, "approve");
     if (b.internal) {
+      // A free hold: nothing to pay and nobody emailed.
       if (b.blockedStart < todayInIndia(now)) throw new UserFacingError("The first booked day has already passed, so this request can't be approved. Decline it instead.");
       const [row] = await tx.update(venueBookings).set({ status: "CONFIRMED", pencilExpiresAt: null, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
       await markDays(tx, id, BOOKING_STATUS.CONFIRMED.day!);
-      await addEvent(tx, id, "APPROVED", `Confirmed by ${by.name}; no charge`, by.name);
+      await addEvent(tx, id, "APPROVED", `Confirmed by ${by.name}; no charge${noted}`, by.name);
       await tellHolder(tx, row, "confirmed", by);
       return row;
     }
     const payByAt = approvalPayBy(now, rules.venueApprovalPayDays, b.blockedStart);
     if (!payByAt) throw new UserFacingError("The first booked day has already passed, so this request can't be approved. Decline it instead.");
     const [row] = await tx.update(venueBookings).set({ status: "APPROVED", payByAt, pencilExpiresAt: null, decidedBy: by.name, decidedByUserId: by.userId, decidedAt: now, updatedAt: now }).where(eq(venueBookings.id, id)).returning();
-    await addEvent(tx, id, "APPROVED", `Approved by ${by.name}; to be paid by ${formatDate(payByAt)}`, by.name);
+    await addEvent(tx, id, "APPROVED", `Approved by ${by.name}; to be paid by ${formatDate(payByAt)}${noted}`, by.name);
     return row;
   });
   // The payment link (or, with online payments off, the bank details) is the point of approving: always sent.

@@ -4,13 +4,14 @@ import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, or, sql, type SQL } f
 import { connection } from "next/server";
 import { db } from "@/db";
 import type { DB } from "@/db/client";
-import { emailLog, settings, venueBookingEvents, venueBookings, venueHalls, venuePayments, venueRefunds } from "@/db/schema";
+import { emailLog, holidays, settings, venueBookingEvents, venueBookings, venueHalls, venuePayments, venueRefunds } from "@/db/schema";
 import { cancelPreview } from "@/db/venue-booking-writer";
 import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need } from "@/lib/auth/guard";
 import { todayInIndia } from "@/lib/tickets";
-import { ACTIVE, BOOKING_SHOWS, BOOKING_STATUSES, depositLimits, type BookingStatus } from "@/lib/venues/booking-rules";
+import { ACTIVE, BOOKING_SHOWS, BOOKING_STATUSES, depositLimits, RATE_KIND_LABEL, type BookingStatus, type RateKind } from "@/lib/venues/booking-rules";
+import { HOLIDAY_KIND, holidayKind } from "@/lib/venues/holidays";
 import { isPayFilter, isRecordTab, paymentStatusOf, REGISTERED_STATUSES, type PayFilter } from "@/lib/venues/home-rules";
 import { manageLink } from "@/lib/venues/notify";
 import { gateway, GATEWAY_LABEL } from "@/lib/venues/razorpay";
@@ -192,6 +193,8 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
   const mayDecide = can(me, "venues.bookings.approve");
   const mayRecord = can(me, "venues.payments.record");
   const preview = open && status !== "PAYING" ? await cancelPreview(dbx, id, now) : null;
+  // Stage A7: the holidays that fall on the days the booking holds, so whoever approves it is warned (a warning only: nothing is blocked).
+  const holidayRows = status === "REQUESTED" ? await dbx.select({ date: holidays.date, name: holidays.name, kind: holidays.kind }).from(holidays).where(and(gte(holidays.date, b.blockedStart), lte(holidays.date, b.blockedEnd))).orderBy(asc(holidays.date)) : [];
   const gw = gateway();
   return {
     booking: {
@@ -206,6 +209,12 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
       eventEnd: b.eventEnd,
       blockedStart: b.blockedStart,
       blockedEnd: b.blockedEnd,
+      rateKind: b.rateKind as RateKind,
+      /** A hall held without charge for one of the institute's own departments: confirmed with one press, no note, nothing to pay. */
+      internal: b.internal,
+      /** Only an exhibition rate is named; the standard rate is simply the hall's rate. */
+      rateLabel: b.rateKind === "EXHIBITION" ? RATE_KIND_LABEL.EXHIBITION : null,
+      holidays: holidayRows.map((h) => ({ date: h.date, name: h.name, kind: HOLIDAY_KIND[holidayKind(h)].label })),
       tierHours: b.tierHours,
       startTime: b.startTime,
       endTime: b.endTime,
@@ -276,7 +285,7 @@ export async function bookingDetail(dbx: DB, id: string, me: CurrentUser) {
 }
 export type BookingDetail = NonNullable<Awaited<ReturnType<typeof bookingDetail>>>;
 
-export type BookingFormHall = { id: string; slug: string; name: string; hallType: string; pricingMode: string; hourlyTiers: { hours: number; pricePaise: number }[]; openFrom: string; openTo: string; layouts: string[]; capacity: number | null };
+export type BookingFormHall = { id: string; slug: string; name: string; hallType: string; pricingMode: string; hourlyTiers: { hours: number; pricePaise: number }[]; openFrom: string; openTo: string; layouts: string[]; capacity: number | null; dayPricePaise: number | null; /** Stage A7: the hall has a second (exhibition) day rate. */ exhibitionDayPricePaise: number | null };
 
 /** For the calendar: the booking on each held date, so a click opens it. */
 export async function bookingsOnDays(hallIds: string[], from: string, to: string) {

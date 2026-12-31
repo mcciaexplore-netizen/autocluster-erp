@@ -53,17 +53,17 @@ export async function loadBookingFormHalls(): Promise<Result<{ halls: BookingFor
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   const rows = (await db.select().from(venueHalls).where(eq(venueHalls.isActive, true))).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-  return { ok: true, canOpenMeals: can(g.me, "meals.open"), halls: rows.map((h) => ({ id: h.id, slug: h.slug, name: h.name, hallType: h.hallType, pricingMode: h.pricingMode, hourlyTiers: h.hourlyTiers, openFrom: h.openFrom, openTo: h.openTo, layouts: h.layouts, capacity: h.capacity })) };
+  return { ok: true, canOpenMeals: can(g.me, "meals.open"), halls: rows.map((h) => ({ id: h.id, slug: h.slug, name: h.name, hallType: h.hallType, pricingMode: h.pricingMode, hourlyTiers: h.hourlyTiers, openFrom: h.openFrom, openTo: h.openTo, layouts: h.layouts, capacity: h.capacity, dayPricePaise: h.dayPricePaise, exhibitionDayPricePaise: h.pricingMode === "day" ? h.exhibitionDayPricePaise : null })) };
 }
 
 /** The staff form's live check: clashing dates or times, and the price (venues.bookings). */
-export async function checkRangeAction(hallId: string, eventStart: string, eventEnd: string, tierHours: number | null, startTime: string | null = null, endTime: string | null = null): Promise<Result<{ check: Awaited<ReturnType<typeof checkRange>> }>> {
+export async function checkRangeAction(hallId: string, eventStart: string, eventEnd: string, tierHours: number | null, startTime: string | null = null, endTime: string | null = null, rateKind: "STANDARD" | "EXHIBITION" = "STANDARD"): Promise<Result<{ check: Awaited<ReturnType<typeof checkRange>> }>> {
   const g = await allow("venues.bookings");
   if (!g.ok) return g;
   if (!isDate(eventStart) || !isDate(eventEnd)) return { ok: false, message: "Choose the dates." };
   const [hall] = await db.select().from(venueHalls).where(eq(venueHalls.id, uuid.parse(hallId)));
   if (!hall) return { ok: false, message: "That hall could not be found." };
-  return { ok: true, check: await checkRange(db, hall, { eventStart, eventEnd, tierHours, startTime, endTime }, new Date()) };
+  return { ok: true, check: await checkRange(db, hall, { eventStart, eventEnd, tierHours, startTime, endTime, rateKind: rateKind === "EXHIBITION" ? "EXHIBITION" : "STANDARD" }, new Date()) };
 }
 
 /** A phone or walk-in booking: a request held until an Admin approves it (venues.bookings). */
@@ -81,11 +81,11 @@ export async function createStaffBookingAction(input: StaffBookingInput): Promis
 }
 
 /** Approval mode: approve a request (venues.bookings.approve). */
-export async function approveBookingAction(id: string): Promise<Result> {
+export async function approveBookingAction(id: string, narration?: string): Promise<Result> {
   const g = await allow("venues.bookings.approve");
   if (!g.ok) return g;
   try {
-    const b = await approveBooking(db, uuid.parse(id), actor(g.me), new Date());
+    const b = await approveBooking(db, uuid.parse(id), actor(g.me), new Date(), typeof narration === "string" ? narration.slice(0, 5000) : "");
     await log("approved", b.id, `Approved ${b.bookingNo} (${b.companyName}); ${b.payByAt ? `to be paid by ${formatDate(b.payByAt)}` : "no charge"}`);
     refresh();
     return { ok: true };

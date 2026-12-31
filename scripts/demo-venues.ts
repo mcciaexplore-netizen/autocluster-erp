@@ -115,12 +115,12 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   // Staff bookings wait for approval. One includes a meal; one is approved, then cancelled after an advance (refund to pay back).
   await staff("auditorium", d(7), d(7), EVCLUB, "Members' evening", { startTime: "14:00", endTime: "16:30", meal: true });
   const cancelMe = await staff("training-seminar-hall", d(33), d(33), TOOLING, "Operator training", { tierHours: 8, startTime: "09:00" });
-  await approveBooking(db, cancelMe.id, ADMIN, now);
+  await approveBooking(db, cancelMe.id, ADMIN, now, "Demo approval");
   await recordOfflinePayment(db, cancelMe.id, { amountPaise: 500000, method: "UPI", reference: "UPI 4029 1183 7712", paidOn: today, note: "Advance" }, ACCOUNTS, now);
   await cancelBooking(db, cancelMe.id, { reason: "Training moved to their own premises", refundPaise: null }, STAFF, now);
   // Time slots: Meeting Room 1 takes two bookings on the same day, as long as their times don't overlap (10:00 to 12:00 and 2:30 to 3:30 pm).
   const board = await staff("meeting-room-1", d(2), d(2), DECCAN, "Board meeting", { startTime: "10:00", endTime: "12:00" });
-  await approveBooking(db, board.id, ADMIN, now);
+  await approveBooking(db, board.id, ADMIN, now, "Demo approval");
   await staff("meeting-room-1", d(2), d(2), DEMO_AUTO, "Vendor review", { startTime: "14:30", endTime: "15:30" });
 
   // Approval mode (the setting is switched on just for these, then back): requested, approved, advance paid, declined.
@@ -128,9 +128,9 @@ export async function loadVenueBookingsDemo(dbx: DB | Tx, today = todayInIndia()
   await db.update(settings).set({ venuePaymentMode: "AFTER_APPROVAL" }).where(eq(settings.id, 1));
   await web("training-seminar-hall", d(18), d(18), "full", INST, "Faculty development programme", { tierHours: 8, startTime: "09:00", guests: 40 });
   const appr = await web("auditorium", d(21), d(21), "full", EXPO, "Exhibitor briefing", { tierHours: 4, startTime: "15:00", guests: 90 });
-  await approveBooking(db, appr.booking.id, ADMIN, now);
+  await approveBooking(db, appr.booking.id, ADMIN, now, "Demo approval");
   const adv = await web("training-seminar-hall", d(28), d(28), "full", DEMO_AUTO, "Supplier quality workshop", { tierHours: 8, startTime: "09:00", guests: 35 });
-  await approveBooking(db, adv.booking.id, ADMIN, now);
+  await approveBooking(db, adv.booking.id, ADMIN, now, "Demo approval");
   const [advB] = await db.select({ total: venueBookings.totalPaise }).from(venueBookings).where(eq(venueBookings.id, adv.booking.id));
   await recordOfflinePayment(db, adv.booking.id, { amountPaise: Math.ceil(advB.total / 2 / 100) * 100, method: "BANK", reference: "NEFT UTIB0000412 88123", paidOn: today, note: "" }, ACCOUNTS, now);
   const dec = await web("exhibition-centre", d(50), d(51), "full", EVCLUB, "EV test drive weekend");

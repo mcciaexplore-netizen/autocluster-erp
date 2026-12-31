@@ -74,7 +74,7 @@ export function BookingPanel() {
   );
 }
 
-type DialogKind = null | "decline" | "extend" | "cancel" | "payment" | { refund: string; amountPaise: number };
+type DialogKind = null | "approve" | "decline" | "extend" | "cancel" | "payment" | { refund: string; amountPaise: number };
 
 function Detail({ id }: { id: string }) {
   const router = useRouter();
@@ -144,17 +144,11 @@ function Detail({ id }: { id: string }) {
 
       <div className="flex flex-col gap-6 p-5">
         <StatusNote d={d} />
+        {c.approve && b.status === "REQUESTED" ? <HolidayWarning holidays={b.holidays} /> : null}
 
         <div className="flex flex-wrap gap-2">
           {c.approve && b.status === "REQUESTED" ? (
-            <Button
-              disabled={busy}
-              onClick={async () => {
-                const what = d.onlinePayments ? "the payment link" : "an email with your bank details and the amount to pay";
-                if (await confirm({ title: `Approve ${b.bookingNo}?`, description: `${b.companyName} gets ${what} and has a few days to pay. The dates stay held for them until then.`, confirmLabel: "Approve" }))
-                  run(() => approveBookingAction(b.id), d.onlinePayments ? "Approved. The payment link email is on its way." : "Approved. The email with the bank details is on its way.");
-              }}
-            >
+            <Button disabled={busy} onClick={() => (b.internal ? run(() => approveBookingAction(b.id), "Confirmed. No charge.") : setDialog("approve"))}>
               <Check aria-hidden /> Approve
             </Button>
           ) : null}
@@ -272,6 +266,7 @@ function Detail({ id }: { id: string }) {
         </Section>
 
         <Section title="Price">
+          {b.rateLabel ? <p className="text-sm text-muted-foreground">Charged at the exhibition rate of the hall.</p> : null}
           <ul className="flex flex-col gap-1 text-sm">
             {b.priceLines.map((l) => (
               <li key={`${l.date}-${l.label}`} className="flex justify-between gap-3">
@@ -400,6 +395,7 @@ function Detail({ id }: { id: string }) {
       </div>
 
       {confirmDialog}
+      {dialog === "approve" ? <ApproveDialog d={d} onClose={() => setDialog(null)} onDone={changed} /> : null}
       {dialog === "decline" ? <DeclineDialog d={d} onClose={() => setDialog(null)} onDone={changed} /> : null}
       {dialog === "extend" ? <ExtendDialog d={d} onClose={() => setDialog(null)} onDone={changed} /> : null}
       {dialog === "cancel" ? <CancelDialog d={d} onClose={() => setDialog(null)} onDone={changed} /> : null}
@@ -494,6 +490,38 @@ function useSave(onDone: () => void) {
       onDone();
     });
   return { busy, save };
+}
+
+/** A holiday on one of the booked days is a reminder for the person approving, never a reason the booking cannot be approved. */
+function HolidayWarning({ holidays }: { holidays: BookingDetail["booking"]["holidays"] }) {
+  if (!holidays.length) return null;
+  return (
+    <p role="note" className="rounded-xl border border-amber-300 bg-amber-100 p-3 text-base text-amber-900">
+      <strong>Holiday on a booked day:</strong> {holidays.map((h) => `${formatDate(h.date)}, ${h.name} (${h.kind})`).join("; ")}. You can still approve it.
+    </p>
+  );
+}
+
+function ApproveDialog({ d, onClose, onDone }: Dlg) {
+  const b = d.booking;
+  const [note, setNote] = useState("");
+  const { busy, save } = useSave(onDone);
+  const what = d.onlinePayments ? "the payment link" : "an email with your bank details and the amount to pay";
+  return (
+    <ActionDialog
+      title={`Approve ${b.bookingNo}?`}
+      description={`${b.companyName} gets ${what} and has a few days to pay. The dates stay held for them until then.`}
+      busy={busy}
+      onClose={onClose}
+      saveLabel="Approve"
+      onSave={() => save(() => approveBookingAction(b.id, note), d.onlinePayments ? "Approved. The payment link email is on its way." : "Approved. The email with the bank details is on its way.")}
+    >
+      <HolidayWarning holidays={b.holidays} />
+      <Field label="Note for the approval (optional)" helper="If you write one, it is kept in this booking's History with your name. It is not sent to the customer.">
+        {(p) => <Textarea {...p} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />}
+      </Field>
+    </ActionDialog>
+  );
 }
 
 function DeclineDialog({ d, onClose, onDone }: Dlg) {

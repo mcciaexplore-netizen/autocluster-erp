@@ -141,6 +141,8 @@ export const hallSchema = z
     hallType: z.enum(["standard", "exhibition"]),
     pricingMode: z.enum(["day", "hourly"]),
     dayPricePaise: paise.nullable(),
+    /** The exhibition day rate (stage A7): empty = one rate only. */
+    exhibitionDayPricePaise: paise.nullable().default(null),
     setupDayPricePaise: paise.nullable(),
     hourlyTiers: z.array(z.object({ hours: z.number().int().min(1, "Hours are at least 1.").max(24, "A tier is at most 24 hours."), pricePaise: paise })).max(8),
     openFrom: time,
@@ -158,6 +160,7 @@ export const hallSchema = z
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
     if (h.hallType === "exhibition" && h.pricingMode !== "day") issue("pricingMode", "An exhibition hall is priced by the day.");
     if (h.pricingMode === "day" && h.dayPricePaise == null) issue("dayPricePaise", h.hallType === "exhibition" ? "Please enter the event-day rate." : "Please enter the day rate.");
+    if (h.pricingMode === "hourly" && h.exhibitionDayPricePaise != null) issue("exhibitionDayPricePaise", "The exhibition rate is only for halls priced by the day.");
     if (h.hallType === "exhibition" && h.setupDayPricePaise == null) issue("setupDayPricePaise", "Please enter the set-up day rate.");
     if (h.pricingMode === "hourly") {
       if (!h.hourlyTiers.length) issue("hourlyTiers", "Add at least one duration and its price.");

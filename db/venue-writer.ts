@@ -31,6 +31,7 @@ export async function saveHall(db: DB | Tx, input: HallInput): Promise<{ id: str
     gstPct: String(h.gstPct),
     // Only the prices that apply to this kind of hall are kept.
     dayPricePaise: h.pricingMode === "day" ? h.dayPricePaise : null,
+    exhibitionDayPricePaise: h.pricingMode === "day" ? h.exhibitionDayPricePaise : null,
     setupDayPricePaise: h.hallType === "exhibition" ? h.setupDayPricePaise : null,
     hourlyTiers: h.pricingMode === "hourly" ? [...h.hourlyTiers].sort((a, b) => a.hours - b.hours) : [],
   };
@@ -64,7 +65,7 @@ function hallChanges(a: typeof venueHalls.$inferSelect, b: Record<string, unknow
   const out: string[] = [];
   const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
   const labels: [keyof typeof a, string][] = [
-    ["name", "name"], ["slug", "web address"], ["capacity", "capacity"], ["dayPricePaise", "day rate"], ["setupDayPricePaise", "set-up day rate"],
+    ["name", "name"], ["slug", "web address"], ["capacity", "capacity"], ["dayPricePaise", "day rate"], ["exhibitionDayPricePaise", "exhibition rate"], ["setupDayPricePaise", "set-up day rate"],
     ["hourlyTiers", "hourly rates"], ["gstPct", "GST"], ["securityDepositPaise", "security deposit"], ["pencilAllowed", "pencil booking"], ["partOfHallId", "shared floor"],
     ["showOnWebsite", "shown on website"], ["isActive", "active"], ["pricingMode", "pricing"], ["hallType", "kind of hall"],
   ];
