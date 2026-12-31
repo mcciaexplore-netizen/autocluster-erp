@@ -8,8 +8,11 @@
  * The rules (Pratik, 31 Dec):
  *  - Rent is a FULL month at the rate in force on the 1st (on the first day of the agreement when it starts inside the month). A part month, or a rent that
  *    changes inside the month, is not worked out: the draft says so and the person edits the amount, writing the reason in the narration.
- *  - Electricity is either the fixed amount of the month, or (by the meter) the units between the latest reading dated on or before the end of the month and
- *    the reading before it on file, times the price of a unit, kept as ONE line (an invoice line cannot hold a price with three decimals).
+ *  - Electricity is either the fixed amount of the month, or (by the meter) the units between the LAST reading dated on or before the end of the month and
+ *    the LAST reading dated on or before the end of the month before, times the price of a unit, kept as ONE line (an invoice line cannot hold a price with
+ *    three decimals). So every unit is counted in exactly one month, consecutive months chain on the same reading, and readings in between are neither
+ *    counted twice nor dropped. A tenant's first month has no earlier reading: the first reading on file is the opening, and the bill says so.
+ *    A raised bill never changes; a draft can be worked out again (db/admin-rent-bill-writer.ts, refreshRentBill).
  *  - A meter month with no usable reading still gets its draft, with the rent line only; the draft is held (electricityPending) until the electricity line
  *    is added from a later reading or left out with a reason.
  *  - Money is whole paise.
@@ -139,24 +142,32 @@ export function electricityOf(month: string, a: BillAgreement, s: BillSettings):
     return { kind: "line", paise, warnings, line: { ...base, description: `Electricity charges for ${wanted}: fixed amount`, unitPrice: toRupeeString(paise), gstPct: s.electricityGstPct } };
   }
 
-  // By the meter: the latest reading dated on or before the end of the month, and the one before it on file.
+  // By the meter: the LAST reading dated on or before the end of the month, minus the LAST reading dated on or before the end of the month before.
   const sorted = [...a.readings].sort((x, y) => x.readOn.localeCompare(y.readOn));
   let at = -1;
-  for (let i = 0; i < sorted.length; i++) if (sorted[i].readOn <= end) at = i;
+  let before = -1;
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i].readOn <= end) at = i;
+    if (sorted[i].readOn < month) before = i;
+  }
   if (at < 0 || sorted[at].readOn < month) return { kind: "pending", message: `There is no meter reading dated in ${wanted}, so the electricity could not be worked out. Add the reading, then add the electricity to the draft, or leave it out and say why.` };
-  if (at === 0) return { kind: "pending", message: `Only one meter reading is on file (the starting one), so the units used in ${wanted} cannot be worked out. Add the next reading, then add the electricity to the draft, or leave it out and say why.` };
-  const prev = sorted[at - 1];
+  // No reading before the month: the first reading on file is the opening (a tenant's first month).
+  const firstOnFile = before < 0;
+  const opening = firstOnFile ? 0 : before;
+  if (opening === at) return { kind: "pending", message: `Only one meter reading is on file (the starting one), so the units used in ${wanted} cannot be worked out. Add the next reading, then add the electricity to the draft, or leave it out and say why.` };
+  const prev = sorted[opening];
   const last = sorted[at];
   const units = unitsBetween(prev.reading, last.reading);
   if (units == null) return { kind: "pending", message: `The meter reading of ${formatDate(last.readOn)} is lower than the one before it. Please correct the reading, then add the electricity to the draft, or leave it out and say why.` };
   const paise = amountForUnits(units, term.unitRatePaise ?? "0");
   if (paise <= 0) return { kind: "none" };
+  if (firstOnFile) warnings.push(`No meter reading dated before ${wanted} is on file, so the first reading on file (${formatDate(prev.readOn)}) is taken as the opening.`);
   if (last.readOn < end) warnings.push(`The latest reading is dated ${formatDate(last.readOn)}, not at the end of the month.`);
   return {
     kind: "line",
     paise,
     warnings,
-    line: { ...base, description: `Electricity charges for ${wanted}: ${Number(units).toLocaleString("en-IN")} units at ${unitRateText(term.unitRatePaise ?? "0")} a unit (meter ${prev.reading} on ${formatDate(prev.readOn)} to ${last.reading} on ${formatDate(last.readOn)})`, unitPrice: toRupeeString(paise), gstPct: s.electricityGstPct },
+    line: { ...base, description: `Electricity charges for ${wanted}: ${Number(units).toLocaleString("en-IN")} units at ${unitRateText(term.unitRatePaise ?? "0")} a unit (meter ${prev.reading} on ${formatDate(prev.readOn)} to ${last.reading} on ${formatDate(last.readOn)}${firstOnFile ? "; the first reading on file is the opening" : ""})`, unitPrice: toRupeeString(paise), gstPct: s.electricityGstPct },
   };
 }
 

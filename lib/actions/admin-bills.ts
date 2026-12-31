@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { saveBillSettings } from "@/db/admin-bill-settings";
 import { linkTenantCompany } from "@/db/admin-party-company";
-import { addElectricityToBill, leaveElectricityOut, makeRentDrafts } from "@/db/admin-rent-bill-writer";
+import { addElectricityToBill, leaveElectricityOut, makeRentDrafts, refreshRentBill } from "@/db/admin-rent-bill-writer";
 import { runAction, uuid } from "@/lib/actions/run-action";
 import { runAdmin } from "@/lib/admin/run";
 
@@ -21,6 +21,14 @@ export async function addElectricityToBillAction(data: unknown) {
     const v = z.object({ billId: uuid }).parse(data);
     await addElectricityToBill(db, v.billId, me.id);
     return {};
+  });
+}
+
+/** Works a draft's electricity and the buyer's GST number out again (only a draft that is not raised). */
+export async function refreshRentBillAction(data: unknown) {
+  return runAdmin(async (me) => {
+    const v = z.object({ billId: uuid }).parse(data);
+    return refreshRentBill(db, v.billId, me.id);
   });
 }
 

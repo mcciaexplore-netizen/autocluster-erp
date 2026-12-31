@@ -3,7 +3,7 @@
  * Admin department is reminded on the 1st that the month's drafts are not made yet. Each is one notice per person and key (the same table and rule as the
  * agreement reminders), so a job that runs every 15 minutes never repeats one. Kept free of Next.js imports.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { anchorDay, monthLabel, monthOf } from "../lib/admin/rent-bill";
 import { todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
@@ -51,7 +51,8 @@ export async function agreementsWithoutBill(db: DB | Tx, month: string): Promise
     .from(admAgreements)
     .innerJoin(admTenants, eq(admTenants.id, admAgreements.tenantId))
     .innerJoin(admSpaces, eq(admSpaces.id, admAgreements.spaceId))
-    .where(and(eq(admTenants.status, "ACTIVE"), sql`not exists (select 1 from adm_rent_bills b where b.agreement_id = ${admAgreements.id} and b.month = ${month})`));
+    // Ended tenants too: their last month still has to be billed (anchorDay below keeps only the agreements that ran in the month).
+    .where(sql`not exists (select 1 from adm_rent_bills b where b.agreement_id = ${admAgreements.id} and b.month = ${month})`);
   return rows.filter((r) => anchorDay(r, month)).map((r) => ({ id: r.id, tenant: r.tenant, space: r.space }));
 }
 

@@ -238,7 +238,7 @@ const NEEDS: Record<string, Need[]> = {
   askRentChangeAction: p("admin.rates"), askElectricityChangeAction: p("admin.rates"), withdrawRateChangeAction: p("admin.rates"),
   setupElectricityAction: p("admin.manage"), addMeterReadingAction: p("admin.manage"), correctMeterReadingAction: p("admin.manage"),
   // Admin (Module 10, A3): the monthly rent bills (also limited to the Admin department inside the action); the rent bill settings are Admin's or Accounts'
-  makeRentDraftsAction: p("admin.manage"), addElectricityToBillAction: p("admin.manage"), leaveElectricityOutAction: p("admin.manage"), linkTenantCompanyAction: p("admin.manage"),
+  makeRentDraftsAction: p("admin.manage"), addElectricityToBillAction: p("admin.manage"), refreshRentBillAction: p("admin.manage"), leaveElectricityOutAction: p("admin.manage"), linkTenantCompanyAction: p("admin.manage"),
   saveRentBillSettingsAction: p("admin.settings", "invoicing.settings"),
   // Management dashboard (Module 11): Settings > Dashboard
   saveDashboardSettingsAction: p("dashboard.settings"),

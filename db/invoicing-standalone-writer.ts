@@ -6,6 +6,7 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { partyFromCompany } from "@/lib/invoicing/parties";
+import type { InvoiceParty } from "@/lib/invoicing/types";
 import { todayInIndia } from "@/lib/tickets";
 import type { Tx } from "./client";
 import { invLog } from "./invoicing-common";
@@ -63,14 +64,15 @@ export async function startStandaloneDraft(tx: Tx, input: StandaloneDraftInput, 
 
 /**
  * Puts new lines (and, when given, new narration) on a draft that is still a draft, checked and priced like any save. Used when a line is added to a draft
- * made by a program (the electricity of a rent bill that waited for a meter reading). Runs inside the caller's transaction.
+ * made by a program (the electricity of a rent bill that waited for a meter reading). `buyer`, when given, replaces the bill-to and ship-to (a rent bill
+ * draft taking the company's GST number as it is now). Runs inside the caller's transaction.
  */
-export async function replaceDraftLines(tx: Tx, docId: string, lines: InvoiceForm["lines"], notes: string | null, today: string = todayInIndia()): Promise<void> {
+export async function replaceDraftLines(tx: Tx, docId: string, lines: InvoiceForm["lines"], notes: string | null, today: string = todayInIndia(), buyer?: { billTo: InvoiceParty; shipTo: InvoiceParty }): Promise<void> {
   const d = await lockDoc(tx, docId);
   if (d.status !== "DRAFT") throw new UserFacingError("Only a draft can be changed. This document is already raised or cancelled.");
   const old = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, docId));
   const base = docForm(d, old.sort((a, b) => a.lineNo - b.lineNo));
-  const c = checkForm({ ...base, lines, texts: notes == null ? base.texts : { ...base.texts, notes } }, today, "invoice");
+  const c = checkForm({ ...base, ...(buyer ?? {}), lines, texts: notes == null ? base.texts : { ...base.texts, notes } }, today, "invoice");
   const priced = await price(tx, c, null);
   await tx.update(invoiceDocs).set(headerColumns(c, priced)).where(eq(invoiceDocs.id, docId));
   await tx.delete(invoiceDocLines).where(eq(invoiceDocLines.docId, docId));

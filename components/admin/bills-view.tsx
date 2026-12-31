@@ -7,7 +7,7 @@ import { Field } from "@/components/forms/field";
 import { FormDialog, Tag, fieldCls, useAct } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { addElectricityToBillAction, leaveElectricityOutAction, makeRentDraftsAction } from "@/lib/actions/admin-bills";
+import { addElectricityToBillAction, leaveElectricityOutAction, makeRentDraftsAction, refreshRentBillAction } from "@/lib/actions/admin-bills";
 import { rupees } from "@/lib/admin/format";
 import type { BillRowView, BillsPageData } from "@/lib/admin/bill-views";
 import type { DraftRun } from "@/db/admin-rent-bill-writer";
@@ -23,6 +23,8 @@ const STATUS: Record<string, { label: string; tone: "ok" | "soon" | "cancelled" 
 export function BillCard({ b, can, showTenant = true }: { b: BillRowView; can: { manage: boolean; seeInvoice: boolean }; showTenant?: boolean }) {
   const { pending, run } = useAct();
   const [leaving, setLeaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [said, setSaid] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const s = STATUS[b.status] ?? STATUS.DRAFT;
   return (
@@ -38,6 +40,15 @@ export function BillCard({ b, can, showTenant = true }: { b: BillRowView; can: {
         Rent {rupees(b.rentPaise)} · Electricity {b.pending ? "not added yet" : rupees(b.electricityPaise)} · Total with tax {rupees(b.grandPaise)}
         {b.status === "RAISED" ? ` · Received ${rupees(b.receivedPaise)} · ${b.balancePaise > 0 ? `Owed ${rupees(b.balancePaise)}` : b.balancePaise < 0 ? `In credit ${rupees(-b.balancePaise)}` : "Paid"}` : ""}
       </p>
+      {said.length ? (
+        <ul aria-live="polite" className="list-disc pl-5 text-sm text-foreground">
+          {said.map((w) => (
+            <li key={w} className="wrap-anywhere">
+              {w}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {b.warnings.length ? (
         <ul className="list-disc pl-5 text-sm text-amber-900">
           {b.warnings.map((w) => (
@@ -65,7 +76,34 @@ export function BillCard({ b, can, showTenant = true }: { b: BillRowView; can: {
             </Button>
           </>
         ) : null}
+        {can.manage && b.status === "DRAFT" ? (
+          <Button type="button" variant="outline" disabled={pending} onClick={() => setRefreshing(true)}>
+            Refresh
+          </Button>
+        ) : null}
       </div>
+      {refreshing ? (
+        <FormDialog
+          open
+          onOpenChange={setRefreshing}
+          title="Refresh this draft"
+          description="Works the electricity out again from the meter readings on file now, and takes the buyer's GST number from the company as it is now."
+          submitLabel="Refresh"
+          pending={pending}
+          onSubmit={() =>
+            run(
+              () => refreshRentBillAction({ billId: b.id }),
+              undefined,
+              (r) => {
+                setSaid(r.changes.length ? [`Refreshed: ${r.changes.join("; ")}.`, ...r.kept] : ["Nothing needed changing.", ...r.kept]);
+                setRefreshing(false);
+              },
+            )
+          }
+        >
+          <p className="text-base">An electricity amount that was typed over by hand is replaced by what the readings give. Nothing else on the draft is changed. What changes is written on the narration. A raised bill is never changed.</p>
+        </FormDialog>
+      ) : null}
       {leaving ? (
         <FormDialog
           open

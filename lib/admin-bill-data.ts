@@ -3,7 +3,7 @@
  * and the rent bill settings. Reads only. A server file.
  */
 import "server-only";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { agreementsWithoutBill } from "@/db/admin-bill-notices";
 import { getAdmSettings } from "@/db/admin-common";
@@ -55,6 +55,17 @@ export async function getBillsPage(monthParam?: string): Promise<BillsPageData> 
   };
 }
 
+const gstKey = (s: string) => s.replace(/\s+/g, "").toUpperCase();
+
+/** The tenant has a GST number and the company's is another (or none): said in plain words, so nobody is surprised by what a bill carries. */
+export function gstWarningOf(tenantGstin: string, companyGstin: string, made: boolean): string | null {
+  const t = gstKey(tenantGstin);
+  const c = gstKey(companyGstin);
+  if (!t || t === c) return null;
+  const same = `The GST number on this tenant (${t}) is not the one on the company the bills are made out to (${c || "none"}). Bills carry the company's.`;
+  return made ? `${same} Save the tenant again to bring the company in line.` : `${same} This is an existing company, so it is never changed from here: correct it in the CRM company if the tenant's number is the right one.`;
+}
+
 /** The billing part of a tenant's page: the company, every rent bill, and what is owed or paid in advance. */
 export async function getTenantBilling(tenantId: string): Promise<TenantBillingView> {
   const me = await needAdmin("admin.view");
@@ -62,12 +73,13 @@ export async function getTenantBilling(tenantId: string): Promise<TenantBillingV
   const [t] = await db.select().from(admTenants).where(eq(admTenants.id, tenantId));
   if (!t) notFound();
   const manage = canAdmin(me, "admin.manage");
-  const [company] = t.companyId ? await db.select({ id: crmCompanies.id, name: crmCompanies.name }).from(crmCompanies).where(eq(crmCompanies.id, t.companyId)) : [];
+  const [company] = t.companyId ? await db.select({ id: crmCompanies.id, name: crmCompanies.name, gstin: crmCompanies.gstin }).from(crmCompanies).where(and(eq(crmCompanies.id, t.companyId), isNull(crmCompanies.deletedAt))) : [];
   const agreementIds = (await db.select({ id: admAgreements.id }).from(admAgreements).where(eq(admAgreements.tenantId, tenantId))).map((a) => a.id);
   const bills = agreementIds.length ? await billRowsWhere(db, inArray(admRentBills.agreementId, agreementIds)) : [];
   return {
     can: { manage, seeInvoice: can(me, "invoicing.view") },
     company: company ? { id: company.id, name: company.name, made: t.companyMade } : null,
+    gstWarning: company ? gstWarningOf(t.gstin, company.gstin ?? "", t.companyMade) : null,
     candidates: manage && !company ? await companiesWithName(db, t.name) : [],
     bills,
     totals: tenantBillTotals(bills),

@@ -39,6 +39,8 @@ export interface BillsPageData {
 export interface TenantBillingView {
   can: { manage: boolean; seeInvoice: boolean };
   company: { id: string; name: string; made: boolean } | null;
+  /** The tenant's GST number and the company's are not the same: said in plain words (bills use the company's); null when they agree or the tenant has none. */
+  gstWarning: string | null;
   /** Companies already in the CRM list under this tenant's name: what "Use the existing company" offers. */
   candidates: { id: string; name: string }[];
   bills: BillRowView[];

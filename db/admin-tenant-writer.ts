@@ -8,6 +8,7 @@ import { ADM_LIMIT, cleanLine, cleanText, isIsoDay, parseArea, rangesOverlap } f
 import { parseRupees } from "../lib/money-input";
 import { todayInIndia } from "../lib/tickets";
 import { admLog, checkAdmFiles, needReason, nameOf, told, uuidLike } from "./admin-common";
+import { followTenantGst } from "./admin-party-company";
 import type { DB } from "./client";
 import { UserFacingError } from "./quote-writer";
 import { admAgreementPeriods, admAgreements, admElectricityTerms, admRateRequests, admSpaces, admTenantNotes, admTenants } from "./schema-admin";
@@ -118,6 +119,8 @@ export async function saveTenant(db: DB, userId: string, input: TenantInput): Pr
     if (!cur) throw new UserFacingError("This tenant could not be found.");
     const labels: [keyof typeof v, string][] = [["name", "name"], ["contactName", "contact person"], ["phone", "phone"], ["email", "email"], ["pan", "PAN"], ["gstin", "GSTIN"], ["address", "address"]];
     const changes = labels.filter(([k]) => cur[k] !== v[k]).map(([, l]) => l);
+    // A company made from this tenant follows its GST number (saving again also repairs one that has drifted); a linked, existing company is never written to.
+    await followTenantGst(tx, cur, v.gstin, userId);
     if (!changes.length) return { id: cur.id };
     await tx.update(admTenants).set({ ...v, updatedAt: new Date() }).where(eq(admTenants.id, cur.id));
     await admLog(tx, { kind: "tenant", id: cur.id }, "changed", `Changed the details of ${v.name}: ${changes.join(", ")}.`, userId);

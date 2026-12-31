@@ -27,7 +27,7 @@ describe("lists that must not run sideways on a phone (Issue #105)", () => {
     const html = renderToStaticMarkup(createElement(InwardView, { data }));
     expect(html).toMatch(/<li class="[^"]*rounded-2xl[^"]*wrap-anywhere/);
     expect(html).toContain(LONG); // the text itself is shown in full, not cut
-  });
+  }, 30_000); // loading the big component the first time takes 4 to 5 seconds, close to the usual limit of 5: it timed out on a busy or slower computer
 
   it("the Test Request Form outbox's cards break long words and its buttons wrap", async () => {
     const { OutboxView } = await import("@/components/quotations/outbox-view");
