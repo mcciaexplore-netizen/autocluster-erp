@@ -27,6 +27,11 @@ export interface StandaloneDraftInput {
   internalRef?: string;
   /** Days to pay; empty = what the customer has been given, else the usual days of Settings > Invoicing. */
   creditDays?: number | null;
+  /** The person at the customer, printed on the bill. */
+  kindAttention?: string;
+  /** Printed instead of the name in the shared company list (a person whose entry there also carries their phone number). */
+  billToName?: string;
+  paymentTerms?: string;
   /** Said in the History: "started a rent bill ...". */
   what: string;
 }
@@ -39,12 +44,13 @@ export async function startStandaloneDraft(tx: Tx, input: StandaloneDraftInput, 
   if (!dept) throw new UserFacingError("The department the bill is made under could not be found. Please check the settings.");
   const home = await loadHome(tx);
   const party = partyFromCompany(company);
+  if (input.billToName) party.name = input.billToName;
   const form: InvoiceForm = {
     docDate: today,
     billTo: party,
     shipTo: party,
     placeOfSupplyCode: input.placeOfSupplyCode,
-    texts: { notes: input.notes, internalRef: input.internalRef ?? "" },
+    texts: { notes: input.notes, internalRef: input.internalRef ?? "", kindAttention: input.kindAttention ?? "", paymentTerms: input.paymentTerms ?? "" },
     buyerRefDate: null,
     internalRefDate: null,
     creditDays: input.creditDays ?? (await creditDaysFor(tx, company.id, home.defaultCreditDays)),

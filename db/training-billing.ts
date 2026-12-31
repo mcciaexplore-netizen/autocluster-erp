@@ -10,13 +10,12 @@ import { todayInIndia } from "../lib/tickets";
 import { datesText, RECEIPT_MODES } from "../lib/training/rules";
 import type { DB } from "./client";
 import { createCompany } from "./crm-company-writer";
-import { getInvoiceSettings, invLog } from "./invoicing-common";
-import { loadHome, personName } from "./invoicing-doc-common";
-import { checkForm, creditDaysFor, DOC_ENTITY, headerColumns, lineRows, price } from "./invoicing-doc-writer";
+import { getInvoiceSettings } from "./invoicing-common";
+import { startStandaloneDraft } from "./invoicing-standalone-writer";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, invoiceDocLines, invoiceDocs } from "./schema";
+import { crmCompanies } from "./schema";
 import { trnRegistrations } from "./schema-training";
 import { getTrnSettings, mustTraining, nextNumber, SKILL, trnLog, words, type TrnUser } from "./training-common";
 import { liveInvoice, lockProgramme } from "./training-writer";
@@ -50,25 +49,20 @@ export async function billRegistrations(db: DB, me: TrnUser, programmeId: string
     if (!company) throw new UserFacingError("Please choose the company from the list.");
     const set = await getTrnSettings(tx);
     const inv = await getInvoiceSettings(tx);
-    const home = await loadHome(tx);
-    const party = partyFromCompany(company);
-    if (!("companyId" in billTo)) party.name = rows[0].name; // the phone number is only there to tell two people of one name apart in the CRM
-    if (!party.stateCode) throw new UserFacingError(`The state of ${company.name} is not filled in. Please add it in the CRM first: the GST depends on it.`);
-    const c = checkForm({
-      docDate: today, billTo: party, shipTo: party, placeOfSupplyCode: party.stateCode,
-      texts: { kindAttention: rows.length === 1 ? rows[0].name : "", paymentTerms: inv.defaultPaymentTerms, deliveryTerms: "", notes: inv.defaultNotes, buyerRef: "", internalRef: p.number },
-      buyerRefDate: null, internalRefDate: null, creditDays: await creditDaysFor(tx, companyId, home.defaultCreditDays),
-      lines: rows.map((r) => ({ description: `${p.title}, ${datesText(p.startsOn, p.endsOn)}: ${r.name}`, hsnSac: set.sacCode, uom: "Nos", qty: "1", unitPrice: r.fee, discountPct: "0", gstPct: p.gstApplies ? set.gstPct : "0" })),
-    }, today, "invoice");
-    const priced = await price(tx, c, null);
-    const [doc] = await tx.insert(invoiceDocs).values({ ...headerColumns(c, priced), kind: "TAX", status: "DRAFT", companyId, deptCode: SKILL, createdBy: me.id }).returning({ id: invoiceDocs.id });
-    await tx.insert(invoiceDocLines).values(lineRows(doc.id, c.lines, priced.totals.lines));
-    await tx.update(trnRegistrations).set({ companyId, invoiceDocId: doc.id }).where(inArray(trnRegistrations.id, ids));
+    const { stateCode } = partyFromCompany(company);
+    if (!stateCode) throw new UserFacingError(`The state of ${company.name} is not filled in. Please add it in the CRM first: the GST depends on it.`);
     const names = rows.map((r) => r.name).join(", ");
-    await invLog(tx, { type: DOC_ENTITY, id: doc.id }, "created", `${await personName(tx, me.id)} started a tax invoice for training programme ${p.number} (${names}).`);
-    await trnLog(tx, { kind: "programme", id: p.id }, "billed", `Draft invoice to ${party.name} for ${names}. Accounts checks and raises it.`, me.id);
+    // The phone number in a participant's CRM entry is only there to tell two people of one name apart, so it is not printed.
+    const person = "companyId" in billTo ? undefined : rows[0].name;
+    const doc = await startStandaloneDraft(tx, {
+      companyId, deptCode: SKILL, placeOfSupplyCode: stateCode, internalRef: p.number, notes: inv.defaultNotes, paymentTerms: inv.defaultPaymentTerms,
+      kindAttention: rows.length === 1 ? rows[0].name : "", billToName: person, what: `a tax invoice for training programme ${p.number} (${names})`,
+      lines: rows.map((r) => ({ description: `${p.title}, ${datesText(p.startsOn, p.endsOn)}: ${r.name}`, hsnSac: set.sacCode, uom: "Nos", qty: "1", unitPrice: r.fee, discountPct: "0", gstPct: p.gstApplies ? set.gstPct : "0" })),
+    }, me.id, today);
+    await tx.update(trnRegistrations).set({ companyId, invoiceDocId: doc.id }).where(inArray(trnRegistrations.id, ids));
+    await trnLog(tx, { kind: "programme", id: p.id }, "billed", `Draft invoice to ${person ?? company.name} for ${names}. Accounts checks and raises it.`, me.id);
     const accounts = (await loadDirectory(tx)).levelHolders.get(11) ?? [];
-    await sendNotices(tx, "invoicing", accounts.filter((u) => u !== me.id).map((userId) => ({ userId, title: `Draft invoice to check: ${party.name}`, body: `Training programme ${p.number}, ${p.title}. Please check it and raise it.`, link: `/invoicing/invoices/${doc.id}`, key: `trn-draft:${doc.id}` })));
+    await sendNotices(tx, "invoicing", accounts.filter((u) => u !== me.id).map((userId) => ({ userId, title: `Draft invoice to check: ${person ?? company.name}`, body: `Training programme ${p.number}, ${p.title}. Please check it and raise it.`, link: `/invoicing/invoices/${doc.id}`, key: `trn-draft:${doc.id}` })));
     return { id: doc.id };
   });
 }
