@@ -185,8 +185,8 @@ export async function loadInvoicingDemo(db: DB, log: (m: string) => void, run?: 
         })
         .returning();
       await db.insert(s.quotationItems).values([
-        { quotationId: q.id, sortOrder: 0, description: "Salt spray test, 96 hours", unitLabel: "per hour", hours: "10", billableQty: "10", listRate: "1000.00", finalRate: "1000.00", amount: "10000.00", facility: "Salt spray chamber" },
-        { quotationId: q.id, sortOrder: 1, description: "Tensile test of 5 coupons", unitLabel: "per hour", hours: "4", billableQty: "4", listRate: "1500.50", finalRate: "1500.50", amount: "6002.00", facility: "UTM 100 kN" },
+        { quotationId: q.id, sortOrder: 0, description: "Salt spray test, 96 hours", unitLabel: "per hour", hours: "10", billableQty: "10", listRate: "1000.00", finalRate: "1000.00", amount: "10000.00", facility: "Salt spray chamber", hsnSac: "998346" },
+        { quotationId: q.id, sortOrder: 1, description: "Tensile test of 5 coupons", unitLabel: "per hour", hours: "4", billableQty: "4", listRate: "1500.50", finalRate: "1500.50", amount: "6002.00", facility: "UTM 100 kN", hsnSac: "998346" },
       ]);
     }, [companyKey, "invoicing:settings"]);
 
