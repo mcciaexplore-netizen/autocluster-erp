@@ -14,7 +14,7 @@ const M = { module: "training" } as const;
 const text = z.string().max(5000);
 const realDay = day.refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, { message: "This date does not exist. Please check it." });
 
-const programme = z.object({ title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), fee: text, receiptOnly: z.boolean(), facultyIds: z.array(uuid).max(50) });
+const programme = z.object({ title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
 const person = z.object({ name: text, phone: text, email: text, organisation: text, designation: text, fee: text.nullable(), feeReason: text });
 
 export async function createProgrammeAction(data: unknown) {

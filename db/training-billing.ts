@@ -58,7 +58,7 @@ export async function billRegistrations(db: DB, me: TrnUser, programmeId: string
       docDate: today, billTo: party, shipTo: party, placeOfSupplyCode: party.stateCode,
       texts: { kindAttention: rows.length === 1 ? rows[0].name : "", paymentTerms: inv.defaultPaymentTerms, deliveryTerms: "", notes: inv.defaultNotes, buyerRef: "", internalRef: p.number },
       buyerRefDate: null, internalRefDate: null, creditDays: await creditDaysFor(tx, companyId, home.defaultCreditDays),
-      lines: rows.map((r) => ({ description: `${p.title}, ${datesText(p.startsOn, p.endsOn)}: ${r.name}`, hsnSac: set.sacCode, uom: "Nos", qty: "1", unitPrice: r.fee, discountPct: "0", gstPct: set.gstPct })),
+      lines: rows.map((r) => ({ description: `${p.title}, ${datesText(p.startsOn, p.endsOn)}: ${r.name}`, hsnSac: set.sacCode, uom: "Nos", qty: "1", unitPrice: r.fee, discountPct: "0", gstPct: p.gstApplies ? set.gstPct : "0" })),
     }, today, "invoice");
     const priced = await price(tx, c, null);
     const [doc] = await tx.insert(invoiceDocs).values({ ...headerColumns(c, priced), kind: "TAX", status: "DRAFT", companyId, deptCode: SKILL, createdBy: me.id }).returning({ id: invoiceDocs.id });

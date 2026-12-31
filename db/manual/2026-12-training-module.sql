@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS "trn_programmes" (
 	"seats" integer NOT NULL,
 	"fee" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"receipt_only" boolean DEFAULT false NOT NULL,
+	"gst_applies" boolean DEFAULT true NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"flow_request_id" uuid,
 	"cancel_reason" text,

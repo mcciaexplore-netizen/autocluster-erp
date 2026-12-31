@@ -27,14 +27,14 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 
 const today = todayInIndia();
 const FORBIDDEN = { digest: "NEXT_HTTP_ERROR_FALLBACK;403" };
-const id = { admin: "", head: "", helper: "", otherHead: "", accounts: "", hrHead: "", worker: "", company: "" };
+const id = { admin: "", head: "", helper: "", otherHead: "", accounts: "", hrHead: "", worker: "", office: "", company: "" };
 const as = async (who: string) => { current = await userFor(db, who); };
 const setOff = (off: string[]) => db.update(s.settings).set({ disabledModules: off }).where(eq(s.settings.id, 1));
 type R = { ok: boolean; message?: string; data?: unknown };
 const ok = <T,>(r: R): T => { expect(r.ok ? "ok" : r.message).toBe("ok"); return r.data as T; };
 const no = (r: R) => (r.ok ? "it was allowed" : r.message!);
 
-const base = { title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, fee: "1,000", receiptOnly: false, facultyIds: [] as string[] };
+const base = { title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, fee: "1,000", receiptOnly: false, gstApplies: true, facultyIds: [] as string[] };
 const who = (name: string, n: number, more = {}) => ({ name, phone: `90001 0${String(n).padStart(4, "0")}`, email: "", organisation: "", designation: "", fee: null, feeReason: "", ...more });
 
 describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () => {
@@ -61,13 +61,14 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     await saveNumberRule(db, "TAX_INVOICE", { prefix: "", pattern: "{dept}/{fy4}{seq5}", scope: "DEPARTMENT", reset: "YEAR", startNo: 1 });
     act = await import("@/lib/actions/training");
     data = await import("@/lib/training-data");
-    for (const k of ["admin", "head", "helper", "otherHead", "accounts", "hrHead", "worker"] as const) id[k] = await person(db, `Demo Trn ${k}`);
+    for (const k of ["admin", "head", "helper", "otherHead", "accounts", "hrHead", "worker", "office"] as const) id[k] = await person(db, `Demo Trn ${k}`);
     await giveRole(db, id.admin, "Admin");
     await giveLevel(db, id.head, 4); await inDepartment(db, id.head, "SKILL");
     await giveLevel(db, id.helper, 5); await inDepartment(db, id.helper, "SKILL");
     await giveLevel(db, id.otherHead, 4); await inDepartment(db, id.otherHead, "RPL");
     await giveLevel(db, id.accounts, 11);
     await giveLevel(db, id.worker, 6);
+    await db.insert(s.deptPeople).values({ deptCode: "ADMIN", userId: id.office, position: "HEAD" });
     await db.delete(s.deptPeople).where(eq(s.deptPeople.deptCode, "SKILL"));
     await db.insert(s.deptPeople).values({ deptCode: "SKILL", userId: id.head, position: "HEAD" });
     await db.delete(s.orgLeaders).where(eq(s.orgLeaders.position, HR_ADMIN_HEAD_POSITION));
@@ -227,6 +228,30 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     await discardInvoiceDraft(db, repl.id, id.accounts);
     expect((await data.getProgramme(p)).people[0].invoice).toBeNull();
     ok(await act.cancelRegistrationAction(a, "Cannot come"));
+  });
+
+  it("bills a programme without GST at 0%, and the switch is fixed once the programme is approved", async () => {
+    const p = await openProgramme({ gstApplies: false });
+    expect(no(await act.updateProgrammeAction(p, base, "GST after all"))).toMatch(/were approved/);
+    const doc = ok<{ id: string }>(await act.billTrainingAction(p, [await add(p, "Demo No Gst", 71)], { companyId: id.company })).id;
+    expect((await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, doc)))[0]).toMatchObject({ taxableTotal: "1000.00", grandTotal: "1000.00" });
+    await raiseInvoiceDoc(db, doc, id.accounts);
+    expect((await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, doc)))[0]).toMatchObject({ status: "RAISED", grandTotal: "1000.00" });
+  });
+
+  it("tells Admin when a programme is approved, moved or cancelled, and not before", async () => {
+    const told = async () => (await db.select().from(hrNotifications).where(eq(hrNotifications.userId, id.office))).filter((n) => n.title.endsWith("Demo told")).map((n) => n.title.split(":")[0]).sort();
+    await as(id.head);
+    const draft = ok<{ id: string }>(await act.createProgrammeAction({ ...base, title: "Demo told" })).id;
+    ok(await act.cancelProgrammeAction(draft, "Not needed"));
+    expect(await told()).toEqual([]);
+    const p = await openProgramme({ title: "Demo told" });
+    expect(await told()).toEqual(["Training programme approved"]);
+    ok(await act.updateProgrammeAction(p, { ...base, title: "Demo told", description: "Bring a laptop" }, "More detail"));
+    expect(await told()).toHaveLength(1);
+    ok(await act.updateProgrammeAction(p, { ...base, title: "Demo told", venue: "Demo hall" }, "Room is taken"));
+    ok(await act.cancelProgrammeAction(p, "Trainer is ill"));
+    expect(await told()).toEqual(["Training programme approved", "Training programme cancelled", "Training programme changed"]);
   });
 
   it("bills the participant themselves, kept once in the CRM, with IGST for another state", async () => {

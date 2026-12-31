@@ -74,6 +74,8 @@ export const trnProgrammes = pgTable(
     fee: numeric("fee", { precision: 12, scale: 2 }).notNull().default("0"),
     /** true: no GST invoice, only a receipt. */
     receiptOnly: boolean("receipt_only").notNull().default(false),
+    /** false: the invoice carries no GST (0%). Not used when only a receipt is given. */
+    gstApplies: boolean("gst_applies").notNull().default(true),
     /** DRAFT, WAITING (the approval table's row 18), OPEN, CANCELLED. A programme whose last day has passed is shown as Finished. */
     status: text("status").notNull().default("DRAFT"),
     flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),

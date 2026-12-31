@@ -21,6 +21,8 @@ export async function clearWipeLeftovers(db: DB | Tx) {
   await db.execute(sql`DELETE FROM hr_notifications`);
   await db.execute(sql`DELETE FROM dash_settings`);
   await db.execute(sql`DELETE FROM adm_settings`);
+  await db.execute(sql`DELETE FROM trn_settings`);
+  await db.execute(sql`DELETE FROM inc_settings`);
   await db.execute(sql`DELETE FROM dash_figures`);
   await db.execute(sql`DELETE FROM dash_history`);
   // Settings that a test file may have left set and that the demo loaders read (Issues #73 and #74): a database made by db:reset has Maintenance

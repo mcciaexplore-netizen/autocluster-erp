@@ -49,8 +49,8 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
           <Fact label="Timing">{p.timing}</Fact>
           <Fact label="Venue">{p.venue}</Fact>
           <Fact label="Seats">{`${data.taken} of ${p.seats} taken`}</Fact>
-          <Fact label="Fee for one person">{Number(p.fee) > 0 ? `${money(p.fee)}${p.receiptOnly ? "" : " + GST"}` : "Free"}</Fact>
-          <Fact label="Billing">{Number(p.fee) > 0 ? (p.receiptOnly ? "Receipt only" : "GST invoice") : "Nothing to bill"}</Fact>
+          <Fact label="Fee for one person">{Number(p.fee) > 0 ? `${money(p.fee)}${p.receiptOnly || !p.gstApplies ? "" : " + GST"}` : "Free"}</Fact>
+          <Fact label="Billing">{Number(p.fee) > 0 ? (p.receiptOnly ? "Receipt only" : p.gstApplies ? "GST invoice" : "Invoice without GST") : "Nothing to bill"}</Fact>
           <Fact label="Faculty">{names}</Fact>
         </dl>
         {p.description ? <p className="mt-4 whitespace-pre-line text-base wrap-anywhere">{p.description}</p> : null}
@@ -107,7 +107,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
         <HistoryList rows={data.history} />
       </Section>
 
-      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, facultyIds: p.facultyIds }} /> : null}
+      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, facultyIds: p.facultyIds }} /> : null}
       {open?.kind === "send" ? <ReasonDialog title="Send for approval" label="Note for the approvers" submitLabel="Send" okMessage="Sent for approval" act={(n) => sendProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "back" ? <ReasonDialog title="Take back" description="The programme becomes a draft again." submitLabel="Take back" okMessage="Taken back" act={(n) => takeBackProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "cancel" ? <ReasonDialog title="Cancel the programme" submitLabel="Cancel the programme" okMessage="Programme cancelled" act={(n) => cancelProgrammeAction(p.id, n)} onClose={close} /> : null}

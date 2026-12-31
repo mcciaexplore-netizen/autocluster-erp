@@ -38,7 +38,7 @@ export async function getProgrammeList() {
   ]);
   return {
     manage, today, faculty,
-    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, fee: Number(p.fee), receiptOnly: p.receiptOnly, status: shownStatus(p, today) })),
+    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
   };
 }
 export type ProgrammeListView = Awaited<ReturnType<typeof getProgrammeList>>;
@@ -82,7 +82,7 @@ export async function getProgramme(id: string) {
   const here = people.filter((x) => x.cancelled == null);
   return {
     manage, today, billable, faculty, homeState: st?.home ?? "", companies, days, markedDays: [...new Set(marks.map((m) => m.day))].sort(), minAttendancePct: set.minAttendancePct, questions: set.questions, history,
-    p: { id: p.id, number: p.number, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, fee: p.fee, receiptOnly: p.receiptOnly, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
+    p: { id: p.id, number: p.number, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, fee: p.fee, receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
     waitingFor: line?.waitingFor ?? "",
     people, taken: here.length,
     averages: averages(feedback.filter((f) => here.some((r) => r.id === f.registrationId))),
