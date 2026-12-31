@@ -1,5 +1,5 @@
 import { routeAllow } from "@/lib/auth/guard";
-import { toCsv } from "@/lib/attendance/host/csv";
+import { toCsv } from "@/lib/invoicing/csv";
 import { getDuesPage } from "@/lib/invoicing-docs-data";
 import { daysOverdue } from "@/lib/invoicing/dues";
 
