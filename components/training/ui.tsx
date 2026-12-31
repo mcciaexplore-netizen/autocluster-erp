@@ -37,7 +37,7 @@ export function TrainingNav() {
 const TONE: Record<ShownStatus, "plain" | "soon" | "ok" | "closed" | "cancelled"> = { DRAFT: "plain", WAITING: "soon", OPEN: "ok", FINISHED: "closed", CANCELLED: "cancelled" };
 export const ProgrammeTag = ({ status }: { status: ShownStatus }) => <Tag tone={TONE[status]}>{STATUS_LABEL[status]}</Tag>;
 
-export const money = (v: number | string) => `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money = (v: number | string) => `${Number(v) < 0 ? "-" : ""}₹${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Asks why, then does it. */
 export function ReasonDialog({ title, description, label = "Reason", submitLabel, okMessage, act, onClose }: { title: string; description?: string; label?: string; submitLabel: string; okMessage: string; act: (reason: string) => Promise<ActionResult<unknown>>; onClose: () => void }) {
