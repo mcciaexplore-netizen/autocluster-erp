@@ -4,7 +4,10 @@
 import { z } from "zod";
 import { db } from "@/db";
 import "@/db/flow-hooks";
-import { billRegistrations, recordTrainingReceipt } from "@/db/training-billing";
+import { billProgramme, billRegistrations, recordProgrammeReceipt, recordTrainingReceipt } from "@/db/training-billing";
+import { saveFacultyEvaluation, saveFacultyFeedback } from "@/db/training-evaluation";
+import { askLateEntry, decideLateEntry } from "@/db/training-late";
+import { removeMoneyLine, saveMoneyLine } from "@/db/training-money";
 import { addProgrammeFiles, holdHall, releaseHall, removeProgrammeFile } from "@/db/training-hall";
 import { cancelProgramme, cancelRegistration, createProgramme, giveCertificates, register, saveAttendance, saveCommitteeMember, saveFaculty, saveFeedback, saveTrnSettings, sendProgramme, takeBackProgramme, updateProgramme, updateRegistration } from "@/db/training-writer";
 import { UserFacingError } from "@/db/quote-writer";
@@ -15,7 +18,7 @@ const M = { module: "training" } as const;
 const text = z.string().max(5000);
 const realDay = day.refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, { message: "This date does not exist. Please check it." });
 
-const programme = z.object({ kind: z.enum(["TRAINING", "VISIT", "AWARENESS"]), title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
+const programme = z.object({ kind: z.enum(["TRAINING", "VISIT", "AWARENESS"]), title: text, description: text, startsOn: realDay, endsOn: realDay, timing: text, venue: text, seats: z.number({ message: "Please write the number of seats as a whole number, 1 or more." }), payMethod: z.enum(["PERSON", "LUMP"]), fee: text, receiptOnly: z.boolean(), gstApplies: z.boolean(), facultyIds: z.array(uuid).max(50) });
 const person = z.object({ name: text, phone: text, email: text, organisation: text, designation: text, fee: text.nullable(), feeReason: text });
 
 export async function createProgrammeAction(data: unknown) {
@@ -75,6 +78,35 @@ export async function billTrainingAction(programmeId: string, registrationIds: s
     return billRegistrations(db, me, uuid.parse(programmeId), z.array(uuid).max(500).parse(registrationIds), to);
   }, M);
 }
+/** A programme with one fee for all. */
+export async function billProgrammeAction(programmeId: string, companyId: string) {
+  return runAction("training.manage", async (me) => {
+    if ((await switchedOffModules()).includes("invoicing")) throw new UserFacingError("Invoicing is switched off, so an invoice cannot be started.");
+    return billProgramme(db, me, uuid.parse(programmeId), z.uuid({ message: "Please choose the company." }).parse(companyId));
+  }, M);
+}
+export async function recordProgrammeReceiptAction(programmeId: string, data: unknown) {
+  return runAction("training.manage", async (me) => ({ receiptNo: await recordProgrammeReceipt(db, me, uuid.parse(programmeId), z.object({ from: text, amount: text, receivedOn: realDay, mode: text, reference: text }).parse(data)) }), M);
+}
+export async function saveMoneyLineAction(programmeId: string, lineId: number | null, data: unknown) {
+  return runAction("training.manage", (me) => saveMoneyLine(db, me, uuid.parse(programmeId), lineId === null ? null : z.number().int().parse(lineId), z.object({ side: z.enum(["INCOME", "EXPENSE"]), label: text, planned: text, actual: text, note: text }).parse(data)), M);
+}
+export async function removeMoneyLineAction(lineId: number) {
+  return runAction("training.manage", (me) => removeMoneyLine(db, me, z.number().int().parse(lineId)), M);
+}
+export async function saveFacultyFeedbackAction(programmeId: string, facultyId: string, scores: number[], comment: string) {
+  return runAction("training.manage", (me) => saveFacultyFeedback(db, me, uuid.parse(programmeId), uuid.parse(facultyId), z.array(z.number()).max(20).parse(scores), text.parse(comment)), M);
+}
+export async function saveFacultyEvaluationAction(programmeId: string, facultyId: string, score: number, remarks: string) {
+  return runAction("training.manage", (me) => saveFacultyEvaluation(db, me, uuid.parse(programmeId), uuid.parse(facultyId), z.number().parse(score), text.parse(remarks)), M);
+}
+export async function askLateEntryAction(programmeId: string, reason: string) {
+  return runAction("training.manage", (me) => askLateEntry(db, me, uuid.parse(programmeId), text.parse(reason)), M);
+}
+/** The AGM and the MD hold no special right here: the writer asks who they are (Settings > Organisation). */
+export async function decideLateEntryAction(requestId: number, yes: boolean, note: string) {
+  return runAction("training.view", (me) => decideLateEntry(db, me, z.number().int().parse(requestId), z.boolean().parse(yes), text.parse(note)), M);
+}
 export async function recordTrainingReceiptAction(registrationId: string, data: unknown) {
   return runAction("training.manage", async (me) => ({ receiptNo: await recordTrainingReceipt(db, me, uuid.parse(registrationId), z.object({ amount: text, receivedOn: realDay, mode: text, reference: text }).parse(data)) }), M);
 }
@@ -86,5 +118,5 @@ export async function saveCommitteeMemberAction(id: number | null, data: unknown
   return runAction("training.manage", (me) => saveCommitteeMember(db, me, id === null ? null : z.number().int().parse(id), z.object({ name: text, role: text, isActive: z.boolean() }).parse(data)), M);
 }
 export async function saveTrainingSettingsAction(data: unknown) {
-  return runAction("training.settings", (me) => saveTrnSettings(db, me, z.object({ questions: text, sacCode: text, gstPct: z.number({ message: "The GST rate is a number from 0 to 100." }), minAttendancePct: z.number({ message: "The smallest attendance is a whole number from 0 to 100." }), certificateTitle: text, certificateText: text, signatoryName: text, signatoryTitle: text }).parse(data)), M);
+  return runAction("training.settings", (me) => saveTrnSettings(db, me, z.object({ questions: text, trainerQuestions: text, lateDays: z.number({ message: "The days for late entries are a whole number from 0 to 365." }), sacCode: text, gstPct: z.number({ message: "The GST rate is a number from 0 to 100." }), minAttendancePct: z.number({ message: "The smallest attendance is a whole number from 0 to 100." }), certificateTitle: text, certificateText: text, signatoryName: text, signatoryTitle: text }).parse(data)), M);
 }

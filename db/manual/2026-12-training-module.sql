@@ -1,4 +1,4 @@
--- ACDRI ERPOne, Skill Development (Module 10): its ten new tables. Only adds; safe to run twice.
+-- ACDRI ERPOne, Skill Development (Module 10): its new tables. Only adds; safe to run twice.
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS "trn_committee" (
@@ -54,22 +54,35 @@ CREATE TABLE IF NOT EXISTS "trn_programmes" (
 	"timing" text DEFAULT '' NOT NULL,
 	"venue" text NOT NULL,
 	"seats" integer NOT NULL,
+	"pay_method" text DEFAULT 'PERSON' NOT NULL,
 	"fee" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"receipt_only" boolean DEFAULT false NOT NULL,
 	"gst_applies" boolean DEFAULT true NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"flow_request_id" uuid,
 	"cancel_reason" text,
+	"company_id" uuid,
+	"invoice_doc_id" uuid,
+	"receipt_no" text,
+	"received_from" text,
+	"received_on" date,
+	"received_amount" numeric(12, 2),
+	"received_mode" text,
+	"received_ref" text,
+	"feedback_told_at" timestamp with time zone,
 	"venue_booking_id" uuid,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_programmes_pay_check" CHECK ("trn_programmes"."pay_method" in ('PERSON','LUMP')),
 	CONSTRAINT "trn_programmes_kind_check" CHECK ("trn_programmes"."kind" in ('TRAINING','VISIT','AWARENESS')),
 	CONSTRAINT "trn_programmes_status_check" CHECK ("trn_programmes"."status" in ('DRAFT','WAITING','OPEN','CANCELLED')),
 	CONSTRAINT "trn_programmes_days_check" CHECK ("trn_programmes"."ends_on" >= "trn_programmes"."starts_on"),
 	CONSTRAINT "trn_programmes_seats_check" CHECK ("trn_programmes"."seats" between 1 and 10000),
 	CONSTRAINT "trn_programmes_fee_check" CHECK ("trn_programmes"."fee" >= 0),
 	CONSTRAINT "trn_programmes_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "flow_requests"("id") ON DELETE set null,
+	CONSTRAINT "trn_programmes_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "crm_companies"("id"),
+	CONSTRAINT "trn_programmes_invoice_doc_id_invoice_docs_id_fk" FOREIGN KEY ("invoice_doc_id") REFERENCES "invoice_docs"("id") ON DELETE set null,
 	CONSTRAINT "trn_programmes_venue_booking_id_venue_bookings_id_fk" FOREIGN KEY ("venue_booking_id") REFERENCES "venue_bookings"("id") ON DELETE set null,
 	CONSTRAINT "trn_programmes_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "app_users"("id") ON DELETE set null
 );
@@ -154,6 +167,8 @@ CREATE TABLE IF NOT EXISTS "trn_feedback" (
 CREATE TABLE IF NOT EXISTS "trn_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"questions" jsonb DEFAULT '["Content","Trainer","Facilities and arrangements","Overall usefulness"]'::jsonb NOT NULL,
+	"trainer_questions" jsonb DEFAULT '["Interest of the participants","Facilities and arrangements","Support during the programme","Overall"]'::jsonb NOT NULL,
+	"late_days" integer DEFAULT 7 NOT NULL,
 	"sac_code" text DEFAULT '999293' NOT NULL,
 	"gst_pct" numeric(5, 2) DEFAULT '18' NOT NULL,
 	"min_attendance_pct" integer DEFAULT 0 NOT NULL,
@@ -164,9 +179,75 @@ CREATE TABLE IF NOT EXISTS "trn_settings" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "trn_settings_one_row" CHECK ("trn_settings"."id" = 1),
 	CONSTRAINT "trn_settings_gst_check" CHECK ("trn_settings"."gst_pct" between 0 and 100),
+	CONSTRAINT "trn_settings_late_check" CHECK ("trn_settings"."late_days" between 0 and 365),
 	CONSTRAINT "trn_settings_attendance_check" CHECK ("trn_settings"."min_attendance_pct" between 0 and 100)
 );
 
+CREATE TABLE IF NOT EXISTS "trn_money_lines" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"side" text NOT NULL,
+	"label" text NOT NULL,
+	"planned" numeric(12, 2),
+	"actual" numeric(12, 2),
+	"note" text DEFAULT '' NOT NULL,
+	"removed_at" timestamp with time zone,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_money_lines_side_check" CHECK ("trn_money_lines"."side" in ('INCOME','EXPENSE')),
+	CONSTRAINT "trn_money_lines_amount_check" CHECK (coalesce("trn_money_lines"."planned", 0) >= 0 and coalesce("trn_money_lines"."actual", 0) >= 0),
+	CONSTRAINT "trn_money_lines_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "trn_programmes"("id"),
+	CONSTRAINT "trn_money_lines_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "app_users"("id") ON DELETE set null
+);
+
+CREATE TABLE IF NOT EXISTS "trn_faculty_feedback" (
+	"programme_id" uuid NOT NULL,
+	"faculty_id" uuid NOT NULL,
+	"answers" jsonb NOT NULL,
+	"comment" text DEFAULT '' NOT NULL,
+	"recorded_by" uuid,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_faculty_feedback_pk" PRIMARY KEY("programme_id","faculty_id"),
+	CONSTRAINT "trn_faculty_feedback_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "trn_programmes"("id"),
+	CONSTRAINT "trn_faculty_feedback_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "trn_faculty"("id"),
+	CONSTRAINT "trn_faculty_feedback_recorded_by_app_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "app_users"("id") ON DELETE set null
+);
+
+CREATE TABLE IF NOT EXISTS "trn_faculty_evaluations" (
+	"programme_id" uuid NOT NULL,
+	"faculty_id" uuid NOT NULL,
+	"score" smallint NOT NULL,
+	"remarks" text DEFAULT '' NOT NULL,
+	"recorded_by" uuid,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_faculty_evaluations_pk" PRIMARY KEY("programme_id","faculty_id"),
+	CONSTRAINT "trn_faculty_evaluations_score_check" CHECK ("trn_faculty_evaluations"."score" between 1 and 5),
+	CONSTRAINT "trn_faculty_evaluations_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "trn_programmes"("id"),
+	CONSTRAINT "trn_faculty_evaluations_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "trn_faculty"("id"),
+	CONSTRAINT "trn_faculty_evaluations_recorded_by_app_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "app_users"("id") ON DELETE set null
+);
+
+CREATE TABLE IF NOT EXISTS "trn_late_requests" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"requested_by" uuid,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"decided_by" uuid,
+	"decided_at" timestamp with time zone,
+	"note" text DEFAULT '' NOT NULL,
+	"open_until" date,
+	CONSTRAINT "trn_late_requests_status_check" CHECK ("trn_late_requests"."status" in ('WAITING','APPROVED','REFUSED')),
+	CONSTRAINT "trn_late_requests_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "trn_programmes"("id"),
+	CONSTRAINT "trn_late_requests_requested_by_app_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "app_users"("id") ON DELETE set null,
+	CONSTRAINT "trn_late_requests_decided_by_app_users_id_fk" FOREIGN KEY ("decided_by") REFERENCES "app_users"("id") ON DELETE set null
+);
+
+CREATE INDEX IF NOT EXISTS "trn_money_lines_programme_idx" ON "trn_money_lines" USING btree ("programme_id");
+CREATE INDEX IF NOT EXISTS "trn_late_requests_programme_idx" ON "trn_late_requests" USING btree ("programme_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "trn_programmes_receipt_uq" ON "trn_programmes" USING btree ("receipt_no");
 CREATE INDEX IF NOT EXISTS "trn_history_entity_idx" ON "trn_history" USING btree ("entity_kind","entity_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "trn_programmes_number_uq" ON "trn_programmes" USING btree ("number");
 CREATE INDEX IF NOT EXISTS "trn_programmes_starts_idx" ON "trn_programmes" USING btree ("starts_on");

@@ -14,6 +14,7 @@ import { sendOpenPoNotices } from "@/db/open-po-notices";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
 import { adminEvery15Minutes } from "@/db/admin-jobs";
 import { incubationEvery15Minutes } from "@/db/incubation-jobs";
+import { trainingEvery15Minutes } from "@/db/training-jobs";
 import { documentsEvery15Minutes } from "@/db/documents-jobs";
 import { maintenanceEvery15Minutes } from "@/db/maintenance-jobs";
 import { sendTrfReminders } from "@/db/trf-writer";
@@ -69,6 +70,11 @@ export async function GET(request: Request) {
         console.error("admin job", e);
         return "failed: see the server log";
       }) : "skipped: Admin is switched off";
+  // Skill Development: from 09:00 India time, the AGM and the MD are told once that a programme's feedback is in.
+  const training = (await moduleOn("training")) ? await trainingEvery15Minutes(db, now).catch((e) => {
+        console.error("training job", e);
+        return "failed: see the server log";
+      }) : "skipped: Skill Development is switched off";
   // Incubation: from 09:00 India time, stays about to end and the month's rent drafts, once each.
   const incubation = (await moduleOn("incubation")) ? await incubationEvery15Minutes(db, now).catch((e) => {
         console.error("incubation job", e);
@@ -79,5 +85,5 @@ export async function GET(request: Request) {
         console.error("documents job", e);
         return "failed: see the server log";
       }) : "skipped: Documents is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, challans, venues, maintenance, admin, incubation, documents }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, challans, venues, maintenance, admin, training, incubation, documents }, { headers: { "Cache-Control": "no-store" } });
 }

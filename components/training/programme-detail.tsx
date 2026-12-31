@@ -6,10 +6,11 @@ import { HistoryList } from "@/components/documents/ui";
 import { Fact, Notice, Section } from "@/components/maintenance/ui";
 import { fieldCls, Tag, useAct } from "@/components/projects/ui";
 import { Button } from "@/components/ui/button";
-import { cancelProgrammeAction, cancelRegistrationAction, giveCertificatesAction, saveAttendanceAction, sendProgrammeAction, takeBackProgrammeAction } from "@/lib/actions/training";
+import { cancelProgrammeAction, cancelRegistrationAction, giveCertificatesAction, saveAttendanceAction, saveFeedbackAction, sendProgrammeAction, takeBackProgrammeAction } from "@/lib/actions/training";
 import { formatDate } from "@/lib/format";
 import type { PersonView, ProgrammeView } from "@/lib/training-data";
 import { kindLabel } from "@/lib/training/rules";
+import { LateNotice, MoneySection, TrainersSection } from "./money-and-trainers";
 import { HallSection, PapersSection } from "./hall-and-papers";
 import { BillDialog, FeedbackDialog, PersonDialog, ReceiptDialog } from "./person-dialogs";
 import { ProgrammeForm } from "./programme-form";
@@ -45,13 +46,15 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
       {p.status === "DRAFT" && manage ? <Notice>Next: send it for approval. Registration opens once it is approved.</Notice> : null}
       {p.cancelReason ? <Notice tone="warn">Cancelled: {p.cancelReason}</Notice> : null}
 
+      <LateNotice data={data} />
+
       <Section title="Details" actions={<ProgrammeTag status={p.status} />}>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Dates">{p.startsOn === p.endsOn ? formatDate(p.startsOn) : `${formatDate(p.startsOn)} to ${formatDate(p.endsOn)}`}</Fact>
           <Fact label="Timing">{p.timing}</Fact>
           <Fact label="Venue">{p.venue}</Fact>
           <Fact label="Seats">{`${data.taken} of ${p.seats} taken`}</Fact>
-          <Fact label="Fee for one person">{Number(p.fee) > 0 ? `${money(p.fee)}${p.receiptOnly || !p.gstApplies ? "" : " + GST"}` : "Free"}</Fact>
+          <Fact label={p.payMethod === "LUMP" ? "Fee for the whole programme" : "Fee for one person"}>{Number(p.fee) > 0 ? `${money(p.fee)}${p.receiptOnly || !p.gstApplies ? "" : " + GST"}` : "Free"}</Fact>
           <Fact label="Billing">{Number(p.fee) > 0 ? (p.receiptOnly ? "Receipt only" : p.gstApplies ? "GST invoice" : "Invoice without GST") : "Nothing to bill"}</Fact>
           <Fact label="Faculty">{names}</Fact>
         </dl>
@@ -68,7 +71,7 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
             manage && live ? (
               <>
                 {data.billable && toBill.length ? <Button type="button" variant="outline" onClick={() => setOpen({ kind: "bill" })}>Start an invoice</Button> : null}
-                {p.status === "OPEN" ? <Button type="button" disabled={data.taken >= p.seats} onClick={() => setOpen({ kind: "add" })}>{data.taken >= p.seats ? "All seats taken" : "Register a person"}</Button> : null}
+                {live && !data.late.locked ? <Button type="button" disabled={data.taken >= p.seats} onClick={() => setOpen({ kind: "add" })}>{data.taken >= p.seats ? "All seats taken" : "Register a person"}</Button> : null}
               </>
             ) : null
           }
@@ -83,6 +86,8 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
         </Section>
       ) : null}
 
+      <TrainersSection data={data} />
+      {p.status !== "DRAFT" || data.money.lines.length || manage ? <MoneySection data={data} /> : null}
       {live && data.taken ? <Attendance key={data.markedDays.join()} data={data} /> : null}
 
       {live && data.taken ? (
@@ -112,15 +117,15 @@ export function ProgrammeDetail({ data }: { data: ProgrammeView }) {
         <HistoryList rows={data.history} />
       </Section>
 
-      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ kind: p.kind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, facultyIds: p.facultyIds }} /> : null}
+      {open?.kind === "edit" ? <ProgrammeForm id={p.id} approved={live} faculty={data.faculty} onClose={close} value={{ kind: p.kind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: String(p.seats), payMethod: p.payMethod, fee: Number(p.fee) ? String(Number(p.fee)) : "", receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, facultyIds: p.facultyIds }} /> : null}
       {open?.kind === "send" ? <ReasonDialog title="Send for approval" label="Note for the approvers" submitLabel="Send" okMessage="Sent for approval" act={(n) => sendProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "back" ? <ReasonDialog title="Take back" description="The programme becomes a draft again." submitLabel="Take back" okMessage="Taken back" act={(n) => takeBackProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "cancel" ? <ReasonDialog title="Cancel the programme" submitLabel="Cancel the programme" okMessage="Programme cancelled" act={(n) => cancelProgrammeAction(p.id, n)} onClose={close} /> : null}
       {open?.kind === "drop" ? <ReasonDialog title={`Cancel ${open.r.name}'s registration`} submitLabel="Cancel the registration" okMessage="Registration cancelled" act={(n) => cancelRegistrationAction(open.r.id, n)} onClose={close} /> : null}
-      {open?.kind === "add" ? <PersonDialog programmeId={p.id} r={null} fee={p.fee} onClose={close} /> : null}
-      {open?.kind === "person" ? <PersonDialog programmeId={p.id} r={open.r} fee={open.r.fee} onClose={close} /> : null}
-      {open?.kind === "feedback" ? <FeedbackDialog r={open.r} questions={data.questions} onClose={close} /> : null}
-      {open?.kind === "receipt" ? <ReceiptDialog r={open.r} today={data.today} onClose={close} /> : null}
+      {open?.kind === "add" ? <PersonDialog programmeId={p.id} r={null} lump={p.payMethod === "LUMP"} fee={p.payMethod === "LUMP" ? "0" : p.fee} onClose={close} /> : null}
+      {open?.kind === "person" ? <PersonDialog programmeId={p.id} r={open.r} lump={p.payMethod === "LUMP"} fee={open.r.fee} onClose={close} /> : null}
+      {open?.kind === "feedback" ? <FeedbackDialog name={open.r.name} given={open.r.feedback} questions={data.questions} save={(s, c) => saveFeedbackAction(open.r.id, s, c)} onClose={close} /> : null}
+      {open?.kind === "receipt" ? <ReceiptDialog r={open.r} programmeId={p.id} fee={p.fee} today={data.today} onClose={close} /> : null}
       {open?.kind === "bill" ? <BillDialog programmeId={p.id} people={toBill} companies={data.companies} homeState={data.homeState} onClose={close} /> : null}
     </div>
   );
@@ -134,7 +139,7 @@ function Person({ r, data, act }: { r: PersonView; data: ProgrammeView; act: (o:
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold wrap-anywhere">{r.name}</span>
         {r.cancelled != null ? <Tag tone="cancelled">Cancelled</Tag> : null}
-        {r.cancelled == null && Number(r.fee) > 0 ? r.receipt ? <Tag tone="ok">Paid</Tag> : r.invoice ? <Tag tone={r.invoice.raised ? "ok" : "soon"}>{r.invoice.raised ? "Invoiced" : "Draft invoice"}</Tag> : <Tag>Not billed</Tag> : null}
+        {r.cancelled == null && Number(r.fee) > 0 ? r.receipt ? <Tag tone="ok">Paid</Tag> : r.invoice ? <Tag tone={r.invoice.state === "Paid" ? "ok" : "soon"}>{r.invoice.state}</Tag> : <Tag>Not billed</Tag> : null}
         {r.certificateNo ? <Tag tone="ok">Certificate</Tag> : null}
       </div>
       <p className="text-sm text-muted-foreground wrap-anywhere">

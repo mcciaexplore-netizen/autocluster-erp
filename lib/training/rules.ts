@@ -8,6 +8,11 @@ export const KIND_LABEL = { TRAINING: "Training programme", VISIT: "Industrial v
 export type ProgrammeKind = keyof typeof KIND_LABEL;
 export const kindLabel = (k: string): string => KIND_LABEL[k as ProgrammeKind] ?? k;
 
+export const PAY_LABEL = { PERSON: "For each person", LUMP: "One sum for the whole programme" } as const;
+export type PayMethod = keyof typeof PAY_LABEL;
+/** For how many days a yes of the AGM or the MD opens a closed programme. */
+export const LATE_OPEN_DAYS = 7;
+
 export type ProgrammeStatus = "DRAFT" | "WAITING" | "OPEN" | "CANCELLED";
 export type ShownStatus = ProgrammeStatus | "FINISHED";
 export const STATUS_LABEL: Record<ShownStatus, string> = { DRAFT: "Draft", WAITING: "Waiting for approval", OPEN: "Open for registration", FINISHED: "Finished", CANCELLED: "Cancelled" };

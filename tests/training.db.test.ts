@@ -16,6 +16,10 @@ import type { CurrentUser } from "@/lib/auth/current-user";
 import { mayOpenFile } from "@/lib/file-access";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
+import { recordReceipt, removeReceipt } from "@/db/invoicing-pay-writer";
+import { trainingEvery15Minutes } from "@/db/training-jobs";
+import { askLateEntry, decideLateEntry } from "@/db/training-late";
+import { register, saveAttendance } from "@/db/training-writer";
 import { saveNumberRule } from "@/db/invoicing-settings-writer";
 import { HR_ADMIN_HEAD_POSITION } from "@/db/org-writer";
 import { testDb } from "./helpers";
@@ -38,7 +42,7 @@ type R = { ok: boolean; message?: string; data?: unknown };
 const ok = <T,>(r: R): T => { expect(r.ok ? "ok" : r.message).toBe("ok"); return r.data as T; };
 const no = (r: R) => (r.ok ? "it was allowed" : r.message!);
 
-const base = { kind: "TRAINING", title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, fee: "1,000", receiptOnly: false, gstApplies: true, facultyIds: [] as string[] };
+const base = { kind: "TRAINING", title: "Demo CAD basics", description: "", startsOn: addDays(today, -1), endsOn: today, timing: "", venue: "Demo training room", seats: 3, payMethod: "PERSON", fee: "1,000", receiptOnly: false, gstApplies: true, facultyIds: [] as string[] };
 const who = (name: string, n: number, more = {}) => ({ name, phone: `90001 0${String(n).padStart(4, "0")}`, email: "", organisation: "", designation: "", fee: null, feeReason: "", ...more });
 
 describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () => {
@@ -180,7 +184,7 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
 
   it("follows the smallest attendance in Settings, and waits for the last day", async () => {
     await as(id.admin);
-    const st = { questions: "Content\nTrainer", sacCode: "999293", gstPct: 18, minAttendancePct: 100, certificateTitle: "Certificate", certificateText: "{name} came.", signatoryName: "", signatoryTitle: "" };
+    const st = { questions: "Content\nTrainer", trainerQuestions: "Interest\nOverall", lateDays: 7, sacCode: "999293", gstPct: 18, minAttendancePct: 100, certificateTitle: "Certificate", certificateText: "{name} came.", signatoryName: "", signatoryTitle: "" };
     expect(no(await act.saveTrainingSettingsAction({ ...st, certificateText: "Well done" }))).toMatch(/\{name\}/);
     ok(await act.saveTrainingSettingsAction(st));
     const p = await openProgramme();
@@ -390,5 +394,134 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Skill Development (database)", () 
     expect(ok<{ receiptNo: string }>(await act.recordTrainingReceiptAction(a, pay)).receiptNo).toMatch(/^ACDRI\/SKILL\/R\//);
     expect(no(await act.recordTrainingReceiptAction(a, pay))).toMatch(/already given/);
     expect(await data.getTrainingPaper(a, "receipt")).toMatchObject({ amount: "500.00", mode: "UPI" });
+  });
+
+  const titles = async (who: string, part: string) => (await db.select().from(hrNotifications).where(eq(hrNotifications.userId, who))).map((n) => n.title).filter((x) => x.includes(part));
+
+  it("bills one sum for the whole programme once, to a company, and never a person on it", async () => {
+    const p = await openProgramme({ payMethod: "LUMP", fee: "50,000", title: "Demo lump" });
+    const a = await add(p, "Demo Lump One", 81, { fee: "900", feeReason: "Ignored" });
+    expect((await reg(a)).fee).toBe("0.00");
+    expect(no(await act.updateProgrammeAction(p, { ...base, title: "Demo lump", fee: "50000" }, "Per person"))).toMatch(/were approved/);
+    expect(no(await act.billTrainingAction(p, [a], { companyId: id.company }))).toMatch(/billed as a whole/);
+    const both = await Promise.all([act.billProgrammeAction(p, id.company), act.billProgrammeAction(p, id.company)]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(no(both.find((r) => !r.ok)!)).toMatch(/already on an invoice/);
+    const doc = (both.find((r) => r.ok) as { data: { id: string } }).data.id;
+    expect((await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, doc)))[0]).toMatchObject({ status: "DRAFT", deptCode: "SKILL", taxableTotal: "50000.00", grandTotal: "59000.00" });
+    expect((await data.getProgramme(p)).invoice).toMatchObject({ state: "Draft invoice" });
+    expect(no(await act.cancelProgrammeAction(p, "Trainer is ill"))).toMatch(/have invoices/);
+    await discardInvoiceDraft(db, doc, id.accounts);
+    expect((await data.getProgramme(p)).invoice).toBeNull();
+    ok(await act.cancelProgrammeAction(p, "Trainer is ill"));
+    const each = await openProgramme();
+    expect(no(await act.billProgrammeAction(each, id.company))).toMatch(/for each person/);
+  });
+
+  it("gives one receipt for a receipt-only programme with one sum", async () => {
+    const p = await openProgramme({ payMethod: "LUMP", fee: "700", receiptOnly: true });
+    const pay = { from: "Demo College", amount: "700", receivedOn: today, mode: "UPI", reference: "" };
+    expect(no(await act.recordProgrammeReceiptAction(p, { ...pay, amount: "70" }))).toMatch(/700/);
+    expect(no(await act.recordProgrammeReceiptAction(p, { ...pay, from: "" }))).toMatch(/who paid/);
+    ok(await act.recordProgrammeReceiptAction(p, pay));
+    expect(no(await act.recordProgrammeReceiptAction(p, pay))).toMatch(/already given/);
+    expect(await data.getTrainingPaper(p, "receipt")).toMatchObject({ name: "Demo College", amount: "700.00" });
+    expect((await data.getProgramme(p)).money.fees).toEqual({ billedPaise: 70000, receivedPaise: 70000, owedPaise: 0 });
+  });
+
+  it("reads what was paid from Invoicing, tax deducted included, and tells Skill Development", async () => {
+    const p = await openProgramme({ title: "Demo dues" });
+    const a = await add(p, "Demo Dues", 82);
+    const doc = ok<{ id: string }>(await act.billTrainingAction(p, [a], { companyId: id.company })).id;
+    const state = async () => { await as(id.head); const v = await data.getProgramme(p); return [v.people[0].invoice!.state, v.money.fees.billedPaise, v.money.fees.receivedPaise, v.money.fees.owedPaise]; };
+    expect(await state()).toEqual(["Draft invoice", 0, 0, 0]);
+    await raiseInvoiceDoc(db, doc, id.accounts);
+    expect(await state()).toEqual(["Not paid yet", 118000, 0, 118000]);
+    const pay = { paidOn: today, mode: "BANK", reference: "DEMO2", notes: "" };
+    await recordReceipt(db, doc, { ...pay, amount: "680", tds: "100", tdsSection: "194J" }, id.accounts);
+    expect(await state()).toEqual(["Part paid", 118000, 78000, 40000]);
+    expect(await titles(id.head, "Demo dues")).toContainEqual(expect.stringMatching(/^Payment on /));
+    await recordReceipt(db, doc, { ...pay, amount: "400", tds: "" }, id.accounts);
+    expect(await state()).toEqual(["Paid", 118000, 118000, 0]);
+    const [inv] = await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, doc));
+    const last = (await db.select().from(s.payments).where(eq(s.payments.invoiceId, inv.invoiceId!))).find((x) => x.amount === "400.00")!;
+    await removeReceipt(db, last.id, "Bounced", id.accounts);
+    expect(await state()).toEqual(["Part paid", 118000, 78000, 40000]);
+  });
+
+  it("keeps a budget of income and expenses, with the fees counted from the receipts", async () => {
+    const p = await openProgramme({ receiptOnly: true, fee: "500" });
+    ok(await act.recordTrainingReceiptAction(await add(p, "Demo Budget", 83), { amount: "500", receivedOn: today, mode: "Cash", reference: "" }));
+    const line = { side: "EXPENSE", label: "Trainer's fee", planned: "300", actual: "", note: "" };
+    expect(no(await act.saveMoneyLineAction(p, null, { ...line, planned: "" }))).toMatch(/budget, the actual/);
+    expect(no(await act.saveMoneyLineAction(p, null, { ...line, planned: "1,5" }))).toMatch(/number/);
+    ok(await act.saveMoneyLineAction(p, null, line));
+    ok(await act.saveMoneyLineAction(p, null, { ...line, side: "INCOME", label: "Sponsor", planned: "100", actual: "50" }));
+    const cost = (await data.getProgramme(p)).money.lines.find((l) => l.side === "EXPENSE")!;
+    ok(await act.saveMoneyLineAction(p, cost.id, { ...line, actual: "320.50" }));
+    expect((await data.getProgramme(p)).money.totals).toEqual({ plannedIn: 10000, plannedOut: 30000, actualIn: 55000, actualOut: 32050 });
+    ok(await act.removeMoneyLineAction(cost.id));
+    expect(no(await act.removeMoneyLineAction(cost.id))).toMatch(/already removed/);
+    expect((await data.getProgramme(p)).money.totals.actualOut).toBe(0);
+    expect((await db.select().from(trnHistory).where(and(eq(trnHistory.entityId, p), eq(trnHistory.action, "budget"))))).toHaveLength(4);
+  });
+
+  it("records the trainer's feedback and an evaluation of the trainer, only for a trainer of the programme", async () => {
+    await as(id.head);
+    for (const name of ["Demo Trainer A", "Demo Trainer B"]) ok(await act.saveFacultyAction(null, { name, organisation: "", qualification: "", topics: "", phone: "", email: "", isActive: true }));
+    const all = (await data.getTrainingPeople()).faculty;
+    const [a, b] = ["Demo Trainer A", "Demo Trainer B"].map((n) => all.find((f) => f.name === n)!.id);
+    const p = await openProgramme({ facultyIds: [a] });
+    expect(no(await act.saveFacultyFeedbackAction(p, b, [4, 4], ""))).toMatch(/not on the faculty/);
+    const questions = (await data.getProgramme(p)).trainerQuestions;
+    expect(no(await act.saveFacultyFeedbackAction(p, a, questions.map(() => 6), ""))).toMatch(/1 to 5/);
+    ok(await act.saveFacultyFeedbackAction(p, a, questions.map(() => 4), "Good group"));
+    expect(no(await act.saveFacultyEvaluationAction(p, a, 0, ""))).toMatch(/1 to 5/);
+    ok(await act.saveFacultyEvaluationAction(p, a, 5, "Clear"));
+    expect((await data.getProgramme(p)).trainers[0]).toMatchObject({ feedback: { comment: "Good group" }, evaluation: { score: 5 } });
+    expect((await data.getTrainingPeople()).faculty.find((f) => f.id === a)!.evaluation).toMatchObject({ average: 5, n: 1 });
+    const soon = await openProgramme({ facultyIds: [a], startsOn: addDays(today, 3), endsOn: addDays(today, 3) });
+    expect(no(await act.saveFacultyEvaluationAction(soon, a, 5, ""))).toMatch(/not started/);
+  });
+
+  it("tells the AGM and the MD of the feedback once, after the last day and from 9 in the morning", async () => {
+    const p = await openProgramme({ title: "Demo feedback told" });
+    const a = await add(p, "Demo Says", 84);
+    ok(await act.saveAttendanceAction(p, today, [a]));
+    ok(await act.saveFeedbackAction(a, [4, 4], ""));
+    const at = (day: string, utc: string) => new Date(`${day}T${utc}:00Z`);
+    const told = () => titles(id.agm, "Feedback received: Demo feedback told");
+    await trainingEvery15Minutes(db, at(today, "05:00"));
+    expect(await told()).toHaveLength(0); // the last day itself
+    await trainingEvery15Minutes(db, at(addDays(today, 1), "03:00")); // 8:30 in India
+    expect(await told()).toHaveLength(0);
+    await trainingEvery15Minutes(db, at(addDays(today, 1), "04:00"));
+    await trainingEvery15Minutes(db, at(addDays(today, 1), "04:15"));
+    expect(await told()).toHaveLength(1);
+  });
+
+  it("closes a programme for entries after the days in Settings; the AGM or the MD opens it with a reason", async () => {
+    const p = await openProgramme({ title: "Demo late" });
+    const a = await add(p, "Demo Late", 85);
+    const me = await userFor(db, id.head);
+    const agm = await userFor(db, id.agm);
+    const last = addDays(today, 7);
+    const after = addDays(today, 8);
+    await saveAttendance(db, me, p, today, [a], last);
+    await expect(askLateEntry(db, me, p, "Sheet came late", last)).rejects.toThrow(/still open/);
+    await expect(saveAttendance(db, me, p, today, [], after)).rejects.toThrow(/closed for entries/);
+    await expect(register(db, me, p, who("Demo Later", 86), after)).rejects.toThrow(/closed for entries/);
+    await expect(askLateEntry(db, me, p, "", after)).rejects.toThrow(/write why/);
+    await askLateEntry(db, me, p, "Sheet came late", after);
+    await expect(askLateEntry(db, me, p, "Sheet came late", after)).rejects.toThrow(/already been asked/);
+    expect(await titles(id.agm, "Late entries asked for: Demo late")).toHaveLength(1);
+    const { trnLateRequests } = await import("@/db/schema-training");
+    const [q] = await db.select().from(trnLateRequests).where(eq(trnLateRequests.programmeId, p));
+    await expect(decideLateEntry(db, me, q.id, true, "Fine by me", after)).rejects.toThrow(/AGM or the MD/);
+    await decideLateEntry(db, agm, q.id, true, "Fine this once", after);
+    await expect(decideLateEntry(db, agm, q.id, false, "Again", after)).rejects.toThrow(/already answered/);
+    expect(await titles(id.head, "Late entries allowed: Demo late")).toHaveLength(1);
+    await register(db, me, p, who("Demo Later", 86), addDays(after, 7));
+    await expect(register(db, me, p, who("Demo Much Later", 87), addDays(after, 8))).rejects.toThrow(/closed for entries/);
   });
 });

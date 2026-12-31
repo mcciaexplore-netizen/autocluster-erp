@@ -4613,6 +4613,27 @@ CREATE TABLE "trn_faculty" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "trn_faculty_evaluations" (
+	"programme_id" uuid NOT NULL,
+	"faculty_id" uuid NOT NULL,
+	"score" smallint NOT NULL,
+	"remarks" text DEFAULT '' NOT NULL,
+	"recorded_by" uuid,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_faculty_evaluations_pk" PRIMARY KEY("programme_id","faculty_id"),
+	CONSTRAINT "trn_faculty_evaluations_score_check" CHECK ("trn_faculty_evaluations"."score" between 1 and 5)
+);
+
+CREATE TABLE "trn_faculty_feedback" (
+	"programme_id" uuid NOT NULL,
+	"faculty_id" uuid NOT NULL,
+	"answers" jsonb NOT NULL,
+	"comment" text DEFAULT '' NOT NULL,
+	"recorded_by" uuid,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_faculty_feedback_pk" PRIMARY KEY("programme_id","faculty_id")
+);
+
 CREATE TABLE "trn_feedback" (
 	"registration_id" uuid PRIMARY KEY NOT NULL,
 	"answers" jsonb NOT NULL,
@@ -4630,6 +4651,36 @@ CREATE TABLE "trn_history" (
 	"by_user_id" uuid,
 	"by_name" text NOT NULL,
 	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "trn_late_requests" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'WAITING' NOT NULL,
+	"requested_by" uuid,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"decided_by" uuid,
+	"decided_at" timestamp with time zone,
+	"note" text DEFAULT '' NOT NULL,
+	"open_until" date,
+	CONSTRAINT "trn_late_requests_status_check" CHECK ("trn_late_requests"."status" in ('WAITING','APPROVED','REFUSED'))
+);
+
+CREATE TABLE "trn_money_lines" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"programme_id" uuid NOT NULL,
+	"side" text NOT NULL,
+	"label" text NOT NULL,
+	"planned" numeric(12, 2),
+	"actual" numeric(12, 2),
+	"note" text DEFAULT '' NOT NULL,
+	"removed_at" timestamp with time zone,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_money_lines_side_check" CHECK ("trn_money_lines"."side" in ('INCOME','EXPENSE')),
+	CONSTRAINT "trn_money_lines_amount_check" CHECK (coalesce("trn_money_lines"."planned", 0) >= 0 and coalesce("trn_money_lines"."actual", 0) >= 0)
 );
 
 CREATE TABLE "trn_programme_faculty" (
@@ -4658,16 +4709,27 @@ CREATE TABLE "trn_programmes" (
 	"timing" text DEFAULT '' NOT NULL,
 	"venue" text NOT NULL,
 	"seats" integer NOT NULL,
+	"pay_method" text DEFAULT 'PERSON' NOT NULL,
 	"fee" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"receipt_only" boolean DEFAULT false NOT NULL,
 	"gst_applies" boolean DEFAULT true NOT NULL,
 	"status" text DEFAULT 'DRAFT' NOT NULL,
 	"flow_request_id" uuid,
 	"cancel_reason" text,
+	"company_id" uuid,
+	"invoice_doc_id" uuid,
+	"receipt_no" text,
+	"received_from" text,
+	"received_on" date,
+	"received_amount" numeric(12, 2),
+	"received_mode" text,
+	"received_ref" text,
+	"feedback_told_at" timestamp with time zone,
 	"venue_booking_id" uuid,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "trn_programmes_pay_check" CHECK ("trn_programmes"."pay_method" in ('PERSON','LUMP')),
 	CONSTRAINT "trn_programmes_kind_check" CHECK ("trn_programmes"."kind" in ('TRAINING','VISIT','AWARENESS')),
 	CONSTRAINT "trn_programmes_status_check" CHECK ("trn_programmes"."status" in ('DRAFT','WAITING','OPEN','CANCELLED')),
 	CONSTRAINT "trn_programmes_days_check" CHECK ("trn_programmes"."ends_on" >= "trn_programmes"."starts_on"),
@@ -4704,6 +4766,8 @@ CREATE TABLE "trn_registrations" (
 CREATE TABLE "trn_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"questions" jsonb DEFAULT '["Content","Trainer","Facilities and arrangements","Overall usefulness"]'::jsonb NOT NULL,
+	"trainer_questions" jsonb DEFAULT '["Interest of the participants","Facilities and arrangements","Support during the programme","Overall"]'::jsonb NOT NULL,
+	"late_days" integer DEFAULT 7 NOT NULL,
 	"sac_code" text DEFAULT '999293' NOT NULL,
 	"gst_pct" numeric(5, 2) DEFAULT '18' NOT NULL,
 	"min_attendance_pct" integer DEFAULT 0 NOT NULL,
@@ -4714,6 +4778,7 @@ CREATE TABLE "trn_settings" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "trn_settings_one_row" CHECK ("trn_settings"."id" = 1),
 	CONSTRAINT "trn_settings_gst_check" CHECK ("trn_settings"."gst_pct" between 0 and 100),
+	CONSTRAINT "trn_settings_late_check" CHECK ("trn_settings"."late_days" between 0 and 365),
 	CONSTRAINT "trn_settings_attendance_check" CHECK ("trn_settings"."min_attendance_pct" between 0 and 100)
 );
 
@@ -5390,15 +5455,28 @@ ALTER TABLE "doc_versions" ADD CONSTRAINT "doc_versions_approved_by_app_users_id
 ALTER TABLE "trn_attendance" ADD CONSTRAINT "trn_attendance_registration_id_trn_registrations_id_fk" FOREIGN KEY ("registration_id") REFERENCES "public"."trn_registrations"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_attendance" ADD CONSTRAINT "trn_attendance_marked_by_app_users_id_fk" FOREIGN KEY ("marked_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_faculty" ADD CONSTRAINT "trn_faculty_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_faculty_evaluations" ADD CONSTRAINT "trn_faculty_evaluations_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_faculty_evaluations" ADD CONSTRAINT "trn_faculty_evaluations_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "public"."trn_faculty"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_faculty_evaluations" ADD CONSTRAINT "trn_faculty_evaluations_recorded_by_app_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_faculty_feedback" ADD CONSTRAINT "trn_faculty_feedback_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_faculty_feedback" ADD CONSTRAINT "trn_faculty_feedback_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "public"."trn_faculty"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_faculty_feedback" ADD CONSTRAINT "trn_faculty_feedback_recorded_by_app_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_feedback" ADD CONSTRAINT "trn_feedback_registration_id_trn_registrations_id_fk" FOREIGN KEY ("registration_id") REFERENCES "public"."trn_registrations"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_feedback" ADD CONSTRAINT "trn_feedback_recorded_by_app_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_history" ADD CONSTRAINT "trn_history_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_late_requests" ADD CONSTRAINT "trn_late_requests_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_late_requests" ADD CONSTRAINT "trn_late_requests_requested_by_app_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_late_requests" ADD CONSTRAINT "trn_late_requests_decided_by_app_users_id_fk" FOREIGN KEY ("decided_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_money_lines" ADD CONSTRAINT "trn_money_lines_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_money_lines" ADD CONSTRAINT "trn_money_lines_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programme_faculty" ADD CONSTRAINT "trn_programme_faculty_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "trn_programme_faculty" ADD CONSTRAINT "trn_programme_faculty_faculty_id_trn_faculty_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "public"."trn_faculty"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "trn_programme_files" ADD CONSTRAINT "trn_programme_files_added_by_app_users_id_fk" FOREIGN KEY ("added_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_invoice_doc_id_invoice_docs_id_fk" FOREIGN KEY ("invoice_doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_venue_booking_id_venue_bookings_id_fk" FOREIGN KEY ("venue_booking_id") REFERENCES "public"."venue_bookings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_programmes" ADD CONSTRAINT "trn_programmes_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "trn_registrations" ADD CONSTRAINT "trn_registrations_programme_id_trn_programmes_id_fk" FOREIGN KEY ("programme_id") REFERENCES "public"."trn_programmes"("id") ON DELETE no action ON UPDATE no action;
@@ -5758,10 +5836,13 @@ CREATE UNIQUE INDEX "doc_versions_one_current_uq" ON "doc_versions" USING btree 
 CREATE UNIQUE INDEX "doc_versions_one_open_uq" ON "doc_versions" USING btree ("document_id") WHERE "doc_versions"."status" in ('DRAFT', 'CHECKING', 'APPROVING');
 CREATE INDEX "doc_versions_file_idx" ON "doc_versions" USING btree ("file_id");
 CREATE INDEX "trn_history_entity_idx" ON "trn_history" USING btree ("entity_kind","entity_id");
+CREATE INDEX "trn_late_requests_programme_idx" ON "trn_late_requests" USING btree ("programme_id");
+CREATE INDEX "trn_money_lines_programme_idx" ON "trn_money_lines" USING btree ("programme_id");
 CREATE INDEX "trn_programme_files_programme_idx" ON "trn_programme_files" USING btree ("programme_id");
 CREATE INDEX "trn_programme_files_file_idx" ON "trn_programme_files" USING btree ("file_id");
 CREATE UNIQUE INDEX "trn_programmes_number_uq" ON "trn_programmes" USING btree ("number");
 CREATE INDEX "trn_programmes_starts_idx" ON "trn_programmes" USING btree ("starts_on");
+CREATE UNIQUE INDEX "trn_programmes_receipt_uq" ON "trn_programmes" USING btree ("receipt_no");
 CREATE INDEX "trn_registrations_programme_idx" ON "trn_registrations" USING btree ("programme_id");
 CREATE INDEX "trn_registrations_invoice_idx" ON "trn_registrations" USING btree ("invoice_doc_id");
 CREATE UNIQUE INDEX "trn_registrations_receipt_uq" ON "trn_registrations" USING btree ("receipt_no");

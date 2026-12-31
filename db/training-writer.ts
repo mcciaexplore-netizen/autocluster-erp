@@ -7,7 +7,7 @@ import { formatDate } from "../lib/format";
 import { parseRupees } from "../lib/money-input";
 import { withReason } from "../lib/reason";
 import { todayInIndia } from "../lib/tickets";
-import { attendedEnough, datesText, daysOf, KIND_LABEL, kindLabel, parseQuestions, type ProgrammeKind, TRN_LIMIT } from "../lib/training/rules";
+import { attendedEnough, datesText, daysOf, KIND_LABEL, kindLabel, parseQuestions, PAY_LABEL, type PayMethod, type ProgrammeKind, TRN_LIMIT } from "../lib/training/rules";
 import { adminPeople } from "./admin-jobs";
 import type { DB, Tx } from "./client";
 import { cancelFlow, raiseFlow } from "./flow-writer";
@@ -18,6 +18,8 @@ import { invoiceDocs, type FlowRequest } from "./schema";
 import { trnAttendance, trnCommittee, trnFaculty, trnFeedback, trnProgrammeFaculty, trnProgrammes, trnRegistrations, trnSettings } from "./schema-training";
 import { getTrnSettings, mayKeepFaculty, mustTraining, needReason, nextNumber, SKILL, trnLog, words, type TrnUser } from "./training-common";
 import { heldHall, releaseHall } from "./training-hall";
+import { liveInvoice } from "./training-invoice";
+import { mustBeOpenForEntry } from "./training-late";
 
 export const PROGRAMME_SUBJECT = "trn_programme";
 export const PROGRAMME_RULE = "training_program";
@@ -50,7 +52,7 @@ const at = (id: string) => ({ kind: "programme" as const, id });
 // ---- Programmes -----------------------------------------------------------------------------------------------------------------------
 
 export interface ProgrammeInput {
-  kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: number; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[];
+  kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: number; payMethod: PayMethod; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[];
 }
 
 function cleanProgramme(v: ProgrammeInput) {
@@ -60,7 +62,8 @@ function cleanProgramme(v: ProgrammeInput) {
   if (!Number.isInteger(v.seats) || v.seats < 1 || v.seats > 10000) throw new UserFacingError("Please write the number of seats as a whole number, 1 or more.");
   const fee = rupees(v.fee, "the fee");
   if (!(v.kind in KIND_LABEL)) throw new UserFacingError("Please choose the kind of programme.");
-  return { kind: v.kind, title, description: words(v.description, TRN_LIMIT.text, "the description", false), startsOn: v.startsOn, endsOn: v.endsOn, timing: words(v.timing, TRN_LIMIT.timing, "the timing", false), venue: words(v.venue, TRN_LIMIT.venue, "the venue"), seats: v.seats, fee, receiptOnly: v.receiptOnly, gstApplies: v.gstApplies };
+  if (!(v.payMethod in PAY_LABEL)) throw new UserFacingError("Please choose how the fee is paid.");
+  return { payMethod: v.payMethod, kind: v.kind, title, description: words(v.description, TRN_LIMIT.text, "the description", false), startsOn: v.startsOn, endsOn: v.endsOn, timing: words(v.timing, TRN_LIMIT.timing, "the timing", false), venue: words(v.venue, TRN_LIMIT.venue, "the venue"), seats: v.seats, fee, receiptOnly: v.receiptOnly, gstApplies: v.gstApplies };
 }
 
 async function setFaculty(tx: Tx, programmeId: string, ids: string[]) {
@@ -86,11 +89,11 @@ export async function createProgramme(db: DB, me: TrnUser, input: ProgrammeInput
   });
 }
 
-const FIELD: [keyof ReturnType<typeof cleanProgramme>, string][] = [["kind", "Kind"], ["title", "Title"], ["description", "Description"], ["startsOn", "First day"], ["endsOn", "Last day"], ["timing", "Timing"], ["venue", "Venue"], ["seats", "Seats"], ["fee", "Fee"], ["receiptOnly", "Receipt only"], ["gstApplies", "GST applies"]];
-const shown = (k: string, v: unknown) => (k === "kind" ? kindLabel(String(v)) : k === "startsOn" || k === "endsOn" ? formatDate(String(v)) : k === "fee" ? rs(String(v)) : typeof v === "boolean" ? (v ? "yes" : "no") : String(v) || "nothing");
+const FIELD: [keyof ReturnType<typeof cleanProgramme>, string][] = [["kind", "Kind"], ["title", "Title"], ["description", "Description"], ["startsOn", "First day"], ["endsOn", "Last day"], ["timing", "Timing"], ["venue", "Venue"], ["seats", "Seats"], ["payMethod", "How the fee is paid"], ["fee", "Fee"], ["receiptOnly", "Receipt only"], ["gstApplies", "GST applies"]];
+const shown = (k: string, v: unknown) => (k === "kind" ? kindLabel(String(v)) : k === "payMethod" ? PAY_LABEL[v as PayMethod] : k === "startsOn" || k === "endsOn" ? formatDate(String(v)) : k === "fee" ? rs(String(v)) : typeof v === "boolean" ? (v ? "yes" : "no") : String(v) || "nothing");
 
 /** A draft is changed freely. After approval the title, the fee and how it is billed stay as they were approved; the rest can change, with a reason. */
-export async function updateProgramme(db: DB, me: TrnUser, id: string, input: ProgrammeInput, reason: string): Promise<void> {
+export async function updateProgramme(db: DB, me: TrnUser, id: string, input: ProgrammeInput, reason: string, today = todayInIndia()): Promise<void> {
   mustTraining(me, "training.manage");
   const v = cleanProgramme(input);
   await db.transaction(async (tx) => {
@@ -98,10 +101,11 @@ export async function updateProgramme(db: DB, me: TrnUser, id: string, input: Pr
     if (p.status === "CANCELLED") throw new UserFacingError("This programme was cancelled.");
     if (p.status === "WAITING") throw new UserFacingError("This programme is waiting for approval. Take it back first to change it.");
     const changes = FIELD.filter(([k]) => String(p[k]) !== String(v[k]));
+    if (p.status === "OPEN") await mustBeOpenForEntry(tx, p, today);
     if ((p.startsOn !== v.startsOn || p.endsOn !== v.endsOn) && (await heldHall(tx, p.venueBookingId))?.live) throw new UserFacingError("A hall is held for the present dates. Release the hall first, change the dates, then hold it again.");
     let why = "";
     if (p.status === "OPEN") {
-      if (p.kind !== v.kind || p.title !== v.title || p.fee !== v.fee || p.receiptOnly !== v.receiptOnly || p.gstApplies !== v.gstApplies) throw new UserFacingError("The kind, the title, the fee and how it is billed were approved, so they cannot change now. Cancel this programme and make a new one instead.");
+      if (p.kind !== v.kind || p.title !== v.title || p.payMethod !== v.payMethod || p.fee !== v.fee || p.receiptOnly !== v.receiptOnly || p.gstApplies !== v.gstApplies) throw new UserFacingError("The kind, the title, the fee and how it is billed were approved, so they cannot change now. Cancel this programme and make a new one instead.");
       why = needReason(reason);
       if (v.seats < (await seatsTaken(tx, id))) throw new UserFacingError("More people than that are already registered.");
       const [marked] = await tx.select({ day: trnAttendance.day }).from(trnAttendance).innerJoin(trnRegistrations, eq(trnRegistrations.id, trnAttendance.registrationId)).where(and(eq(trnRegistrations.programmeId, id), sql`(${trnAttendance.day} < ${v.startsOn} or ${trnAttendance.day} > ${v.endsOn})`)).limit(1);
@@ -116,14 +120,15 @@ export async function updateProgramme(db: DB, me: TrnUser, id: string, input: Pr
 }
 
 /** Sends a draft through the approval table: row 18 (Accounts, then the HR and Admin head), or row 19 for an industrial visit (Admin, then the AGM). */
-export async function sendProgramme(db: DB, me: TrnUser, id: string, note: string): Promise<void> {
+export async function sendProgramme(db: DB, me: TrnUser, id: string, note: string, today = todayInIndia()): Promise<void> {
   mustTraining(me, "training.manage");
   await db.transaction(async (tx) => {
     const p = await lockProgramme(tx, id);
     if (p.status !== "DRAFT") throw new UserFacingError("Only a draft is sent for approval.");
+    await mustBeOpenForEntry(tx, p, today);
     const flow = await raiseFlow(tx, {
       ruleKey: p.kind === "VISIT" ? VISIT_RULE : PROGRAMME_RULE, subjectKind: PROGRAMME_SUBJECT, subjectId: id, subjectLabel: `${p.number}: ${p.title}`, link: `/training/${id}`, deptCode: SKILL,
-      summary: `${kindLabel(p.kind)} "${p.title}" ${datesText(p.startsOn, p.endsOn)} at ${p.venue}: ${p.seats} seats, ${Number(p.fee) > 0 ? `${rs(p.fee)} a person${p.receiptOnly ? " (receipt only)" : p.gstApplies ? " before GST" : ", no GST"}` : "free"}`,
+      summary: `${kindLabel(p.kind)} "${p.title}" ${datesText(p.startsOn, p.endsOn)} at ${p.venue}: ${p.seats} seats, ${Number(p.fee) > 0 ? `${rs(p.fee)} ${p.payMethod === "LUMP" ? "for the whole programme" : "a person"}${p.receiptOnly ? " (receipt only)" : p.gstApplies ? " before GST" : ", no GST"}` : "free"}`,
       reason: needReason(note), requestedBy: me.id,
       // Who may ask is the module's right (training.manage); the table still says who approves.
       checkRequester: false,
@@ -166,7 +171,7 @@ export async function cancelProgramme(db: DB, me: TrnUser, id: string, reason: s
     const [cert] = await tx.select({ id: trnRegistrations.id }).from(trnRegistrations).where(and(eq(trnRegistrations.programmeId, id), sql`${trnRegistrations.certificateNo} is not null`)).limit(1);
     if (cert) throw new UserFacingError("Certificates were given for this programme, so it cannot be cancelled.");
     const [bill] = await tx.select({ id: invoiceDocs.id }).from(trnRegistrations).innerJoin(invoiceDocs, eq(invoiceDocs.id, trnRegistrations.invoiceDocId)).where(and(eq(trnRegistrations.programmeId, id), ne(invoiceDocs.status, "CANCELLED"))).limit(1);
-    if (bill) throw new UserFacingError("People on this programme have invoices. Please cancel or discard those in Invoicing first.");
+    if (bill || (await liveInvoice(tx, p.invoiceDocId))) throw new UserFacingError("This programme or people on it have invoices. Please cancel or discard those in Invoicing first.");
     await tx.update(trnProgrammes).set({ status: "CANCELLED", cancelReason: why, updatedAt: new Date() }).where(eq(trnProgrammes.id, id));
     await trnLog(tx, at(id), "cancelled", withReason("Programme cancelled.", why), me.id);
     if ((await heldHall(tx, p.venueBookingId))?.live) await releaseHall(tx, me, id, why);
@@ -193,25 +198,27 @@ export async function register(db: DB, me: TrnUser, programmeId: string, input: 
   return db.transaction(async (tx) => {
     const p = await lockProgramme(tx, programmeId);
     if (p.status !== "OPEN") throw new UserFacingError("Registration opens once the programme is approved.");
-    if (p.endsOn < today) throw new UserFacingError("This programme has finished.");
+    await mustBeOpenForEntry(tx, p, today);
     if ((await seatsTaken(tx, programmeId)) >= p.seats) throw new UserFacingError(`All ${p.seats} seats are taken.`);
     const [same] = await tx.select({ id: trnRegistrations.id }).from(trnRegistrations).where(and(eq(trnRegistrations.programmeId, programmeId), eq(trnRegistrations.status, "REGISTERED"), sql`lower(${trnRegistrations.name}) = ${v.name.toLowerCase()}`, eq(trnRegistrations.phone, v.phone))).limit(1);
     if (same) throw new UserFacingError(`${v.name} is already registered for this programme.`);
-    const fee = input.fee == null ? p.fee : rupees(input.fee, "the fee");
-    const why = fee === p.fee ? "" : needReason(input.feeReason);
+    const base = p.payMethod === "LUMP" ? "0.00" : p.fee; // a lump sum is billed once, not for each person
+    const fee = input.fee == null || p.payMethod === "LUMP" ? base : rupees(input.fee, "the fee");
+    const why = fee === base ? "" : needReason(input.feeReason);
     const [r] = await tx.insert(trnRegistrations).values({ ...v, programmeId, fee, createdBy: me.id }).returning({ id: trnRegistrations.id });
     await trnLog(tx, at(programmeId), "registered", why ? withReason(`${v.name} registered, fee ${rs(fee)} instead of ${rs(p.fee)}.`, why) : `${v.name} registered.`, me.id);
     return r.id;
   });
 }
 
-export async function updateRegistration(db: DB, me: TrnUser, id: string, input: RegistrationInput): Promise<void> {
+export async function updateRegistration(db: DB, me: TrnUser, id: string, input: RegistrationInput, today = todayInIndia()): Promise<void> {
   mustTraining(me, "training.manage");
   const v = cleanPerson(input);
   await db.transaction(async (tx) => {
     const { p, r } = await lockRegistration(tx, id);
     if (r.status !== "REGISTERED") throw new UserFacingError("This registration was cancelled.");
-    const fee = input.fee == null ? r.fee : rupees(input.fee, "the fee");
+    await mustBeOpenForEntry(tx, p, today);
+    const fee = input.fee == null || p.payMethod === "LUMP" ? r.fee : rupees(input.fee, "the fee");
     if (r.certificateNo && r.name !== v.name) throw new UserFacingError("The certificate carries this name, so it cannot change now.");
     if (fee !== r.fee && (r.receiptNo || (await liveInvoice(tx, r.invoiceDocId)))) throw new UserFacingError("This person has already been billed, so the fee cannot change.");
     const why = fee === r.fee ? "" : needReason(input.feeReason);
@@ -220,29 +227,18 @@ export async function updateRegistration(db: DB, me: TrnUser, id: string, input:
   });
 }
 
-export async function cancelRegistration(db: DB, me: TrnUser, id: string, reason: string): Promise<void> {
+export async function cancelRegistration(db: DB, me: TrnUser, id: string, reason: string, today = todayInIndia()): Promise<void> {
   mustTraining(me, "training.manage");
   const why = needReason(reason);
   await db.transaction(async (tx) => {
     const { p, r } = await lockRegistration(tx, id);
     if (r.status !== "REGISTERED") throw new UserFacingError("This registration was already cancelled.");
+    await mustBeOpenForEntry(tx, p, today);
     if (r.certificateNo) throw new UserFacingError("This person has a certificate, so the registration stays.");
     if (await liveInvoice(tx, r.invoiceDocId)) throw new UserFacingError("This person is on an invoice. Please cancel or discard it in Invoicing first.");
     await tx.update(trnRegistrations).set({ status: "CANCELLED", cancelReason: why }).where(eq(trnRegistrations.id, id));
     await trnLog(tx, at(p.id), "registration cancelled", withReason(`${r.name}'s registration cancelled${r.receiptNo ? `; ${rs(r.receivedAmount ?? "0")} was received on ${r.receiptNo}` : ""}.`, why), me.id);
   });
-}
-
-/** The invoice a person is billed on now: the one made for them, or the one that replaced it after a cancellation. Null: they can be billed. */
-export async function liveInvoice(tx: DB | Tx, docId: string | null): Promise<{ id: string; number: string | null; status: string } | null> {
-  for (let id = docId, i = 0; id && i < 20; i++) {
-    const [d] = await tx.select({ id: invoiceDocs.id, number: invoiceDocs.number, status: invoiceDocs.status }).from(invoiceDocs).where(eq(invoiceDocs.id, id));
-    if (!d) return null;
-    if (d.status !== "CANCELLED") return d;
-    const [next] = await tx.select({ id: invoiceDocs.id }).from(invoiceDocs).where(eq(invoiceDocs.replacesId, d.id)).orderBy(sql`${invoiceDocs.createdAt} desc`).limit(1);
-    id = next?.id ?? null;
-  }
-  return null;
 }
 
 // ---- Attendance, feedback, certificates -------------------------------------------------------------------------------------------------
@@ -254,6 +250,7 @@ export async function saveAttendance(db: DB, me: TrnUser, programmeId: string, d
     if (p.status !== "OPEN") throw new UserFacingError("Attendance is marked on an approved programme.");
     if (day < p.startsOn || day > p.endsOn) throw new UserFacingError("That day is not one of this programme's days.");
     if (day > today) throw new UserFacingError("Attendance can be marked on the day itself or later.");
+    await mustBeOpenForEntry(tx, p, today);
     const people = await tx.select({ id: trnRegistrations.id, name: trnRegistrations.name, cert: trnRegistrations.certificateNo }).from(trnRegistrations).where(and(eq(trnRegistrations.programmeId, programmeId), eq(trnRegistrations.status, "REGISTERED")));
     if (!people.length) throw new UserFacingError("Nobody is registered yet.");
     const present = new Set(presentIds);
@@ -269,12 +266,13 @@ export async function saveAttendance(db: DB, me: TrnUser, programmeId: string, d
   });
 }
 
-export async function saveFeedback(db: DB, me: TrnUser, registrationId: string, scores: number[], comment: string): Promise<void> {
+export async function saveFeedback(db: DB, me: TrnUser, registrationId: string, scores: number[], comment: string, today = todayInIndia()): Promise<void> {
   mustTraining(me, "training.manage");
   const text = words(comment, TRN_LIMIT.text, "the comment", false);
   await db.transaction(async (tx) => {
     const { p, r } = await lockRegistration(tx, registrationId);
     if (r.status !== "REGISTERED") throw new UserFacingError("This registration was cancelled.");
+    await mustBeOpenForEntry(tx, p, today);
     const [came] = await tx.select({ d: trnAttendance.day }).from(trnAttendance).where(and(eq(trnAttendance.registrationId, registrationId), eq(trnAttendance.present, true))).limit(1);
     if (!came) throw new UserFacingError("Feedback is recorded for people who attended. Please mark the attendance first.");
     const [before] = await tx.select().from(trnFeedback).where(eq(trnFeedback.registrationId, registrationId));
@@ -341,22 +339,25 @@ export async function saveCommitteeMember(db: DB, me: TrnUser, id: number | null
   });
 }
 
-export interface TrnSettingsInput { questions: string; sacCode: string; gstPct: number; minAttendancePct: number; certificateTitle: string; certificateText: string; signatoryName: string; signatoryTitle: string }
+export interface TrnSettingsInput { questions: string; trainerQuestions: string; lateDays: number; sacCode: string; gstPct: number; minAttendancePct: number; certificateTitle: string; certificateText: string; signatoryName: string; signatoryTitle: string }
 
 export async function saveTrnSettings(db: DB, me: TrnUser, input: TrnSettingsInput): Promise<void> {
   mustTraining(me, "training.settings");
   const q = parseQuestions(input.questions);
   if (!q.ok) throw new UserFacingError(q.message);
+  const tq = parseQuestions(input.trainerQuestions);
+  if (!tq.ok) throw new UserFacingError(tq.message);
+  if (!Number.isInteger(input.lateDays) || input.lateDays < 0 || input.lateDays > 365) throw new UserFacingError("The days for late entries are a whole number from 0 to 365.");
   const sacCode = input.sacCode.trim();
   if (!/^99\d{2,4}$/.test(sacCode)) throw new UserFacingError("A SAC code is 4 to 6 digits and starts with 99, for example 999293.");
   if (!(input.gstPct >= 0 && input.gstPct <= 100)) throw new UserFacingError("The GST rate is a number from 0 to 100.");
   if (!Number.isInteger(input.minAttendancePct) || input.minAttendancePct < 0 || input.minAttendancePct > 100) throw new UserFacingError("The smallest attendance is a whole number from 0 to 100.");
   const certificateText = words(input.certificateText, 600, "the words of the certificate");
   if (!certificateText.includes("{name}")) throw new UserFacingError("The words of the certificate need {name}, where the person's name is printed.");
-  const v = { questions: q.questions, sacCode, gstPct: input.gstPct.toFixed(2), minAttendancePct: input.minAttendancePct, certificateTitle: words(input.certificateTitle, 100, "the title of the certificate"), certificateText, signatoryName: words(input.signatoryName, TRN_LIMIT.name, "the signatory's name", false), signatoryTitle: words(input.signatoryTitle, TRN_LIMIT.name, "the signatory's title", false) };
+  const v = { questions: q.questions, trainerQuestions: tq.questions, lateDays: input.lateDays, sacCode, gstPct: input.gstPct.toFixed(2), minAttendancePct: input.minAttendancePct, certificateTitle: words(input.certificateTitle, 100, "the title of the certificate"), certificateText, signatoryName: words(input.signatoryName, TRN_LIMIT.name, "the signatory's name", false), signatoryTitle: words(input.signatoryTitle, TRN_LIMIT.name, "the signatory's title", false) };
   await db.transaction(async (tx) => {
     const b = await getTrnSettings(tx);
-    const names: Record<keyof typeof v, string> = { questions: "Feedback questions", sacCode: "SAC code", gstPct: "GST rate", minAttendancePct: "Smallest attendance", certificateTitle: "Certificate title", certificateText: "Certificate words", signatoryName: "Signatory", signatoryTitle: "Signatory's title" };
+    const names: Record<keyof typeof v, string> = { questions: "Feedback questions", trainerQuestions: "Trainer's feedback questions", lateDays: "Days for late entries", sacCode: "SAC code", gstPct: "GST rate", minAttendancePct: "Smallest attendance", certificateTitle: "Certificate title", certificateText: "Certificate words", signatoryName: "Signatory", signatoryTitle: "Signatory's title" };
     const s = (x: unknown) => (Array.isArray(x) ? x.join(", ") : String(x)) || "nothing";
     const changes = (Object.keys(v) as (keyof typeof v)[]).filter((k) => s(b[k]) !== s(v[k]));
     if (!changes.length) return;

@@ -24,9 +24,13 @@ export function TrainingSettings({ data }: { data: TrainingSettingsView }) {
     </Field>
   );
   return (
-    <form noValidate className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run(() => saveTrainingSettingsAction({ ...v, gstPct: typedNumber(v.gstPct, 2), minAttendancePct: typedNumber(v.minAttendancePct) }), "Settings saved"); }}>
+    <form noValidate className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run(() => saveTrainingSettingsAction({ ...v, gstPct: typedNumber(v.gstPct, 2), minAttendancePct: typedNumber(v.minAttendancePct), lateDays: typedNumber(v.lateDays) }), "Settings saved"); }}>
       <Section title="Feedback" hint="Each question is answered from 1 to 5. Feedback already recorded keeps its own questions.">
-        <Field label="Questions, one on each line" required>{(p) => <textarea {...p} rows={5} value={v.questions} onChange={(e) => set({ questions: e.target.value })} className={area} />}</Field>
+        <Field label="Questions for the participants, one on each line" required>{(p) => <textarea {...p} rows={5} value={v.questions} onChange={(e) => set({ questions: e.target.value })} className={area} />}</Field>
+      <div className="mt-4"><Field label="Questions for the trainer, one on each line" required>{(p) => <textarea {...p} rows={5} value={v.trainerQuestions} onChange={(e) => set({ trainerQuestions: e.target.value })} className={area} />}</Field></div>
+      </Section>
+      <Section title="Late entries" hint="After these days, only the AGM or the MD can open a finished programme for entries again.">
+        {line("lateDays", "Days after the last day", "0 closes the programme the day after it ends.")}
       </Section>
       <Section title="GST invoice of a paid programme" hint="Used on new draft invoices. A programme marked Receipt only has no invoice.">
         <div className="grid gap-4 sm:grid-cols-2">

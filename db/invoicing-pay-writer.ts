@@ -15,32 +15,18 @@ import type { DB, Tx } from "./client";
 import { DOC_ENTITY, lockDoc } from "./invoicing-doc-writer";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
-import { notesTotals } from "./invoicing-note-writer";
+import { figuresOf } from "./invoicing-pay-figures";
 import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
+import { tellTrainingPaid } from "./training-money";
 import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
 
+export { figuresOf, type Figures } from "./invoicing-pay-figures";
+
 type Conn = DB | Tx;
-
-export interface Figures {
-  grandPaise: number;
-  debitPaise: number;
-  creditPaise: number;
-  receivedPaise: number;
-  tdsPaise: number;
-  balancePaise: number;
-}
-
-/** What was invoiced, adjusted by notes, and received, for one raised tax invoice. */
-export async function figuresOf(db: Conn, doc: Pick<InvoiceDoc, "id" | "grandTotal" | "invoiceId">): Promise<Figures> {
-  const notes = await notesTotals(db, doc.id);
-  const [paid] = doc.invoiceId ? await db.select({ a: sql<string>`coalesce(sum(${payments.amount}), 0)`, t: sql<string>`coalesce(sum(${payments.tdsAmount}), 0)` }).from(payments).where(eq(payments.invoiceId, doc.invoiceId)) : [{ a: "0", t: "0" }];
-  const f = { grandPaise: toPaise(doc.grandTotal), debitPaise: notes.debitsPaise, creditPaise: notes.creditsPaise, receivedPaise: toPaise(paid.a), tdsPaise: toPaise(paid.t) };
-  return { ...f, balancePaise: balanceOf(f) };
-}
 
 async function raisedTaxInvoice(tx: Tx, id: string): Promise<InvoiceDoc> {
   const d = await lockDoc(tx, id);
@@ -57,11 +43,12 @@ export async function recordReceipt(db: DB, docId: string, input: ReceiptInput, 
     const r = checkReceipt(input, left, today);
     if (!r.ok) throw new UserFacingError(r.message);
     const v = r.value;
-    await tx.insert(payments).values({ invoiceId: d.invoiceId!, amount: paiseToRupeeString(v.amountPaise), tdsAmount: paiseToRupeeString(v.tdsPaise), tdsSection: v.tdsSection, paidOn: v.paidOn, mode: v.mode, reference: v.reference, notes: v.notes });
+    const [paid] = await tx.insert(payments).values({ invoiceId: d.invoiceId!, amount: paiseToRupeeString(v.amountPaise), tdsAmount: paiseToRupeeString(v.tdsPaise), tdsSection: v.tdsSection, paidOn: v.paidOn, mode: v.mode, reference: v.reference, notes: v.notes }).returning({ id: payments.id });
     const after = left - v.amountPaise - v.tdsPaise;
     const tds = v.tdsPaise ? ` and TDS ${formatINR(v.tdsPaise)} (${sectionShort(v.tdsSection)})` : "";
     const ref = v.reference ? `, ref. ${v.reference}` : "";
     await invLog(tx, { type: DOC_ENTITY, id: docId }, "payment received", `${await personName(tx, userId)} recorded ${formatINR(v.amountPaise)}${tds} received on ${v.paidOn} by ${RECEIPT_MODES[v.mode]}${ref} for ${d.number}. ${after > 0 ? `${formatINR(after)} is still owed.` : "Nothing is owed now."}`);
+    await tellTrainingPaid(tx, docId, userId, `${formatINR(v.amountPaise)}${tds} received. ${after > 0 ? `${formatINR(after)} is still owed.` : "Nothing is owed now."}`, `paid:${paid.id}`);
     await syncStepsOfInvoice(tx, docId);
     return { balancePaise: after };
   });
@@ -126,6 +113,7 @@ export async function removeReceipt(db: DB, paymentId: string, reason: string, u
     });
     const mode = RECEIPT_MODES[p.mode as ReceiptMode] ?? p.mode;
     await invLog(tx, { type: DOC_ENTITY, id: d.id }, "payment removed", withReason(`${await personName(tx, userId)} removed the payment of ${formatINR(toPaise(p.amount))}${toPaise(p.tdsAmount) ? ` and TDS ${formatINR(toPaise(p.tdsAmount))}` : ""} received on ${p.paidOn} by ${mode}${p.reference ? `, ref. ${p.reference}` : ""} from ${d.number}.`, why.reason));
+    await tellTrainingPaid(tx, d.id, userId, `A payment of ${formatINR(toPaise(p.amount))} was taken out. ${why.reason}`, `unpaid:${p.id}`);
     await syncStepsOfInvoice(tx, d.id);
   });
 }

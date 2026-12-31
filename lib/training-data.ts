@@ -6,10 +6,12 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { flowLineFor } from "@/db/flow-writer";
 import { crmCompanies, departments, files, settings, venueHalls } from "@/db/schema";
-import { trnAttendance, trnCommittee, trnFaculty, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammeFiles, trnProgrammes, trnRegistrations } from "@/db/schema-training";
+import { trnAttendance, trnCommittee, trnFaculty, trnFacultyEvaluations, trnFacultyFeedback, trnFeedback, trnHistory, trnProgrammeFaculty, trnProgrammeFiles, trnProgrammes, trnRegistrations } from "@/db/schema-training";
 import { getTrnSettings, mayKeepFaculty, SKILL } from "@/db/training-common";
 import { heldHall } from "@/db/training-hall";
-import { liveInvoice } from "@/db/training-writer";
+import { lateState } from "@/db/training-late";
+import { programmeMoney } from "@/db/training-money";
+import { loadDirectory } from "@/db/org-writer";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
 import { switchedOffModules } from "@/lib/module-switches";
@@ -17,7 +19,7 @@ import { sheetOrg } from "@/lib/quotes-data";
 import { blobEnv } from "@/lib/blob";
 import { todayInIndia } from "@/lib/tickets";
 import { canTraining } from "@/lib/training/access";
-import { attendedEnough, averages, datesText, daysOf, fillCertificate, type ProgrammeKind, shownStatus } from "@/lib/training/rules";
+import { attendedEnough, averages, datesText, daysOf, fillCertificate, type PayMethod, type ProgrammeKind, shownStatus } from "@/lib/training/rules";
 import { slotLabel } from "@/lib/venues/slots";
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -41,7 +43,7 @@ export async function getProgrammeList() {
   ]);
   return {
     manage, today, faculty,
-    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
+    rows: rows.map(({ p, taken }) => ({ id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, startsOn: p.startsOn, endsOn: p.endsOn, venue: p.venue, seats: p.seats, taken, payMethod: p.payMethod, fee: Number(p.fee), receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today) })),
   };
 }
 export type ProgrammeListView = Awaited<ReturnType<typeof getProgrammeList>>;
@@ -64,7 +66,12 @@ export async function getProgramme(id: string) {
   const ids = regs.map((r) => r.id);
   const billable = manage && p.status === "OPEN" && !p.receiptOnly && !off.includes("invoicing");
   const holds = manage && !off.includes("venues") && p.status !== "CANCELLED" && p.endsOn >= today;
-  const [hall, halls, papers, marks, feedback, companies, line] = await Promise.all([
+  const [money, late, dir, trainerSays, evaluations, hall, halls, papers, marks, feedback, companies, line] = await Promise.all([
+    programmeMoney(db, p),
+    lateState(db, p, today),
+    loadDirectory(db),
+    db.select().from(trnFacultyFeedback).where(eq(trnFacultyFeedback.programmeId, id)),
+    db.select().from(trnFacultyEvaluations).where(eq(trnFacultyEvaluations.programmeId, id)),
     heldHall(db, p.venueBookingId),
     holds ? db.select({ id: venueHalls.id, name: venueHalls.name, byTime: sql<boolean>`${venueHalls.pricingMode} = 'hourly'`, from: venueHalls.openFrom, to: venueHalls.openTo }).from(venueHalls).where(eq(venueHalls.isActive, true)).orderBy(asc(venueHalls.name)) : [],
     db.select({ id: trnProgrammeFiles.id, fileId: files.id, name: files.fileName }).from(trnProgrammeFiles).innerJoin(files, eq(files.id, trnProgrammeFiles.fileId)).where(and(eq(trnProgrammeFiles.programmeId, id), isNull(trnProgrammeFiles.removedAt))).orderBy(asc(trnProgrammeFiles.id)),
@@ -75,22 +82,41 @@ export async function getProgramme(id: string) {
   ]);
   const days = daysOf(p.startsOn, p.endsOn);
   const maySeeInvoice = !off.includes("invoicing") && can(me, "invoicing.view", { dept: SKILL });
-  const people = await Promise.all(regs.map(async (r) => {
+  const paper = (docId: string | null) => {
+    const d = docId ? money.byStart.get(docId) : null;
+    if (!d) return null;
+    const raised = d.status === "RAISED";
+    return { label: d.number ?? "Draft invoice", raised, state: !raised ? "Draft invoice" : d.owedPaise <= 0 ? "Paid" : d.receivedPaise > 0 ? "Part paid" : "Not paid yet", href: maySeeInvoice ? `/invoicing/invoices/${d.id}` : null };
+  };
+  const people = regs.map((r) => {
     const present = marks.filter((m) => m.r === r.id && m.present).map((m) => m.day);
-    const inv = await liveInvoice(db, r.invoiceDocId);
     return {
       id: r.id, name: r.name, phone: r.phone, email: r.email, organisation: r.organisation, designation: r.designation, fee: r.fee, cancelled: r.status === "CANCELLED" ? (r.cancelReason ?? "") : null,
       companyId: r.companyId, present, enough: attendedEnough(present.length, days.length, set.minAttendancePct), certificateNo: r.certificateNo,
       receipt: r.receiptNo ? { no: r.receiptNo, on: r.receivedOn!, amount: r.receivedAmount!, mode: r.receivedMode! } : null,
-      invoice: inv ? { label: inv.number ?? "Draft invoice", raised: inv.status === "RAISED", href: maySeeInvoice ? `/invoicing/invoices/${inv.id}` : null } : null,
+      invoice: paper(r.invoiceDocId),
       feedback: feedback.find((f) => f.registrationId === r.id) ?? null,
     };
-  }));
+  });
   const here = people.filter((x) => x.cancelled == null);
   return {
     manage, today, billable, faculty, homeState: st?.home ?? "", companies, days, markedDays: [...new Set(marks.map((m) => m.day))].sort(), minAttendancePct: set.minAttendancePct, questions: set.questions, history,
-    p: { id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, fee: p.fee, receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
+    p: { id: p.id, number: p.number, kind: p.kind as ProgrammeKind, title: p.title, description: p.description, startsOn: p.startsOn, endsOn: p.endsOn, timing: p.timing, venue: p.venue, seats: p.seats, payMethod: p.payMethod as PayMethod, fee: p.fee, receiptOnly: p.receiptOnly, gstApplies: p.gstApplies, status: shownStatus(p, today), cancelReason: p.cancelReason, facultyIds: chosen.map((c) => c.id) },
     waitingFor: line?.waitingFor ?? "",
+    invoice: paper(p.invoiceDocId),
+    receipt: p.receiptNo ? { no: p.receiptNo, on: p.receivedOn!, amount: p.receivedAmount!, from: p.receivedFrom ?? "" } : null,
+    money: { fees: money.fees, lines: money.lines, totals: money.totals },
+    late: {
+      locked: late.locked && p.status !== "CANCELLED", closesOn: late.closesOn, openUntil: late.openUntil,
+      waiting: late.last?.status === "WAITING" ? { id: late.last.id, reason: late.last.reason, mayAnswer: [...dir.agm, ...dir.md].includes(me.id) && late.last.requestedBy !== me.id } : null,
+      refused: late.locked && late.last?.status === "REFUSED" ? late.last.note : "",
+    },
+    trainers: chosen.map((c) => {
+      const said = trainerSays.find((x) => x.facultyId === c.id);
+      const e = evaluations.find((x) => x.facultyId === c.id);
+      return { id: c.id, name: faculty.find((f) => f.id === c.id)?.name ?? "", feedback: said ? { answers: said.answers, comment: said.comment } : null, evaluation: e ? { score: e.score, remarks: e.remarks } : null };
+    }),
+    trainerQuestions: set.trainerQuestions,
     halls, papers, uploadEnv: blobEnv(),
     hall: hall ? { name: hall.hall, bookingNo: hall.bookingNo, live: hall.live, time: hall.startTime && hall.endTime ? slotLabel(hall.startTime, hall.endTime) : "", state: hall.status === "REQUESTED" ? ("WAITING" as const) : hall.live ? ("CONFIRMED" as const) : ("GONE" as const), why: hall.why ?? hall.cancelled ?? "" } : null,
     people, taken: here.length,
@@ -103,7 +129,8 @@ export type PersonView = ProgrammeView["people"][number];
 
 export async function getTrainingPeople() {
   const { me, manage } = await who();
-  const [keep, faculty, committee, history, [dept]] = await Promise.all([
+  const [marks, keep, faculty, committee, history, [dept]] = await Promise.all([
+    db.select({ id: trnFacultyEvaluations.facultyId, average: sql<number>`round(avg(${trnFacultyEvaluations.score}), 1)::float`, n: sql<number>`count(*)::int` }).from(trnFacultyEvaluations).groupBy(trnFacultyEvaluations.facultyId),
     mayKeepFaculty(db, me),
     db.select().from(trnFaculty).orderBy(desc(trnFaculty.isActive), asc(trnFaculty.name)),
     db.select().from(trnCommittee).orderBy(desc(trnCommittee.isActive), asc(trnCommittee.id)),
@@ -112,7 +139,7 @@ export async function getTrainingPeople() {
   ]);
   return {
     manage, keepFaculty: keep, deptName: dept?.name ?? "Skill Development", history,
-    faculty: faculty.map((f) => ({ id: f.id, name: f.name, organisation: f.organisation, qualification: f.qualification, topics: f.topics, phone: f.phone, email: f.email, isActive: f.isActive })),
+    faculty: faculty.map((f) => ({ id: f.id, name: f.name, organisation: f.organisation, qualification: f.qualification, topics: f.topics, phone: f.phone, email: f.email, isActive: f.isActive, evaluation: marks.find((m) => m.id === f.id) ?? null })),
     committee: committee.map((c) => ({ id: c.id, name: c.name, role: c.role, isActive: c.isActive })),
   };
 }
@@ -122,9 +149,21 @@ export async function getTrainingSettings() {
   await connection();
   await need("training.settings");
   const s = await getTrnSettings(db);
-  return { questions: s.questions.join("\n"), sacCode: s.sacCode, gstPct: String(Number(s.gstPct)), minAttendancePct: String(s.minAttendancePct), certificateTitle: s.certificateTitle, certificateText: s.certificateText, signatoryName: s.signatoryName, signatoryTitle: s.signatoryTitle, history: await historyOf(["settings"]) };
+  return { questions: s.questions.join("\n"), trainerQuestions: s.trainerQuestions.join("\n"), lateDays: String(s.lateDays), sacCode: s.sacCode, gstPct: String(Number(s.gstPct)), minAttendancePct: String(s.minAttendancePct), certificateTitle: s.certificateTitle, certificateText: s.certificateText, signatoryName: s.signatoryName, signatoryTitle: s.signatoryTitle, history: await historyOf(["settings"]) };
 }
 export type TrainingSettingsView = Awaited<ReturnType<typeof getTrainingSettings>>;
+
+async function paperHead() {
+  const org = await sheetOrg();
+  return { orgName: org.orgName, isoLine: org.isoLine, letterhead: org.letterhead, registeredOffice: org.registeredOffice, website: org.website };
+}
+
+/** The receipt of a programme with one fee for all. */
+async function programmeReceipt(programmeId: string) {
+  const [p] = await db.select().from(trnProgrammes).where(eq(trnProgrammes.id, programmeId));
+  if (!p?.receiptNo || !p.receivedOn || !p.receivedAmount) return null;
+  return { kind: "receipt", org: await paperHead(), number: p.receiptNo, on: p.receivedOn, name: p.receivedFrom ?? "", organisation: "", amount: p.receivedAmount, mode: p.receivedMode ?? "", reference: p.receivedRef ?? "", programme: `${p.title}, ${datesText(p.startsOn, p.endsOn)}`, programmeNo: p.number, cancelled: p.status === "CANCELLED" } as const;
+}
 
 /** The paper of one person: their certificate, or the receipt of a "receipt only" programme. Null: not given, or not theirs to see. */
 export async function getTrainingPaper(registrationId: string, kind: "certificate" | "receipt") {
@@ -132,10 +171,9 @@ export async function getTrainingPaper(registrationId: string, kind: "certificat
   void me;
   if (!isUuid(registrationId)) return null;
   const [row] = await db.select({ r: trnRegistrations, p: trnProgrammes }).from(trnRegistrations).innerJoin(trnProgrammes, eq(trnProgrammes.id, trnRegistrations.programmeId)).where(eq(trnRegistrations.id, registrationId));
-  if (!row) return null;
+  if (!row) return kind === "receipt" ? programmeReceipt(registrationId) : null;
   const { r, p } = row;
-  const [s, org] = await Promise.all([getTrnSettings(db), sheetOrg()]);
-  const head = { orgName: org.orgName, isoLine: org.isoLine, letterhead: org.letterhead, registeredOffice: org.registeredOffice, website: org.website };
+  const [s, head] = await Promise.all([getTrnSettings(db), paperHead()]);
   if (kind === "certificate") {
     if (!r.certificateNo || !r.certificateOn) return null;
     return { kind, org: head, number: r.certificateNo, on: r.certificateOn, title: s.certificateTitle, text: fillCertificate(s.certificateText, { name: r.name, programme: p.title, dates: datesText(p.startsOn, p.endsOn) }), name: r.name, signatoryName: s.signatoryName, signatoryTitle: s.signatoryTitle } as const;

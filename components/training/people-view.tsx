@@ -28,7 +28,7 @@ export function TrainingPeople({ data }: { data: TrainingPeopleView }) {
               <li key={f.id} className={row}>
                 <div className="min-w-0">
                   <p className="font-semibold wrap-anywhere">{f.name} {f.isActive ? null : <Tag tone="cancelled">Off</Tag>}</p>
-                  <p className="text-sm text-muted-foreground wrap-anywhere">{[f.qualification, f.organisation, f.topics, f.phone, f.email].filter(Boolean).join(" · ")}</p>
+                  <p className="text-sm text-muted-foreground wrap-anywhere">{[f.qualification, f.organisation, f.topics, f.phone, f.email, f.evaluation ? `Evaluated ${f.evaluation.average} of 5 (${f.evaluation.n} ${f.evaluation.n === 1 ? "programme" : "programmes"})` : ""].filter(Boolean).join(" · ")}</p>
                 </div>
                 {data.keepFaculty ? <Button type="button" size="sm" variant="ghost" onClick={() => setFaculty(f)}>Change</Button> : null}
               </li>

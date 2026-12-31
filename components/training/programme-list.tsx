@@ -59,7 +59,7 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
                 </span>
                 <span className="text-sm text-muted-foreground wrap-anywhere">
                   {r.kind === "TRAINING" ? "" : `${kindLabel(r.kind)} · `}{formatDate(r.startsOn)}
-                  {r.endsOn !== r.startsOn ? ` to ${formatDate(r.endsOn)}` : ""} · {r.venue} · {r.taken} of {r.seats} seats taken · {r.fee > 0 ? money(r.fee) : "Free"} · {r.number}
+                  {r.endsOn !== r.startsOn ? ` to ${formatDate(r.endsOn)}` : ""} · {r.venue} · {r.taken} of {r.seats} seats taken · {r.fee > 0 ? `${money(r.fee)}${r.payMethod === "LUMP" ? " in all" : ""}` : "Free"} · {r.number}
                 </span>
               </Link>
             </li>
@@ -68,7 +68,7 @@ export function ProgrammeList({ data }: { data: ProgrammeListView }) {
       ) : (
         <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{data.rows.length ? "No programme matches." : "No training programmes yet."}</p>
       )}
-      {adding ? <ProgrammeForm id={null} value={{ kind: "TRAINING", title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
+      {adding ? <ProgrammeForm id={null} value={{ kind: "TRAINING", title: "", description: "", startsOn: "", endsOn: "", timing: "", venue: "", seats: "", payMethod: "PERSON", fee: "", receiptOnly: false, gstApplies: true, facultyIds: [] }} faculty={data.faculty} onClose={() => setAdding(false)} onCreated={(id) => router.push(`/training/${id}`)} /> : null}
     </div>
   );
 }

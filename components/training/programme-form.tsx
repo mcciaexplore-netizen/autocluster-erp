@@ -5,9 +5,9 @@ import { Field } from "@/components/forms/field";
 import { FormDialog, fieldCls, useAct } from "@/components/projects/ui";
 import { createProgrammeAction, updateProgrammeAction } from "@/lib/actions/training";
 import { typedNumber } from "@/lib/quotes/strict-number";
-import { KIND_LABEL, type ProgrammeKind, TRN_LIMIT } from "@/lib/training/rules";
+import { KIND_LABEL, PAY_LABEL, type PayMethod, type ProgrammeKind, TRN_LIMIT } from "@/lib/training/rules";
 
-export interface ProgrammeFormValue { kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
+export interface ProgrammeFormValue { kind: ProgrammeKind; title: string; description: string; startsOn: string; endsOn: string; timing: string; venue: string; seats: string; payMethod: PayMethod; fee: string; receiptOnly: boolean; gstApplies: boolean; facultyIds: string[] }
 
 /** Makes a programme, or changes one. `approved`: the title, the fee and the billing are as they were approved, and a reason is asked. */
 export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated }: { id: string | null; value: ProgrammeFormValue; approved?: boolean; faculty: { id: string; name: string; organisation: string; isActive: boolean }[]; onClose: () => void; onCreated?: (id: string) => void }) {
@@ -49,7 +49,14 @@ export function ProgrammeForm({ id, value, approved, faculty, onClose, onCreated
         <Field label="Seats" required>
           {(p) => <input {...p} inputMode="numeric" value={v.seats} onChange={(e) => set({ seats: e.target.value })} className={fieldCls} autoComplete="off" />}
         </Field>
-        <Field label="Fee for one person (₹)" helper={v.receiptOnly || !v.gstApplies ? "The whole amount. Leave empty when it is free." : "Before GST. Leave empty when it is free."}>
+        <Field label="How the fee is paid" required>
+          {(p) => (
+            <select {...p} value={v.payMethod} disabled={approved} onChange={(e) => set({ payMethod: e.target.value as PayMethod })} className={fieldCls}>
+              {(Object.keys(PAY_LABEL) as PayMethod[]).map((k) => <option key={k} value={k}>{PAY_LABEL[k]}</option>)}
+            </select>
+          )}
+        </Field>
+        <Field label={v.payMethod === "LUMP" ? "Fee for the whole programme (₹)" : "Fee for one person (₹)"} helper={v.receiptOnly || !v.gstApplies ? "The whole amount. Leave empty when it is free." : "Before GST. Leave empty when it is free."}>
           {(p) => <input {...p} inputMode="decimal" value={v.fee} disabled={approved} onChange={(e) => set({ fee: e.target.value })} className={fieldCls} autoComplete="off" />}
         </Field>
       </div>

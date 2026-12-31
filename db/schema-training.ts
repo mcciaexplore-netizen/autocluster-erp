@@ -15,6 +15,10 @@ export const trnSettings = pgTable(
     /** What a participant rates from 1 to 5. */
     questions: jsonb("questions").$type<string[]>().notNull().default(["Content", "Trainer", "Facilities and arrangements", "Overall usefulness"]),
     /** Printed on the GST invoice of a paid programme. */
+    /** What the trainer rates from 1 to 5. */
+    trainerQuestions: jsonb("trainer_questions").$type<string[]>().notNull().default(["Interest of the participants", "Facilities and arrangements", "Support during the programme", "Overall"]),
+    /** For how many days after the last day entries are taken without asking the AGM or the MD. */
+    lateDays: integer("late_days").notNull().default(7),
     sacCode: text("sac_code").notNull().default("999293"),
     gstPct: numeric("gst_pct", { precision: 5, scale: 2 }).notNull().default("18"),
     /** The smallest share of the programme's days a person must attend for a certificate. 0: one day is enough. */
@@ -29,6 +33,7 @@ export const trnSettings = pgTable(
   (t) => [
     check("trn_settings_one_row", sql`${t.id} = 1`),
     check("trn_settings_gst_check", sql`${t.gstPct} between 0 and 100`),
+    check("trn_settings_late_check", sql`${t.lateDays} between 0 and 365`),
     check("trn_settings_attendance_check", sql`${t.minAttendancePct} between 0 and 100`),
   ],
 );
@@ -72,7 +77,9 @@ export const trnProgrammes = pgTable(
     timing: text("timing").notNull().default(""),
     venue: text("venue").notNull(),
     seats: integer("seats").notNull(),
-    /** Rupees for one person: before GST when billed with an invoice, the whole amount when only a receipt is given. 0: free. */
+    /** PERSON: the fee is for each person. LUMP: one sum for the whole programme, billed once. */
+    payMethod: text("pay_method").notNull().default("PERSON"),
+    /** Rupees for one person (or the whole programme): before GST when billed with an invoice, the whole amount when only a receipt is given. 0: free. */
     fee: numeric("fee", { precision: 12, scale: 2 }).notNull().default("0"),
     /** true: no GST invoice, only a receipt. */
     receiptOnly: boolean("receipt_only").notNull().default(false),
@@ -82,6 +89,17 @@ export const trnProgrammes = pgTable(
     status: text("status").notNull().default("DRAFT"),
     flowRequestId: uuid("flow_request_id").references(() => flowRequests.id, { onDelete: "set null" }),
     cancelReason: text("cancel_reason"),
+    /** A lump sum: the company billed and the invoice, or on a "receipt only" programme the money received. */
+    companyId: uuid("company_id").references(() => crmCompanies.id),
+    invoiceDocId: uuid("invoice_doc_id").references(() => invoiceDocs.id, { onDelete: "set null" }),
+    receiptNo: text("receipt_no"),
+    receivedFrom: text("received_from"),
+    receivedOn: date("received_on"),
+    receivedAmount: numeric("received_amount", { precision: 12, scale: 2 }),
+    receivedMode: text("received_mode"),
+    receivedRef: text("received_ref"),
+    /** When the AGM and the MD were told of the feedback. */
+    feedbackToldAt: timestamp("feedback_told_at", { withTimezone: true }),
     /** The hall held for it in Venues, without a price. */
     venueBookingId: uuid("venue_booking_id").references(() => venueBookings.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
@@ -91,6 +109,8 @@ export const trnProgrammes = pgTable(
   (t) => [
     uniqueIndex("trn_programmes_number_uq").on(t.number),
     index("trn_programmes_starts_idx").on(t.startsOn),
+    uniqueIndex("trn_programmes_receipt_uq").on(t.receiptNo),
+    check("trn_programmes_pay_check", sql`${t.payMethod} in ('PERSON','LUMP')`),
     check("trn_programmes_kind_check", sql`${t.kind} in ('TRAINING','VISIT','AWARENESS')`),
     check("trn_programmes_status_check", sql`${t.status} in ('DRAFT','WAITING','OPEN','CANCELLED')`),
     check("trn_programmes_days_check", sql`${t.endsOn} >= ${t.startsOn}`),
@@ -181,6 +201,71 @@ export const trnFeedback = pgTable("trn_feedback", {
   recordedBy: uuid("recorded_by").references(() => appUsers.id, { onDelete: "set null" }),
   recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** The budget of a programme: income and expenses, planned and actual. Fees are not here: they come from the invoices and receipts. */
+export const trnMoneyLines = pgTable(
+  "trn_money_lines",
+  {
+    id: serial("id").primaryKey(),
+    programmeId: uuid("programme_id").notNull().references(() => trnProgrammes.id),
+    side: text("side").notNull(),
+    label: text("label").notNull(),
+    planned: numeric("planned", { precision: 12, scale: 2 }),
+    actual: numeric("actual", { precision: 12, scale: 2 }),
+    note: text("note").notNull().default(""),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("trn_money_lines_programme_idx").on(t.programmeId), check("trn_money_lines_side_check", sql`${t.side} in ('INCOME','EXPENSE')`), check("trn_money_lines_amount_check", sql`coalesce(${t.planned}, 0) >= 0 and coalesce(${t.actual}, 0) >= 0`)],
+);
+
+/** What a trainer says of the programme. */
+export const trnFacultyFeedback = pgTable(
+  "trn_faculty_feedback",
+  {
+    programmeId: uuid("programme_id").notNull().references(() => trnProgrammes.id),
+    facultyId: uuid("faculty_id").notNull().references(() => trnFaculty.id),
+    answers: jsonb("answers").$type<{ question: string; score: number }[]>().notNull(),
+    comment: text("comment").notNull().default(""),
+    recordedBy: uuid("recorded_by").references(() => appUsers.id, { onDelete: "set null" }),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "trn_faculty_feedback_pk", columns: [t.programmeId, t.facultyId] })],
+);
+
+/** What Skill Development says of a trainer after a programme. */
+export const trnFacultyEvaluations = pgTable(
+  "trn_faculty_evaluations",
+  {
+    programmeId: uuid("programme_id").notNull().references(() => trnProgrammes.id),
+    facultyId: uuid("faculty_id").notNull().references(() => trnFaculty.id),
+    score: smallint("score").notNull(),
+    remarks: text("remarks").notNull().default(""),
+    recordedBy: uuid("recorded_by").references(() => appUsers.id, { onDelete: "set null" }),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "trn_faculty_evaluations_pk", columns: [t.programmeId, t.facultyId] }), check("trn_faculty_evaluations_score_check", sql`${t.score} between 1 and 5`)],
+);
+
+/** Asking the AGM or the MD to open a closed programme for late entries. */
+export const trnLateRequests = pgTable(
+  "trn_late_requests",
+  {
+    id: serial("id").primaryKey(),
+    programmeId: uuid("programme_id").notNull().references(() => trnProgrammes.id),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("WAITING"),
+    requestedBy: uuid("requested_by").references(() => appUsers.id, { onDelete: "set null" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: uuid("decided_by").references(() => appUsers.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    note: text("note").notNull().default(""),
+    openUntil: date("open_until"),
+  },
+  (t) => [index("trn_late_requests_programme_idx").on(t.programmeId), check("trn_late_requests_status_check", sql`${t.status} in ('WAITING','APPROVED','REFUSED')`)],
+);
 
 export const trnHistory = pgTable(
   "trn_history",
