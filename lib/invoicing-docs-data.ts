@@ -6,7 +6,7 @@ import "server-only";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { getInvoiceSettings } from "@/db/invoicing-common";
-import { listCredits, listDues, type DueDetail } from "@/db/invoicing-pay-writer";
+import { listCredits, listDues, listTds, type DueDetail } from "@/db/invoicing-pay-writer";
 import { listOutbox, type OutboxRow } from "@/db/invoicing-outbox-writer";
 import { numberNotice } from "@/db/invoicing-numbers";
 import {
@@ -27,7 +27,8 @@ import { can } from "@/lib/auth/can";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { need, signedInUser } from "@/lib/auth/guard";
 import type { DateRange } from "@/lib/date-ranges";
-import { ageing, creditsOf } from "@/lib/invoicing/dues";
+import { ageing, creditsOf, readShow, showsDue, type DuesShow } from "@/lib/invoicing/dues";
+import { parseQuarter, quarterOfDay, recentQuarters } from "@/lib/invoicing/tds";
 import { keepByDates, listRange } from "@/lib/invoicing/list-range";
 import { seesDept, viewDepts } from "@/lib/invoicing/scope";
 import { instituteNotice, type Rounding } from "@/lib/invoicing/settings";
@@ -351,6 +352,9 @@ export interface DuesPageData {
   credits: ReturnType<typeof creditsOf>;
   creditRows: DueDetail[];
   remindersOn: boolean;
+  show: DuesShow;
+  /** What these customers deducted as TDS on the invoices listed. */
+  tdsPaise: number;
   /** The invoice dates asked for (null: all dates). */
   range: DateRange | null;
   /** The due dates asked for (null: all due dates). */
@@ -374,10 +378,28 @@ export async function getDuesPage(sp: Params): Promise<DuesPageData> {
   const myCredits = allCreditRows.filter((r) => seesDept(depts, r.deptCode));
   // The customer's name is kept in the heading even when the dates asked for leave nothing of theirs on the screen.
   const first = mine[0] ?? myCredits[0];
-  const rows = keepByDates(mine, range, dueRange);
+  const show = readShow(one(sp.show));
+  const rows = keepByDates(mine, range, dueRange).filter((r) => showsDue(show, r.dueDate, today));
   const creditRows = keepByDates(myCredits, range, dueRange);
-  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, range, dueRange };
+  return { can: canOf(me), today, company: companyId && first ? { id: companyId, name: first.company } : null, ageing: ageing(rows, today), rows, credits: creditsOf(creditRows), creditRows, remindersOn: st.remindersOn, show, tdsPaise: rows.reduce((a, r) => a + r.tdsPaise, 0), range, dueRange };
 }
+
+// ---- TDS receivable -------------------------------------------------------------------------------------------------------------------
+
+/** What customers deducted in a quarter, by customer, for Accounts to match with the certificates. */
+export async function getTdsPage(sp: Params) {
+  await connection();
+  const me = await need("invoicing.view");
+  const today = todayInIndia();
+  const quarter = parseQuarter(one(sp.quarter)) ?? quarterOfDay(today);
+  const only = one(sp.only) === "missing" ? ("missing" as const) : ("" as const);
+  const depts = viewDepts(me);
+  const all = (await listTds(db, quarter.from, quarter.to)).filter((r) => seesDept(depts, r.deptCode)).map((r) => ({ ...r, number: r.number ?? "", paise: Math.round(Number(r.tds) * 100) }));
+  const total = (rows: typeof all) => rows.reduce((a, r) => a + r.paise, 0);
+  const without = all.filter((r) => !r.certificate);
+  return { can: canOf(me), quarter, quarters: recentQuarters(today), only, rows: only === "missing" ? without : all, totalPaise: total(all), withoutPaise: total(without), withoutCount: without.length };
+}
+export type TdsPageData = Awaited<ReturnType<typeof getTdsPage>>;
 
 // ---- The outbox -----------------------------------------------------------------------------------------------------------------------
 

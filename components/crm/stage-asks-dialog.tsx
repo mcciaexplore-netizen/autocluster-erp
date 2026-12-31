@@ -2,6 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
+import { FileDropzone } from "@/components/common/file-dropzone";
 import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -46,6 +47,7 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
   const [poNumber, setPoNumber] = useState("");
   const [poDate, setPoDate] = useState("");
   const [poAmount, setPoAmount] = useState("");
+  const [poFile, setPoFile] = useState<{ id: string; name: string } | null>(null);
   const isPo = needs.includes("confirmation") && kind === "PO";
   const [touched, setTouched] = useState(false);
 
@@ -75,7 +77,7 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
         const a: NonNullable<StageAnswers> = {};
         if (needs.includes("gst")) a.gst = { registered: registered === "yes", gstin: registered === "yes" ? gstin.trim().toUpperCase() : null, stateCode: askState ? stateCode : null };
         if (needs.includes("pending")) a.pending = pend.trim();
-        if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim(), po: isPo ? { number: poNumber.trim(), date: poDate, amount: poAmount.trim() } : null };
+        if (needs.includes("confirmation")) a.confirmation = { kind, note: note.trim(), po: isPo ? { number: poNumber.trim(), date: poDate, amount: poAmount.trim(), fileId: poFile?.id ?? null } : null };
         onConfirm(a);
       }}
     >
@@ -154,6 +156,24 @@ function Body({ request, pending, onCancel, onConfirm }: { request: AsksRequest;
               <Field label="PO amount (Rs)" required error={show ? errors.poAmount : undefined} helper="As written on the PO. It is compared with the quotation; a difference is noted and does not stop you.">
                 {(p) => <Input {...p} inputMode="decimal" value={poAmount} maxLength={30} onChange={(e) => setPoAmount(e.target.value)} />}
               </Field>
+              {prefill?.uploadEnv ? (
+                <div>
+                  <p className="mb-1.5 text-base font-medium">
+                    The PO <span className="text-sm font-normal text-muted-foreground">(optional)</span>
+                  </p>
+                  {poFile ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 wrap-anywhere">{poFile.name}</span>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setPoFile(null)}>
+                        Remove
+                      </Button>
+                    </div>
+                  ) : (
+                    <FileDropzone env={prefill.uploadEnv} multiple={false} onUploaded={(f) => f[0] && setPoFile(f[0])} />
+                  )}
+                  <p className="mt-1 text-sm text-muted-foreground">The sales order starts with this PO, so nobody types it again.</p>
+                </div>
+              ) : null}
             </>
           ) : null}
           <Field label="Narration" required error={show ? errors.note : undefined} helper="e.g. sent by email by the purchase manager, 50% advance to follow">

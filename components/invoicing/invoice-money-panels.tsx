@@ -16,6 +16,8 @@ import type { InvoicePageData } from "@/lib/invoicing-docs-data";
 import { FOLLOW_UP_METHODS, FOLLOW_UP_NOTE_MAX } from "@/lib/invoicing/follow-ups";
 import { defaultMail, NOT_CONNECTED, OUTBOX_LIMIT } from "@/lib/invoicing/outbox";
 import { RECEIPT_LIMIT, RECEIPT_MODES } from "@/lib/invoicing/receipts";
+import { TDS_SECTIONS } from "@/lib/invoicing/tds";
+import { TdsDetails } from "./tds-details";
 import { KIND_TAG, Notice, StatusTag, rs, rupees } from "./doc-parts";
 
 const linkCls = "font-medium text-primary underline-offset-2 hover:underline wrap-anywhere";
@@ -29,7 +31,7 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
   const { pending, run } = useAct();
   const [reasonDialog, askReason] = useAskReason();
   const left = f ? Math.max(0, f.balancePaise) : 0;
-  const [form, setForm] = useState({ amount: left > 0 ? paiseToText(left) : "", tds: "", paidOn: today, mode: "BANK", reference: "", notes: "" });
+  const [form, setForm] = useState({ amount: left > 0 ? paiseToText(left) : "", tds: "", tdsSection: "", paidOn: today, mode: "BANK", reference: "", notes: "" });
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
   if (!f) return null;
   return (
@@ -69,7 +71,13 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
                 <tr key={p.id} className="align-top">
                   <td className="py-2 pr-2 whitespace-nowrap">{formatDate(p.paidOn)}</td>
                   <td className="py-2 pr-2 text-right tabular-nums">{rs(p.amount)}</td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{Number(p.tdsAmount) ? rs(p.tdsAmount) : ""}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{Number(p.tdsAmount) ? (
+                      <>
+                        {rs(p.tdsAmount)}
+                        <TdsDetails p={{ id: p.id, section: p.tdsSection, certificate: p.tdsCertificate }} mayChange={can.payment} />
+                      </>
+                    ) : null}
+                  </td>
                   <td className="py-2 pr-2">{RECEIPT_MODES[p.mode as keyof typeof RECEIPT_MODES] ?? p.mode}</td>
                   <td className="py-2 pr-2 wrap-anywhere">
                     {p.reference}
@@ -133,7 +141,7 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
               () => recordReceiptAction(d.doc.id, form),
               "The payment is recorded.",
               () => {
-                setForm({ ...form, amount: "", tds: "", reference: "", notes: "" });
+                setForm({ ...form, amount: "", tds: "", tdsSection: "", reference: "", notes: "" });
                 router.refresh();
               },
             );
@@ -147,6 +155,18 @@ export function PaymentsPanel({ data }: { data: InvoicePageData }) {
             <Labelled label="TDS deducted by the customer (₹)" hint="Leave empty if none. It counts towards settling the invoice.">
               <Input value={form.tds} inputMode="decimal" onChange={(e) => set("tds", e.target.value)} maxLength={20} />
             </Labelled>
+            {form.tds.trim() ? (
+              <Labelled label="TDS section" hint="The certificate number can be added when it arrives.">
+                <select className={selectCls} value={form.tdsSection} onChange={(e) => set("tdsSection", e.target.value)}>
+                  <option value="">Choose</option>
+                  {Object.entries(TDS_SECTIONS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </Labelled>
+            ) : null}
             <Labelled label="Received on">
               <Input type="date" value={form.paidOn} max={today} onChange={(e) => set("paidOn", e.target.value)} />
             </Labelled>

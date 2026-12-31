@@ -102,7 +102,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   // The box starts ticked when the enquiry's Test Request Form says the test is witnessed (a saved quotation shows what it was saved with).
   const witnessTerms: WitnessTerms | null = ex?.witness ?? (data.witness.pct != null ? { pct: data.witness.pct, base: data.witness.base } : null);
   const [witness, setWitness] = useState(ex ? !!ex.witness : data.witness.trfWitnessed && witnessTerms != null);
-  const [paymentTermId, setPaymentTermId] = useState(ex?.paymentTermId ?? "");
+  // "OTHER": terms written by hand, when none on the list applies.
+  const [paymentTermId, setPaymentTermId] = useState(ex?.paymentTermId ?? (ex?.paymentTermsText?.trim() ? "OTHER" : ""));
+  const [termsOther, setTermsOther] = useState(ex?.paymentTermId ? "" : (ex?.paymentTermsText ?? ""));
   const [overridden, setOverridden] = useState(ex?.termsOverridden ?? false);
   const [termsText, setTermsText] = useState(ex?.terms ?? "");
   // Each added line gets its own key. A ref, not state: nothing is shown from it, and state must never be changed directly.
@@ -177,7 +179,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   const taxRows = taxLines({ taxPaise: totals.taxPaise, taxRate, mode: taxMode });
   const taxProblem = taxStateProblem({ taxPaise: totals.taxPaise, homeStateCode: data.tax.homeStateCode, place });
 
-  const paymentName = data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "";
+  const paymentName = paymentTermId === "OTHER" ? termsOther.trim() : (data.paymentTerms.find((p) => p.id === paymentTermId)?.name ?? "");
   const generated = fillTerms(templateFor(data.defaults.deptTerms[deptCode], data.defaults.generalTerms), {
     leadTimeDays: leadDays,
     taxRate: data.defaults.taxRate,
@@ -250,7 +252,8 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     discountKinds: ticked,
     specialDiscountPct: specialPct,
     witness: witness && witnessTerms != null,
-    paymentTermId: paymentTermId || null,
+    paymentTermId: paymentTermId === "OTHER" ? null : paymentTermId || null,
+    paymentTermsOther: paymentTermId === "OTHER" ? termsOther.trim() : "",
     terms,
     termsOverridden: overridden,
   });
@@ -678,6 +681,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                   {p.name}
                 </option>
               ))}
+              <option value="OTHER">Other</option>
             </select>
           </Labelled>
           <label className="flex items-center gap-3 self-end pb-2">
@@ -692,6 +696,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
             <span>Change the terms for this quotation only</span>
           </label>
         </div>
+        {paymentTermId === "OTHER" ? (
+          <Labelled label="Write the payment terms *" className="mt-4" hint="Printed on the quotation, and kept in History.">
+            <Input value={termsOther} maxLength={300} onChange={(e) => setTermsOther(e.target.value)} />
+          </Labelled>
+        ) : null}
         <Labelled label="Terms and conditions" className="mt-4" hint={overridden ? "Your own wording for this quotation." : "The department's wording, filled in from the lead time, tax, payment terms and the cheque payee in Settings."}>
           <textarea className={textareaCls} rows={5} value={terms} readOnly={!overridden} onChange={(e) => setTermsText(e.target.value)} maxLength={6000} aria-label="Terms and conditions" />
         </Labelled>

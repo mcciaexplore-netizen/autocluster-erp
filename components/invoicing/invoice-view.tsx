@@ -472,6 +472,7 @@ function totalsOf(x: { subtotal: string; discountTotal: string; taxableTotal: st
  * IRN nothing changes: a wrong invoice is cancelled and replaced.
  */
 function NarrationPanel({ data }: { data: InvoicePageData }) {
+  const [why, setWhy] = useState("");
   const doc = data.d.doc;
   const { pending, run } = useAct();
   const [open, setOpen] = useState(false);
@@ -495,9 +496,12 @@ function NarrationPanel({ data }: { data: InvoicePageData }) {
           <Labelled label="Narration" hint={`Printed on the invoice as its notes. Up to ${DOC_LIMIT.notes} letters.`}>
             <Input value={text} maxLength={DOC_LIMIT.notes} onChange={(e) => setText(e.target.value)} />
           </Labelled>
+          <Labelled label="Why is it changing?" hint="Kept in History. Not printed.">
+            <Input value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} />
+          </Labelled>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" disabled={pending} onClick={() => { setText(doc.notes); setOpen(false); }}>Cancel</Button>
-            <Button type="button" disabled={pending} onClick={() => run(() => saveNarrationAction(doc.id, text), "Narration saved", () => setOpen(false))}>{pending ? "Saving…" : "Save the narration"}</Button>
+            <Button type="button" disabled={pending} onClick={() => run(() => saveNarrationAction(doc.id, text, why), "Narration saved", () => { setWhy(""); setOpen(false); })}>{pending ? "Saving…" : "Save the narration"}</Button>
           </div>
         </div>
       )}

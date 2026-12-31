@@ -881,6 +881,8 @@ CREATE TABLE "invoice_payment_voids" (
 	"doc_id" uuid NOT NULL,
 	"amount" numeric(14, 2) NOT NULL,
 	"tds_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"tds_section" text,
+	"tds_certificate" text,
 	"paid_on" date NOT NULL,
 	"mode" text NOT NULL,
 	"reference" text,
@@ -1521,6 +1523,8 @@ CREATE TABLE "leads" (
 	"po_number" text,
 	"po_date" date,
 	"po_amount" numeric(14, 2),
+	"po_file_id" uuid,
+	"po_recorded_by" uuid,
 	"po_query" text,
 	"po_query_settled_at" timestamp with time zone,
 	"po_query_note" text,
@@ -1771,6 +1775,8 @@ CREATE TABLE "payments" (
 	"invoice_id" uuid NOT NULL,
 	"amount" numeric(14, 2) NOT NULL,
 	"tds_amount" numeric(14, 2) DEFAULT '0' NOT NULL,
+	"tds_section" text,
+	"tds_certificate" text,
 	"paid_on" date NOT NULL,
 	"mode" "payment_mode" NOT NULL,
 	"reference" text,
@@ -4859,6 +4865,8 @@ ALTER TABLE "leads" ADD CONSTRAINT "leads_lost_reason_id_crm_lost_reasons_id_fk"
 ALTER TABLE "leads" ADD CONSTRAINT "leads_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_contact_id_crm_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_senior_contact_id_crm_contacts_id_fk" FOREIGN KEY ("senior_contact_id") REFERENCES "public"."crm_contacts"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_po_file_id_files_id_fk" FOREIGN KEY ("po_file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_po_recorded_by_app_users_id_fk" FOREIGN KEY ("po_recorded_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_outsourced_by_app_users_id_fk" FOREIGN KEY ("outsourced_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_project_stage_id_project_stages_id_fk" FOREIGN KEY ("project_stage_id") REFERENCES "public"."project_stages"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "machine_blocks" ADD CONSTRAINT "machine_blocks_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE cascade ON UPDATE no action;

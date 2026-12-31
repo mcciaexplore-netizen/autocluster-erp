@@ -448,7 +448,7 @@ export async function leadExtras(leadId: string, l: typeof leads.$inferSelect, m
     pendingDetails: l.pendingDetails,
     confirmation: l.confirmedAt ? { kind: l.confirmationKind, note: l.confirmationNote, at: l.confirmedAt.toISOString() } : null,
     /** The customer's PO typed at the confirmation, and the query it raised when it did not match the quotation. */
-    po: l.poNumber ? { number: l.poNumber, date: l.poDate, amount: seesAmounts ? l.poAmount : null, query: l.poQuery && !seesAmounts ? "The quotation team has the amounts." : l.poQuery, settledAt: iso(l.poQuerySettledAt), note: l.poQueryNote } : null,
+    po: l.poNumber ? { fileId: seesAmounts ? l.poFileId : null, number: l.poNumber, date: l.poDate, amount: seesAmounts ? l.poAmount : null, query: l.poQuery && !seesAmounts ? "The quotation team has the amounts." : l.poQuery, settledAt: iso(l.poQuerySettledAt), note: l.poQueryNote } : null,
     companyId: l.companyId,
     contactId: l.contactId,
     seniorContactId: l.seniorContactId,

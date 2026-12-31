@@ -140,3 +140,12 @@ export function reminderText(kind: "BEFORE_DUE" | "OVERDUE", x: { number: string
   }
   return { title: `Payment overdue: ${x.number}`, body: `${x.company} owes ${x.balance} on invoice ${x.number}. It was due on ${x.dueDate} (${x.daysLate} ${x.daysLate === 1 ? "day" : "days"} ago).` };
 }
+
+/** Which invoices the Dues list shows: all, due in the coming days, late, or late by more than 30 days. */
+export const DUES_SHOW = { "": "All that is owed", soon: "Due soon (next 7 days)", overdue: "Overdue", over30: "More than 30 days overdue" } as const;
+export type DuesShow = keyof typeof DUES_SHOW;
+export const readShow = (v: string | null | undefined): DuesShow => (v && Object.prototype.hasOwnProperty.call(DUES_SHOW, v) ? (v as DuesShow) : "");
+export function showsDue(show: DuesShow, dueDate: string, today: string): boolean {
+  const late = daysOverdue(dueDate, today);
+  return show === "soon" ? late <= 0 && late >= -7 : show === "overdue" ? late > 0 : show === "over30" ? late > 30 : true;
+}

@@ -462,7 +462,7 @@ export const IRN_LOCK = "This invoice has its IRN, so nothing on it can change a
  * changes everything there), never on a cancelled document, never on a credit or debit note (its reason is part of the record: it is put right with a
  * note the other way), and never once the IRN has been entered. The old and the new words are kept in History.
  */
-export async function saveRaisedNarration(db: DB, id: string, narration: string, userId: string): Promise<boolean> {
+export async function saveRaisedNarration(db: DB, id: string, narration: string, reason: string, userId: string): Promise<boolean> {
   const t = cleanTexts({ notes: narration });
   const bad = textsProblem(t);
   if (bad) throw new UserFacingError(bad);
@@ -473,8 +473,10 @@ export async function saveRaisedNarration(db: DB, id: string, narration: string,
     if (d.kind === "CREDIT" || d.kind === "DEBIT") throw new UserFacingError("The reason on a credit or debit note does not change after it is raised. Put it right with a note the other way.");
     if (d.irn) throw new UserFacingError(IRN_LOCK);
     if (d.notes === t.notes) return false;
+    const why = cleanReason(reason);
+    if (!why.ok) throw new UserFacingError(why.message);
     await tx.update(invoiceDocs).set({ notes: t.notes, updatedAt: new Date() }).where(eq(invoiceDocs.id, id));
-    await invLog(tx, { type: DOC_ENTITY, id }, "narration", `${await personName(tx, userId)} changed the narration (notes) of ${d.number}. It was "${d.notes || "empty"}"; it is now "${t.notes || "empty"}".`.slice(0, 900));
+    await invLog(tx, { type: DOC_ENTITY, id }, "narration", withReason(`${await personName(tx, userId)} changed the narration (notes) of ${d.number}. It was "${d.notes || "empty"}"; it is now "${t.notes || "empty"}".`, why.reason).slice(0, 2500));
     return true;
   });
 }

@@ -116,6 +116,11 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
   if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
   if (!can(me, "crm.view")) return false;
+  // The customer's PO on an enquiry shows amounts: for those who see the enquiry and its amounts (as lib/crm-m3-data.ts).
+  if (can(me, "quotes.view") || can(me, "crm.edit")) {
+    const [po] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.poFileId, fileId), leadScopeWhere(leadScopeOf(me)))).limit(1);
+    if (po) return true;
+  }
   const [onLead] = await db
     .select({ id: leadFiles.leadId })
     .from(leadFiles)

@@ -887,20 +887,21 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
     it("after raising only the narration changes, by the people who made the invoice, and not once the IRN is in (Pratham's list, item 17)", async () => {
       const o = await confirmedOrder();
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
-      await expect(saveRaisedNarration(db, id, "Too early", rita.id)).rejects.toThrow(/draft is changed in its form/);
+      await expect(saveRaisedNarration(db, id, "Too early", "Customer asked", rita.id)).rejects.toThrow(/draft is changed in its form/);
       await raiseInvoiceDoc(db, id, rita.id);
       const before = await getDoc(id);
-      expect(await saveRaisedNarration(db, id, "  Against PO 1234, delivery in two lots  ", rita.id)).toBe(true);
-      expect(await saveRaisedNarration(db, id, "Against PO 1234, delivery in two lots", rita.id)).toBe(false); // the same words: nothing changes, nothing is logged
+      await expect(saveRaisedNarration(db, id, "No reason given", " ", rita.id)).rejects.toThrow(/write why/);
+      expect(await saveRaisedNarration(db, id, "  Against PO 1234, delivery in two lots  ", "Customer asked", rita.id)).toBe(true);
+      expect(await saveRaisedNarration(db, id, "Against PO 1234, delivery in two lots", "Customer asked", rita.id)).toBe(false); // the same words: nothing changes, nothing is logged
       const after = await getDoc(id);
       expect(after.notes).toBe("Against PO 1234, delivery in two lots");
       // Nothing else on the raised invoice moved: number, amounts, parties, dates.
       expect({ ...after, notes: before.notes, updatedAt: before.updatedAt }).toEqual(before);
       expect((await history("invoice_doc", id)).filter((h) => h.action === "narration")).toHaveLength(1);
-      await expect(saveRaisedNarration(db, id, "x".repeat(DOC_LIMIT.notes + 1), rita.id)).rejects.toThrow(/up to/);
+      await expect(saveRaisedNarration(db, id, "x".repeat(DOC_LIMIT.notes + 1), "Customer asked", rita.id)).rejects.toThrow(/up to/);
       // With the IRN in, nothing changes any more, the narration included.
       await saveEinvoiceDetails(db, id, einv, fiona.id);
-      await expect(saveRaisedNarration(db, id, "Changed after the IRN", rita.id)).rejects.toThrow(/nothing on it can change any more/);
+      await expect(saveRaisedNarration(db, id, "Changed after the IRN", "Customer asked", rita.id)).rejects.toThrow(/nothing on it can change any more/);
       expect((await getDoc(id)).notes).toBe("Against PO 1234, delivery in two lots");
     });
 
@@ -908,9 +909,9 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const o = await confirmedOrder();
       const pro = await startInvoiceDraft(db, o.id, "PROFORMA", rita.id);
       await raiseInvoiceDoc(db, pro.id, rita.id);
-      expect(await saveRaisedNarration(db, pro.id, "Advance against delivery", rita.id)).toBe(true);
+      expect(await saveRaisedNarration(db, pro.id, "Advance against delivery", "Customer asked", rita.id)).toBe(true);
       await cancelProforma(db, pro.id, rita.id, "Customer asked for a tax invoice instead");
-      await expect(saveRaisedNarration(db, pro.id, "After cancelling", rita.id)).rejects.toThrow(/was cancelled/);
+      await expect(saveRaisedNarration(db, pro.id, "After cancelling", "Customer asked", rita.id)).rejects.toThrow(/was cancelled/);
     });
 
     it("an unregistered buyer has no IRN; only the e-way bill and transport can be entered", async () => {

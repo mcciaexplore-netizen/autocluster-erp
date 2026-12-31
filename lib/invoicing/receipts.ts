@@ -4,6 +4,7 @@
  */
 import { formatINR } from "@/lib/pricing";
 import { isIsoDay, parseRupees } from "./docs";
+import { isTdsSection, type TdsSection } from "./tds";
 
 export const RECEIPT_MODES = { BANK: "Bank transfer (NEFT / RTGS / IMPS)", UPI: "UPI", CHEQUE: "Cheque", CASH: "Cash" } as const;
 export type ReceiptMode = keyof typeof RECEIPT_MODES;
@@ -15,6 +16,8 @@ export interface ReceiptInput {
   amount: string;
   /** Tax deducted at source by the customer: optional, counts towards settling the invoice. */
   tds: string;
+  /** Needed when there is TDS: the section it was deducted under. */
+  tdsSection?: string;
   paidOn: string;
   mode: string;
   reference: string;
@@ -24,6 +27,7 @@ export interface ReceiptInput {
 export interface ReceiptClean {
   amountPaise: number;
   tdsPaise: number;
+  tdsSection: TdsSection | null;
   paidOn: string;
   mode: ReceiptMode;
   reference: string | null;
@@ -43,6 +47,8 @@ export function checkReceipt(i: ReceiptInput, leftPaise: number, today: string):
   if (amountPaise == null) return { ok: false, message: "Please write the amount received in rupees, for example 25000 or 25000.50." };
   if (tdsPaise == null) return { ok: false, message: "Please write the TDS in rupees, or leave it empty." };
   if (amountPaise <= 0 && tdsPaise <= 0) return { ok: false, message: "Please enter the amount received." };
+  const section = (i.tdsSection ?? "").trim();
+  if (tdsPaise > 0 && !isTdsSection(section)) return { ok: false, message: "Please choose the section the TDS was deducted under." };
   if (!isIsoDay(i.paidOn)) return { ok: false, message: "Please choose the date the payment was received." };
   if (i.paidOn > today) return { ok: false, message: "The payment date cannot be in the future." };
   if (!isReceiptMode(i.mode)) return { ok: false, message: "Please choose how the payment was made." };
@@ -52,7 +58,7 @@ export function checkReceipt(i: ReceiptInput, leftPaise: number, today: string):
   if (notes.length > RECEIPT_LIMIT.notes) return { ok: false, message: `The note can be up to ${RECEIPT_LIMIT.notes} characters.` };
   if (leftPaise <= 0) return { ok: false, message: "Nothing is left to pay on this invoice." };
   if (amountPaise + tdsPaise > leftPaise) return { ok: false, message: `This is more than the amount left (${formatINR(leftPaise)}). Please check the amount and the TDS.` };
-  return { ok: true, value: { amountPaise, tdsPaise, paidOn: i.paidOn, mode: i.mode, reference: reference || null, notes: notes || null } };
+  return { ok: true, value: { amountPaise, tdsPaise, tdsSection: tdsPaise > 0 && isTdsSection(section) ? section : null, paidOn: i.paidOn, mode: i.mode, reference: reference || null, notes: notes || null } };
 }
 
 /** A credit note cannot take back more than the invoice (and the debit notes on it) came to. */

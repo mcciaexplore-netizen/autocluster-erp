@@ -1,5 +1,6 @@
 "use server";
 
+import { blobEnv } from "@/lib/blob";
 import { logActivity } from "@/lib/activity";
 import { cleanReason, withReason } from "@/lib/reason";
 import { and, eq, inArray } from "drizzle-orm";
@@ -59,7 +60,7 @@ async function run<T>(perm: Permission | Permission[], fn: () => Promise<T>): Pr
     revalidatePath("/", "layout");
     return { ok: true, data };
   } catch (e) {
-    if (e instanceof NeedsAnswers) return { ok: false, message: e.message, needs: e.needs, prefill: e.prefill };
+    if (e instanceof NeedsAnswers) return { ok: false, message: e.message, needs: e.needs, prefill: { ...e.prefill, uploadEnv: blobEnv() } };
     if (e instanceof UserFacingError) return { ok: false, message: e.message };
     if (e instanceof z.ZodError) return { ok: false, message: e.issues[0]?.message ?? "Please check the details." };
     console.error(e);
@@ -126,7 +127,7 @@ const answersSchema = z
     gst: z.object({ registered: z.boolean(), gstin: z.string().max(20).nullish(), stateCode: z.string().max(2).nullish() }).optional(),
     pending: z.string().max(2000).nullish(),
     confirmation: z
-      .object({ kind: z.string().max(20), note: z.string().max(1000), po: z.object({ number: z.string().max(60), date: z.string().max(10), amount: z.string().max(30) }).nullish() })
+      .object({ kind: z.string().max(20), note: z.string().max(1000), po: z.object({ number: z.string().max(60), date: z.string().max(10), amount: z.string().max(30), fileId: z.string().uuid().nullish() }).nullish() })
       // Confirmed by PO: its number, date and amount are asked, so that it can be compared with the quotation.
       .refine((c) => c.kind !== "PO" || !!c.po, { message: "Please enter the PO number, date and amount." })
       .optional(),

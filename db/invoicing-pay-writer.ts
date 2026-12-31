@@ -7,6 +7,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { balanceOf, reminderKind, reminderText, daysOverdue, type DueRow, type ReminderLog } from "@/lib/invoicing/dues";
 import { RECEIPT_MODES, checkReceipt, type ReceiptInput, type ReceiptMode } from "@/lib/invoicing/receipts";
+import { CERTIFICATE_MAX, isTdsSection, sectionShort } from "@/lib/invoicing/tds";
 import { formatINR, paiseToRupeeString, toPaise } from "@/lib/pricing";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
@@ -17,6 +18,7 @@ import { personName } from "./invoicing-doc-common";
 import { notesTotals } from "./invoicing-note-writer";
 import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
+import { loadDirectory } from "./org-writer";
 import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
 import { appUsers, crmCompanies, invoiceDocs, invoicePaymentVoids, invoiceReminders, payments, type InvoiceDoc } from "./schema";
@@ -55,14 +57,43 @@ export async function recordReceipt(db: DB, docId: string, input: ReceiptInput, 
     const r = checkReceipt(input, left, today);
     if (!r.ok) throw new UserFacingError(r.message);
     const v = r.value;
-    await tx.insert(payments).values({ invoiceId: d.invoiceId!, amount: paiseToRupeeString(v.amountPaise), tdsAmount: paiseToRupeeString(v.tdsPaise), paidOn: v.paidOn, mode: v.mode, reference: v.reference, notes: v.notes });
+    await tx.insert(payments).values({ invoiceId: d.invoiceId!, amount: paiseToRupeeString(v.amountPaise), tdsAmount: paiseToRupeeString(v.tdsPaise), tdsSection: v.tdsSection, paidOn: v.paidOn, mode: v.mode, reference: v.reference, notes: v.notes });
     const after = left - v.amountPaise - v.tdsPaise;
-    const tds = v.tdsPaise ? ` and TDS ${formatINR(v.tdsPaise)}` : "";
+    const tds = v.tdsPaise ? ` and TDS ${formatINR(v.tdsPaise)} (${sectionShort(v.tdsSection)})` : "";
     const ref = v.reference ? `, ref. ${v.reference}` : "";
     await invLog(tx, { type: DOC_ENTITY, id: docId }, "payment received", `${await personName(tx, userId)} recorded ${formatINR(v.amountPaise)}${tds} received on ${v.paidOn} by ${RECEIPT_MODES[v.mode]}${ref} for ${d.number}. ${after > 0 ? `${formatINR(after)} is still owed.` : "Nothing is owed now."}`);
     await syncStepsOfInvoice(tx, docId);
     return { balancePaise: after };
   });
+}
+
+/** The TDS certificate that arrived later, or a section put right. The amounts never change here. */
+export async function saveTdsDetails(db: DB, paymentId: string, input: { section: string; certificate: string }, userId: string): Promise<void> {
+  const certificate = input.certificate.replace(/\s+/g, " ").trim();
+  if (!isTdsSection(input.section)) throw new UserFacingError("Please choose the section the TDS was deducted under.");
+  if (certificate.length > CERTIFICATE_MAX) throw new UserFacingError(`The certificate number can be up to ${CERTIFICATE_MAX} characters.`);
+  await db.transaction(async (tx) => {
+    const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for("update");
+    if (!p) throw new UserFacingError("This payment could not be found. It may have been removed.");
+    if (!toPaise(p.tdsAmount)) throw new UserFacingError("This payment has no TDS.");
+    const [doc] = await tx.select({ id: invoiceDocs.id, number: invoiceDocs.number }).from(invoiceDocs).where(eq(invoiceDocs.invoiceId, p.invoiceId));
+    if (!doc) throw new UserFacingError("This payment does not belong to an invoice made in Invoicing.");
+    if (p.tdsSection === input.section && (p.tdsCertificate ?? "") === certificate) return;
+    await tx.update(payments).set({ tdsSection: input.section, tdsCertificate: certificate || null }).where(eq(payments.id, paymentId));
+    const say = (s: string | null, c: string | null) => `${sectionShort(s)}, certificate ${c || "not received"}`;
+    await invLog(tx, { type: DOC_ENTITY, id: doc.id }, "TDS details", `${await personName(tx, userId)} changed the TDS details of ${formatINR(toPaise(p.tdsAmount))} on ${doc.number}: ${say(p.tdsSection, p.tdsCertificate)} to ${say(input.section, certificate)}.`);
+  });
+}
+
+/** Every payment with TDS received between two days: what customers deducted, and which certificates have come. */
+export async function listTds(db: Conn, from: string, to: string) {
+  return db
+    .select({ id: payments.id, docId: invoiceDocs.id, number: invoiceDocs.number, deptCode: invoiceDocs.deptCode, companyId: invoiceDocs.companyId, company: crmCompanies.name, pan: crmCompanies.pan, paidOn: payments.paidOn, amount: payments.amount, tds: payments.tdsAmount, section: payments.tdsSection, certificate: payments.tdsCertificate })
+    .from(payments)
+    .innerJoin(invoiceDocs, and(eq(invoiceDocs.invoiceId, payments.invoiceId), eq(invoiceDocs.kind, "TAX")))
+    .innerJoin(crmCompanies, eq(crmCompanies.id, invoiceDocs.companyId))
+    .where(and(sql`${payments.tdsAmount} > 0`, sql`${payments.paidOn} between ${from} and ${to}`))
+    .orderBy(crmCompanies.name, payments.paidOn);
 }
 
 /** Takes a wrongly entered payment out. The reason, who and what it was stay in the History of the invoice. */
@@ -83,6 +114,8 @@ export async function removeReceipt(db: DB, paymentId: string, reason: string, u
       docId: d.id,
       amount: p.amount,
       tdsAmount: p.tdsAmount,
+      tdsSection: p.tdsSection,
+      tdsCertificate: p.tdsCertificate,
       paidOn: p.paidOn,
       mode: p.mode,
       reference: p.reference,
@@ -186,7 +219,7 @@ export async function voidsOf(db: Conn, docId: string) {
 const istHour = (now: Date) => new Date(now.getTime() + (5 * 60 + 30) * 60_000).getUTCHours();
 
 /** The people who handle payments (invoicing.payments): they get every reminder. */
-async function financePeople(db: Conn): Promise<string[]> {
+export async function financePeople(db: Conn): Promise<string[]> {
   const r = await db.execute<{ id: string }>(sql`
     select distinct u.id from app_users u
     join user_roles ur on ur.user_id = u.id
@@ -217,6 +250,8 @@ export async function sendInvoiceReminders(db: DB, now: Date = new Date()): Prom
     last.set(l.invoice_id, e);
   }
   const finance = await financePeople(db);
+  // Late invoices also go to the department's head and to Customer Support (Level 1), who follow up the payment.
+  const dir = await loadDirectory(db);
   let reminded = 0;
   for (const d of dues) {
     const kind = reminderKind(d.dueDate, today, { remindersOn: st.remindersOn, remindDaysBefore: st.remindDaysBefore, remindEveryDays: st.remindEveryDays }, last.get(d.invoiceId) ?? { BEFORE_DUE: null, OVERDUE: null });
@@ -225,7 +260,7 @@ export async function sendInvoiceReminders(db: DB, now: Date = new Date()): Prom
       const [row] = await tx.insert(invoiceReminders).values({ invoiceId: d.invoiceId, kind, sentOn: today }).onConflictDoNothing().returning({ id: invoiceReminders.id });
       if (!row) return false;
       const t = reminderText(kind, { number: d.number, company: d.company, dueDate: d.dueDate, balance: formatINR(d.balancePaise), daysLate: Math.max(0, daysOverdue(d.dueDate, today)) });
-      const people = new Set<string>([...finance, ...(d.raisedBy ? [d.raisedBy] : [])]);
+      const people = new Set<string>([...finance, ...(d.raisedBy ? [d.raisedBy] : []), ...(kind === "OVERDUE" ? [...(dir.heads.get(d.deptCode) ?? []), ...(dir.levelHolders.get(1) ?? [])] : [])]);
       await sendNotices(tx, "invoicing", [...people].map((userId) => ({ userId, title: t.title, body: t.body, link: `/invoicing/invoices/${d.docId}`, key: `${d.docId}:${kind}:${today}` })));
       await invLog(tx, { type: DOC_ENTITY, id: d.docId }, "reminder", `A payment reminder was sent to ${people.size} ${people.size === 1 ? "person" : "people"}: ${t.title}.`);
       return true;
@@ -233,4 +268,21 @@ export async function sendInvoiceReminders(db: DB, now: Date = new Date()): Prom
     if (sent) reminded++;
   }
   return { reminded };
+}
+
+/** Days late after which an invoice is on the AGM's weekly list. */
+export const AGM_LIST_DAYS = 30;
+
+/** On Monday from 9 in the morning (India): one notice to the AGM with the invoices more than 30 days overdue. Nothing when there are none. */
+export async function sendAgmOverdueList(db: DB, now: Date = new Date()): Promise<{ listed: number }> {
+  const today = todayInIndia(now);
+  if (!(await moduleIsOn(db, "invoicing")) || istHour(now) < 9 || new Date(`${today}T00:00:00Z`).getUTCDay() !== 1) return { listed: 0 };
+  if (!(await getInvoiceSettings(db)).remindersOn) return { listed: 0 };
+  const late = (await listDues(db)).filter((d) => daysOverdue(d.dueDate, today) > AGM_LIST_DAYS);
+  const { agm } = await loadDirectory(db);
+  if (!late.length || !agm.length) return { listed: 0 };
+  const total = formatINR(late.reduce((a, d) => a + d.balancePaise, 0));
+  const first = late.slice(0, 3).map((d) => `${d.number} ${d.company} (${daysOverdue(d.dueDate, today)} days)`).join("; ");
+  await sendNotices(db, "invoicing", agm.map((userId) => ({ userId, title: `${late.length} ${late.length === 1 ? "invoice is" : "invoices are"} more than ${AGM_LIST_DAYS} days overdue: ${total}`, body: `${first}${late.length > 3 ? `; and ${late.length - 3} more` : ""}.`, link: "/invoicing/dues?show=over30", key: `agm-overdue:${today}` })));
+  return { listed: late.length };
 }

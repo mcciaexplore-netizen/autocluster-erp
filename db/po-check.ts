@@ -10,7 +10,17 @@ import { logLeadEvent } from "./lead-writer";
 import { moduleIsOn } from "./module-switch";
 import { sendNotices } from "./notice-writer";
 import { UserFacingError } from "./quote-writer";
-import { leadDepartments, leads, quotations } from "./schema";
+import { crmCertificates, crmNdas, files, leadDepartments, leads, quotations } from "./schema";
+
+/** The PO file is one uploaded with the CRM box, and never a company's NDA or certificate (those have a narrower rule for who may open them). */
+export async function checkPoFile(tx: Tx, fileId: string | null | undefined): Promise<string | null> {
+  if (!fileId) return null;
+  const [f] = await tx.select({ kind: files.kind }).from(files).where(eq(files.id, fileId));
+  const [cert] = await tx.select({ id: crmCertificates.id }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)).limit(1);
+  const [nda] = await tx.select({ id: crmNdas.id }).from(crmNdas).where(eq(crmNdas.fileId, fileId)).limit(1);
+  if (f?.kind !== "CRM" || cert || nda) throw new UserFacingError("The PO file could not be found. Please upload it again.");
+  return fileId;
+}
 
 const paise = (v: string) => Math.round(Number(v) * 100);
 

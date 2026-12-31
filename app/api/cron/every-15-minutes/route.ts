@@ -7,8 +7,9 @@
 import { db } from "@/db";
 import { isVercelCron } from "@/lib/cron-auth";
 import { sendFollowUpNotices } from "@/db/follow-up-notices";
-import { sendInvoiceReminders } from "@/db/invoicing-pay-writer";
+import { sendAgmOverdueList, sendInvoiceReminders } from "@/db/invoicing-pay-writer";
 import { sendDisposalReminders } from "@/db/lab-report-writer";
+import { sendOpenPoNotices } from "@/db/open-po-notices";
 import { sendPurchaseNotices } from "@/db/purchase-notices";
 import { adminEvery15Minutes } from "@/db/admin-jobs";
 import { documentsEvery15Minutes } from "@/db/documents-jobs";
@@ -34,6 +35,13 @@ export async function GET(request: Request) {
   const lab = (await moduleOn("lab")) ? await sendDisposalReminders(db, now) : { reminded: 0 };
   // Invoicing: payment reminders before and after an invoice's due date (Settings > Invoicing), once each, from 9 in the morning India time.
   const invoices = (await moduleOn("invoicing")) ? await sendInvoiceReminders(db, now) : { reminded: 0 };
+  // On Monday from 9: the AGM's list of invoices more than 30 days overdue, and the customer POs that are not fully billed.
+  const weekly = (await moduleOn("invoicing"))
+    ? await Promise.all([sendAgmOverdueList(db, now), sendOpenPoNotices(db, now)]).catch((e) => {
+        console.error("[cron] Weekly invoicing lists failed:", e instanceof Error ? e.message : "unknown error");
+        return null;
+      })
+    : null;
   // Purchase: a late delivery, a request that waits too long and a vendor agreement about to end, on the bell (not before 09:00 India time).
   const purchase = (await moduleOn("purchase"))
     ? await sendPurchaseNotices(db, now).catch((e) => {
@@ -57,5 +65,5 @@ export async function GET(request: Request) {
         console.error("documents job", e);
         return "failed: see the server log";
       }) : "skipped: Documents is switched off";
-  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, purchase, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok: true, websiteReminders: nudges.reminded, trfReminders: trf.reminded, followUps, sampleDisposalReminders: lab.reminded, invoiceReminders: invoices.reminded, weeklyLists: weekly, purchase, venues, maintenance, admin, documents }, { headers: { "Cache-Control": "no-store" } });
 }

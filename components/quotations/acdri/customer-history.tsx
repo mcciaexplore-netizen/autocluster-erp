@@ -106,7 +106,7 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                   {data.payments === "OFF" ? (
                     <p className="text-sm text-muted-foreground">Not shown: Invoicing is switched off.</p>
                   ) : (
-                    <dl className="grid gap-3 rounded-lg border p-3 text-sm sm:grid-cols-3">
+                    <dl className="grid gap-3 rounded-lg border p-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                       <div>
                         <dt className="text-muted-foreground">Amount due</dt>
                         <dd className={data.payments.duePaise > 0 ? "font-semibold tabular-nums text-destructive" : "font-semibold tabular-nums"}>{formatINR(data.payments.duePaise)}</dd>
@@ -115,6 +115,12 @@ export function CustomerHistoryButton({ companyId, companyName, canNote = true }
                         <dt className="text-muted-foreground">Total billed</dt>
                         <dd className="font-semibold tabular-nums">{formatINR(data.payments.billedPaise)}</dd>
                       </div>
+                      {data.payments.tdsPaise > 0 ? (
+                        <div>
+                          <dt className="text-muted-foreground">TDS deducted</dt>
+                          <dd className="font-semibold tabular-nums">{formatINR(data.payments.tdsPaise)}</dd>
+                        </div>
+                      ) : null}
                       <div>
                         <dt className="text-muted-foreground">Quotations made</dt>
                         <dd className="font-semibold tabular-nums">{data.payments.quotations}</dd>

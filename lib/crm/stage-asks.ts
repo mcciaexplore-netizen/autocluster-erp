@@ -7,6 +7,8 @@
  *   nda           the NDA: share ACDRI's, or attach the customer's own                  -- offered, can be left for later
  *   confirmation  how the customer confirmed: PO, email or advance payment, with a note -- needed
  */
+import type { BlobEnv } from "@/lib/files";
+
 export const STAGE_ASKS = {
   gst: "GST details",
   pending: "Pending project details",
@@ -44,4 +46,6 @@ export interface AsksPrefill {
   /** A company in another country has no Indian state to ask. */
   outsideIndia: boolean;
   pending: string | null;
+  /** Where an upload goes (added by the action, for the PO file). */
+  uploadEnv?: BlobEnv;
 }

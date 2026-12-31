@@ -220,7 +220,7 @@ export async function loadInvoicingDemo(db: DB, log: (m: string) => void, run?: 
           return !!doc?.invoiceId && !!(await db.select({ id: s.payments.id }).from(s.payments).where(eq(s.payments.invoiceId, doc.invoiceId)))[0];
         }, async () => {
           const doc = await docOf(p.n, "TAX");
-          await recordReceipt(db, doc!.id, { amount: "10000", tds: "500", paidOn: addDays(today, -3), mode: "BANK", reference: "DEMO-UTR-0001", notes: "Part payment (demo)" }, vikram);
+          await recordReceipt(db, doc!.id, { amount: "10000", tds: "500", tdsSection: "194J", paidOn: addDays(today, -3), mode: "BANK", reference: "DEMO-UTR-0001", notes: "Part payment (demo)" }, vikram);
         }, need);
       } else if (x === "paid") {
         await kit.piece(key(x), `two payments settling ${quoteNo(p.n)}'s invoice in full`, async () => {

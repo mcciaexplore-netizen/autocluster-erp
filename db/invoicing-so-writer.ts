@@ -28,7 +28,7 @@ import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { syncStepsOfSalesOrder } from "./project-auto-steps";
 import { unitOf } from "@/lib/quotes/units";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, invoiceDocs, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
+import { crmCompanies, invoiceDocs, leads, projects, purchaseOrders, quoteRevisions, quotations, salesOrderLines, salesOrders, type SalesOrder } from "./schema";
 
 export const SO_ENTITY = "sales_order";
 /** The witness charge of a quotation (Issue #112) is its own line on the order, and so on the proforma and the tax invoice made from it. */
@@ -169,6 +169,8 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
     .orderBy(desc(quoteRevisions.no))
     .limit(1);
   const [proj] = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.quotationId, quotationId), ne(projects.status, "CANCELLED"))).limit(1);
+  // The PO typed once, on the enquiry at Receipt of PO, starts the sales order; the file of a revised PO is newer than the enquiry's.
+  const [lead] = q.leadId ? await db.select({ number: leads.poNumber, date: leads.poDate, amount: leads.poAmount, fileId: leads.poFileId }).from(leads).where(eq(leads.id, q.leadId)) : [];
   const lines: RawLine[] = [];
   for (const it of items.rows) {
     const key = facilityKey(it.facility);
@@ -204,7 +206,7 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
         deliveryTerms: inv.defaultDeliveryTerms,
         narration: `Quotation ${q.quoteNo}${q.revLabel ? ` ${q.revLabel}` : ""}`,
       },
-      po: { number: "", date: null, amount: "", fileId: withPo?.poFileId ?? null },
+      po: { number: lead?.number ?? "", date: lead?.date ?? null, amount: lead?.number && lead.amount ? lead.amount : "", fileId: withPo?.poFileId ?? lead?.fileId ?? null },
       lines,
     },
     companyId: q.companyId,

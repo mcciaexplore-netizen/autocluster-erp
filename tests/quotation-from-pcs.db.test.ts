@@ -513,7 +513,7 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
   it("customer history shows the payment totals only to people who make quotations, and says so when Invoicing is off", async () => {
     const [{ n: made }] = await db.select({ n: sql<number>`count(*)::int` }).from(s.quotations).where(and(eq(s.quotations.companyId, company.id), isNull(s.quotations.cancelledAt), isNull(s.quotations.deletedAt)));
     as("Admin", c.admin);
-    expect((await getCustomerHistory(company.id))?.payments).toEqual({ duePaise: 0, billedPaise: 0, quotations: made });
+    expect((await getCustomerHistory(company.id))?.payments).toEqual({ duePaise: 0, billedPaise: 0, quotations: made, tdsPaise: 0 });
     await db.update(s.settings).set({ disabledModules: ["invoicing"] }).where(eq(s.settings.id, 1));
     const off = await getCustomerHistory(company.id);
     await db.update(s.settings).set({ disabledModules: [] }).where(eq(s.settings.id, 1));

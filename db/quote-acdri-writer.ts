@@ -114,6 +114,8 @@ export interface QuoteSheetInput {
   /** Issue #112: the "Witness charges" tick box. Left out = not ticked. */
   witness?: boolean;
   paymentTermId: string | null;
+  /** "Other": the terms written by hand. Read only when nothing on the list is chosen. */
+  paymentTermsOther?: string;
   /** The final wording (the department's, or the person's override). */
   terms: string;
   termsOverridden: boolean;
@@ -274,6 +276,9 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     const [pt] = await tx.select({ name: crmPaymentTerms.name }).from(crmPaymentTerms).where(eq(crmPaymentTerms.id, input.paymentTermId));
     if (!pt) throw new UserFacingError("That payment term is not on the list any more. Please choose another.");
     paymentTermsText = pt.name;
+  } else {
+    paymentTermsText = (input.paymentTermsOther ?? "").replace(/\s+/g, " ").trim();
+    if (paymentTermsText.length > 300) throw new UserFacingError("Please keep the payment terms under 300 characters.");
   }
   if (input.terms.length > 6000) throw new UserFacingError("Please keep the terms under 6,000 characters.");
   const snapshot: CompanySnapshot = {
@@ -518,6 +523,14 @@ function approvalSummary(quoteNo: string, b: Pick<Built, "deviations" | "special
   return `Quotation ${quoteNo}: ${parts.join(" and ")}`;
 }
 
+/** History's words when the payment terms were written by hand, or changed from or to such words. */
+function termsNote(before: { paymentTermId: string | null; paymentTermsText: string | null } | null, now: QuoteContent): string {
+  const old = before?.paymentTermsText?.trim() ?? "";
+  if (old === now.paymentTermsText || (now.paymentTermId && (!before || before.paymentTermId || !old))) return "";
+  if (!now.paymentTermsText) return old ? ` The payment terms "${old}" were taken off.` : "";
+  return ` Payment terms${now.paymentTermId ? "" : " (Other)"}: "${now.paymentTermsText}"${old ? `, before "${old}"` : ""}.`;
+}
+
 // ---- Create ----------------------------------------------------------------------------------------------------------------------------
 
 // ---- The running number ----------------------------------------------------------------------------------------------------------------
@@ -572,7 +585,7 @@ export async function createAcdriQuotation(db: DB, input: QuoteSheetInput, userI
       .returning({ id: quotations.id, quoteNo: quotations.quoteNo });
     await tx.insert(quotationItems).values(itemRows(b.content, q.id));
     await tx.insert(quoteRevisions).values({ quotationId: q.id, kind: "ORIGINAL", no: 0, label: "Original", status: "APPLIED", reason: "First issue of the quotation.", snapshot: b.content, createdBy: userId });
-    await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(null, b)}${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
+    await reportActivity(tx, { area: AREA, action: "created", summary: `Created quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(null, b)}${termsNote(null, b.content)}${backdated}`, entityType: QUOTE_ENTITY, entityId: q.id });
 
     let approvalRequestId: string | null = null;
     let needsAsk = false;
@@ -707,7 +720,7 @@ export async function updateAcdriQuotation(db: DB, id: string, input: QuoteSheet
     await tx.update(quotations).set({ ...headerOf(b, { leadId: undefined }), customerSnapshot: snapshotOf(cust), approvalState: "NONE", approvalRequestId: null }).where(eq(quotations.id, id));
     await replaceItems(tx, id, b.content);
     // The first snapshot stays what was first issued; edits of a draft are in the history with their reasons.
-    await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(before, b)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    await reportActivity(tx, { area: AREA, action: "changed", summary: withReason(`Changed quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(before, b)}${termsNote(q, b.content)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
     let approvalRequestId: string | null = null;
     let needsAsk = false;
     if (b.deviations.length || b.specialPct != null) {
@@ -770,7 +783,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
     }
     const current = await contentOfQuotation(tx, id);
     const b = await buildContent(tx, { ...input, leadId: q.leadId }, { witness: current.witness ?? null, lines: current.lines, rateKind: current.rateKind ?? null });
-    const termsChanged = (current.paymentTermId ?? null) !== (b.content.paymentTermId ?? null);
+    const termsChanged = (current.paymentTermId ?? null) !== (b.content.paymentTermId ?? null) || (!b.content.paymentTermId && current.paymentTermsText !== b.content.paymentTermsText);
     const rateApproval = b.specialPct != null && b.specialPct !== (current.specialDiscountPct ?? null);
     // "Below the approved rate": the live quotation only ever holds rates that were approved (or authorised), so a facility already on it
     // is compared with the rate it has now; a facility that is new to it is compared with the authorised rate. A revision that keeps an
@@ -798,7 +811,7 @@ export async function reviseAcdriQuotation(db: DB, id: string, input: QuoteSheet
       .values({ quotationId: id, kind: extra.kind, no, label, status: needsApproval ? (rateApproval && !askAllowed ? "TO_ASK" : "WAITING") : "APPLIED", reason: why.reason, snapshot: b.content, emailId: extra.emailId ?? null, emailFileId, poFileId, createdBy: userId })
       .returning();
     const kindName = supplementary ? "supplementary quotation" : extra.kind === "AMENDMENT" ? "amendment" : "revision";
-    await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(current.witness ?? null, b)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
+    await reportActivity(tx, { area: AREA, action: "revised", summary: withReason(`${label}: ${kindName} of quotation ${q.quoteNo} (${moneyText(b.totals.totalPaise)}).${witnessNote(current.witness ?? null, b)}${termsNote(current, b.content)}`, why.reason), entityType: QUOTE_ENTITY, entityId: id });
 
     if (needsApproval && !askAllowed) {
       await tellAskers(tx, "quote_special_rate", b.content.deptCode, { title: "A revision needs your request for approval", body: `${label} of quotation ${q.quoteNo}: a special discount`, link: `/quotations/${id}`, key: `${rev.id}:toask` }, userId);
@@ -896,7 +909,7 @@ export async function setAcdriStatus(db: DB, id: string, to: AcdriStatus, userId
       if (q.approvalState === "WAITING") throw new UserFacingError("This quotation is waiting for approval. It can be sent once it is approved.");
       if (q.approvalState === "TO_ASK") throw new UserFacingError("A rate or discount on this quotation needs approval first. The head of the department asks for it on this page.");
       if (q.approvalState === "REJECTED") throw new UserFacingError("The approval for this quotation was not given. Change the rates, or ask for approval again.");
-      if (!q.paymentTermId) throw new UserFacingError("Please choose the payment terms before sending the quotation.");
+      if (!q.paymentTermId && !q.paymentTermsText?.trim()) throw new UserFacingError("Please choose the payment terms before sending the quotation.");
       if (q.status !== "DRAFT") throw new UserFacingError("Only a draft can be sent.");
     }
     if ((to === "ACCEPTED" || to === "REJECTED") && q.status !== "SENT") throw new UserFacingError("Only a quotation that was sent can be marked accepted or rejected.");

@@ -122,6 +122,11 @@ export function EnquiryFacts({ leadId, m3, sourceName }: { leadId: string; m3: M
                   PO {m3.po.number}
                   {m3.po.date ? ` dated ${formatDate(m3.po.date)}` : ""}
                   {m3.po.amount ? ` for ${formatINR(Math.round(Number(m3.po.amount) * 100))}` : ""}
+                  {m3.po.fileId ? (
+                    <a href={`/api/files/${m3.po.fileId}`} target="_blank" rel="noreferrer" className="ml-2 text-primary underline">
+                      Open the PO
+                    </a>
+                  ) : null}
                 </span>
               ) : null}
             </dd>

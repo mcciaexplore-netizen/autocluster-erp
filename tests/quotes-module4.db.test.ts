@@ -47,6 +47,7 @@ import { afterMoveForQuotes, buildTrf, markTrf, sendOutboxItem, sendTrfReminders
 import { buildGrants } from "@/lib/auth/can";
 import { DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { mayOpenFile } from "@/lib/file-access";
+import { setActivityHook } from "@/lib/auth/actor";
 import { addDays, todayInIndia } from "@/lib/tickets";
 import { loadDemoData, wipe } from "@/scripts/demo-data";
 import { testDb, markFeasible } from "./helpers";
@@ -328,6 +329,21 @@ describe.skipIf(skip)("Quotations (Module 4, database)", () => {
       await expect(setAcdriStatus(db, q1.id, "DRAFT", neha)).rejects.toThrow(/cannot go back to a draft/);
       await expect(setAcdriStatus(db, q1.id, "ACCEPTED", neha)).rejects.toThrow(/at least 5 letters/);
       await expect(updateAcdriQuotation(db, q1.id, sheet({ paymentTermId: termA }), neha, "Changing a sent one")).rejects.toThrow();
+    });
+
+    it("payment terms can be written by hand (Other): printed, enough to send, and kept in History", async () => {
+      const q = await createAcdriQuotation(db, sheet({ lines: line(45_000), paymentTermsOther: "  50% advance,  rest on delivery " }), neha);
+      expect(await quote(q.id)).toMatchObject({ paymentTermId: null, paymentTermsText: "50% advance, rest on delivery" });
+      const said: string[] = [];
+      setActivityHook(async (_c, e) => void said.push(e.summary));
+      await updateAcdriQuotation(db, q.id, sheet({ lines: line(45_000), paymentTermsOther: "Full advance" }), neha, "The customer agreed");
+      setActivityHook(async () => {});
+      expect(said.at(-1)).toMatch(/Payment terms \(Other\): "Full advance", before "50% advance, rest on delivery"/);
+      await expect(updateAcdriQuotation(db, q.id, sheet({ lines: line(45_000), paymentTermsOther: "x".repeat(301) }), neha, "Too long a text")).rejects.toThrow(/under 300/);
+      await setAcdriStatus(db, q.id, "SENT", neha);
+      // Something chosen from the list wins over words left behind in the box.
+      const listed = await createAcdriQuotation(db, sheet({ lines: line(45_000), paymentTermId: termA, paymentTermsOther: "Ignored" }), neha);
+      expect((await quote(listed.id)).paymentTermsText).not.toBe("Ignored");
     });
 
     it("negotiation rounds are numbered 1, 2, 3", async () => {

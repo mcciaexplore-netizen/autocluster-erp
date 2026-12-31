@@ -209,7 +209,7 @@ const NEEDS: Record<string, Need[]> = {
   saveEinvoiceAction: p("invoicing.einvoice"), saveNarrationAction: p("invoicing.raise"), searchHsnAction: [{ any: ["invoicing.so", "invoicing.raise"], args: [] }],
   // Invoicing (Module 7): credit and debit notes, payments received, the outbox, and ticking a Projects step from the project page.
   startNoteAction: p("invoicing.notes"), saveNoteAction: p("invoicing.notes"), raiseNoteAction: p("invoicing.notes"), discardNoteAction: p("invoicing.notes"),
-  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
+  recordReceiptAction: p("invoicing.payments"), removeReceiptAction: p("invoicing.payments"), saveTdsDetailsAction: p("invoicing.payments"), addInvoiceFollowUpAction: p("invoicing.payments"),
   queueInvoiceEmailAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }], markOutboxSentAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }], removeOutboxAction: [{ any: ["invoicing.raise", "invoicing.payments", "invoicing.send"], args: [] }],
   markInvoicingStepAction: p("projects.steps"),
   // Maintenance (Module 9): the equipment register

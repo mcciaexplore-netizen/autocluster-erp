@@ -642,6 +642,10 @@ export const payments = pgTable(
       .references(() => invoices.id),
     amount: money("amount").notNull(),
     tdsAmount: money("tds_amount").notNull().default("0"),
+    /** The section the customer deducted TDS under (lib/invoicing/tds.ts): 194J, 194I, 194C or OTHER. Empty: no TDS, or recorded before this was asked. */
+    tdsSection: text("tds_section"),
+    /** The number of the customer's TDS certificate (Form 16A), typed when it arrives. */
+    tdsCertificate: text("tds_certificate"),
     paidOn: date("paid_on").notNull(),
     mode: paymentModeEnum("mode").notNull(),
     reference: text("reference"),
@@ -840,6 +844,9 @@ export const leads = pgTable(
     poNumber: text("po_number"),
     poDate: date("po_date"),
     poAmount: money("po_amount"),
+    /** The customer's PO as a file, and who recorded it. The sales order starts with all of these. */
+    poFileId: uuid("po_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+    poRecordedBy: uuid("po_recorded_by").references((): AnyPgColumn => appUsers.id, { onDelete: "set null" }),
     poQuery: text("po_query"),
     poQuerySettledAt: timestamp("po_query_settled_at", { withTimezone: true }),
     poQueryNote: text("po_query_note"),
@@ -3972,6 +3979,8 @@ export const invoicePaymentVoids = pgTable(
     docId: uuid("doc_id").notNull().references(() => invoiceDocs.id, { onDelete: "cascade" }),
     amount: money("amount").notNull(),
     tdsAmount: money("tds_amount").notNull().default("0"),
+    tdsSection: text("tds_section"),
+    tdsCertificate: text("tds_certificate"),
     paidOn: date("paid_on").notNull(),
     mode: text("mode").notNull(),
     reference: text("reference"),

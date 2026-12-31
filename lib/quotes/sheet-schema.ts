@@ -44,6 +44,8 @@ export const sheetSchema = z.object({
   /** The "Witness charges" tick box (Issue #112). Left out = not ticked. */
   witness: z.boolean().optional(),
   paymentTermId: uuid.nullable(),
+  /** Payment terms written by hand ("Other"), when none on the list applies. */
+  paymentTermsOther: z.string().max(300).optional(),
   terms: z.string().max(6000),
   termsOverridden: z.boolean(),
 });

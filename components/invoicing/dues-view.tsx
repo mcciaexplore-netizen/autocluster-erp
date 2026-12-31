@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { DuesPageData } from "@/lib/invoicing-docs-data";
-import { AGE_BUCKETS, daysOverdue, daysSince } from "@/lib/invoicing/dues";
+import { AGE_BUCKETS, daysOverdue, daysSince, DUES_SHOW, type DuesShow } from "@/lib/invoicing/dues";
 import { rangeQuery } from "@/lib/invoicing/list-range";
 import { Notice } from "./doc-parts";
 import { rupees } from "./format";
@@ -17,7 +17,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
   const { ageing: a, rows, today, credits } = data;
   const creditOf = (companyId: string) => credits.companies.find((c) => c.companyId === companyId)?.creditPaise ?? 0;
   // Going to one customer, or back to everyone, keeps the invoice dates that were asked for.
-  const kept = { ...rangeQuery(data.range), ...rangeQuery(data.dueRange, "due") };
+  const kept: Record<string, string> = { ...rangeQuery(data.range), ...rangeQuery(data.dueRange, "due"), ...(data.show ? { show: data.show } : {}) };
   const dues = (extra: Record<string, string> = {}) => {
     const q = new URLSearchParams({ ...extra, ...kept }).toString();
     return q ? `/invoicing/dues?${q}` : "/invoicing/dues";
@@ -41,6 +41,28 @@ export function DuesView({ data }: { data: DuesPageData }) {
         <ListDateFilter label="Invoice date" value={data.range} />
         <ListDateFilter label="Due date" value={data.dueRange} prefix="due" />
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {(Object.keys(DUES_SHOW) as DuesShow[]).map((k) => {
+          const { show: _now, ...rest } = kept;
+          void _now;
+          const q = new URLSearchParams({ ...(data.company ? { company: data.company.id } : {}), ...rest, ...(k ? { show: k } : {}) }).toString();
+          return (
+            <Button key={k} asChild size="sm" variant={data.show === k ? "default" : "outline"}>
+              <Link href={q ? `/invoicing/dues?${q}` : "/invoicing/dues"} aria-current={data.show === k ? "true" : undefined}>
+                {DUES_SHOW[k]}
+              </Link>
+            </Button>
+          );
+        })}
+        <Button asChild size="sm" variant="outline">
+          <a href={`/invoicing/dues/export?${new URLSearchParams({ ...(data.company ? { company: data.company.id } : {}), ...kept }).toString()}`} download>
+            Download for Excel
+          </a>
+        </Button>
+        <Button asChild size="sm" variant="ghost">
+          <Link href="/invoicing/dues/tds">TDS receivable</Link>
+        </Button>
+      </div>
       {data.remindersOn ? null : <Notice tone="info">Payment reminders are switched off in Settings, so nobody is reminded automatically.</Notice>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -48,6 +70,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
         {AGE_BUCKETS.map((b) => (
           <Box key={b.key} label={b.label} value={rupees(a.totals[b.key])} />
         ))}
+        {data.tdsPaise > 0 ? <Box label="TDS deducted on these invoices" value={rupees(data.tdsPaise)} /> : null}
       </div>
       {credits.totalPaise > 0 ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -140,11 +163,13 @@ export function DuesView({ data }: { data: DuesPageData }) {
                   <p className="wrap-anywhere">{r.company}</p>
                   <p className="text-xs text-muted-foreground">
                     Due {formatDate(r.dueDate)} · {lateText(daysOverdue(r.dueDate, today))} · {daysSince(r.docDate, today)} {daysSince(r.docDate, today) === 1 ? "day" : "days"} since the invoice · invoice total {rupees(r.grandPaise)}
+                    {r.receivedPaise ? ` · received ${rupees(r.receivedPaise)}` : ""}
+                    {r.tdsPaise ? ` · TDS ${rupees(r.tdsPaise)}` : ""}
                   </p>
                 </li>
               ))}
             </ul>
-            <table className="hidden w-full min-w-[40rem] text-left text-sm md:table">
+            <table className="hidden w-full min-w-[50rem] text-left text-sm md:table">
               <thead className="text-xs text-muted-foreground uppercase">
                 <tr>
                   <th className="py-2 pr-2">Invoice</th>
@@ -153,6 +178,8 @@ export function DuesView({ data }: { data: DuesPageData }) {
                   <th className="py-2 pr-2">Late by</th>
                   <th className="py-2 pr-2">Days since invoice</th>
                   <th className="py-2 pr-2 text-right">Invoice total</th>
+                  <th className="py-2 pr-2 text-right">Received</th>
+                  <th className="py-2 pr-2 text-right">TDS</th>
                   <th className="py-2 text-right">Still to be paid</th>
                 </tr>
               </thead>
@@ -171,6 +198,8 @@ export function DuesView({ data }: { data: DuesPageData }) {
                       <td className="py-2 pr-2 whitespace-nowrap">{late > 0 ? `${late} ${late === 1 ? "day" : "days"}` : late === 0 ? "Due today" : "Not yet due"}</td>
                       <td className="py-2 pr-2 whitespace-nowrap tabular-nums">{daysSince(r.docDate, today)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{rupees(r.grandPaise)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{r.receivedPaise ? rupees(r.receivedPaise) : ""}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{r.tdsPaise ? rupees(r.tdsPaise) : ""}</td>
                       <td className="py-2 text-right font-semibold tabular-nums">{rupees(r.balancePaise)}</td>
                     </tr>
                   );
@@ -180,7 +209,7 @@ export function DuesView({ data }: { data: DuesPageData }) {
           </section>
         </>
       ) : (
-        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range || data.dueRange ? "Nothing is waiting to be paid on invoices of these dates." : "Nothing is waiting to be paid."}</p>
+        <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{data.range || data.dueRange || data.show ? "No invoice matches." : "Nothing is waiting to be paid."}</p>
       )}
 
       {credits.companies.length ? (

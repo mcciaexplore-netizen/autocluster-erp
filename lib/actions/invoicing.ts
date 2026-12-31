@@ -13,7 +13,7 @@ import { deptOfDoc, deptOfOutbox, deptOfQuotation, deptOfSalesOrder, logPlaceOfS
 import { addFollowUp } from "@/db/invoicing-followups";
 import { discardNoteDraft, raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { markOutboxSent, queueInvoiceEmail, removeOutbox } from "@/db/invoicing-outbox-writer";
-import { recordReceipt, removeReceipt } from "@/db/invoicing-pay-writer";
+import { recordReceipt, removeReceipt, saveTdsDetails } from "@/db/invoicing-pay-writer";
 import { markInvoicingStep } from "@/db/invoicing-step-writer";
 import { listTaxCodes } from "@/db/invoicing-settings-writer";
 import { askCancelSalesOrder, confirmSalesOrder, discardSalesOrderDraft, reviseSalesOrderPo, saveSalesOrderDraft, startSalesOrder } from "@/db/invoicing-so-writer";
@@ -244,11 +244,11 @@ export async function addInvoiceFollowUpAction(id: string, input: unknown) {
  * The narration (the notes) of a raised tax or proforma invoice: the only thing that may change after raising, and not once the IRN is in. The
  * people who may change a draft invoice (the sales side, by department) may change it.
  */
-export async function saveNarrationAction(id: string, narration: string) {
+export async function saveNarrationAction(id: string, narration: string, why: string) {
   return runAction("invoicing.raise", async (me) => {
     const did = uuid.parse(id);
     needDept(me, "invoicing.raise", await deptOfDoc(db, did));
-    const changed = await saveRaisedNarration(db, did, z.string().max(2000).parse(narration), me.id);
+    const changed = await saveRaisedNarration(db, did, z.string().max(2000).parse(narration), z.string().max(1000).parse(why), me.id);
     return { changed };
   }, OPTS);
 }
@@ -307,11 +307,19 @@ export async function discardNoteAction(id: string) {
 
 // ---- Payments received (Level 11) -----------------------------------------------------------------------------------------------------
 
-const receipt = z.object({ amount: text(40), tds: text(40), paidOn: text(20), mode: text(20), reference: text(500), notes: text(1000) });
+const receipt = z.object({ amount: text(40), tds: text(40), tdsSection: text(20).optional(), paidOn: text(20), mode: text(20), reference: text(500), notes: text(1000) });
 
 /** Records a payment received against a raised tax invoice (part payments and TDS are fine). */
 export async function recordReceiptAction(docId: string, input: unknown) {
   return runAction("invoicing.payments", async (me) => recordReceipt(db, uuid.parse(docId), receipt.parse(input), me.id), OPTS);
+}
+
+/** The section and the certificate number of the TDS on a payment. */
+export async function saveTdsDetailsAction(paymentId: string, input: unknown) {
+  return runAction("invoicing.payments", async (me) => {
+    await saveTdsDetails(db, uuid.parse(paymentId), z.object({ section: text(20), certificate: text(300) }).parse(input), me.id);
+    return {};
+  }, OPTS);
 }
 
 /** Takes a wrongly entered payment out, with a reason. */

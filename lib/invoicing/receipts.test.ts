@@ -5,14 +5,20 @@ const today = "2026-12-20";
 const ok: ReceiptInput = { amount: "25000", tds: "", paidOn: "2026-12-19", mode: "BANK", reference: "UTR 123", notes: "" };
 
 describe("a payment received", () => {
+  it("asks for the section only when there is TDS", () => {
+    expect(checkReceipt({ ...ok, tds: "100" }, 5_000_000, today)).toEqual({ ok: false, message: "Please choose the section the TDS was deducted under." });
+    expect(checkReceipt({ ...ok, tds: "100", tdsSection: "195" }, 5_000_000, today).ok).toBe(false);
+    expect(checkReceipt({ ...ok, tds: "100", tdsSection: "194C" }, 5_000_000, today)).toMatchObject({ ok: true, value: { tdsSection: "194C" } });
+    expect(checkReceipt({ ...ok, tds: "", tdsSection: "194C" }, 5_000_000, today)).toMatchObject({ ok: true, value: { tdsSection: null } });
+  });
   it("is checked and turned into paise", () => {
-    expect(checkReceipt(ok, 5_000_000, today)).toEqual({ ok: true, value: { amountPaise: 2_500_000, tdsPaise: 0, paidOn: "2026-12-19", mode: "BANK", reference: "UTR 123", notes: null } });
-    const r = checkReceipt({ ...ok, amount: "1,000.50", tds: "100", reference: "  a   b ", notes: " x " }, 5_000_000, today);
+    expect(checkReceipt(ok, 5_000_000, today)).toEqual({ ok: true, value: { amountPaise: 2_500_000, tdsPaise: 0, tdsSection: null, paidOn: "2026-12-19", mode: "BANK", reference: "UTR 123", notes: null } });
+    const r = checkReceipt({ ...ok, amount: "1,000.50", tds: "100", tdsSection: "194J", reference: "  a   b ", notes: " x " }, 5_000_000, today);
     expect(r).toMatchObject({ ok: true, value: { amountPaise: 100_050, tdsPaise: 10_000, reference: "a b", notes: "x" } });
   });
 
   it("TDS alone is fine (the customer sends the certificate first); nothing at all is not", () => {
-    expect(checkReceipt({ ...ok, amount: "", tds: "500" }, 5_000_000, today)).toMatchObject({ ok: true, value: { amountPaise: 0, tdsPaise: 50_000 } });
+    expect(checkReceipt({ ...ok, amount: "", tds: "500", tdsSection: "194J" }, 5_000_000, today)).toMatchObject({ ok: true, value: { amountPaise: 0, tdsPaise: 50_000 } });
     expect(checkReceipt({ ...ok, amount: "", tds: "" }, 5_000_000, today)).toEqual({ ok: false, message: "Please enter the amount received." });
     expect(checkReceipt({ ...ok, amount: "0", tds: "0" }, 5_000_000, today)).toEqual({ ok: false, message: "Please enter the amount received." });
   });
@@ -20,8 +26,8 @@ describe("a payment received", () => {
   it("part payments are allowed; more than what is left is not, counting the TDS", () => {
     expect(checkReceipt({ ...ok, amount: "50000" }, 5_000_000, today).ok).toBe(true);
     expect(checkReceipt({ ...ok, amount: "50000.01" }, 5_000_000, today)).toMatchObject({ ok: false, message: expect.stringContaining("more than the amount left") });
-    expect(checkReceipt({ ...ok, amount: "49900", tds: "200" }, 5_000_000, today).ok).toBe(false);
-    expect(checkReceipt({ ...ok, amount: "49900", tds: "100" }, 5_000_000, today).ok).toBe(true);
+    expect(checkReceipt({ ...ok, amount: "49900", tds: "200", tdsSection: "194J" }, 5_000_000, today).ok).toBe(false);
+    expect(checkReceipt({ ...ok, amount: "49900", tds: "100", tdsSection: "194J" }, 5_000_000, today).ok).toBe(true);
     expect(checkReceipt(ok, 0, today)).toEqual({ ok: false, message: "Nothing is left to pay on this invoice." });
   });
 

@@ -476,6 +476,8 @@ export interface PoInput {
   date: string;
   /** Rupees as typed. */
   amount: string;
+  /** The PO itself, uploaded with the drag-and-drop box. */
+  fileId?: string | null;
 }
 
 export interface MoveOpts {
@@ -557,6 +559,9 @@ async function applyAsks(tx: Tx, lead: typeof leads.$inferSelect, to: CrmStage, 
         if (!amountPaise) throw new UserFacingError("Please enter the PO amount in rupees, for example 85000 or 85,000.50.");
         const { poQueryOf } = await import("./po-check");
         const poQuery = await poQueryOf(tx, lead.id, { number, amountPaise });
+        const { currentActor } = await import("../lib/auth/actor");
+        const { checkPoFile } = await import("./po-check");
+        Object.assign(patch, { poFileId: await checkPoFile(tx, c.po.fileId), poRecordedBy: (await currentActor())?.userId ?? null });
         Object.assign(patch, { poNumber: number, poDate: c.po.date, poAmount: (amountPaise / 100).toFixed(2), poQuery, poQuerySettledAt: null, poQueryNote: null });
       }
     } else if (!lead.confirmedAt) needs.push("confirmation");

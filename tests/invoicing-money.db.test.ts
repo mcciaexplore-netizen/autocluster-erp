@@ -66,7 +66,7 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       lines: lines.map((l, i) => ({ salesOrderLineId: null, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: i === 0 && over.qty0 ? over.qty0 : l.qty, unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct })),
     };
   };
-  const pay = (docId: string, over: Partial<{ amount: string; tds: string; paidOn: string; mode: string; reference: string; notes: string }> = {}) => recordReceipt(db, docId, { amount: "1000", tds: "", paidOn: today, mode: "BANK", reference: "", notes: "", ...over }, fiona().id);
+  const pay = (docId: string, over: Partial<{ amount: string; tds: string; tdsSection: string; paidOn: string; mode: string; reference: string; notes: string }> = {}) => recordReceipt(db, docId, { amount: "1000", tds: "", paidOn: today, mode: "BANK", reference: "", notes: "", ...over }, fiona().id);
 
   beforeAll(async () => {
     kit = await makeKit(db);
@@ -177,7 +177,7 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       await expect(saveEinvoiceDetails(db, n.id, { irn: "", ackNo: "", ackAt: "", signedQr: "", ewayNo: "123456789012", ewayAt: "", transportMode: "Road" }, fiona().id)).rejects.toThrow(/Please raise the invoice first/);
       await raiseNote(db, n.id, fiona().id);
       // The reason on a raised credit or debit note does not change (Pratham's list, item 17): it is put right with a note the other way.
-      await expect(saveRaisedNarration(db, n.id, "A different reason", fiona().id)).rejects.toThrow(/reason on a credit or debit note does not change/);
+      await expect(saveRaisedNarration(db, n.id, "A different reason", "Wrong words", fiona().id)).rejects.toThrow(/reason on a credit or debit note does not change/);
       await saveEinvoiceDetails(db, n.id, { irn: "ab12".repeat(16), ackNo: "112010000123456", ackAt: "2026-12-20T14:05", signedQr: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJkZW1vIn0.c2lnbmVk", ewayNo: "", ewayAt: "", transportMode: "" }, fiona().id);
       expect((await getDoc(n.id)).irn).toBe("ab12".repeat(16));
       const o = await kit.confirmedOrder();
@@ -207,10 +207,10 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       const doc = () => getDoc(inv.id);
       expect((await figuresOf(db, await doc())).balancePaise).toBe(GRAND);
       expect((await pay(inv.id, { amount: "6000", reference: "UTR 1" })).balancePaise).toBe(GRAND - 600_000);
-      expect((await pay(inv.id, { amount: "4000", tds: "100", mode: "UPI" })).balancePaise).toBe(GRAND - 600_000 - 400_000 - 10_000);
+      expect((await pay(inv.id, { amount: "4000", tds: "100", tdsSection: "194J", mode: "UPI" })).balancePaise).toBe(GRAND - 600_000 - 400_000 - 10_000);
       expect(await figuresOf(db, await doc())).toMatchObject({ receivedPaise: 1_000_000, tdsPaise: 10_000, balancePaise: 689_412 });
       await expect(pay(inv.id, { amount: "6894.13" })).rejects.toThrow(/more than the amount left/);
-      await expect(pay(inv.id, { amount: "6800", tds: "94.13" })).rejects.toThrow(/more than the amount left/);
+      await expect(pay(inv.id, { amount: "6800", tds: "94.13", tdsSection: "194J" })).rejects.toThrow(/more than the amount left/);
       await pay(inv.id, { amount: "6894.12" });
       expect((await figuresOf(db, await doc())).balancePaise).toBe(0);
       await expect(pay(inv.id, { amount: "1" })).rejects.toThrow(/Nothing is left to pay/);
@@ -257,7 +257,7 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
 
     it("a removed payment is kept as a voided copy with why, who and when; balances, dues, ageing and TDS leave it out; the invoice page lists it apart", async () => {
       const inv = await kit.raisedInvoice({ daysAgo: 40, creditDays: 30 }); // 10 days late
-      await pay(inv.id, { amount: "2500", tds: "100", reference: "UTR 88", notes: "Part payment" });
+      await pay(inv.id, { amount: "2500", tds: "100", tdsSection: "194J", reference: "UTR 88", notes: "Part payment" });
       await pay(inv.id, { amount: "1000", reference: "UTR 89" });
       const rows = await db.select().from(s.payments).where(eq(s.payments.invoiceId, inv.invoiceId));
       const wrong = rows.find((r) => r.reference === "UTR 88")!;
@@ -306,7 +306,7 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       // The quotation maker's totals: the credit note is off what was billed, and being in credit is not a negative "due".
       const billed = toPaise("16994.12") + f.debitPaise - f.creditPaise;
       expect(f.creditPaise).toBeGreaterThan(0);
-      expect(await customerTotals(db, company.id)).toEqual({ duePaise: 0, billedPaise: billed, quotations: expect.any(Number) });
+      expect(await customerTotals(db, company.id)).toEqual({ duePaise: 0, billedPaise: billed, quotations: expect.any(Number), tdsPaise: 0 });
       const more = await kit.raisedInvoice({ company });
       await pay(more.id, { amount: "1000" });
       expect(await customerTotals(db, company.id)).toMatchObject({ duePaise: GRAND - 100_000, billedPaise: billed + GRAND });
@@ -370,10 +370,11 @@ describe.skipIf(skip)("Invoicing stage 3: notes, payments, dues, reminders, outb
       expect(first[0].title).toBe(`Payment due soon: ${inv.number}`);
       const n1 = first.length;
       expect(await reminded(addDays(today, 3))).toBe(n1); // already sent: nothing more
-      expect(await reminded(addDays(today, 6))).toBe(n1 * 2); // one day late: the first overdue reminder
+      expect(await reminded(addDays(today, 6))).toBe(n1 * 2 + 1); // late: the head of the department too
+      // one day late: the first overdue reminder
       expect((await noticesOf(inv.id)).some((n) => n.title === `Payment overdue: ${inv.number}`)).toBe(true);
-      expect(await reminded(addDays(today, 12))).toBe(n1 * 2); // 6 days after the last: not yet
-      expect(await reminded(addDays(today, 13))).toBe(n1 * 3); // 7 days after the last
+      expect(await reminded(addDays(today, 12))).toBe(n1 * 2 + 1); // 6 days after the last: not yet
+      expect(await reminded(addDays(today, 13))).toBe(n1 * 3 + 2); // 7 days after the last
       const log = await db.select().from(s.invoiceReminders).where(eq(s.invoiceReminders.invoiceId, inv.invoiceId));
       expect(log.map((l) => l.kind).sort()).toEqual(["BEFORE_DUE", "OVERDUE", "OVERDUE"]);
     });
