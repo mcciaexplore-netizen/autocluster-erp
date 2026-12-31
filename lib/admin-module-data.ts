@@ -15,6 +15,7 @@ import { rupees } from "@/lib/admin/format";
 import { agreementState } from "@/lib/admin/rules";
 import type { AdminHomeView, AgreementRow, FileRef, HistoryLine, PeriodRow, RateRequestRow, SpaceListView, TenantDetailView, TenantListView, TenantView, TermRow } from "@/lib/admin/views";
 import { blobEnv } from "@/lib/blob";
+import { moduleOn } from "@/lib/module-switches";
 import { need } from "@/lib/auth/guard";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { FLOW_STAGE_LABEL } from "@/lib/flow/flow";
@@ -26,6 +27,13 @@ const isUuid = (v: string | null | undefined): v is string => !!v && /^[0-9a-f]{
 export async function needAdmin(perm: "admin.view" | "admin.manage" | "admin.rates"): Promise<CurrentUser> {
   const me = await need(perm);
   if (!canAdmin(me, perm)) forbidden();
+  return me;
+}
+
+/** The same, and only while the Admin module is switched on (a page or loader added after stage A3 refuses on its own, whatever the layout says). */
+export async function needAdminOn(perm: "admin.view" | "admin.manage" | "admin.rates"): Promise<CurrentUser> {
+  const me = await needAdmin(perm);
+  if (!(await moduleOn("admin"))) forbidden();
   return me;
 }
 

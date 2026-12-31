@@ -254,6 +254,8 @@ const NEEDS: Record<string, Need[]> = {
   // Admin (Module 10, A3): the monthly rent bills (also limited to the Admin department inside the action); the rent bill settings are Admin's or Accounts'
   makeRentDraftsAction: p("admin.manage"), addElectricityToBillAction: p("admin.manage"), refreshRentBillAction: p("admin.manage"), leaveElectricityOutAction: p("admin.manage"), linkTenantCompanyAction: p("admin.manage"),
   saveRentBillSettingsAction: p("admin.settings", "invoicing.settings"),
+  // Admin (Module 10, A4): adding and changing an expense need admin.manage in Admin; the list of heads needs admin.settings
+  addExpenseAction: p("admin.manage"), changeExpenseAction: p("admin.manage"), saveExpenseHeadAction: p("admin.settings"),
   // Management dashboard (Module 11): Settings > Dashboard
   saveDashboardSettingsAction: p("dashboard.settings"),
   saveFigureAction: p("dashboard.targets"), removeFigureAction: p("dashboard.targets"),

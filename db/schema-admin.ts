@@ -302,7 +302,57 @@ export const admRentBills = pgTable(
   ],
 );
 
+/**
+ * Stage A4, Settings > Admin: the heads an expense is booked under (electricity of the common area, repairs, cleaning material...). Admin's own list, empty until
+ * it is filled in. A head is never deleted: one that is no longer used is made inactive, and the old expenses keep it.
+ */
+export const admExpenseHeads = pgTable(
+  "adm_expense_heads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("adm_expense_heads_name_key").on(sql`lower(${t.name})`)],
+);
+
+/**
+ * Stage A4: one expense of the building, for a space or (no space) for the whole building, which is not split between spaces. A record and a report only:
+ * nothing here goes on a rent bill. Never deleted: a wrong entry is changed with a reason, and the old values stay in Admin's History.
+ */
+export const admExpenses = pgTable(
+  "adm_expenses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Empty = the whole building. */
+    spaceId: uuid("space_id").references(() => admSpaces.id, { onDelete: "restrict" }),
+    headId: uuid("head_id")
+      .notNull()
+      .references(() => admExpenseHeads.id, { onDelete: "restrict" }),
+    /** The date of the expense (never in the future): it decides which month the expense belongs to. */
+    spentOn: date("spent_on").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    narration: text("narration").notNull().default(""),
+    /** The bill or voucher, uploaded with the drag-and-drop box. */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_expenses_amount_check", sql`${t.amountPaise} > 0`),
+    index("adm_expenses_spent_idx").on(t.spentOn),
+    index("adm_expenses_space_idx").on(t.spaceId, t.spentOn),
+    index("adm_expenses_head_idx").on(t.headId),
+  ],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
+export type AdmExpenseHead = typeof admExpenseHeads.$inferSelect;
+export type AdmExpense = typeof admExpenses.$inferSelect;
 export type AdmRentBill = typeof admRentBills.$inferSelect;
 export type AdmSpace = typeof admSpaces.$inferSelect;
 export type AdmTenant = typeof admTenants.$inferSelect;

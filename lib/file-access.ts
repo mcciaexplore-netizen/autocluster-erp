@@ -7,7 +7,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
-import { admAgreements } from "@/db/schema-admin";
+import { admAgreements, admExpenses } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
 import { incProfiles } from "@/db/schema-incubation";
 import { incNeedNotes } from "@/db/schema-incubation-more";
@@ -96,7 +96,7 @@ export async function mayOpenCompanyDocuments(db: DB, me: Me, companyIds: string
  * of a customer in it: anyone who may see the CRM can open it. A file a quotation keeps follows the quotation's own permission.
  */
 async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onVendorReport, onMaintenance, onModule10] = await Promise.all([
+  const [certs, ndas, onQuote, onLab, onInvoicing, onPurchase, onVendorReport, onMaintenance, onModule10, onAdmin] = await Promise.all([
     db.select({ companyId: crmCertificates.companyId }).from(crmCertificates).where(eq(crmCertificates.fileId, fileId)),
     db.select({ companyId: crmNdas.companyId }).from(crmNdas).where(eq(crmNdas.fileId, fileId)),
     quotationFilePermissions(db, fileId),
@@ -106,6 +106,7 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
     vendorReportPermissions(db, fileId),
     maintenanceFilePermissions(db, fileId),
     mayOpenModule10File(db, me, fileId),
+    mayOpenAdminFile(db, me, fileId),
   ]);
   // A company document is judged as a company document, even if the same file was also attached to an enquiry or a quotation.
   if (certs.length || ndas.length) return mayOpenCompanyDocuments(db, me, [...certs, ...ndas].map((x) => x.companyId));
@@ -125,6 +126,8 @@ async function mayOpenCrmFile(db: DB, me: Me, fileId: string): Promise<boolean> 
   if (onMaintenance.some((perm) => can(me, perm))) return true;
   // Uploaded with the same box but kept by Admin (a tenant's agreement), Incubation (the same) or Skill Development (a programme's papers).
   if (onModule10) return true;
+  // Uploaded with the same box but kept by Admin: an expense's bill (Module 10, stage A4).
+  if (onAdmin) return true;
   // The NABL mark of Settings > Documents. A controlled document itself is never opened here: only through its own page, which prints the words at its foot.
   if (can(me, "documents.settings") && (await db.select({ id: docSettings.id }).from(docSettings).where(eq(docSettings.nablMarkFileId, fileId)).limit(1)).length) return true;
   if (!can(me, "crm.view")) return false;
@@ -196,6 +199,19 @@ async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<bool
   if (agreements.length && canAdmin(me, "admin.view") && (await moduleIsOn(db, "admin"))) return true;
   if ((notes.length || agreements.some((a) => a.incubatee)) && canIncubation(me, "incubation.view") && (await moduleIsOn(db, "incubation"))) return true;
   return papers.length > 0 && canTraining(me, "training.view") && (await moduleIsOn(db, "training"));
+}
+
+/**
+ * What Admin keeps besides a tenant's agreement (Module 10, part 1), uploaded with the same box. Each file is judged by what it is attached to, and only while
+ * Admin is switched on:
+ *  - the bill or voucher of an expense (stage A4) opens for whoever may see Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD.
+ * A head of another department, an Assistant Manager of another department, an execution-level login and everyone else are refused.
+ */
+async function mayOpenAdminFile(db: DB, me: Me, fileId: string): Promise<boolean> {
+  const [expenses] = await Promise.all([db.select({ id: admExpenses.id }).from(admExpenses).where(eq(admExpenses.fileId, fileId)).limit(1)]);
+  if (!expenses.length) return false;
+  if (!(await moduleIsOn(db, "admin"))) return false;
+  return canAdmin(me, "admin.view");
 }
 
 /** The vendor's report of an outsourced project follows the project ("projects.view"); one that came with a goods receipt opens for Purchase too. */

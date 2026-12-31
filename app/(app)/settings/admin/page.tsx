@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BillSettings } from "@/components/admin/bill-settings";
+import { ExpenseHeadSettings } from "@/components/admin/expense-head-settings";
 import { AdminSettings } from "@/components/admin/settings-view";
 import { AreaGate } from "@/components/auth/area-gate";
 import { FormSkeleton } from "@/components/common/form-skeleton";
 import { PageHeader } from "@/components/common/page-header";
 import { getAdminSettingsAccess, getBillSettingsView } from "@/lib/admin-bill-data";
+import { getExpenseHeadsView } from "@/lib/admin-expense-data";
 import { getAdminSettingsPage } from "@/lib/admin-module-data";
 
 /** Checks who is signed in and what they may see (forbidden() otherwise), so it blocks on the server: no instant-navigation validation. */
@@ -29,11 +31,12 @@ export default function AdminSettingsPage() {
 
 async function Body() {
   const { canReminders } = await getAdminSettingsAccess();
-  const [s, bills] = await Promise.all([canReminders ? getAdminSettingsPage() : Promise.resolve(null), getBillSettingsView()]);
+  const [s, bills, heads] = await Promise.all([canReminders ? getAdminSettingsPage() : Promise.resolve(null), getBillSettingsView(), canReminders ? getExpenseHeadsView() : Promise.resolve(null)]);
   return (
     <div className="flex flex-col gap-6">
       {s ? <AdminSettings expiryReminderFirstDays={s.expiryReminderFirstDays} expiryReminderSecondDays={s.expiryReminderSecondDays} annualEscalationPct={s.annualEscalationPct} /> : null}
       <BillSettings v={bills} />
+      {heads ? <ExpenseHeadSettings v={heads} /> : null}
     </div>
   );
 }
