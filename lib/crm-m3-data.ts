@@ -7,6 +7,7 @@ import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { notMadeForTenant } from "@/db/admin-party-company";
 import { attachedMessages, emailsOfLead } from "@/db/crm-email-writer";
 import { ensureCrmModule3Defaults } from "@/db/crm-m3-defaults";
 import { loadDirectory, peopleToPick } from "@/db/org-writer";
@@ -344,7 +345,7 @@ export async function getCustomerList(q?: string) {
 export async function searchCompanies(q: string) {
   const t = q.trim().replace(/[%_]/g, "");
   if (t.length < 2) return [];
-  const rows = await db.select().from(crmCompanies).where(and(isNull(crmCompanies.deletedAt), ilike(crmCompanies.name, `%${t}%`))).orderBy(asc(crmCompanies.name)).limit(8);
+  const rows = await db.select().from(crmCompanies).where(and(isNull(crmCompanies.deletedAt), notMadeForTenant(crmCompanies.id), ilike(crmCompanies.name, `%${t}%`))).orderBy(asc(crmCompanies.name)).limit(8);
   const ids = rows.map((r) => r.id);
   if (!ids.length) return [];
   const [contacts, types, tags, typeList] = await Promise.all([

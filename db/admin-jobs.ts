@@ -11,6 +11,7 @@ import { formatDate } from "../lib/format";
 import { addDays, todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
 import { getAdmSettings } from "./admin-common";
+import { sendRentDraftReminder } from "./admin-bill-notices";
 import { sendNotices, type NoticeInput } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { hrNotifications } from "./schema-attendance";
@@ -32,11 +33,13 @@ export async function adminPeople(db: DB | Tx): Promise<string[]> {
 export interface AdminReminderResult {
   first: number;
   second: number;
+  /** People reminded that the month's rent bill drafts are not made yet (stage A3). */
+  rentDrafts: number;
 }
 
 /** Sends the due agreement reminders and notes each as sent. Gives back how many agreements got a first and a second reminder. */
-export async function sendAgreementReminders(db: DB, now: Date = new Date()): Promise<AdminReminderResult> {
-  const out: AdminReminderResult = { first: 0, second: 0 };
+export async function sendAgreementReminders(db: DB, now: Date = new Date()): Promise<Pick<AdminReminderResult, "first" | "second">> {
+  const out: Pick<AdminReminderResult, "first" | "second"> = { first: 0, second: 0 };
   if (istHour(now) < ADMIN_REMINDER_FROM_HOUR_IST) return out;
   const today = todayInIndia(now);
   const s = await getAdmSettings(db);
@@ -75,5 +78,6 @@ export async function sendAgreementReminders(db: DB, now: Date = new Date()): Pr
 }
 
 export async function adminEvery15Minutes(db: DB, now: Date = new Date()): Promise<AdminReminderResult> {
-  return sendAgreementReminders(db, now);
+  const agreements = await sendAgreementReminders(db, now);
+  return { ...agreements, rentDrafts: await sendRentDraftReminder(db, now) };
 }

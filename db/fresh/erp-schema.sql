@@ -4363,13 +4363,36 @@ CREATE TABLE "adm_rate_requests" (
 	CONSTRAINT "adm_rate_requests_kind_check" CHECK (("adm_rate_requests"."kind" = 'RENT' and "adm_rate_requests"."new_rent_paise" is not null and "adm_rate_requests"."new_rent_paise" > 0 and "adm_rate_requests"."new_mode" is null and "adm_rate_requests"."new_fixed_monthly_paise" is null and "adm_rate_requests"."new_unit_rate_paise" is null) or ("adm_rate_requests"."kind" = 'ELECTRICITY' and "adm_rate_requests"."new_rent_paise" is null and (("adm_rate_requests"."new_mode" = 'FIXED' and "adm_rate_requests"."new_fixed_monthly_paise" is not null and "adm_rate_requests"."new_fixed_monthly_paise" > 0 and "adm_rate_requests"."new_unit_rate_paise" is null) or ("adm_rate_requests"."new_mode" = 'METER' and "adm_rate_requests"."new_unit_rate_paise" is not null and "adm_rate_requests"."new_unit_rate_paise" > 0 and "adm_rate_requests"."new_fixed_monthly_paise" is null))))
 );
 
+CREATE TABLE "adm_rent_bills" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agreement_id" uuid NOT NULL,
+	"month" date NOT NULL,
+	"doc_id" uuid NOT NULL,
+	"rent_paise" bigint DEFAULT 0 NOT NULL,
+	"electricity_paise" bigint DEFAULT 0 NOT NULL,
+	"electricity_pending" boolean DEFAULT false NOT NULL,
+	"notes" text DEFAULT '' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_rent_bills_month_check" CHECK (extract(day from "adm_rent_bills"."month") = 1),
+	CONSTRAINT "adm_rent_bills_amounts_check" CHECK ("adm_rent_bills"."rent_paise" >= 0 and "adm_rent_bills"."electricity_paise" >= 0)
+);
+
 CREATE TABLE "adm_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"expiry_reminder_first_days" integer DEFAULT 60 NOT NULL,
 	"expiry_reminder_second_days" integer DEFAULT 30 NOT NULL,
 	"annual_escalation_pct" numeric(5, 2),
+	"bill_dept_code" text,
+	"bill_place_of_supply" text,
+	"rent_hsn_sac" text DEFAULT '' NOT NULL,
+	"rent_gst_pct" numeric(5, 2),
+	"electricity_hsn_sac" text DEFAULT '' NOT NULL,
+	"electricity_gst_pct" numeric(5, 2),
+	"bill_credit_days" integer,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "adm_settings_one_row" CHECK ("adm_settings"."id" = 1),
+	CONSTRAINT "adm_settings_bill_check" CHECK (("adm_settings"."rent_gst_pct" is null or ("adm_settings"."rent_gst_pct" >= 0 and "adm_settings"."rent_gst_pct" <= 100)) and ("adm_settings"."electricity_gst_pct" is null or ("adm_settings"."electricity_gst_pct" >= 0 and "adm_settings"."electricity_gst_pct" <= 100)) and ("adm_settings"."bill_credit_days" is null or ("adm_settings"."bill_credit_days" >= 0 and "adm_settings"."bill_credit_days" <= 365))),
 	CONSTRAINT "adm_settings_escalation_check" CHECK ("adm_settings"."annual_escalation_pct" is null or ("adm_settings"."annual_escalation_pct" >= 0 and "adm_settings"."annual_escalation_pct" <= 100)),
 	CONSTRAINT "adm_settings_reminder_days_check" CHECK ("adm_settings"."expiry_reminder_first_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" between 1 and 365 and "adm_settings"."expiry_reminder_second_days" < "adm_settings"."expiry_reminder_first_days")
 );
@@ -4405,6 +4428,8 @@ CREATE TABLE "adm_tenants" (
 	"gstin" text DEFAULT '' NOT NULL,
 	"address" text DEFAULT '' NOT NULL,
 	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"company_id" uuid,
+	"company_made" boolean DEFAULT false NOT NULL,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -5071,9 +5096,14 @@ ALTER TABLE "adm_meter_readings" ADD CONSTRAINT "adm_meter_readings_created_by_a
 ALTER TABLE "adm_rate_requests" ADD CONSTRAINT "adm_rate_requests_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "adm_rate_requests" ADD CONSTRAINT "adm_rate_requests_flow_request_id_flow_requests_id_fk" FOREIGN KEY ("flow_request_id") REFERENCES "public"."flow_requests"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_rate_requests" ADD CONSTRAINT "adm_rate_requests_requested_by_app_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_settings" ADD CONSTRAINT "adm_settings_bill_dept_code_departments_code_fk" FOREIGN KEY ("bill_dept_code") REFERENCES "public"."departments"("code") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_spaces" ADD CONSTRAINT "adm_spaces_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_tenant_notes" ADD CONSTRAINT "adm_tenant_notes_tenant_id_adm_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."adm_tenants"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "adm_tenant_notes" ADD CONSTRAINT "adm_tenant_notes_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_tenants" ADD CONSTRAINT "adm_tenants_company_id_crm_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."crm_companies"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_tenants" ADD CONSTRAINT "adm_tenants_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "doc_audits" ADD CONSTRAINT "doc_audits_dept_code_departments_code_fk" FOREIGN KEY ("dept_code") REFERENCES "public"."departments"("code") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "doc_audits" ADD CONSTRAINT "doc_audits_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
@@ -5419,9 +5449,12 @@ CREATE INDEX "adm_history_entity_idx" ON "adm_history" USING btree ("entity_kind
 CREATE UNIQUE INDEX "adm_meter_readings_day_key" ON "adm_meter_readings" USING btree ("agreement_id","read_on");
 CREATE INDEX "adm_rate_requests_agreement_idx" ON "adm_rate_requests" USING btree ("agreement_id","status");
 CREATE INDEX "adm_rate_requests_flow_idx" ON "adm_rate_requests" USING btree ("flow_request_id");
+CREATE UNIQUE INDEX "adm_rent_bills_month_key" ON "adm_rent_bills" USING btree ("agreement_id","month");
+CREATE INDEX "adm_rent_bills_doc_idx" ON "adm_rent_bills" USING btree ("doc_id");
 CREATE UNIQUE INDEX "adm_spaces_name_key" ON "adm_spaces" USING btree ("name");
 CREATE INDEX "adm_tenant_notes_tenant_idx" ON "adm_tenant_notes" USING btree ("tenant_id","created_at");
 CREATE INDEX "adm_tenants_status_idx" ON "adm_tenants" USING btree ("status");
+CREATE INDEX "adm_tenants_company_idx" ON "adm_tenants" USING btree ("company_id");
 CREATE UNIQUE INDEX "doc_documents_number_uq" ON "doc_documents" USING btree (lower("number"));
 CREATE INDEX "doc_documents_dept_idx" ON "doc_documents" USING btree ("dept_code");
 CREATE INDEX "doc_findings_audit_idx" ON "doc_findings" USING btree ("audit_id");

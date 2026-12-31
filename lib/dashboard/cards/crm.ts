@@ -2,6 +2,7 @@
 import "server-only";
 import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { notMadeForTenant } from "@/db/admin-party-company";
 import { crmCompanies, crmStages, leads } from "@/db/schema";
 import { leadScopeOf, leadScopeWhere } from "@/lib/crm/lead-scope";
 import { istBounds } from "../ist";
@@ -45,7 +46,7 @@ export const crmCard: DashboardCard = {
       const [c] = await db
         .select({ n: sql<number>`count(*)::int` })
         .from(crmCompanies)
-        .where(and(isNull(crmCompanies.deletedAt), gte(crmCompanies.createdAt, from), lt(crmCompanies.createdAt, to)));
+        .where(and(isNull(crmCompanies.deletedAt), notMadeForTenant(crmCompanies.id), gte(crmCompanies.createdAt, from), lt(crmCompanies.createdAt, to)));
       newCompanies = c.n;
     }
 
