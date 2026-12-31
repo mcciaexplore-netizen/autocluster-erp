@@ -15,9 +15,9 @@ import { isNotFeasible, OTHER_REASON } from "@/lib/lab/feasibility-reason";
 import { amendLabel } from "@/lib/lab/jobcard";
 import { LIMIT } from "@/lib/lab/limits";
 import type { FeasibilityView } from "@/lib/lab/views";
-import type { BlobEnv } from "@/lib/files";
+import { DRAWING_HINT, type BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
-import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, SheetHead, SignBlock } from "./chrome";
+import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, ReadOnlyNote, SheetHead, SignBlock } from "./chrome";
 
 interface RowState {
   scopeOfWork: string;
@@ -105,8 +105,9 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
           </Button>
         ) : null}
       </DocBar>
-      {data.status === "CHECKED" ? <Notice>Checked by {data.checkedByName}. The HOD approves it next. Any change now needs a reason and sends it back to a draft.</Notice> : null}
-      {data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason.</Notice> : null}
+      {!editable ? <ReadOnlyNote what="form" dept={data.deptName} /> : null}
+      {editable && data.status === "CHECKED" ? <Notice>Checked by {data.checkedByName}. The HOD approves it next. Any change now needs a reason and sends it back to a draft.</Notice> : null}
+      {editable && data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason.</Notice> : null}
 
       <article className="rounded-2xl border bg-card p-4 sm:p-6 print:border-0 print:p-0">
         <SheetHead org={data.org} title="Feasibility Check" />
@@ -210,7 +211,7 @@ export function FeasibilityForm({ data, uploadEnv }: { data: FeasibilityView; up
                     ) : null}
                   </p>
                 ) : editable ? (
-                  <FileDropzone env={uploadEnv} multiple={false} onUploaded={(list) => list[0] && setRow(i, { drawing: { id: list[0].id, name: list[0].name } })} hint="Drag a drawing here, or choose one. STEP, IGES and STL files are fine." />
+                  <FileDropzone env={uploadEnv} multiple={false} onUploaded={(list) => list[0] && setRow(i, { drawing: { id: list[0].id, name: list[0].name } })} hint={DRAWING_HINT} />
                 ) : (
                   <p className="text-sm text-muted-foreground">No drawing.</p>
                 )}

@@ -62,6 +62,8 @@ describe("CRM files (enquiry attachments, certificates, NDAs)", () => {
     expect(CRM_ALLOWED_CONTENT_TYPES).toContain("model/stl");
   });
   it("refuses programs and web pages, empty files, and anything over 50 MB, in plain words", () => {
+    for (const name of ["Part.DWG", "part.dxf", "part.pdf", "part.jpg", "part.png", "part.igs", "part.stl", "part.stp"]) expect(crmFileProblem({ name, size: 1000 }), name).toBeNull();
+    expect(crmFileProblem({ name: "setup.exe", size: 1000 })).toMatch(/^A \.exe file can't be uploaded\. Please choose PDF.*DWG, DXF/);
     for (const name of ["setup.exe", "page.html", "script.js", "noending"]) expect(crmFileProblem({ name, size: 1000 }), name).toMatch(/can't be uploaded/);
     expect(crmFileProblem({ name: "a.pdf", size: 0 })).toMatch(/empty/);
     expect(crmFileProblem({ name: "a.stl", size: CRM_MAX_FILE_BYTES })).toBeNull();

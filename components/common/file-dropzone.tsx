@@ -1,10 +1,12 @@
 "use client";
 
-import { upload } from "@/lib/storage/client";
+import { refusedReason, upload } from "@/lib/storage/client";
 import { FileText, Loader2, Upload, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { registerUpload } from "@/lib/actions/orders";
 import { CRM_FILE_ACCEPT, CRM_FILE_HINT, crmContentTypeOf, crmFileProblem, formatFileSize, uploadPath, type BlobEnv, type UploadedFile } from "@/lib/files";
+import { UPLOAD_WAIT_TEXT, waitsForUpload } from "@/lib/upload-wait";
 import { cn } from "@/lib/utils";
 
 interface Item {
@@ -26,7 +28,7 @@ export function FileDropzone({
   multiple = true,
   disabled,
   hint = CRM_FILE_HINT,
-  id,
+  id: givenId,
   className,
 }: {
   env: BlobEnv;
@@ -37,12 +39,42 @@ export function FileDropzone({
   id?: string;
   className?: string;
 }) {
+  // The box is the label of the hidden file input: without an id of its own, a click on it would do nothing.
+  const ownId = useId();
+  const id = givenId ?? ownId;
+  const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
   const [items, setItems] = useState<Item[]>([]);
   const [over, setOver] = useState(false);
   const busy = items.some((i) => i.progress !== null);
   const patch = (key: number, p: Partial<Item>) => setItems((l) => l.map((i) => (i.key === key ? { ...i, ...p } : i)));
+
+  // The form around this box waits for the upload: saved now, it would be saved without the file. Caught before React sees the click or the Enter key.
+  useEffect(() => {
+    if (!busy) return;
+    const around = box.current?.closest("[role=dialog], form") ?? box.current?.closest("main");
+    if (!around) return;
+    const stop = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toast.info(UPLOAD_WAIT_TEXT, { id: "upload-wait" });
+    };
+    const onSubmit = (e: Event) => {
+      if (e.target instanceof Node && (around.contains(e.target) || e.target.contains(around))) stop(e);
+    };
+    const onClick = (e: Event) => {
+      const b = e.target instanceof Element ? e.target.closest("button") : null;
+      if (!b || !around.contains(b)) return;
+      if (waitsForUpload({ label: b.innerText || b.getAttribute("aria-label") || "", role: b.getAttribute("role"), opens: b.hasAttribute("aria-haspopup") || b.hasAttribute("aria-expanded") })) stop(e);
+    };
+    window.addEventListener("submit", onSubmit, true);
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("submit", onSubmit, true);
+      window.removeEventListener("click", onClick, true);
+    };
+  }, [busy]);
 
   async function uploadOne(file: File, key: number): Promise<UploadedFile | null> {
     const problem = crmFileProblem(file);
@@ -60,7 +92,7 @@ export function FileDropzone({
       return saved.data;
     } catch (e) {
       console.error(e);
-      patch(key, { progress: null, error: "The upload didn't finish. Please check your internet and try again." });
+      patch(key, { progress: null, error: refusedReason(e) ?? "The upload didn't finish. Please check your internet and try again." });
       return null;
     }
   }
@@ -76,7 +108,7 @@ export function FileDropzone({
   }
 
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div ref={box} className={cn("flex flex-col gap-2", className)}>
       <input ref={input} id={id} type="file" accept={CRM_FILE_ACCEPT} multiple={multiple} className="sr-only" disabled={disabled || busy} onChange={(e) => e.target.files && void take(e.target.files)} />
       <label
         htmlFor={id}

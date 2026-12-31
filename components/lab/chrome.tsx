@@ -165,6 +165,15 @@ export function DocBar({ kind, id, name, status, can, acts, pdf, children }: { k
   );
 }
 
+/** Said when the person can open a form but not change it: the boxes are grey and there is no upload box, and this says why. */
+export function ReadOnlyNote({ what, dept }: { what: string; dept?: string }) {
+  return (
+    <Notice>
+      You can read this {what} but not change it or add files. It can be changed only by people of {dept || "its department"} who may fill in lab forms. If that should include you, ask an admin (Settings &gt; Users).
+    </Notice>
+  );
+}
+
 /** A box with the notices of a screen (what is not set up yet, what to do next). */
 export function Notice({ tone = "info", children }: { tone?: "info" | "warn"; children: React.ReactNode }) {
   return <div className={cn("rounded-2xl border px-4 py-3 text-sm wrap-anywhere", tone === "warn" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-sky-300 bg-sky-50 text-sky-950")}>{children}</div>;
