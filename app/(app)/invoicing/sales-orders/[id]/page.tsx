@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextApproval } from "@/components/common/next-step";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { SalesOrderView } from "@/components/invoicing/sales-order-view";
 import { Button } from "@/components/ui/button";
@@ -33,5 +34,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getSalesOrderPage(id);
   if (!data) notFound();
-  return <SalesOrderView data={data} uploadEnv={blobEnv()} />;
+  return (
+    <>
+      <NextApproval kinds={["sales_order_cancel"]} id={id} />
+      <SalesOrderView data={data} uploadEnv={blobEnv()} />
+    </>
+  );
 }

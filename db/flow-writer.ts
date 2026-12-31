@@ -11,6 +11,7 @@ import { reportActivity } from "../lib/auth/actor";
 import { afterApproval, askerIds, deciders, FLOW_STAGE_LABEL, mayDecide, nobodyAtStart, startStage, type FlowStage, type FlowState, type FlowStatus } from "@/lib/flow/flow";
 import { mayRequest, nobodyMessage, withFixedFinal, type Directory } from "@/lib/org/approval-table";
 import { cleanReason, withReason } from "@/lib/reason";
+import { approvalStep, approverRoles } from "@/lib/next-step";
 import type { DB, Tx } from "./client";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
@@ -34,7 +35,7 @@ export const registerFlowHook = (subjectKind: string, hook: FlowHook) => void ho
 const AREA = "Approvals";
 export const FLOW_ENTITY = "flow_request";
 
-const stateOf = (r: FlowRequest): FlowState => ({
+export const flowStateOf = (r: FlowRequest): FlowState => ({
   status: r.status as FlowStatus,
   stage: r.stage as FlowStage,
   firstTokens: r.firstTokens,
@@ -147,7 +148,7 @@ export async function raiseFlow(db: DB | Tx, input: RaiseInput): Promise<FlowReq
 }
 
 async function tellDeciders(tx: Tx, req: FlowRequest, steps: FlowStep[], dir: Directory) {
-  const ids = deciders(stateOf(req), steps, dir);
+  const ids = deciders(flowStateOf(req), steps, dir);
   await sendNotices(
     tx,
     "approval",
@@ -165,14 +166,14 @@ export async function decideFlow(db: DB | Tx, id: string, userId: string, action
     if (!locked) throw new UserFacingError("This request could not be found.");
     const steps = await tx.select().from(flowSteps).where(eq(flowSteps.requestId, id)).orderBy(asc(flowSteps.id));
     const dir = await loadDirectory(tx);
-    const can = mayDecide(stateOf(locked), steps, userId, dir);
+    const can = mayDecide(flowStateOf(locked), steps, userId, dir);
     if (!can.ok) throw new UserFacingError(can.message);
     const [step] = await tx.insert(flowSteps).values({ requestId: id, stage: locked.stage, action, userId, reason: why.reason }).returning();
     const who = await userName(tx, userId);
     const stageName = FLOW_STAGE_LABEL[locked.stage as FlowStage].toLowerCase();
     let next: { status: FlowStatus; stage: FlowStage };
     if (action === "REJECT") next = { status: "REJECTED", stage: locked.stage as FlowStage };
-    else next = afterApproval(stateOf(locked), [...steps, step], dir);
+    else next = afterApproval(flowStateOf(locked), [...steps, step], dir);
     if (action === "APPROVE" && next.status === "APPROVED") await hooks().get(locked.subjectKind)?.beforeFinalApproval?.(tx, locked);
     const done = next.status !== "WAITING";
     const [req] = await tx
@@ -213,6 +214,14 @@ export async function cancelFlow(db: DB | Tx, id: string, userId: string, reason
   });
 }
 
+/** "First approval: HOD of Environmental Testing (Demo Name)", and what is missing when nobody can decide. */
+const waitingText = (r: FlowRequest, names: readonly string[], deptNames: ReadonlyMap<string, string>, dir: Directory): string => {
+  const s = approvalStep({ stage: r.stage, tokens: r.stage === "FIRST" ? r.firstTokens : r.finalTokens, dept: deptNames.get(r.deptCode ?? "") ?? "the department", deptCode: r.deptCode, names }, dir);
+  const who = approverRoles(r.stage === "FIRST" ? r.firstTokens : r.finalTokens, deptNames.get(r.deptCode ?? "") ?? "the department");
+  return `${FLOW_STAGE_LABEL[r.stage as FlowStage]}: ${who}${names.length ? ` (${names.join(", ")})` : s.missing ? `. ${s.missing.text} in ${s.missing.where}` : ""}`;
+};
+const deptNamesOf = async (db: DB): Promise<Map<string, string>> => new Map((await db.select({ c: departments.code, n: departments.name }).from(departments)).map((d) => [d.c, d.n]));
+
 // ---- Reading --------------------------------------------------------------------------------------------------------------------
 
 export interface FlowRow {
@@ -233,10 +242,11 @@ export async function loadFlowFor(db: DB, userId: string, opts: { limit?: number
   const steps = ids.length ? await db.select().from(flowSteps).where(sql`${flowSteps.requestId} = any(${sql.param(ids)}::uuid[])`).orderBy(asc(flowSteps.id)) : [];
   const users = await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers);
   const name = new Map(users.map((u) => [u.id, u.n]));
+  const deptNames = await deptNamesOf(db);
   const rows: FlowRow[] = [];
   for (const r of reqs) {
     const mySteps = steps.filter((s) => s.requestId === r.id);
-    const st = stateOf(r);
+    const st = flowStateOf(r);
     const mine = r.status === "WAITING" && mayDecide(st, mySteps, userId, dir).ok;
     const involved = opts.all || mine || r.requestedBy === userId || mySteps.some((s) => s.userId === userId);
     if (!involved) continue;
@@ -246,7 +256,7 @@ export async function loadFlowFor(db: DB, userId: string, opts: { limit?: number
       requesterName: name.get(r.requestedBy) ?? "Someone",
       steps: mySteps.map((s) => ({ ...s, userName: s.userId ? (name.get(s.userId) ?? "Someone") : "System" })),
       mine,
-      waitingFor: r.status !== "WAITING" ? "" : `${FLOW_STAGE_LABEL[r.stage as FlowStage]}: ${who.length ? who.join(", ") : "nobody can decide it now"}`,
+      waitingFor: r.status !== "WAITING" ? "" : waitingText(r, who, deptNames, dir),
     });
   }
   return rows;
@@ -258,13 +268,14 @@ export async function flowLineFor(db: DB, requestId: string, userId: string): Pr
   if (!r) return null;
   const dir = await loadDirectory(db);
   const steps = await db.select().from(flowSteps).where(eq(flowSteps.requestId, requestId)).orderBy(asc(flowSteps.id));
-  const st = stateOf(r);
+  const st = flowStateOf(r);
   const names = new Map((await db.select({ id: appUsers.id, n: appUsers.fullName }).from(appUsers)).map((u) => [u.id, u.n]));
   const who = deciders(st, steps, dir).map((id) => names.get(id) ?? "someone");
+  const deptNames = await deptNamesOf(db);
   return {
     status: r.status,
     stage: r.stage,
-    waitingFor: r.status !== "WAITING" ? "" : `${FLOW_STAGE_LABEL[r.stage as FlowStage]}: ${who.length ? who.join(", ") : "nobody can decide it now"}`,
+    waitingFor: r.status !== "WAITING" ? "" : waitingText(r, who, deptNames, dir),
     mine: r.status === "WAITING" && mayDecide(st, steps, userId, dir).ok,
     reason: r.reason,
   };

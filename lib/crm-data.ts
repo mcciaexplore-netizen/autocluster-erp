@@ -2,6 +2,7 @@
  * Read-only CRM queries used by pages. Every function calls connection()
  * so data is always read fresh at request time.
  */
+import { nextOfLead } from "@/db/next-step";
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { moneyView, need } from "@/lib/auth/guard";
@@ -273,9 +274,11 @@ export async function getLeadDetail(id: string) {
     s?.orgName ?? "",
   );
   const c = customer[0];
-  const m3 = await leadExtras(id, l, me);
+  const [m3, next] = await Promise.all([leadExtras(id, l, me), nextOfLead(db, id)]);
   return {
     m3,
+    /** What happens next with this enquiry, and who does it. */
+    next,
     lead: {
       id: l.id,
       leadNo: l.leadNo,

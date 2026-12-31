@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextStepOf } from "@/components/common/next-step";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { SheetForm } from "@/components/lab/sheet-form";
 import { Button } from "@/components/ui/button";
@@ -32,5 +33,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getSheetPage(id);
   if (!data) notFound();
-  return <SheetForm data={data} />;
+  return (
+    <>
+      <NextStepOf kind="sheet" id={id} />
+      <SheetForm data={data} />
+    </>
+  );
 }

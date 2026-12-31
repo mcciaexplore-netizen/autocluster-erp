@@ -51,6 +51,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { addLeadNoteAction, cancelActivityAction, deleteLeadsAction, logLeadContactAction, restoreLeadsAction, setLeadPriorityAction } from "@/lib/actions/crm";
+import { NextStepLine } from "@/components/common/next-step-line";
 import type { LeadDetail } from "@/lib/crm-data";
 import { stageColor } from "@/lib/crm/stages";
 import { formatDate } from "@/lib/format";
@@ -187,6 +188,9 @@ export function LeadDetailView({
       {reasonDialog}
       {flow.elements}
 
+      <div className="-mb-4">
+        <NextStepLine next={detail.next} />
+      </div>
       {/* Header */}
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

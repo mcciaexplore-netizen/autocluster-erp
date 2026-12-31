@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextStepOf } from "@/components/common/next-step";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { ReportForm } from "@/components/lab/report-form";
 import { Button } from "@/components/ui/button";
@@ -35,5 +36,10 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const version = typeof sp.version === "string" ? sp.version : null;
   const data = await getReportPage(id, version);
   if (!data) notFound();
-  return <ReportForm data={data} uploadEnv={blobEnv()} />;
+  return (
+    <>
+      <NextStepOf kind="report" id={id} />
+      <ReportForm data={data} uploadEnv={blobEnv()} />
+    </>
+  );
 }

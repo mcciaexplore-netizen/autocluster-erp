@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextApproval } from "@/components/common/next-step";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { ProjectView } from "@/components/projects/project-view";
 import { Button } from "@/components/ui/button";
@@ -32,5 +33,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getProjectPage(id);
   if (!data) notFound();
-  return <ProjectView data={data} />;
+  return (
+    <>
+      <NextApproval kinds={["project_cancel"]} id={id} />
+      <ProjectView data={data} />
+    </>
+  );
 }

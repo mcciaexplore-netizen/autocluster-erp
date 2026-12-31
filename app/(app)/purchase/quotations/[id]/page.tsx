@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextStepOf } from "@/components/common/next-step";
 import { FormSkeleton } from "@/components/common/form-skeleton";
 import { PcsWorkspace } from "@/components/purchase/pcs-workspace";
 import { Button } from "@/components/ui/button";
@@ -33,5 +34,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getPcsPage(id);
   if (!data) notFound();
-  return <PcsWorkspace data={data} uploadEnv={blobEnv()} />;
+  return (
+    <>
+      <NextStepOf kind="pcs" id={id} />
+      <PcsWorkspace data={data} uploadEnv={blobEnv()} />
+    </>
+  );
 }

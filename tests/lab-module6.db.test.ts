@@ -30,6 +30,7 @@ import { addListValue, saveCalibrationRule, saveFormControl, saveNumbering, save
 import { approveSheet, checkSheet, createSheet, saveSheet } from "@/db/lab-sheet-writer";
 import { createLead, moveLead } from "@/db/lead-writer";
 import { saveAlternateSignatory } from "@/db/lab-issuer";
+import { nextOfReport } from "@/db/next-step";
 import { reviewersOf } from "@/db/lab-reviewers";
 import { ensureFoundation, saveDeptPeople, saveLeaders } from "@/db/org-writer";
 import { orderedStepsOf } from "@/db/project-writer";
@@ -582,7 +583,10 @@ describe.skipIf(skip)("Lab work (Module 6, database)", () => {
       // The head may review; with nobody named, the department's only Assistant Manager is the pick.
       const { requestId } = await sendReportForReview(db, j.reportId, exec, asst);
       expect(await reportRow(j.reportId)).toMatchObject({ status: "IN_REVIEW", reviewedBy: asst, reviewedByName: "Anita Asst-Lab", reviewedAt: null, testedBy: exec });
+      // The page's "Next step" line names who reviews it, then who authorises it.
+      expect((await nextOfReport(db, j.reportId))?.text).toMatch(/first approval \(.*Anita Asst-Lab/);
       await decideFlow(db, requestId, asst, "APPROVE", "Readings match the sheet.");
+      expect((await nextOfReport(db, j.reportId))?.text).toMatch(/final approval \(Hari HOD-Lab\)/);
       await decideFlow(db, requestId, hod, "APPROVE", "Authorised for release.");
       expect(await reportRow(j.reportId)).toMatchObject({ status: "AUTHORISED", reviewedBy: asst, reviewedByName: "Anita Asst-Lab", authorisedByName: "Hari HOD-Lab" });
       expect((await reportRow(j.reportId)).reviewedAt).not.toBeNull();

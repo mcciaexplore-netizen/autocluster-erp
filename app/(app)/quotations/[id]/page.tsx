@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NextStepOf } from "@/components/common/next-step";
 import { may } from "@/lib/auth/guard";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,7 +48,14 @@ async function Detail({
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   // ACDRI's own layout (Module 4): made from an enquiry, with versions, negotiation and approvals.
   const acdri = await getAcdriDetail(id);
-  if (acdri) return <AcdriDetailView d={acdri} autoPrint={sp.print === "1"} />;
+  if (acdri) {
+    return (
+      <>
+        <NextStepOf kind="quotation" id={id} />
+        <AcdriDetailView d={acdri} autoPrint={sp.print === "1"} />
+      </>
+    );
+  }
   const [q, settings] = await Promise.all([getQuotation(id), getSettings()]);
   if (!q) notFound();
   // The linked enquiry is CRM: only for people who can see CRM (Planners and others still see the quotation).

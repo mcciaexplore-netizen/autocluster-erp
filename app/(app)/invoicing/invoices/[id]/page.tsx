@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { NextApproval } from "@/components/common/next-step";
 import { ListSkeleton } from "@/components/common/form-skeleton";
 import { InvoiceView } from "@/components/invoicing/invoice-view";
 import { Button } from "@/components/ui/button";
@@ -33,5 +34,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const data = await getInvoicePage(id);
   if (!data) notFound();
   // The screen keeps what was typed in its own state; a new set of lines (after a save, or after another sales order was added) starts it afresh.
-  return <InvoiceView key={data.d.lines.map((l) => l.id).join(",")} data={data} />;
+  return (
+    <>
+      <NextApproval kinds={["invoice_doc_cancel"]} id={id} />
+      <InvoiceView key={data.d.lines.map((l) => l.id).join(",")} data={data} />
+    </>
+  );
 }
