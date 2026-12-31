@@ -9,7 +9,7 @@
  * - changing the lines of a rent bill needs a reason on the narration; the codes Accounts type on the draft do not;
  * - the dues panel numbers; the bell notice to Level 11; the reminder to Admin; who may press the buttons.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook
 import { sendRentDraftReminder } from "@/db/admin-bill-notices";
@@ -244,11 +244,11 @@ describe.skipIf(skip)("Admin: the monthly rent bill (database)", () => {
       expect(await reasonOf(makeRentDrafts(db, adminRole, { month: "2026-12-05" }, TODAY))).toBe("Please choose a month.");
     });
 
-    it("Level 11 who may raise are told once for each number of drafts; nobody else is, and a press that makes nothing tells nobody", async () => {
-      const rows = await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `admin:rent-drafts:${MONTH}:2`));
+    it("Level 11 who may raise are told once for the drafts a press made; nobody else is, and a press that makes nothing tells nobody", async () => {
+      // One notice for the one press that made the two drafts (its key is made from those drafts). The second press made nothing, so it added none.
+      const rows = await db.select().from(hrNotifications).where(like(hrNotifications.dedupeKey, `admin:rent-drafts:${MONTH}:%`));
       expect(rows.map((r) => r.userId)).toEqual([finance]);
-      expect(rows[0]).toMatchObject({ title: "Rent bill drafts for December 2026 are waiting", link: "/invoicing/invoices" });
-      expect(await db.select().from(hrNotifications).where(eq(hrNotifications.dedupeKey, `admin:rent-drafts:${MONTH}:3`))).toHaveLength(0);
+      expect(rows[0]).toMatchObject({ title: "Rent bill drafts for December 2026 are waiting", link: "/invoicing/invoices", body: "2 new drafts made by Admin. Check each one, then raise it." });
     });
 
     it("the reminder stops once every agreement has its bill", async () => {

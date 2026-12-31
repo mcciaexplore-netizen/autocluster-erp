@@ -3,7 +3,8 @@
  * Admin department is reminded on the 1st that the month's drafts are not made yet. Each is one notice per person and key (the same table and rule as the
  * agreement reminders), so a job that runs every 15 minutes never repeats one. Kept free of Next.js imports.
  */
-import { eq, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
 import { anchorDay, monthLabel, monthOf } from "../lib/admin/rent-bill";
 import { todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
@@ -11,6 +12,7 @@ import { ADMIN_NOTICE_KIND, adminPeople } from "./admin-jobs";
 import { sendNotices } from "./notice-writer";
 import { loadDirectory } from "./org-writer";
 import { holding } from "./purchase-notices";
+import { invoiceDocs } from "./schema";
 import { hrNotifications } from "./schema-attendance";
 import { admAgreements, admRentBills, admSpaces, admTenants } from "./schema-admin";
 
@@ -23,25 +25,34 @@ export async function raisersAtAccounts(db: DB | Tx): Promise<string[]> {
   return holding(db, dir.levelHolders.get(ACCOUNTS_LEVEL) ?? [], "invoicing.raise");
 }
 
-/** Accounts hear that rent bill drafts are waiting. One notice per person and per number of drafts of the month, so making more later tells them again. Gives how many people were told. */
-export async function noticeRentDraftsWaiting(db: DB | Tx, month: string): Promise<number> {
-  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(admRentBills).where(eq(admRentBills.month, month));
-  const n = c?.n ?? 0;
-  if (!n) return 0;
+/**
+ * Accounts hear that rent bill drafts are waiting: every time a press makes at least one new draft, each person who may raise invoices gets a notice for
+ * those drafts (the key is made from the new drafts themselves, so a draft that was discarded and made again tells them again, and the same drafts never
+ * tell them twice). Gives how many notices were actually stored: 0 when nobody holds the right to raise invoices, or nothing could be saved.
+ */
+export async function noticeRentDraftsWaiting(db: DB | Tx, month: string, newDocIds: readonly string[]): Promise<number> {
+  if (!newDocIds.length) return 0;
   const people = await raisersAtAccounts(db);
   if (!people.length) return 0;
-  await sendNotices(
+  const [c] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(admRentBills)
+    .innerJoin(invoiceDocs, eq(invoiceDocs.id, admRentBills.docId))
+    .where(and(eq(admRentBills.month, month), eq(invoiceDocs.status, "DRAFT")));
+  const waiting = Math.max(c?.n ?? 0, newDocIds.length);
+  const made = newDocIds.length;
+  const key = `rent-drafts:${month}:${createHash("sha1").update([...newDocIds].sort().join(",")).digest("hex").slice(0, 16)}`;
+  return sendNotices(
     db,
     ADMIN_NOTICE_KIND,
     people.map((userId) => ({
       userId,
       title: `Rent bill drafts for ${monthLabel(month)} are waiting`,
-      body: `${n} draft${n === 1 ? "" : "s"} made by Admin. Check each one, then raise it.`,
+      body: `${made} new draft${made === 1 ? "" : "s"} made by Admin${waiting > made ? ` (${waiting} waiting in all)` : ""}. Check each one, then raise it.`,
       link: "/invoicing/invoices",
-      key: `rent-drafts:${month}:${n}`,
+      key,
     })),
   );
-  return people.length;
 }
 
 /** The agreements that run in the month and have no rent bill row for it yet. */

@@ -206,6 +206,31 @@ export function buildRentBill(month: string, a: BillAgreement, s: BillSettings):
   return { ok: true, bill: { month, lines, rentPaise: period.monthlyRentPaise, electricityPaise, electricityPending, warnings } };
 }
 
+/**
+ * What a bill's lines come to NOW, split the way the screens show it: the rent (lines that begin "Rent for"), the electricity (lines that begin
+ * "Electricity") and anything else on the bill. Amounts are before tax. When Accounts changed the draft, this follows the lines, not what the bill was made
+ * with. If no line begins "Rent for" (its words were edited), the first line that is not electricity counts as the rent.
+ */
+export function amountsOfLines(lines: readonly { lineNo: number; description: string; taxablePaise: number }[]): { rentPaise: number; electricityPaise: number; otherPaise: number } {
+  const sorted = [...lines].sort((a, b) => a.lineNo - b.lineNo);
+  const kind = (d: string) => (/^\s*rent for /i.test(d) ? "rent" : /^\s*electricity/i.test(d) ? "electricity" : "other");
+  const kinds = sorted.map((l) => kind(l.description));
+  if (!kinds.includes("rent")) {
+    const first = kinds.indexOf("other");
+    if (first >= 0) kinds[first] = "rent";
+  }
+  const sum = (k: string) => sorted.reduce((n, l, i) => n + (kinds[i] === k ? l.taxablePaise : 0), 0);
+  return { rentPaise: sum("rent"), electricityPaise: sum("electricity"), otherPaise: sum("other") };
+}
+
+/** The codes (HSN / SAC) of Settings > Admin > Rent bills that are still empty, in plain words. A bill cannot be raised while one of its lines has no code. */
+export function missingCodes(rentHsnSac: string, electricityHsnSac: string): string[] {
+  const out: string[] = [];
+  if (!rentHsnSac.trim()) out.push("the rent code");
+  if (!electricityHsnSac.trim()) out.push("the electricity code");
+  return out;
+}
+
 /** The narration a new rent draft starts with. */
 export const rentNarration = (month: string, usual: string): string => `Rent bill for ${monthLabel(month)}.${usual.trim() ? ` ${usual.trim()}` : ""}`.slice(0, 500);
 

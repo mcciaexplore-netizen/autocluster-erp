@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rateKindOf } from "@/lib/quotes/rate-kind";
 import type { ElectricityTerm } from "./electricity";
-import { anchorDay, buildRentBill, electricityOf, isMonthStart, monthEnd, monthLabel, monthOf, nextMonth, rentNarration, settingsProblem, type BillAgreement, type BillSettings } from "./rent-bill";
+import { amountsOfLines, anchorDay, buildRentBill, electricityOf, isMonthStart, missingCodes, monthEnd, monthLabel, monthOf, nextMonth, rentNarration, settingsProblem, type BillAgreement, type BillSettings } from "./rent-bill";
 
 const SETTINGS: BillSettings = { deptCode: "ADMIN", placeOfSupplyCode: "27", rentHsnSac: "", rentGstPct: "18", electricityHsnSac: "", electricityGstPct: "0", creditDays: null };
 const term = (o: Partial<ElectricityTerm> = {}): ElectricityTerm => ({ fromDate: "2026-01-01", toDate: "2027-12-31", mode: "FIXED", fixedMonthlyPaise: 200_000, unitRatePaise: null, ...o });
@@ -194,5 +194,36 @@ describe("the Tenant label on a company", () => {
     expect(none.kind).toBeNull();
     expect(none.problem).toMatch(/has no customer type/);
     expect(rateKindOf(["Startup"], "Demo Co", ["Tenant"]).kind).toBeNull();
+  });
+});
+
+describe("what a bill's lines come to now (the amounts Admin shows)", () => {
+  const L = (lineNo: number, description: string, taxablePaise: number) => ({ lineNo, description, taxablePaise });
+
+  it("splits the rent, the electricity and anything else", () => {
+    const got = amountsOfLines([L(2, "Electricity charges for October 2026: 100 units", 80_000), L(1, "Rent for October 2026", 1_000_000), L(3, "Demo late fee", 10_000)]);
+    expect(got).toEqual({ rentPaise: 1_000_000, electricityPaise: 80_000, otherPaise: 10_000 });
+  });
+
+  it("follows a line Accounts changed", () => {
+    expect(amountsOfLines([L(1, "Rent for October 2026", 500_000), L(2, "Electricity charges for October 2026", 50_000)])).toEqual({ rentPaise: 500_000, electricityPaise: 50_000, otherPaise: 0 });
+  });
+
+  it("when the rent line's words were changed, the first line that is not electricity is the rent", () => {
+    expect(amountsOfLines([L(1, "Demo space hire, October", 700_000), L(2, "Electricity", 20_000), L(3, "Demo extra", 5_000)])).toEqual({ rentPaise: 700_000, electricityPaise: 20_000, otherPaise: 5_000 });
+  });
+
+  it("a bill with no electricity line, and an empty bill", () => {
+    expect(amountsOfLines([L(1, "Rent for October 2026", 1_000_000)])).toEqual({ rentPaise: 1_000_000, electricityPaise: 0, otherPaise: 0 });
+    expect(amountsOfLines([])).toEqual({ rentPaise: 0, electricityPaise: 0, otherPaise: 0 });
+  });
+});
+
+describe("the HSN / SAC codes still missing from the settings", () => {
+  it("names each empty code in plain words", () => {
+    expect(missingCodes("", "")).toEqual(["the rent code", "the electricity code"]);
+    expect(missingCodes("  ", "99900002")).toEqual(["the rent code"]);
+    expect(missingCodes("99900001", "")).toEqual(["the electricity code"]);
+    expect(missingCodes("99900001", "99900002")).toEqual([]);
   });
 });

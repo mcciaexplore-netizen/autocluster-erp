@@ -11,21 +11,24 @@
  * - a tenant's company that was deleted is made again by the next bill.
  * Every name is a made-up "Demo ..."; the numbers are invented.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook
-import { agreementsWithoutBill } from "@/db/admin-bill-notices";
+import { agreementsWithoutBill, noticeRentDraftsWaiting, raisersAtAccounts } from "@/db/admin-bill-notices";
 import { saveBillSettings } from "@/db/admin-bill-settings";
 import { ensureTenantCompany, linkTenantCompany, TENANT_TAG } from "@/db/admin-party-company";
 import { addMeterReading, setupElectricity } from "@/db/admin-rate-writer";
+import { billRowsWhere } from "@/db/admin-rent-bill-read";
 import { makeRentDrafts, refreshRentBill } from "@/db/admin-rent-bill-writer";
 import { addAgreement, endAgreement, saveSpace, saveTenant, setTenantStatus, type TenantInput } from "@/db/admin-tenant-writer";
 import { createCompany, deleteCompany } from "@/db/crm-company-writer";
-import { raiseInvoiceDoc, docForm } from "@/db/invoicing-doc-writer";
+import { discardInvoiceDraft, docForm, raiseInvoiceDoc, saveInvoiceDraft } from "@/db/invoicing-doc-writer";
+import { raiseNote, saveNoteDraft, startNoteDraft } from "@/db/invoicing-note-writer";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
 import * as s from "@/db/schema";
+import { hrNotifications } from "@/db/schema-attendance";
 import { admHistory, admRentBills, admTenants } from "@/db/schema-admin";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { ADMIN_DEPT_CODES } from "@/lib/admin/access";
@@ -114,6 +117,7 @@ describe.skipIf(skip)("Admin rent bills: the fixes after the A3 retest (database
     await setAdmin(true);
     await saveInvoiceSettings(db, BASE_SETTINGS as never);
     await saveNumberRule(db, "TAX_INVOICE", { prefix: "", pattern: "{dept}/{fy4}{seq5}", scope: "DEPARTMENT", reset: "YEAR", startNo: 1 });
+    await saveNumberRule(db, "CREDIT_NOTE", { prefix: "", pattern: "CN{fy4}{seq5}", scope: "INSTITUTE", reset: "YEAR", startNo: 1 });
     await saveBillSettings(db, { deptCode: adminDept, placeOfSupplyCode: "27", rentHsnSac: "99900001", rentGstPct: 18, electricityHsnSac: "99900002", electricityGstPct: 0, creditDays: null });
   }, 240_000);
 
@@ -299,6 +303,78 @@ describe.skipIf(skip)("Admin rent bills: the fixes after the A3 retest (database
       expect([...nov.made, ...nov.skipped].map((m) => m.tenant)).not.toContain("Demo Fix Ended");
       expect(await billOf(a.agreement, "2026-11-01")).toBeUndefined();
       expect((await agreementsWithoutBill(db, "2026-10-01")).map((x) => x.id)).not.toContain(a.agreement);
+    });
+  });
+
+  describe("the four smaller findings", () => {
+    it("L1: a tenant with no GST number and no state can be raised: the tax follows the property's state (CGST and SGST), and the company's state is not written", async () => {
+      const a = await make("Demo Fix No State", { fixed: "500" });
+      const made = (await draftsFor(a.agreement, "2026-10-01")).made[0];
+      expect(await companyOf(a.tenant)).toMatchObject({ gstin: null, gstRegistered: false, stateCode: null });
+      const raised = await raiseInvoiceDoc(db, made.docId, finance, TODAY);
+      expect(raised.number).toBeTruthy();
+      const doc = await docOf(made.docId);
+      expect(doc).toMatchObject({ status: "RAISED", unregisteredBuyer: true });
+      expect(Number(doc.cgst)).toBeGreaterThan(0);
+      expect(Number(doc.sgst)).toBe(Number(doc.cgst));
+      expect(Number(doc.igst)).toBe(0);
+      expect(doc.placeOfSupplyCode).toBe("27");
+      // The company is left as it was: no state was written onto it.
+      expect(await companyOf(a.tenant)).toMatchObject({ stateCode: null });
+      // A credit note against that bill is raised the same way.
+      const cn = await startNoteDraft(db, made.docId, "CREDIT", finance, TODAY);
+      const form = await formOf(cn.id);
+      await saveNoteDraft(db, cn.id, { ...form, texts: { ...form.texts, notes: "Rent reduced for a demo reason." }, lines: form.lines.map((l) => ({ ...l, qty: "0.100" })) }, finance, TODAY);
+      expect((await raiseNote(db, cn.id, finance, TODAY)).number).toBeTruthy();
+    });
+
+    it("L2: the rent and electricity shown follow the draft's lines when Accounts change it, and the raised invoice", async () => {
+      const a = await make("Demo Fix Amounts", { gstin: GST_A, fixed: "500", rent: "10,000" });
+      const made = (await draftsFor(a.agreement, "2026-10-01")).made[0];
+      const rowOf = async () => (await billRowsWhere(db, eq(admRentBills.agreementId, a.agreement)))[0];
+      expect(await rowOf()).toMatchObject({ rentPaise: 1_000_000, electricityPaise: 50_000, otherPaise: 0 });
+      // Accounts cut the rent to 5,000 (a part month), with the reason on the narration.
+      const form = await formOf(made.docId);
+      await saveInvoiceDraft(db, made.docId, { ...form, lines: form.lines.map((l, i) => (i === 0 ? { ...l, unitPrice: "5000.00" } : l)), texts: { ...form.texts, notes: `${form.texts.notes} Half a month, a demo reason.` } }, finance, TODAY);
+      const changed = await rowOf();
+      expect(changed).toMatchObject({ rentPaise: 500_000, electricityPaise: 50_000, otherPaise: 0 });
+      expect(changed.grandPaise).toBe(640_000); // 5,000 + 500 + 18% of the rent
+      // Another line on the bill is shown as such, not as rent or electricity.
+      const again = await formOf(made.docId);
+      await saveInvoiceDraft(db, made.docId, { ...again, lines: [...again.lines, { salesOrderLineId: null, description: "Demo late fee", hsnSac: "99900001", uom: "Nos", qty: "1.000", unitPrice: "100.00", discountPct: "0", gstPct: "18" }], texts: { ...again.texts, notes: `${again.texts.notes} A late fee, a demo reason.` } }, finance, TODAY);
+      expect(await rowOf()).toMatchObject({ rentPaise: 500_000, electricityPaise: 50_000, otherPaise: 10_000 });
+      // Raised: the invoice's own lines.
+      await raiseInvoiceDoc(db, made.docId, finance, TODAY);
+      expect(await rowOf()).toMatchObject({ status: "RAISED", rentPaise: 500_000, electricityPaise: 50_000, otherPaise: 10_000 });
+    });
+
+    it("L3: every press that makes a new draft tells Accounts, a discarded draft made again tells them again, and `told` counts only notices that went out", async () => {
+      const a = await make("Demo Fix Notice", { gstin: GST_A, fixed: "500" });
+      const month = "2026-10-01";
+      const noticesOf = async () => (await db.select({ id: hrNotifications.id }).from(hrNotifications).where(and(eq(hrNotifications.userId, finance), like(hrNotifications.dedupeKey, `admin:rent-drafts:${month}:%`)))).length;
+      const people = await raisersAtAccounts(db);
+      expect(people).toContain(finance);
+      const before = await noticesOf();
+      const first = await draftsFor(a.agreement, month);
+      expect(first.made).toHaveLength(1);
+      expect(first.told).toBe(people.length);
+      expect(await noticesOf()).toBe(before + 1);
+      // Discarded, then made again: a new draft, a new notice.
+      await discardInvoiceDraft(db, first.made[0].docId, finance);
+      const second = await draftsFor(a.agreement, month);
+      expect(second.made).toHaveLength(1);
+      expect(second.made[0].docId).not.toBe(first.made[0].docId);
+      expect(second.told).toBe(people.length);
+      expect(await noticesOf()).toBe(before + 2);
+      // A press that makes nothing new tells nobody and says nothing.
+      const third = await draftsFor(a.agreement, month);
+      expect(third.made).toEqual([]);
+      expect(third.told).toBe(0);
+      expect(await noticesOf()).toBe(before + 2);
+      // The same drafts never tell twice: the count is of notices actually stored.
+      expect(await noticeRentDraftsWaiting(db, month, [second.made[0].docId])).toBe(0);
+      expect(await noticeRentDraftsWaiting(db, month, [])).toBe(0);
+      expect(await noticesOf()).toBe(before + 2);
     });
   });
 

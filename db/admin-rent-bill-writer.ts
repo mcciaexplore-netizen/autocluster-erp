@@ -94,7 +94,7 @@ export interface DraftRun {
   month: string;
   made: MadeDraft[];
   skipped: SkippedDraft[];
-  /** People at Accounts who were told that drafts are waiting. */
+  /** How many notices to people at Accounts were stored for the drafts made (0 when nobody could be told). */
   told: number;
 }
 
@@ -146,7 +146,8 @@ export async function makeRentDrafts(db: DB, userId: string, opts: MakeDraftsOpt
       else throw e;
     }
   }
-  if (run.made.length) run.told = await noticeRentDraftsWaiting(db, opts.month);
+  // Accounts are told every time a press makes a new draft; `told` is how many notices were really stored (0 = nobody was told).
+  if (run.made.length) run.told = await noticeRentDraftsWaiting(db, opts.month, run.made.map((m) => m.docId));
   return run;
 }
 

@@ -13,6 +13,7 @@ import { withReason } from "@/lib/reason";
 import { toPaise } from "@/lib/pricing";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
+import { isRentBill } from "./admin-rent-bill-guard";
 import { DOC_ENTITY, discardInvoiceDraft, headerColumns, lineRows, lockDoc, price, checkForm, type InvoiceForm } from "./invoicing-doc-writer";
 import { invLog } from "./invoicing-common";
 import { personName } from "./invoicing-doc-common";
@@ -123,7 +124,8 @@ export async function raiseNote(db: DB, id: string, userId: string, today: strin
     const why = reasonProblem(c.texts.notes);
     if (why) throw new UserFacingError(why);
     if (c.docDate < ref.docDate) throw new UserFacingError(`A ${WORD[kind]} cannot be dated before its invoice (${ref.docDate}).`);
-    const gate = buyerGate(c.billTo);
+    // A note against a rent bill is raised like the bill itself: the tax follows the property's state, so no state is asked of an unregistered tenant.
+    const gate = buyerGate(c.billTo, { stateNotNeeded: await isRentBill(tx, ref.id) });
     if (!gate.ok) throw new UserFacingError(gate.message);
     const missing = c.lines.findIndex((l) => !l.hsnSac);
     if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A ${WORD[kind]} needs it on every line.`);

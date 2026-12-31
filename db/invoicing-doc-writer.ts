@@ -20,7 +20,7 @@ import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
-import { rentBillBuyer, rentBillRaiseProblem, rentBillSaveProblem } from "./admin-rent-bill-guard";
+import { isRentBill, rentBillBuyer, rentBillRaiseProblem, rentBillSaveProblem } from "./admin-rent-bill-guard";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { lockOrders, orderScope, sameOrderGroupProblem } from "./invoicing-orders";
@@ -394,7 +394,8 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     const c = checkForm(buyer ? { ...form, ...buyer } : form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
     let unregistered = false;
     if (d.kind === "TAX") {
-      const gate = buyerGate(c.billTo);
+      // A rent bill's tax follows the property's state (its place of supply), so an unregistered tenant needs no state of its own.
+      const gate = buyerGate(c.billTo, { stateNotNeeded: await isRentBill(tx, id) });
       if (!gate.ok) throw new UserFacingError(gate.message);
       unregistered = gate.unregistered;
       const noCode = missingCodeProblem(c.lines, "A tax invoice");

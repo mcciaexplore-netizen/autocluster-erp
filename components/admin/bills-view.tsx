@@ -37,7 +37,8 @@ export function BillCard({ b, can, showTenant = true }: { b: BillRowView; can: {
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Rent {rupees(b.rentPaise)} · Electricity {b.pending ? "not added yet" : rupees(b.electricityPaise)} · Total with tax {rupees(b.grandPaise)}
+        Rent {rupees(b.rentPaise)} · Electricity {b.pending ? "not added yet" : rupees(b.electricityPaise)}
+        {b.otherPaise ? ` · Other lines ${rupees(b.otherPaise)}` : ""} · Total with tax {rupees(b.grandPaise)}
         {b.status === "RAISED" ? ` · Received ${rupees(b.receivedPaise)} · ${b.balancePaise > 0 ? `Owed ${rupees(b.balancePaise)}` : b.balancePaise < 0 ? `In credit ${rupees(-b.balancePaise)}` : "Paid"}` : ""}
       </p>
       {said.length ? (
@@ -162,7 +163,11 @@ export function BillsView({ data }: { data: BillsPageData }) {
             {result.made.length ? `${result.made.length} draft${result.made.length === 1 ? "" : "s"} made` : "No new draft was made"}
             {result.skipped.length ? `, ${result.skipped.length} left` : ""}
           </h2>
-          {result.told ? <p className="text-sm text-muted-foreground">Accounts have been told that drafts are waiting.</p> : null}
+          {result.made.length ? (
+            <p className="text-sm text-muted-foreground">
+              {result.told ? "Accounts have been told that drafts are waiting." : "No notice went out to Accounts (nobody there may raise invoices yet, or it could not be saved). Please tell them the drafts are waiting."}
+            </p>
+          ) : null}
           {result.skipped.length ? (
             <ul className="mt-2 flex flex-col gap-1 text-sm">
               {result.skipped.map((s) => (

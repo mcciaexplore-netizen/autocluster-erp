@@ -3,7 +3,9 @@
  *  - while the electricity of the month is still missing, the bill cannot be raised;
  *  - an edit of a rent bill's lines needs a reason: the narration must change with it.
  *  - a rent bill that is still a draft takes the company's GST number as it is NOW when it is raised (a number added to the tenant after the draft was
- *    made would otherwise stay out of it).
+ *    made would otherwise stay out of it);
+ *  - a rent bill (and a credit or debit note against one) is raised to an unregistered buyer without the buyer's state: the tax follows the property's state
+ *    (the invoice's place of supply from Settings), not the tenant's (`isRentBill`, used with buyerGate's `stateNotNeeded`).
  * Any other invoice is not affected. Kept free of Next.js imports.
  */
 import { asc, eq, isNull, and } from "drizzle-orm";
@@ -14,6 +16,12 @@ import type { InvoiceParty } from "@/lib/invoicing/types";
 import type { DB, Tx } from "./client";
 import { crmCompanies, invoiceDocLines, invoiceDocs } from "./schema";
 import { admRentBills } from "./schema-admin";
+
+/** True when the document is the invoice of a rent bill (a draft, raised or cancelled one). */
+export async function isRentBill(db: DB | Tx, docId: string): Promise<boolean> {
+  const [b] = await db.select({ id: admRentBills.id }).from(admRentBills).where(eq(admRentBills.docId, docId));
+  return !!b;
+}
 
 const sameGst = (a: InvoiceParty, b: InvoiceParty) => a.gstin === b.gstin && a.gstRegistered === b.gstRegistered && a.stateCode === b.stateCode;
 

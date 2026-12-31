@@ -15,14 +15,18 @@ export interface NoticeInput {
   key: string;
 }
 
-export async function sendNotices(db: DB | Tx, kind: string, notices: NoticeInput[]): Promise<void> {
-  if (!notices.length) return;
+/** Stores the notices; gives how many were actually stored (one that was already there, or that could not be saved, is not counted). */
+export async function sendNotices(db: DB | Tx, kind: string, notices: NoticeInput[]): Promise<number> {
+  if (!notices.length) return 0;
   try {
-    await db
+    const stored = await db
       .insert(hrNotifications)
       .values(notices.map((n) => ({ userId: n.userId, kind, title: n.title.slice(0, 200), body: n.body?.slice(0, 500) ?? null, link: n.link ?? null, dedupeKey: `${kind}:${n.key}` })))
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: hrNotifications.id });
+    return stored.length;
   } catch {
     // the page the notice points at still has the work
+    return 0;
   }
 }

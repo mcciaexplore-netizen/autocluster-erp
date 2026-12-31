@@ -14,8 +14,11 @@ export interface BillRowView {
   /** DRAFT, RAISED or CANCELLED. */
   status: string;
   grandPaise: number;
+  /** What the lines come to now, before tax (so a draft Accounts changed shows the changed amounts). */
   rentPaise: number;
   electricityPaise: number;
+  /** Any other line on the bill, before tax. */
+  otherPaise: number;
   /** Waiting for the electricity: cannot be raised yet. */
   pending: boolean;
   warnings: string[];
