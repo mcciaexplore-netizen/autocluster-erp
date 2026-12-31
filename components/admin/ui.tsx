@@ -10,6 +10,7 @@ const TABS = [
   { href: "/admin", label: "Overview", exact: true },
   { href: "/admin/tenants", label: "Tenants" },
   { href: "/admin/spaces", label: "Spaces" },
+  { href: "/admin/bills", label: "Rent bills" },
 ];
 
 /** One tab per part of Admin. On a phone the strip scrolls sideways inside its own box, and the page itself never does. */

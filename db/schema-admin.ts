@@ -1,6 +1,6 @@
 import { bigint, boolean, check, date, index, integer, numeric, pgTable, serial, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { appUsers, files, flowRequests } from "./schema";
+import { appUsers, crmCompanies, departments, files, flowRequests, invoiceDocs } from "./schema";
 
 /**
  * ERPOne Module 10, part 1: Admin. Every table here is prefixed adm_. This file starts with the module's settings; the tenants, spaces, agreements,
@@ -18,10 +18,25 @@ export const admSettings = pgTable(
     expiryReminderSecondDays: integer("expiry_reminder_second_days").notNull().default(30),
     /** The yearly rise in rent, in percent: empty until Admin fills it in (stage A2 uses it for the revised periods). */
     annualEscalationPct: numeric("annual_escalation_pct", { precision: 5, scale: 2 }),
+    /** Rent bills (stage A3): the department the bills are made under, which decides their number series. Empty until chosen. */
+    billDeptCode: text("bill_dept_code").references(() => departments.code, { onDelete: "set null" }),
+    /** The state the rented property is in = the place of supply of a rent bill (the two-digit GST state code). Empty until chosen. */
+    billPlaceOfSupply: text("bill_place_of_supply"),
+    /** The HSN / SAC code and the GST rate of the rent line and of the electricity line. Empty until Accounts says. */
+    rentHsnSac: text("rent_hsn_sac").notNull().default(""),
+    rentGstPct: numeric("rent_gst_pct", { precision: 5, scale: 2 }),
+    electricityHsnSac: text("electricity_hsn_sac").notNull().default(""),
+    electricityGstPct: numeric("electricity_gst_pct", { precision: 5, scale: 2 }),
+    /** The days a tenant has to pay a bill; empty = the usual days of Settings > Invoicing. */
+    billCreditDays: integer("bill_credit_days"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("adm_settings_one_row", sql`${t.id} = 1`),
+    check(
+      "adm_settings_bill_check",
+      sql`(${t.rentGstPct} is null or (${t.rentGstPct} >= 0 and ${t.rentGstPct} <= 100)) and (${t.electricityGstPct} is null or (${t.electricityGstPct} >= 0 and ${t.electricityGstPct} <= 100)) and (${t.billCreditDays} is null or (${t.billCreditDays} >= 0 and ${t.billCreditDays} <= 365))`,
+    ),
     check("adm_settings_escalation_check", sql`${t.annualEscalationPct} is null or (${t.annualEscalationPct} >= 0 and ${t.annualEscalationPct} <= 100)`),
     check(
       "adm_settings_reminder_days_check",
@@ -61,11 +76,15 @@ export const admTenants = pgTable(
     address: text("address").notNull().default(""),
     /** ACTIVE or ENDED. */
     status: text("status").notNull().default("ACTIVE"),
+    /** The company in the shared company list that bills and payments are made out to (stage A3): made from this tenant with its first rent bill, or an existing one a person linked. */
+    companyId: uuid("company_id").references(() => crmCompanies.id, { onDelete: "set null" }),
+    /** true when the company was made from this tenant (it is then left out of the CRM's counts and enquiry pickers); false for an existing company that was linked. */
+    companyMade: boolean("company_made").notNull().default(false),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("adm_tenants_status_check", sql`${t.status} in ('ACTIVE', 'ENDED')`), index("adm_tenants_status_idx").on(t.status)],
+  (t) => [check("adm_tenants_status_check", sql`${t.status} in ('ACTIVE', 'ENDED')`), index("adm_tenants_status_idx").on(t.status), index("adm_tenants_company_idx").on(t.companyId)],
 );
 
 /** One agreement: a tenant has a space for a stretch of time. Every rent period of it is kept in adm_agreement_periods. */
@@ -249,7 +268,42 @@ export const admRateRequests = pgTable(
   ],
 );
 
+/**
+ * The monthly rent bill of an agreement: one draft invoice (made in Invoicing without a quotation, stage A3) for each agreement and month. The draft itself
+ * is an invoice document; this row says which month it is for. A discarded draft takes its row with it, so the month can be billed again; a cancelled
+ * invoice leaves its row until a new draft takes its place.
+ */
+export const admRentBills = pgTable(
+  "adm_rent_bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agreementId: uuid("agreement_id")
+      .notNull()
+      .references(() => admAgreements.id, { onDelete: "restrict" }),
+    /** The first day of the month billed. */
+    month: date("month").notNull(),
+    docId: uuid("doc_id")
+      .notNull()
+      .references(() => invoiceDocs.id, { onDelete: "cascade" }),
+    rentPaise: bigint("rent_paise", { mode: "number" }).notNull().default(0),
+    electricityPaise: bigint("electricity_paise", { mode: "number" }).notNull().default(0),
+    /** The month has no usable meter reading: the draft has no electricity line yet and cannot be raised until it is filled in or left out with a reason. */
+    electricityPending: boolean("electricity_pending").notNull().default(false),
+    /** What the person should look at on the draft (a rent that starts or ends or changes in the month, a reading that was missing). */
+    notes: text("notes").notNull().default(""),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("adm_rent_bills_month_check", sql`extract(day from ${t.month}) = 1`),
+    check("adm_rent_bills_amounts_check", sql`${t.rentPaise} >= 0 and ${t.electricityPaise} >= 0`),
+    uniqueIndex("adm_rent_bills_month_key").on(t.agreementId, t.month),
+    index("adm_rent_bills_doc_idx").on(t.docId),
+  ],
+);
+
 export type AdmSettings = typeof admSettings.$inferSelect;
+export type AdmRentBill = typeof admRentBills.$inferSelect;
 export type AdmSpace = typeof admSpaces.$inferSelect;
 export type AdmTenant = typeof admTenants.$inferSelect;
 export type AdmAgreement = typeof admAgreements.$inferSelect;

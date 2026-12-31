@@ -20,6 +20,7 @@ import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
+import { rentBillRaiseProblem, rentBillSaveProblem } from "./admin-rent-bill-guard";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { lockOrders, orderScope, sameOrderGroupProblem } from "./invoicing-orders";
@@ -290,6 +291,9 @@ export async function saveInvoiceDraft(db: DB, id: string, form: InvoiceForm, us
     if (d.status !== "DRAFT") throw new UserFacingError(`A raised document is locked. To change it, cancel it with a reason and make a new one that replaces it.`);
     if (d.kind !== "TAX" && d.kind !== "PROFORMA") throw new UserFacingError("This kind of document is changed from its own screen.");
     const c = checkForm(form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
+    // A rent bill made by Admin: changing its lines needs a reason on the narration.
+    const rentProblem = await rentBillSaveProblem(tx, id, c.lines, c.texts.notes, d.notes);
+    if (rentProblem) throw new UserFacingError(rentProblem);
     const scope = await orderScope(tx, d, c.lines.map((l) => l.salesOrderLineId));
     if (!scope.ok) throw new UserFacingError(scope.message);
     const priced = await priceInvoice(tx, c, id);
@@ -380,6 +384,9 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     const d = await lockDoc(tx, id);
     if (d.status !== "DRAFT") throw new UserFacingError(d.status === "RAISED" ? "This document is already raised." : "This document was cancelled.");
     if (d.kind !== "TAX" && d.kind !== "PROFORMA") throw new UserFacingError("This kind of document is raised from its own screen.");
+    // A rent bill whose month has no usable meter reading waits for its electricity (Admin adds it, or leaves it out with a reason).
+    const held = await rentBillRaiseProblem(tx, id);
+    if (held) throw new UserFacingError(held);
     const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, id)).orderBy(asc(invoiceDocLines.lineNo));
     const c = checkForm(docForm(d, rows), today, d.kind === "TAX" ? "invoice" : "proforma invoice");
     let unregistered = false;

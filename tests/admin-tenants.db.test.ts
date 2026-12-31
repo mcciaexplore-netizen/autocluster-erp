@@ -494,6 +494,6 @@ describe.skipIf(skip)("Admin: the 'agreement about to end' reminders (database)"
   it("an agreement ended early never gets a reminder, and the 15-minute job runs the same reminders", async () => {
     for (const w of ["FIRST", "SECOND"]) expect(await bell(`agreement:${ended}:${w}`), w).toHaveLength(0);
     expect(await marks(ended)).toEqual({ first: false, second: false });
-    expect(await adminEvery15Minutes(db, atIst("2040-01-16", "07:00"))).toEqual({ first: 0, second: 0 });
+    expect(await adminEvery15Minutes(db, atIst("2040-01-16", "07:00"))).toEqual({ first: 0, second: 0, rentDrafts: 0 });
   });
 });
