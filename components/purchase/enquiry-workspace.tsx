@@ -64,7 +64,7 @@ function VendorPicker({ choices, taken = [], picked, onChange }: { choices: Enqu
 
 // ---- Design files ---------------------------------------------------------------------------------------------------------------------------------
 
-const DESIGN_HINT = "STEP, IGES or STL files and drawings, up to 50 MB each. They go to every vendor asked. Check that no file or file name shows the customer's name.";
+const DESIGN_HINT = "PDF, JPG, PNG, DWG, DXF, STEP, IGES or STL, up to 50 MB each. They go to every vendor asked. Check that no file or file name shows the customer's name.";
 
 function DesignFiles({ files, onRemove, pending }: { files: { id: string; name: string }[]; onRemove?: (f: { id: string; name: string }) => void; pending?: boolean }) {
   if (!files.length) return null;

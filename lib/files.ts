@@ -97,13 +97,17 @@ export const CRM_FILE_TYPES: Record<string, string> = {
   iges: "application/iges",
   igs: "application/iges",
   stl: "model/stl",
+  dwg: "application/acad",
+  dxf: "application/dxf",
   eml: "message/rfc822",
   msg: "application/vnd.ms-outlook",
 };
 export const CRM_ALLOWED_CONTENT_TYPES = [...new Set(Object.values(CRM_FILE_TYPES))];
 export const CRM_FILE_ACCEPT = Object.keys(CRM_FILE_TYPES).map((e) => `.${e}`).join(",");
 /** For the "drop it here" hint. */
-export const CRM_FILE_HINT = "PDF, pictures, Word, Excel, emails (EML, MSG), ZIP, and CAD files (STEP, IGES, STL), up to 50 MB";
+export const CRM_FILE_HINT = "PDF, pictures, Word, Excel, emails (EML, MSG), ZIP, and CAD files (STEP, IGES, STL, DWG, DXF), up to 50 MB";
+/** The same list, said for a drawing or design box. */
+export const DRAWING_HINT = "PDF, JPG, PNG, DWG, DXF, STEP, IGES or STL, up to 50 MB";
 
 export const fileExtension = (name: string) => (name.toLowerCase().match(/\.([a-z0-9]{1,6})$/)?.[1] ?? "");
 
@@ -114,7 +118,8 @@ export function crmContentTypeOf(file: { name: string }): string {
 
 /** A friendly reason a CRM file can't be used, or null when it's fine. */
 export function crmFileProblem(file: { name: string; size: number }): string | null {
-  if (!crmContentTypeOf(file)) return `This kind of file can't be uploaded. Please choose ${CRM_FILE_HINT.replace(/, up to 50 MB$/, "")}.`;
+  const ext = fileExtension(file.name);
+  if (!crmContentTypeOf(file)) return `${ext ? `A .${ext} file` : "This kind of file"} can't be uploaded. Please choose ${CRM_FILE_HINT.replace(/, up to 50 MB$/, "")}.`;
   if (file.size > CRM_MAX_FILE_BYTES) return `This file is ${formatFileSize(file.size)}. Please choose one up to 50 MB.`;
   if (file.size === 0) return "This file is empty. Please choose another one.";
   return null;

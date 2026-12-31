@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { blobPut } = vi.hoisted(() => ({ blobPut: vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({ pathname: "from-blob" })) }));
 vi.mock("@vercel/blob/client", () => ({ put: blobPut }));
 
-import { upload } from "./client";
+import { refusedReason, upload } from "./client";
 import { encodeS3Ticket } from "./s3-plan";
 
 type Call = { url: string; method: string; body: unknown; headers: Record<string, string> };
@@ -38,6 +38,15 @@ describe("browser upload", () => {
     expect(JSON.parse(calls[0].body as string)).toEqual({ type: "blob.generate-client-token", payload: { pathname: "local/po/a.pdf", clientPayload: null, multipart: false } });
     expect(blobPut).toHaveBeenCalledWith("local/po/a.pdf", file, { access: "private", contentType: "application/pdf", onUploadProgress: progress, token: "vercel_blob_client_abc" });
     expect(r).toEqual({ pathname: "from-blob" });
+  });
+
+  it("carries what our own route said, so the box can show it; any other failure carries nothing", async () => {
+    const refused = async () => upload("x.pdf", new Blob(["a"]), { access: "private", handleUploadUrl: "http://app/u" }).then(() => null, (e: unknown) => refusedReason(e));
+    answer = () => new Response(JSON.stringify({ error: "Your role does not let you add files here." }), { status: 403 });
+    expect(await refused()).toBe("Your role does not let you add files here.");
+    answer = () => new Response("<html>", { status: 502 });
+    expect(await refused()).toBeNull();
+    expect(refusedReason(new Error("network"))).toBeNull();
   });
 
   it("keeps Blob's error when the route refuses the ticket", async () => {

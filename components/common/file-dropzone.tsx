@@ -1,8 +1,8 @@
 "use client";
 
-import { upload } from "@/lib/storage/client";
+import { refusedReason, upload } from "@/lib/storage/client";
 import { FileText, Loader2, Upload, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { registerUpload } from "@/lib/actions/orders";
 import { CRM_FILE_ACCEPT, CRM_FILE_HINT, crmContentTypeOf, crmFileProblem, formatFileSize, uploadPath, type BlobEnv, type UploadedFile } from "@/lib/files";
@@ -28,7 +28,7 @@ export function FileDropzone({
   multiple = true,
   disabled,
   hint = CRM_FILE_HINT,
-  id,
+  id: givenId,
   className,
 }: {
   env: BlobEnv;
@@ -39,6 +39,9 @@ export function FileDropzone({
   id?: string;
   className?: string;
 }) {
+  // The box is the label of the hidden file input: without an id of its own, a click on it would do nothing.
+  const ownId = useId();
+  const id = givenId ?? ownId;
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
@@ -89,7 +92,7 @@ export function FileDropzone({
       return saved.data;
     } catch (e) {
       console.error(e);
-      patch(key, { progress: null, error: "The upload didn't finish. Please check your internet and try again." });
+      patch(key, { progress: null, error: refusedReason(e) ?? "The upload didn't finish. Please check your internet and try again." });
       return null;
     }
   }

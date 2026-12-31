@@ -17,6 +17,10 @@ type PutBody = UploadArgs[1];
 type UploadOptions = UploadArgs[2];
 type PutResult = Awaited<ReturnType<typeof blobUpload>>;
 
+/** The upload route's own answer when it refuses, for example that the person may not add this kind of file. */
+class UploadRefused extends Error {}
+export const refusedReason = (e: unknown): string | null => (e instanceof Error && e.cause instanceof UploadRefused ? e.cause.message : null);
+
 /** The ticket request, byte for byte as @vercel/blob/client sends it; `s3File` is only added on S3's second request. */
 async function requestTicket(pathname: string, options: UploadOptions, s3File?: S3FileInfo): Promise<string> {
   const url = new URL(options.handleUploadUrl, typeof location !== "undefined" ? location.href : undefined).href;
@@ -29,7 +33,11 @@ async function requestTicket(pathname: string, options: UploadOptions, s3File?: 
     signal: options.abortSignal,
   });
   // Same wording as @vercel/blob/client, so callers that show or match it see what they saw before.
-  if (!res.ok) throw new Error(s3File ? "The upload could not be authorised. Please try again." : "Vercel Blob: Failed to  retrieve the client token");
+  if (!res.ok) {
+    // What our own upload route said, in plain words, for the person (see refusedReason).
+    const said = await res.json().then((b: { error?: unknown }) => (typeof b?.error === "string" ? b.error : null), () => null);
+    throw new Error(s3File ? "The upload could not be authorised. Please try again." : "Vercel Blob: Failed to  retrieve the client token", { cause: said ? new UploadRefused(said) : undefined });
+  }
   try {
     const { clientToken } = (await res.json()) as { clientToken?: unknown };
     if (typeof clientToken !== "string") throw new Error();

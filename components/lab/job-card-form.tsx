@@ -18,7 +18,7 @@ import type { JobCardView } from "@/lib/lab/views";
 import { REPORT_STATUS_LABEL, type ReportStatus } from "@/lib/lab/report";
 import type { BlobEnv } from "@/lib/files";
 import { formatDate } from "@/lib/format";
-import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, SheetHead, SignBlock } from "./chrome";
+import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, ReadOnlyNote, SheetHead, SignBlock } from "./chrome";
 
 interface RowState {
   hand: boolean | null;
@@ -149,7 +149,8 @@ export function JobCardForm({ data, uploadEnv }: { data: JobCardView; uploadEnv:
           <strong>Rework {data.reworkNo}:</strong> {data.reworkRemarks}
         </Notice>
       ) : null}
-      {data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason. Only the head of the department can reopen it for rework.</Notice> : null}
+      {!editable ? <ReadOnlyNote what="job card" /> : null}
+      {editable && data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason. Only the head of the department can reopen it for rework.</Notice> : null}
 
       <article className="rounded-2xl border bg-card p-4 sm:p-6 print:border-0 print:p-0">
         <SheetHead org={data.org} title="Contract Review / Job Card" />
@@ -212,7 +213,7 @@ export function JobCardForm({ data, uploadEnv }: { data: JobCardView; uploadEnv:
               </li>
             ))}
           </ul>
-          {editable ? <FileDropzone className="mt-2 print:hidden" env={uploadEnv} onUploaded={(list) => setFileList((l) => [...l, ...list.map((u) => ({ id: u.id, label: "", name: u.name }))].slice(0, 20))} hint="Drag the specification or drawings here, or choose them. STEP, IGES and STL files are fine." /> : null}
+          {editable ? <FileDropzone className="mt-2 print:hidden" env={uploadEnv} onUploaded={(list) => setFileList((l) => [...l, ...list.map((u) => ({ id: u.id, label: "", name: u.name }))].slice(0, 20))} hint="Drag the specification or drawings here, or choose them. PDF, pictures, Word, Excel and CAD files (STEP, IGES, STL, DWG, DXF), up to 50 MB." /> : null}
         </section>
 
         <SignBlock signs={data.signs} preparedBy={data.preparedByName} />
