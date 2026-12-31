@@ -4,6 +4,8 @@
  */
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { REVISION_CHANGES, REVISION_OPEN } from "@/lib/quotes/revision-open";
+import { levelName } from "@/lib/org/authority-levels";
+import { ownerLevelsOf, peopleOfStep } from "@/lib/projects/board";
 import { deciders } from "@/lib/flow/flow";
 import { feasibilityAnswer } from "@/lib/lab/feasibility-reason";
 import { allSaidNo, answerSummary } from "@/lib/purchase/enquiries";
@@ -14,7 +16,7 @@ import { vendorAnswersOf } from "./crm-outsource-writer";
 import { flowStateOf } from "./flow-writer";
 import { moduleIsOn } from "./module-switch";
 import { loadDirectory } from "./org-writer";
-import { orderedStepsOf } from "./project-writer";
+import { orderedStepsOf, projectDepts } from "./project-writer";
 import { purchaseDesk } from "./purchase-notices";
 import { approvedPcsOfLead } from "./quote-pcs-read";
 import { appUsers, crmStages, departments, flowRequests, flowSteps, labFeasibility, labJobCards, labReports, labSheets, leadDepartments, leads, projects, quotations, quoteRevisions } from "./schema";
@@ -49,6 +51,13 @@ async function deptStep(p: People, code: string | null, role: DeptRole, does: st
   // The HOD may check a form too, so a department without an Assistant Manager is not stuck.
   const instead = role === "ASSISTANT" && !ids.length ? await p.names((p.dir.heads.get(code) ?? []).filter((id) => id !== not)) : [];
   return roleStep(deptRoleName(role, dept), does, await p.names(ids), deptMissing(role, dept, set.length > 0, instead.join(", ")), link);
+}
+
+/** The people of a level. Execution works in its own department, so only that department's people are named. */
+function ofDept(p: People, level: number, code: string | null): string[] {
+  const all = [...(p.dir.levelHolders.get(level) ?? [])];
+  const here = level === 6 && code ? new Set(p.dir.members.get(code) ?? []) : null;
+  return here ? all.filter((id) => here.has(id)) : all;
 }
 
 const team = async (p: People, level: number, does: string, link: NextStep["link"] = null) => levelStep(level, does, await p.names(p.dir.levelHolders.get(level) ?? []), link);
@@ -86,9 +95,9 @@ async function formStep(p: People, what: string, f: { status: string; deptCode: 
 }
 
 async function feasibilityStep(db: DB | Tx, p: People, f: typeof labFeasibility.$inferSelect, link: NextStep["link"] = null): Promise<NextStep> {
-  if (f.status === "DRAFT" && !f.decision) return step("The department fills in this form and chooses the feasibility decision", link);
+  if (f.status === "DRAFT" && !f.decision) return deptStep(p, f.deptCode, "HEAD", "fills in this form and chooses the feasibility decision", link);
   // A form can be checked before the decision is chosen, but it can't be approved without one.
-  if (f.status === "CHECKED" && !f.decision) return deptStep(p, f.deptCode, "HEAD", "chooses the feasibility decision and saves, because this form can't be approved without one. Then it is checked again", link);
+  if (f.status === "CHECKED" && !f.decision) return deptStep(p, f.deptCode, "HEAD", "chooses the feasibility decision, because this form can't be approved without one", link);
   const waiting = await formStep(p, "form", { status: f.status, deptCode: f.deptCode, preparer: f.preparedBy }, link);
   if (waiting) return waiting;
   const answer = feasibilityAnswer(f.decision);
@@ -145,13 +154,19 @@ export async function nextOfSheet(db: DB | Tx, id: string): Promise<NextStep | n
 }
 
 export async function nextOfReport(db: DB | Tx, id: string): Promise<NextStep | null> {
-  const [r] = await db.select({ status: labReports.status }).from(labReports).where(eq(labReports.id, id));
+  const [r] = await db
+    .select({ status: labReports.status, deptCode: projects.deptCode })
+    .from(labReports)
+    .innerJoin(labJobCards, eq(labJobCards.id, labReports.cardId))
+    .innerJoin(projects, eq(projects.id, labJobCards.projectId))
+    .where(eq(labReports.id, id));
   if (!r) return null;
   const waiting = await nextOfRequest(db, ["lab_report"], id);
   if (waiting) return waiting;
   const p = await people(db);
-  if (r.status === "DRAFT") return team(p, 6, "finishes the report and sends it for review");
-  if (r.status === "AMENDING") return team(p, 6, "makes the approved change and sends the report for review again");
+  const execution = async (does: string) => levelStep(6, does, await p.names(ofDept(p, 6, r.deptCode)));
+  if (r.status === "DRAFT") return execution("finishes the report and sends it for review");
+  if (r.status === "AMENDING") return execution("makes the approved change and sends the report for review again");
   if (r.status === "AUTHORISED") return step("The report is issued to the customer");
   return null;
 }
@@ -211,9 +226,14 @@ async function projectStep(db: DB | Tx, p: People, leadId: string): Promise<Next
   if (project.status === "ON_HOLD") return step("The project is on hold until someone resumes it", link);
   const now = (await orderedStepsOf(db, project)).find((s) => s.status !== "DONE");
   if (!now) return step("Nothing more. All steps of the project are done", link);
-  const levels = now.ownerLevels?.length ? now.ownerLevels : now.ownerLevel ? [now.ownerLevel] : [];
-  if (!levels.length) return step(`The project is at ${now.name}`, link);
-  return levelStep(levels[0], `does the project step “${now.name}”`, await p.names(levels.flatMap((l) => p.dir.levelHolders.get(l) ?? [])), link);
+  const does = `does the project step “${now.name}”`;
+  const levels = ownerLevelsOf(now);
+  if (!levels.length && !now.ownerUserId) return step(`The project is at ${now.name}`, link);
+  // A step of the HOD or the Assistant Manager alone is for the ones set for the project's department.
+  if (!now.ownerUserId && levels.length === 1 && (levels[0] === 4 || levels[0] === 5)) return deptStep(p, project.deptCode, levels[0] === 4 ? "HEAD" : "ASSISTANT", does, link);
+  const here = new Set((await projectDepts(db, project)).flatMap((d) => [...(p.dir.members.get(d) ?? []), ...(p.dir.heads.get(d) ?? []), ...(p.dir.assistants.get(d) ?? [])]));
+  const names = await p.names(peopleOfStep(now, p.dir.levelHolders, here));
+  return levels.length ? levelStep(levels[0], does, names, link, levels.map(levelName).join(" or ")) : roleStep("The step's owner", does, names, null, link);
 }
 
 /** After the customer said yes: the PO, then the project. */

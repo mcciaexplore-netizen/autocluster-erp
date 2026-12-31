@@ -11,6 +11,7 @@ import "@/db/flow-hooks";
 import { decideFlow, flowLineFor, raiseFlow } from "@/db/flow-writer";
 import { createLead } from "@/db/lead-writer";
 import { ensureCustomerForCompany } from "@/db/quote-acdri-writer";
+import { openProject, orderedStepsOf } from "@/db/project-writer";
 import { nextOfFeasibility, nextOfJobCard, nextOfLead, nextOfPcs, nextOfQuotation, nextOfReport } from "@/db/next-step";
 import { saveDeptPeople } from "@/db/org-writer";
 import { askPcs, savePcs, saveQuote } from "@/db/purchase-pcs-writer";
@@ -18,6 +19,7 @@ import { saveSeries } from "@/db/purchase-settings-writer";
 import * as s from "@/db/schema";
 import { purEnquiries, purEnquiryVendors, purRequests, purSettings, purVendorProfiles } from "@/db/schema-purchase";
 import { WITH_VENDOR } from "@/lib/lab/feasibility-reason";
+import { ownerLevelsOf } from "@/lib/projects/board";
 import { nextStepText } from "@/lib/next-step";
 import { emptyPcsInput, emptyQuoteInput } from "@/lib/purchase/pcs";
 import { testDb } from "./helpers";
@@ -73,9 +75,9 @@ describe.skipIf(skip)("The Next step line (database)", () => {
   it("a feasibility form: decision, check, approval, then the answer; the enquiry page says the same", async () => {
     const lead = await newLead();
     const f = await form(lead, { decision: "" });
-    expect(await text(nextOfFeasibility(db, f))).toMatch(/fills in this form and chooses the feasibility decision/);
+    expect(await text(nextOfFeasibility(db, f))).toBe(`HOD of ${dept} fills in this form and chooses the feasibility decision (Demo Next Head)`);
     await setForm(f, { status: "CHECKED" });
-    expect(await text(nextOfFeasibility(db, f))).toMatch(/chooses the feasibility decision and saves, because this form can't be approved without one/);
+    expect(await text(nextOfFeasibility(db, f))).toMatch(/chooses the feasibility decision, because this form can't be approved without one \(Demo Next Head\)/);
     await setForm(f, { status: "DRAFT" });
     await setForm(f, { decision: "Feasible" });
     expect(await text(nextOfFeasibility(db, f))).toBe(`Assistant Manager of ${dept} checks this form (Demo Next Assistant)`);
@@ -151,6 +153,20 @@ describe.skipIf(skip)("The Next step line (database)", () => {
     const [lost] = await db.select().from(s.crmStages).where(eq(s.crmStages.type, "LOST"));
     await db.update(s.leads).set({ stageId: lost.id }).where(eq(s.leads.id, lead));
     expect(await text(nextOfLead(db, lead))).toBe("Nothing more. The enquiry is Lost");
+  });
+
+  it("a project step of the HOD names the project's own HOD, not every HOD", async () => {
+    const lead = await newLead("quotation");
+    await db.update(s.leads).set({ confirmedAt: new Date(), confirmationKind: "PO", confirmationNote: "Demo PO" }).where(eq(s.leads.id, lead));
+    const { id } = await openProject(db, lead, c.admin);
+    const [project] = await db.select().from(s.projects).where(eq(s.projects.id, id));
+    const steps = await orderedStepsOf(db, project);
+    const i = steps.findIndex((x) => ownerLevelsOf(x).join() === "4" && !x.ownerUserId);
+    expect(i).toBeGreaterThan(-1);
+    for (const x of steps.slice(0, i)) await db.insert(s.projectSteps).values({ projectId: id, stageId: x.stageId, status: "DONE" }).onConflictDoUpdate({ target: [s.projectSteps.projectId, s.projectSteps.stageId], set: { status: "DONE" } });
+    const other = await person(db, "Demo Other Head");
+    await giveLevel(db, other, 4);
+    expect(await nextOfLead(db, lead)).toMatchObject({ text: `HOD of ${dept} does the project step “${steps[i].name}” (Demo Next Head)`, link: { href: `/projects/${id}` } });
   });
 
   it("a record that isn't there has no line", async () => {
