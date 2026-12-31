@@ -11,7 +11,7 @@ import { companyKey } from "@/lib/crm/company-key";
 import { GSTIN_REGEX } from "@/lib/india";
 import { gstinProblem } from "@/lib/validation/customer";
 import type { DB, Tx } from "./client";
-import { createCompany } from "./crm-company-writer";
+import { createCompany, setCompanyGst } from "./crm-company-writer";
 import { UserFacingError } from "./quote-writer";
 import { crmCompanies, crmCustomerTags, type CrmCompany } from "./schema";
 import { admLog } from "./admin-common";
@@ -78,6 +78,26 @@ export async function ensureTenantCompany(tx: Tx, tenantId: string, tagName: str
   await tx.update(admTenants).set({ companyId: c.id, companyMade: true, updatedAt: new Date() }).where(eq(admTenants.id, tenantId));
   await admLog(tx, { kind: "tenant", id: tenantId }, "company made", `A company was made in the CRM company list from this tenant (tagged ${tagName}), so bills and payments can be made out to it.`, userId);
   return c;
+}
+
+/**
+ * A company MADE from a tenant follows the tenant's GST number: when the tenant is saved with a different number (or none), the company's GST number, its
+ * "registered" flag and its state are brought in line, so the next bill is made to the right buyer. An existing company a person LINKED is never written to
+ * (it belongs to the CRM; the tenant page warns when the numbers differ). Returns true when the company was changed. Runs inside the caller's transaction.
+ */
+export async function followTenantGst(tx: Tx, t: { id: string; name: string; companyId: string | null; companyMade: boolean }, gstin: string, userId: string | null): Promise<boolean> {
+  if (!t.companyId || !t.companyMade) return false;
+  const [c] = await tx.select().from(crmCompanies).where(and(eq(crmCompanies.id, t.companyId), isNull(crmCompanies.deletedAt)));
+  if (!c) return false;
+  const want = gstin.replace(/\s+/g, "").toUpperCase();
+  if ((c.gstin ?? "") === want && (c.gstRegistered === true) === !!want) return false;
+  if (want) {
+    const bad = gstinProblem(want);
+    if (bad) throw new UserFacingError(`The GST number of ${t.name} cannot be used for the bills: ${bad}`);
+  }
+  await setCompanyGst(tx, c.id, want ? { registered: true, gstin: want, stateCode: want.slice(0, 2) } : { registered: false });
+  await admLog(tx, { kind: "tenant", id: t.id }, "company updated", `The GST number of the company made from this tenant was brought in line with the tenant's${want ? "" : " (none: the company is now marked not registered)"}.`, userId);
+  return true;
 }
 
 /** The companies already in the CRM list under the tenant's name (the same name, whatever the capitals and punctuation): what "Use the existing company" offers. */

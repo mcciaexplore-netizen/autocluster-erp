@@ -38,6 +38,11 @@ export function TenantBilling({ tenantId, data }: { tenantId: string; data: Tena
             "No company is linked yet. It is made from the tenant's details when the first bill is made."
           )}
         </p>
+        {data.gstWarning ? (
+          <p role="alert" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 wrap-anywhere">
+            {data.gstWarning}
+          </p>
+        ) : null}
         {!data.company && data.candidates.length ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {data.candidates.map((c) => (

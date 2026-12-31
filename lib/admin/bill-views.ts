@@ -14,8 +14,11 @@ export interface BillRowView {
   /** DRAFT, RAISED or CANCELLED. */
   status: string;
   grandPaise: number;
+  /** What the lines come to now, before tax (so a draft Accounts changed shows the changed amounts). */
   rentPaise: number;
   electricityPaise: number;
+  /** Any other line on the bill, before tax. */
+  otherPaise: number;
   /** Waiting for the electricity: cannot be raised yet. */
   pending: boolean;
   warnings: string[];
@@ -39,6 +42,8 @@ export interface BillsPageData {
 export interface TenantBillingView {
   can: { manage: boolean; seeInvoice: boolean };
   company: { id: string; name: string; made: boolean } | null;
+  /** The tenant's GST number and the company's are not the same: said in plain words (bills use the company's); null when they agree or the tenant has none. */
+  gstWarning: string | null;
   /** Companies already in the CRM list under this tenant's name: what "Use the existing company" offers. */
   candidates: { id: string; name: string }[];
   bills: BillRowView[];

@@ -66,6 +66,17 @@ describe("can an invoice be raised to this buyer?", () => {
     if (!g.ok) expect(g.message).toMatch(/needs the buyer's state/);
   });
 
+  it("a rent bill (stateNotNeeded) is raised to an unregistered buyer without a state, and nothing else in the gate is relaxed", () => {
+    const noState = base({ gstRegistered: false, stateCode: "", stateName: "" });
+    expect(buyerGate(noState).ok).toBe(false); // an ordinary invoice: still refused
+    expect(buyerGate(noState, { stateNotNeeded: false }).ok).toBe(false);
+    expect(buyerGate(noState, { stateNotNeeded: true })).toEqual({ ok: true, unregistered: true });
+    expect(buyerGate(base({ gstRegistered: true, stateCode: "" }), { stateNotNeeded: true }).ok).toBe(false); // registered, number missing
+    expect(buyerGate(base({ gstRegistered: null, stateCode: "" }), { stateNotNeeded: true }).ok).toBe(false); // not known whether registered
+    expect(buyerGate(base({ gstin: GOOD_GSTIN, gstRegistered: false }), { stateNotNeeded: true }).ok).toBe(false); // contradicts itself
+    expect(buyerGate(base({ gstin: GOOD_GSTIN, gstRegistered: true }), { stateNotNeeded: true })).toEqual({ ok: true, unregistered: false });
+  });
+
   it("a GST number that is wrong, or that contradicts 'not registered': no", () => {
     expect(buyerGate(base({ gstin: "BAD", gstRegistered: true })).ok).toBe(false);
     expect(buyerGate(base({ gstin: GOOD_GSTIN, gstRegistered: false })).ok).toBe(false);

@@ -20,7 +20,7 @@ import type { InvoiceParty } from "@/lib/invoicing/types";
 import { cleanReason, withReason } from "@/lib/reason";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
-import { rentBillRaiseProblem, rentBillSaveProblem } from "./admin-rent-bill-guard";
+import { isRentBill, rentBillBuyer, rentBillRaiseProblem, rentBillSaveProblem } from "./admin-rent-bill-guard";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { getInvoiceSettings, invLog } from "./invoicing-common";
 import { lockOrders, orderScope, sameOrderGroupProblem } from "./invoicing-orders";
@@ -388,10 +388,14 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
     const held = await rentBillRaiseProblem(tx, id);
     if (held) throw new UserFacingError(held);
     const rows = await tx.select().from(invoiceDocLines).where(eq(invoiceDocLines.docId, id)).orderBy(asc(invoiceDocLines.lineNo));
-    const c = checkForm(docForm(d, rows), today, d.kind === "TAX" ? "invoice" : "proforma invoice");
+    // A rent bill still in draft takes the company's GST number as it is now (one added to the tenant after the draft was made reaches it here).
+    const form = docForm(d, rows);
+    const buyer = await rentBillBuyer(tx, id, form.billTo, form.shipTo);
+    const c = checkForm(buyer ? { ...form, ...buyer } : form, today, d.kind === "TAX" ? "invoice" : "proforma invoice");
     let unregistered = false;
     if (d.kind === "TAX") {
-      const gate = buyerGate(c.billTo);
+      // A rent bill's tax follows the property's state (its place of supply), so an unregistered tenant needs no state of its own.
+      const gate = buyerGate(c.billTo, { stateNotNeeded: await isRentBill(tx, id) });
       if (!gate.ok) throw new UserFacingError(gate.message);
       unregistered = gate.unregistered;
       const noCode = missingCodeProblem(c.lines, "A tax invoice");

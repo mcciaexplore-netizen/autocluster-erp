@@ -2,12 +2,13 @@
  * What the rent bill screens show about each bill (stage A3): the bill's invoice (draft, raised or cancelled), what it comes to, what has been received
  * (cash and tax deducted at source) and what is still owed. Reads only. Kept free of Next.js imports so tests can use it.
  */
-import { desc, eq, sql, type SQL } from "drizzle-orm";
+import { desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { BillRowView } from "../lib/admin/bill-views";
+import { amountsOfLines } from "../lib/admin/rent-bill";
 import { toPaise } from "../lib/invoicing/calc";
 import { balanceOf } from "../lib/invoicing/dues";
 import type { DB, Tx } from "./client";
-import { invoiceDocs } from "./schema";
+import { invoiceDocLines, invoiceDocs } from "./schema";
 import { admAgreements, admRentBills, admSpaces, admTenants } from "./schema-admin";
 
 type Where = SQL;
@@ -26,8 +27,6 @@ export async function billRowsWhere(db: DB | Tx, where: Where): Promise<BillRowV
       number: invoiceDocs.number,
       status: invoiceDocs.status,
       grand: invoiceDocs.grandTotal,
-      rentPaise: admRentBills.rentPaise,
-      electricityPaise: admRentBills.electricityPaise,
       pending: admRentBills.electricityPending,
       notes: admRentBills.notes,
       credit: sql<string>`coalesce((select sum(n.grand_total) from invoice_docs n where n.ref_doc_id = ${invoiceDocs.id} and n.kind = 'CREDIT' and n.status = 'RAISED'), 0)`,
@@ -42,7 +41,10 @@ export async function billRowsWhere(db: DB | Tx, where: Where): Promise<BillRowV
     .innerJoin(admSpaces, eq(admSpaces.id, admAgreements.spaceId))
     .where(where)
     .orderBy(desc(admRentBills.month), admTenants.name);
+  // The amounts come from the lines of the bill's invoice as they are now (a draft Accounts changed, or the raised invoice), not from what the bill was made with.
+  const lineRows = rows.length ? await db.select({ docId: invoiceDocLines.docId, lineNo: invoiceDocLines.lineNo, description: invoiceDocLines.description, taxable: invoiceDocLines.taxable }).from(invoiceDocLines).where(inArray(invoiceDocLines.docId, rows.map((r) => r.docId))) : [];
   return rows.map((r) => {
+    const amounts = amountsOfLines(lineRows.filter((l) => l.docId === r.docId).map((l) => ({ lineNo: l.lineNo, description: l.description, taxablePaise: toPaise(l.taxable) })));
     const raised = r.status === "RAISED";
     const f = { grandPaise: toPaise(r.grand), debitPaise: toPaise(r.debit), creditPaise: toPaise(r.credit), receivedPaise: toPaise(r.received), tdsPaise: toPaise(r.tds) };
     return {
@@ -56,8 +58,9 @@ export async function billRowsWhere(db: DB | Tx, where: Where): Promise<BillRowV
       number: r.number ?? "",
       status: r.status,
       grandPaise: f.grandPaise,
-      rentPaise: r.rentPaise,
-      electricityPaise: r.electricityPaise,
+      rentPaise: amounts.rentPaise,
+      electricityPaise: amounts.electricityPaise,
+      otherPaise: amounts.otherPaise,
       pending: r.pending && r.status === "DRAFT",
       warnings: r.notes ? r.notes.split("\n").filter(Boolean) : [],
       receivedPaise: raised ? f.receivedPaise + f.tdsPaise : 0,

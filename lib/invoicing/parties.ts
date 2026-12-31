@@ -76,8 +76,10 @@ export type BuyerGate = { ok: true; unregistered: boolean } | { ok: false; messa
  *     place of supply, and no IRN is needed), as long as the buyer's state is known;
  *   - the company is marked registered, or nobody has recorded it, and there is no GST number: NO, with a plain notice. The invoice
  *     would otherwise go out without the number the buyer needs to claim the tax.
+ * `stateNotNeeded`: the tax of this document does not come from the buyer's state (a rent bill: rent is on a property, so the tax follows the property's
+ *   state, which is the invoice's own place of supply), so an unregistered buyer is allowed without a state. Everything else in the gate stays.
  */
-export function buyerGate(p: InvoiceParty): BuyerGate {
+export function buyerGate(p: InvoiceParty, opts: { stateNotNeeded?: boolean } = {}): BuyerGate {
   const gstin = p.gstin.trim().toUpperCase();
   if (gstin) {
     if (!GSTIN_REGEX.test(gstin)) return { ok: false, message: "The buyer's GST number is not valid. Please correct it in the company's details, then try again." };
@@ -86,7 +88,7 @@ export function buyerGate(p: InvoiceParty): BuyerGate {
   }
   if (p.gstRegistered === false) {
     // The state decides CGST and SGST or IGST, and an unregistered buyer has no GST number to take it from.
-    if (!stateOfParty(p)) return { ok: false, message: "This buyer is not registered for GST, so the invoice needs the buyer's state. Please choose the state in the company's details, then raise the invoice." };
+    if (!opts.stateNotNeeded && !stateOfParty(p)) return { ok: false, message: "This buyer is not registered for GST, so the invoice needs the buyer's state. Please choose the state in the company's details, then raise the invoice." };
     return { ok: true, unregistered: true };
   }
   if (p.gstRegistered === true) return { ok: false, message: "This company is registered for GST but its GST number is not filled in. Please add it in the company's details, then raise the invoice." };

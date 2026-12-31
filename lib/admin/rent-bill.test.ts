@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rateKindOf } from "@/lib/quotes/rate-kind";
 import type { ElectricityTerm } from "./electricity";
-import { anchorDay, buildRentBill, electricityOf, isMonthStart, monthEnd, monthLabel, monthOf, nextMonth, rentNarration, settingsProblem, type BillAgreement, type BillSettings } from "./rent-bill";
+import { amountsOfLines, anchorDay, buildRentBill, electricityOf, isMonthStart, missingCodes, monthEnd, monthLabel, monthOf, nextMonth, rentNarration, settingsProblem, type BillAgreement, type BillSettings } from "./rent-bill";
 
 const SETTINGS: BillSettings = { deptCode: "ADMIN", placeOfSupplyCode: "27", rentHsnSac: "", rentGstPct: "18", electricityHsnSac: "", electricityGstPct: "0", creditDays: null };
 const term = (o: Partial<ElectricityTerm> = {}): ElectricityTerm => ({ fromDate: "2026-01-01", toDate: "2027-12-31", mode: "FIXED", fixedMonthlyPaise: 200_000, unitRatePaise: null, ...o });
@@ -109,6 +109,38 @@ describe("the electricity line", () => {
     // November uses the readings of November and October.
     expect(built("2026-11-01", a).electricityPaise).toBe(Math.round(100 * 950));
   });
+  it("two readings in one month: the month's units run from the last reading of the month before to the last reading of this month (nothing dropped)", () => {
+    // Nov 28: 1100. Dec 5: 1160 (a check in the month), Dec 28: 1250. December = 1250 - 1100 = 150 units, not 1250 - 1160 = 90.
+    const a = agreement({ terms: [meter()], readings: [reading("2026-10-28", "1000.00"), reading("2026-11-28", "1100.00"), reading("2026-12-05", "1160.00"), reading("2026-12-28", "1250.00")] });
+    const b = built("2026-12-01", a);
+    expect(b.electricityPaise).toBe(Math.round(150 * 950));
+    expect(b.lines[1].description).toMatch(/150 units .* \(meter 1100\.00 on 28 Nov 2026 to 1250\.00 on 28 Dec 2026\)/);
+    expect(b.warnings.join(" ")).not.toMatch(/taken as the opening/);
+  });
+  it("the months chain on the same reading: every unit is billed in exactly one month, whatever the readings in between", () => {
+    const readings = [reading("2026-09-30", "500.00"), reading("2026-10-10", "560.00"), reading("2026-10-31", "640.00"), reading("2026-11-03", "650.00"), reading("2026-11-17", "700.00"), reading("2026-11-30", "790.00"), reading("2026-12-31", "1000.00")];
+    const a = agreement({ terms: [meter({ unitRatePaise: "100.00" })], readings });
+    const paise = (m: string) => built(m, a).electricityPaise;
+    // October: 640 - 500, November: 790 - 640, December: 1000 - 790; together 1000 - 500 (each unit once; 100 paise a unit).
+    expect([paise("2026-10-01"), paise("2026-11-01"), paise("2026-12-01")]).toEqual([140 * 100, 150 * 100, 210 * 100]);
+    expect(paise("2026-10-01") + paise("2026-11-01") + paise("2026-12-01")).toBe(500 * 100);
+  });
+  it("a tenant's first month has no earlier reading: the first reading on file is the opening, and the bill says so", () => {
+    const a = agreement({ terms: [meter()], readings: [reading("2026-12-05", "1000.00"), reading("2026-12-20", "1050.00"), reading("2026-12-31", "1200.00")] });
+    const b = built("2026-12-01", a);
+    expect(b.electricityPaise).toBe(Math.round(200 * 950)); // 1200 - 1000
+    expect(b.lines[1].description).toMatch(/200 units .* \(meter 1000\.00 on 5 Dec 2026 to 1200\.00 on 31 Dec 2026; the first reading on file is the opening\)/);
+    expect(b.warnings.join(" ")).toMatch(/No meter reading dated before December 2026 is on file, so the first reading on file \(5 Dec 2026\) is taken as the opening/);
+    // The next month starts from the last reading of December: the same units are not billed again.
+    const next = built("2027-01-01", agreement({ terms: [meter()], readings: [...a.readings, reading("2027-01-31", "1300.00")] }));
+    expect(next.electricityPaise).toBe(Math.round(100 * 950));
+    expect(next.warnings.join(" ")).not.toMatch(/taken as the opening/);
+  });
+  it("a month with no reading of its own is held, and the next month then takes the whole stretch (billed once)", () => {
+    const a = agreement({ terms: [meter({ unitRatePaise: "100.00" })], readings: [reading("2026-10-31", "100.00"), reading("2026-12-31", "300.00")] });
+    expect(electricityOf("2026-11-01", a, SETTINGS).kind).toBe("pending");
+    expect(built("2026-12-01", a).electricityPaise).toBe(200 * 100);
+  });
   it("a reading dated after the month ends is not used for that month", () => {
     const a = agreement({ terms: [meter()], readings: [reading("2026-11-28", "1100.00"), reading("2027-01-05", "1300.00")] });
     const r = electricityOf("2026-12-01", a, SETTINGS);
@@ -162,5 +194,36 @@ describe("the Tenant label on a company", () => {
     expect(none.kind).toBeNull();
     expect(none.problem).toMatch(/has no customer type/);
     expect(rateKindOf(["Startup"], "Demo Co", ["Tenant"]).kind).toBeNull();
+  });
+});
+
+describe("what a bill's lines come to now (the amounts Admin shows)", () => {
+  const L = (lineNo: number, description: string, taxablePaise: number) => ({ lineNo, description, taxablePaise });
+
+  it("splits the rent, the electricity and anything else", () => {
+    const got = amountsOfLines([L(2, "Electricity charges for October 2026: 100 units", 80_000), L(1, "Rent for October 2026", 1_000_000), L(3, "Demo late fee", 10_000)]);
+    expect(got).toEqual({ rentPaise: 1_000_000, electricityPaise: 80_000, otherPaise: 10_000 });
+  });
+
+  it("follows a line Accounts changed", () => {
+    expect(amountsOfLines([L(1, "Rent for October 2026", 500_000), L(2, "Electricity charges for October 2026", 50_000)])).toEqual({ rentPaise: 500_000, electricityPaise: 50_000, otherPaise: 0 });
+  });
+
+  it("when the rent line's words were changed, the first line that is not electricity is the rent", () => {
+    expect(amountsOfLines([L(1, "Demo space hire, October", 700_000), L(2, "Electricity", 20_000), L(3, "Demo extra", 5_000)])).toEqual({ rentPaise: 700_000, electricityPaise: 20_000, otherPaise: 5_000 });
+  });
+
+  it("a bill with no electricity line, and an empty bill", () => {
+    expect(amountsOfLines([L(1, "Rent for October 2026", 1_000_000)])).toEqual({ rentPaise: 1_000_000, electricityPaise: 0, otherPaise: 0 });
+    expect(amountsOfLines([])).toEqual({ rentPaise: 0, electricityPaise: 0, otherPaise: 0 });
+  });
+});
+
+describe("the HSN / SAC codes still missing from the settings", () => {
+  it("names each empty code in plain words", () => {
+    expect(missingCodes("", "")).toEqual(["the rent code", "the electricity code"]);
+    expect(missingCodes("  ", "99900002")).toEqual(["the rent code"]);
+    expect(missingCodes("99900001", "")).toEqual(["the electricity code"]);
+    expect(missingCodes("99900001", "99900002")).toEqual([]);
   });
 });
