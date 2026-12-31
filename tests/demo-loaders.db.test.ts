@@ -10,6 +10,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, createPool, type DB } from "@/db/client";
+import { saveBillSettings } from "@/db/admin-bill-settings";
 import { setUpDemoUsers } from "@/db/demo-users";
 import { listDues } from "@/db/invoicing-pay-writer";
 import { ensureFoundation } from "@/db/org-writer";
@@ -58,6 +59,12 @@ const quiet = () => {};
 const notHrSkips = (lines: string[]) => lines.filter((l) => /skipped/i.test(l) && !/HR Studio/.test(l));
 const count = async (table: string) => Number((await db.execute<{ n: string }>(sql.raw(`select count(*)::text as n from "${table}"`))).rows[0].n);
 
+/** Accounts fills in the rent bill settings in real life; the Admin demo makes its two rent bill drafts only when they are filled in (made-up values here). */
+async function fillRentBillSettings() {
+  const [dept] = await db.select({ code: s.departments.code }).from(s.departments).limit(1);
+  await saveBillSettings(db, { deptCode: dept.code, placeOfSupplyCode: "27", rentHsnSac: "99900001", rentGstPct: 18, electricityHsnSac: "99900002", electricityGstPct: 0, creditDays: null });
+}
+
 async function coreWithUsers() {
   process.env.DEMO_MODE = "true";
   await db.transaction(async (tx) => {
@@ -95,6 +102,7 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
   }, 120_000);
 
   it("a first load on a database just emptied adds everything", async () => {
+    await fillRentBillSettings();
     const run = await loadModuleDemos(db, TEST_DB_URL, quiet, { fresh: true });
     expect(run.counts.added).toBeGreaterThan(30);
     expect(await count("quotations")).toBeGreaterThanOrEqual(2);
@@ -116,6 +124,31 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
     expect(Number(stock.q)).toBe(60); // the receipt of 60 bolts went into Inventory
   }, 300_000);
 
+  it("the Admin demo made its spaces, tenants, agreements, readings, rent bill drafts, expenses, vendor bills and requests, all named Demo, and sent nobody a notice about the requests", async () => {
+    // Count only the Admin demo's own rows: the Incubation demo adds incubatees and spaces of its own beside them.
+    const n = async (query: string) => Number((await db.execute<{ n: string }>(sql.raw(query))).rows[0].n);
+    expect(await n("select count(*)::text as n from adm_spaces where name in ('Demo Office 101', 'Demo Office 102', 'Demo Workshop Bay')")).toBe(3);
+    expect(await n("select count(*)::text as n from adm_tenants where name like 'Demo Tenant %'")).toBe(2);
+    expect(await n("select count(*)::text as n from adm_agreements where agreement_no like 'DEMO-AGR-%'")).toBe(3);
+    expect(await n("select count(*)::text as n from adm_meter_readings r join adm_agreements a on a.id = r.agreement_id where a.agreement_no like 'DEMO-AGR-%'")).toBe(3);
+    expect(await n("select count(*)::text as n from adm_rent_bills r join adm_agreements a on a.id = r.agreement_id where a.agreement_no like 'DEMO-AGR-%'")).toBe(2);
+    expect(await n("select count(*)::text as n from adm_expense_heads where name in ('Demo Repairs', 'Demo Cleaning material', 'Demo Common electricity')")).toBe(3);
+    expect(await n("select count(*)::text as n from adm_expenses where narration like 'Demo expense %'")).toBe(5);
+    expect(await n("select count(*)::text as n from adm_bill_services where name in ('Demo Housekeeping', 'Demo Security')")).toBe(2);
+    expect(await n("select count(*)::text as n from adm_vendor_bills where bill_no like 'DEMO-%'")).toBe(3);
+    expect(await count("adm_request_lists")).toBeGreaterThanOrEqual(7); // the five starting categories and two demo places
+    const states = (await db.execute<{ status: string }>(sql`select status from adm_requests where title like 'Demo request:%' order by status`)).rows.map((r) => r.status);
+    expect(states).toEqual(["CANCELLED", "DONE", "IN_PROGRESS", "OPEN"]);
+    const names = (await db.execute<{ n: string }>(sql`select name as n from adm_spaces union all select name from adm_tenants union all select name from adm_expense_heads union all select name from adm_bill_services order by 1`)).rows.map((r) => r.n);
+    expect(names.every((n) => n.startsWith("Demo "))).toBe(true);
+    const titles = (await db.execute<{ t: string }>(sql`select title as t from adm_requests`)).rows.map((r) => r.t);
+    expect(titles.every((t) => t.startsWith("Demo "))).toBe(true);
+    // The requests are inserted straight, so no bell notice went to anyone about them.
+    expect(await count("hr_notifications")).toBeGreaterThanOrEqual(0);
+    const raisedNotices = (await db.execute<{ n: string }>(sql`select count(*)::text as n from hr_notifications where dedupe_key like 'admin:request-%'`)).rows[0].n;
+    expect(Number(raisedNotices)).toBe(0);
+  }, 60_000);
+
   it("the Dashboard demo made its six figures (every reason says they are made up) and linked one paid advice, so Purchase spend shows something", async () => {
     const figs = await db.select().from(dashFigures);
     expect(figs).toHaveLength(6);
@@ -129,7 +162,7 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
 
   it("the Invoicing demo made its orders, invoices, payments, a credit note and an email, and the dues are aged as planned", async () => {
     expect(await count("sales_orders")).toBe(7);
-    expect(await count("invoice_docs")).toBe(8); // 5 tax invoices (one a draft), a proforma, a credit note, a debit note draft
+    expect(await count("invoice_docs")).toBe(10); // 5 tax invoices (one a draft), a proforma, a credit note, a debit note draft, and the Admin demo's two rent bill drafts
     expect((await db.select({ r: s.payments.reference }).from(s.payments)).filter((p) => /^DEMO-U(TR|PI)-/.test(p.r ?? "")).length).toBe(3); // the Orders demo has payments of its own
     expect(await count("invoice_outbox")).toBe(1);
     const dues = await listDues(db);
@@ -179,7 +212,7 @@ describe.skipIf(skip)("module demo loaders: safe to run again, with a dry run (i
       .from(s.crmCompanies)
       .leftJoin(s.crmCompanyTypes, sql`${s.crmCompanyTypes.companyId} = ${s.crmCompanies.id}`)
       .leftJoin(s.crmCustomerTypes, sql`${s.crmCustomerTypes.id} = ${s.crmCompanyTypes.typeId}`)
-      .where(sql`${s.crmCompanies.deletedAt} is null and ${s.crmCompanies.name} <> 'Zeta Test Works'`); // Zeta is a customer a person made, not the demo's
+      .where(sql`${s.crmCompanies.deletedAt} is null and ${s.crmCompanies.name} <> 'Zeta Test Works' and ${s.crmCompanies.name} not like 'Demo Tenant %'`); // Zeta is a customer a person made, not the demo's; the demo tenants are Admin's rent customers, not quotation customers
     const byCompany = new Map<string, string[]>();
     for (const r of rows) byCompany.set(r.company, [...(byCompany.get(r.company) ?? []), ...(r.type ? [r.type] : [])]);
     expect(byCompany.size).toBeGreaterThanOrEqual(10);
@@ -226,12 +259,13 @@ describe.skipIf(skip)("the Quotations demo on a database whose enquiries are num
     const companiesBefore = await count("crm_companies");
     const [lightsLead] = await db.select().from(s.leads).where(sql`${s.leads.title} = ${DEMO_LEAD_LIGHTS}`);
 
+    await fillRentBillSettings();
     const lines: string[] = [];
     const run = await loadModuleDemos(db, TEST_DB_URL, (m) => lines.push(m), {});
     expect(notHrSkips(lines)).toEqual([]);
     expect(run.stateOf("quotes:quotation:lights")).toBe("added");
     expect(run.stateOf("quotes:quotation:western")).toBe("added");
-    const invoicingCompanies = (await db.select({ n: s.crmCompanies.name }).from(s.crmCompanies)).filter((c) => c.n === "Demo Invoicing Works Pvt Ltd" || c.n === "Demo Gujarat Fabricators Pvt Ltd").length; // the Invoicing demo's own two, added in the same run
+    const invoicingCompanies = (await db.select({ n: s.crmCompanies.name }).from(s.crmCompanies)).filter((c) => c.n === "Demo Invoicing Works Pvt Ltd" || c.n === "Demo Gujarat Fabricators Pvt Ltd" || c.n.startsWith("Demo Tenant ")).length; // the Invoicing demo's own two and the Admin demo's two tenants, added in the same run
     expect((await count("crm_companies")) - invoicingCompanies).toBe(companiesBefore); // no second demo company
     const invoicingQuotes = (await db.select({ no: s.quotations.quoteNo }).from(s.quotations)).filter((q) => q.no.startsWith("DEMO/INV/")).length; // the Invoicing demo's own, added in the same run
     expect((await count("quotations")) - invoicingQuotes).toBe(quotesBefore + 2); // the Auto Lights quotation (revised once) and the Western Drive one

@@ -9,7 +9,9 @@
  * `{ fresh: true }` (db:reset, db:seed) is for a database just emptied, where the few set-up steps that change existing rows may run.
  */
 import type { DB } from "../db/client";
+import { ensureRequestCategories } from "../db/admin-request-writer";
 import { ensureFoundation } from "../db/org-writer";
+import { loadAdminDemo } from "./demo-admin";
 import { loadApprovalsDemo, loadApprovalsLists } from "./demo-approvals";
 import { loadCrm3Demo } from "./demo-crm3";
 import { loadDashboardDemo } from "./demo-dashboard";
@@ -30,6 +32,8 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   const run = new DemoRun(db, log, opts);
   // The office departments (Admin, Accounts, HR...) are ACDRI's own list, with the approval table: lib/org/departments.ts.
   if (!run.dryRun) await ensureFoundation(db);
+  // Admin's five starting request categories (not demo data: db/manual/2026-12-admin-requests.sql adds them to every database that runs the SQL files; this is for one built from the schema alone).
+  if (!run.dryRun) await ensureRequestCategories(db);
   // One made-up "Demo ..." person for each of the 13 authority levels (Issue #81): only added, never changed. After the departments exist.
   await loadLevelDemo(db, log, run);
   await loadPaymentDeskDemo(db, log, run);
@@ -52,6 +56,8 @@ export async function loadModuleDemos(db: DB, url: string, log: (m: string) => v
   await loadMaintenanceDemo(db, log, run);
   // Management dashboard (Module 11): made-up targets and budgets (not ACDRI's), and a payment advice linked to the demo order. After the Purchase and Payment Desk demos.
   await loadDashboardDemo(db, log, run);
+  // Admin (Module 10, part 1): spaces, tenants, agreements, expenses, vendor bills and maintenance requests, all "Demo ...". After the Purchase demo (its vendors) and the demo users.
+  await loadAdminDemo(db, log, run);
   // Skill Development (Module 10): a programme list, trainers and four programmes. After the demo people exist.
   await loadTrainingDemo(db, log, run);
   // Incubation (Module 10): enquiries, a jury, a mentor and two incubatees. After Skill Development.
