@@ -9,6 +9,8 @@ import { signedInUser } from "@/lib/auth/guard";
 import { BLOB_NOT_SET_MESSAGE, blobEnv, blobToken } from "@/lib/blob";
 import { ALLOWED_FILE_TYPES, CRM_ALLOWED_CONTENT_TYPES, CRM_MAX_FILE_BYTES, isValidUploadPath, MAX_FILE_BYTES } from "@/lib/files";
 
+class NotAllowed extends Error {}
+
 export async function POST(request: Request) {
   const me = await signedInUser();
   if (!me) return Response.json({ error: "Please sign in first." }, { status: 401 });
@@ -34,7 +36,7 @@ export async function POST(request: Request) {
         // Each folder needs the permission for that kind of file.
         const folder = pathname.split("/")[1];
         const ok = folder === "po" ? can(me, "orders.po") : folder === "invoice" ? can(me, "orders.billing") : folder === "bill" ? can(me, "inventory.receive") : folder === "crm" ? canAny(me, ["crm.edit", "lab.prepare", "lab.feasibility", "lab.settings", "invoicing.so", "invoicing.settings", "purchase.request", "purchase.vendors", "purchase.quotes", "purchase.grn", "maintenance.equipment", "maintenance.calibration", "maintenance.amc"]) : canAny(me, ["planning.book", "planning.operate"]);
-        if (!ok) throw new Error("Not allowed to upload this kind of file");
+        if (!ok) throw new NotAllowed("Your role does not let you add files here. Ask your admin if you need it.");
         // CRM files (enquiry attachments, certificates, NDAs) may also be Word, Excel, ZIP and CAD files, up to 50 MB.
         const crm = folder === "crm";
         return {
@@ -47,6 +49,7 @@ export async function POST(request: Request) {
     });
     return Response.json(result);
   } catch (e) {
+    if (e instanceof NotAllowed) return Response.json({ error: e.message }, { status: 403 });
     console.error("upload token", e);
     return Response.json({ error: "We couldn't start the upload. Please try again." }, { status: 400 });
   }

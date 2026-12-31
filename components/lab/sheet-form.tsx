@@ -17,7 +17,7 @@ import type { SheetRowValues, TemplateField } from "@/lib/lab/types";
 import type { SheetView } from "@/lib/lab/views";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, SheetHead, SignBlock } from "./chrome";
+import { ChangesBlock, ControlFooter, DocBar, DocStatus, Notice, ReadOnlyNote, SheetHead, SignBlock } from "./chrome";
 
 const BAD = "border-red-500 bg-red-50 text-red-900";
 
@@ -158,7 +158,8 @@ export function SheetForm({ data }: { data: SheetView }) {
           {out.length > 8 ? <p className="mt-1">…and {out.length - 8} more.</p> : null}
         </Notice>
       ) : null}
-      {data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason.</Notice> : null}
+      {!editable ? <ReadOnlyNote what="data sheet" /> : null}
+      {editable && data.status === "APPROVED" ? <Notice>Approved. A change now is an amendment and needs a reason.</Notice> : null}
 
       <article className="rounded-2xl border bg-card p-4 sm:p-6 print:border-0 print:p-0">
         <SheetHead org={data.org} title={`Raw data sheet: ${data.templateName}`}>
