@@ -9,7 +9,7 @@ import { getAdmSettings } from "@/db/admin-common";
 import { partyIs } from "@/db/admin-party";
 import { billRowsWhere, tenantBillTotals } from "@/db/admin-rent-bill-read";
 import { flowLineFor } from "@/db/flow-writer";
-import { getIncSettings, incBillSettings } from "@/db/incubation-common";
+import { billingEntity, getIncSettings, incBillSettings } from "@/db/incubation-common";
 import { appUsers, departments, files } from "@/db/schema";
 import { admAgreementPeriods, admAgreements, admRentBills, admSpaces, admTenants } from "@/db/schema-admin";
 import { incCategories, incDeposits, incExtensions, incHistory, incProfiles, incRequests } from "@/db/schema-incubation";
@@ -97,7 +97,7 @@ export async function getIncubatee(id: string) {
   const { p, t } = row;
   const agreements = await agreementsWhere(eq(admAgreements.tenantId, id));
   const ids = agreements.map((a) => a.id);
-  const [ext, bills, requests, categories, spaces, settings, history, adminOn] = await Promise.all([
+  const [ext, bills, requests, categories, spaces, settings, history, adminOn, entityName] = await Promise.all([
     ids.length ? db.select({ x: incExtensions, by: appUsers.fullName }).from(incExtensions).leftJoin(appUsers, eq(appUsers.id, incExtensions.requestedBy)).where(inArray(incExtensions.agreementId, ids)).orderBy(desc(incExtensions.requestedAt)) : [],
     ids.length ? billRowsWhere(db, inArray(admRentBills.agreementId, ids)) : [],
     requestSelect().where(eq(incRequests.tenantId, id)),
@@ -106,6 +106,7 @@ export async function getIncubatee(id: string) {
     getIncSettings(db),
     historyOf(id),
     moduleOn("admin"),
+    billingEntity(db),
   ]);
   const extensions = [];
   for (const { x, by } of ext) {
@@ -116,7 +117,7 @@ export async function getIncubatee(id: string) {
   // An ended agreement whose last month has no bill: said before the incubatee is closed, as a closed one is not billed any more.
   const unbilled = settings.billedHere ? agreements.filter((a) => a.lastDay <= today && !bills.some((b) => b.agreementId === a.id && b.month === monthOf(a.lastDay) && b.status !== "CANCELLED")).map((a) => `${a.space}, ${monthLabel(monthOf(a.lastDay))}`) : [];
   return {
-    manage, money, today, stages: settings.stages, billedHere: settings.billedHere, entityName: settings.entityName, uploadEnv: blobEnv(),
+    manage, money, today, stages: settings.stages, billedHere: settings.billedHere, entityName, uploadEnv: blobEnv(),
     adminLink: adminOn && canAdmin(me, "admin.view") ? `/admin/tenants/${id}` : null, seeInvoice: can(me, "invoicing.view"),
     profile: { id, name: t.name, contactName: t.contactName, phone: t.phone, email: t.email, pan: t.pan, gstin: t.gstin, address: t.address, founders: p.founders, sector: p.sector, stage: p.stage, startupNo: p.startupNo, about: p.about, mentor: p.mentor, joinedOn: p.joinedOn },
     status: p.status as ProfileStatus, leftOn: p.leftOn, leftReason: p.leftReason, agreements, extensions, bills, totals: tenantBillTotals(bills), unbilled,

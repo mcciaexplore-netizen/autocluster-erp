@@ -13,9 +13,9 @@ export const incSettings = pgTable(
   "inc_settings",
   {
     id: smallint("id").primaryKey().default(1),
-    /** The body that bills the incubatees. */
-    entityName: text("entity_name").notNull().default("ACDRI"),
-    /** true: ACDRI bills them, so the rent bill drafts are made in Invoicing. false: another body does, and no draft is made here (an invoice carries ACDRI's GST number and bank account). */
+    /** The body that bills the incubatees; empty: the institute itself (its name in Settings). */
+    entityName: text("entity_name").notNull().default(""),
+    /** true: the institute bills them, so the rent bill drafts are made in Invoicing. false: another body does, and no draft is made here (an invoice carries the institute's GST number and bank account). */
     billedHere: boolean("billed_here").notNull().default(true),
     /** The department the rent bills are made under: it decides the number series. */
     billDeptCode: text("bill_dept_code").notNull().default("INC"),

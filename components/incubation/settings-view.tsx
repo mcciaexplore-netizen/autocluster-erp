@@ -24,12 +24,12 @@ export function IncubationSettings({ data }: { data: IncubationSettingsView }) {
       <form noValidate className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run(() => saveIncubationSettingsAction(v), "Settings saved"); }}>
         <Section title="Rent bills" hint="The state, the GST rates, the HSN/SAC codes and the days to pay are the ones in Settings > Admin > Rent bills.">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Box v={v} set={set} k="entityName" label="Who bills the incubatees" max={120} />
+            <Box v={v} set={set} k="entityName" label="Who bills the incubatees" max={120} optional={v.billedHere} helper="Empty: the institute itself." />
             <Pick v={v} set={set} k="billDeptCode" label="Department the bills are made under" empty="Choose" options={options} helper="Its number series numbers the bills." />
           </div>
           <label className="mt-4 flex items-start gap-3 text-base">
             <input type="checkbox" className="mt-1 size-5 shrink-0" checked={v.billedHere} onChange={(e) => set({ billedHere: e.target.checked })} />
-            <span>Make their rent bills in this ERP. Untick it when a body other than ACDRI bills them, as an invoice carries ACDRI&apos;s GST number and bank account.</span>
+            <span>Make their rent bills in this ERP. Untick it when another body bills them, as an invoice carries the institute&apos;s GST number and bank account.</span>
           </label>
         </Section>
         <Section title="Stages of a start-up"><Box v={v} set={set} k="stages" label="One on each line" max={1500} rows={5} /></Section>

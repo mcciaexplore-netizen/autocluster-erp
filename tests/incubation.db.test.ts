@@ -201,12 +201,13 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("Incubation (database)", () => {
   it("makes no draft when another body bills the incubatees", async () => {
     await as(id.admin);
     const v = { entityName: "Demo Foundation", billedHere: false, billDeptCode: "INC", stages: "Idea\nPrototype" };
+    expect(no(await act.saveIncubationSettingsAction({ ...v, entityName: " " }))).toMatch(/who bills the incubatees/);
     ok(await act.saveIncubationSettingsAction(v));
     await as(id.head);
     expect(no(await act.makeIncubateeDraftsAction({ month: MONTH }))).toMatch(/Demo Foundation bills the incubatees/);
     expect(no(await act.saveIncubationSettingsAction(v))).toMatch(/don't have permission/);
     await as(id.admin);
-    ok(await act.saveIncubationSettingsAction({ ...v, entityName: "ACDRI", billedHere: true }));
+    ok(await act.saveIncubationSettingsAction({ ...v, entityName: "", billedHere: true }));
     expect((await data.getIncubationSettings()).history).toHaveLength(2);
   });
 

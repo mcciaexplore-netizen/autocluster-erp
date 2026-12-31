@@ -3,7 +3,7 @@ BEGIN;
 
 CREATE TABLE IF NOT EXISTS "inc_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
-	"entity_name" text DEFAULT 'ACDRI' NOT NULL,
+	"entity_name" text DEFAULT '' NOT NULL,
 	"billed_here" boolean DEFAULT true NOT NULL,
 	"bill_dept_code" text DEFAULT 'INC' NOT NULL,
 	"stages" jsonb DEFAULT '["Idea","Prototype","First customers","Growing"]'::jsonb NOT NULL,

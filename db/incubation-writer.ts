@@ -15,7 +15,7 @@ import { makeRentDrafts, type DraftRun } from "./admin-rent-bill-writer";
 import { addAgreement, endAgreement, saveTenant, setTenantStatus, type AgreementInput, type TenantInput } from "./admin-tenant-writer";
 import type { DB, Tx } from "./client";
 import { cancelFlow, raiseFlow } from "./flow-writer";
-import { headsOf, INC, INC_NOTICE_KIND, incBillSettings, incLog, incubationPeople, mustIncubation, nextRequestNumber, getIncSettings, type IncUser } from "./incubation-common";
+import { billingEntity, deptName, headsOf, INC, INC_NOTICE_KIND, incBillSettings, incLog, incubationPeople, mustIncubation, nextRequestNumber, getIncSettings, type IncUser } from "./incubation-common";
 import { sendNotices } from "./notice-writer";
 import { UserFacingError } from "./quote-writer";
 import { departments, type FlowRequest } from "./schema";
@@ -324,7 +324,7 @@ export async function addRequest(db: DB, me: IncUser, v: { tenantId: string; cat
     const c = await pickCategory(tx, v.categoryId);
     const [t] = await tx.select({ name: admTenants.name }).from(admTenants).where(eq(admTenants.id, v.tenantId));
     const [r] = await tx.insert(incRequests).values({ number: await nextRequestNumber(tx, todayInIndia()), tenantId: v.tenantId, categoryId: c.id, deptCode: c.deptCode, details, createdBy: me.id }).returning();
-    await incLog(tx, v.tenantId, "request", `Service request ${r.number} (${c.name}) sent to ${c.deptCode}.`, me.id);
+    await incLog(tx, v.tenantId, "request", `Service request ${r.number} (${c.name}) sent to ${await deptName(tx, c.deptCode)}.`, me.id);
     await tellHeads(tx, r, t.name, c.name);
     return r.id;
   });
@@ -362,7 +362,7 @@ export async function resendRequest(db: DB, me: IncUser, id: string, categoryId:
     if (c.id === r.categoryId && c.deptCode === r.deptCode) return;
     await tx.update(incRequests).set({ categoryId: c.id, deptCode: c.deptCode, status: "OPEN", updatedAt: new Date() }).where(eq(incRequests.id, r.id));
     const [t] = await tx.select({ name: admTenants.name }).from(admTenants).where(eq(admTenants.id, r.tenantId));
-    await incLog(tx, r.tenantId, "request", `Service request ${r.number} changed to ${c.name} and sent to ${c.deptCode}.`, me.id);
+    await incLog(tx, r.tenantId, "request", `Service request ${r.number} changed to ${c.name} and sent to ${await deptName(tx, c.deptCode)}.`, me.id);
     await tellHeads(tx, { ...r, deptCode: c.deptCode }, t.name, c.name);
   });
 }
@@ -374,14 +374,14 @@ const deptExists = async (tx: Tx, code: string) => (await tx.select({ c: departm
 export async function saveIncSettings(db: DB, me: IncUser, v: { entityName: string; billedHere: boolean; billDeptCode: string; stages: string }): Promise<void> {
   const stages = [...new Set(v.stages.split("\n").map((s) => s.trim()).filter(Boolean))];
   if (!stages.length || stages.length > 20 || stages.some((s) => s.length > 60)) throw new UserFacingError("Please write 1 to 20 stages, one on each line, each under 60 letters.");
-  const set = { entityName: words(v.entityName, 120, "who bills the incubatees", true), billedHere: !!v.billedHere, billDeptCode: v.billDeptCode, stages };
+  const set = { entityName: words(v.entityName, 120, "who bills the incubatees", !v.billedHere), billedHere: !!v.billedHere, billDeptCode: v.billDeptCode, stages };
   await db.transaction(async (tx) => {
     if (!(await deptExists(tx, set.billDeptCode))) throw new UserFacingError("Please choose the department from the list.");
     const cur = await getIncSettings(tx);
     const changes: string[] = [];
-    if (cur.entityName !== set.entityName) changes.push(`billed by ${set.entityName} (was ${cur.entityName})`);
+    if (cur.entityName !== set.entityName) changes.push(`billed by ${set.entityName || "the institute itself"} (was ${await billingEntity(tx)})`);
     if (cur.billedHere !== set.billedHere) changes.push(set.billedHere ? "rent bills are made in the ERP" : "rent bills are not made in the ERP");
-    if (cur.billDeptCode !== set.billDeptCode) changes.push(`bills under ${set.billDeptCode} (was ${cur.billDeptCode})`);
+    if (cur.billDeptCode !== set.billDeptCode) changes.push(`bills under ${await deptName(tx, set.billDeptCode)} (was ${await deptName(tx, cur.billDeptCode)})`);
     if (JSON.stringify(cur.stages) !== JSON.stringify(stages)) changes.push(`stages: ${stages.join(", ")}`);
     if (!changes.length) return;
     await tx.update(incSettings).set({ ...set, updatedAt: new Date() }).where(eq(incSettings.id, 1));
@@ -400,7 +400,7 @@ export async function saveCategory(db: DB, me: IncUser, id: number | null, v: { 
     if (cur && cur.name === set.name && cur.deptCode === set.deptCode && cur.isActive === set.isActive) return;
     if (cur) await tx.update(incCategories).set(set).where(eq(incCategories.id, cur.id));
     else await tx.insert(incCategories).values(set);
-    await incLog(tx, "settings", "service list", `${cur ? "Changed" : "Added"} the service ${set.name}: goes to ${set.deptCode}${set.isActive ? "" : ", switched off"}.`, me.id);
+    await incLog(tx, "settings", "service list", `${cur ? "Changed" : "Added"} the service ${set.name}: goes to ${await deptName(tx, set.deptCode)}${set.isActive ? "" : ", switched off"}.`, me.id);
   });
 }
 

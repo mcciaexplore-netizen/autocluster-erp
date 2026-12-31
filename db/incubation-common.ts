@@ -10,7 +10,7 @@ import { billSettingsOf } from "./admin-rent-bill-writer";
 import type { DB, Tx } from "./client";
 import { loadDirectory } from "./org-writer";
 import { UserFacingError } from "./quote-writer";
-import { appUsers } from "./schema";
+import { appUsers, departments, settings } from "./schema";
 import { incCounters, incHistory, incSettings } from "./schema-incubation";
 
 export const INC = INC_DEPT_CODES[0];
@@ -24,10 +24,19 @@ export async function getIncSettings(db: DB | Tx) {
   return (await db.select().from(incSettings).where(eq(incSettings.id, 1)))[0];
 }
 
+/** Who bills the incubatees: the name in Settings > Incubation, or the institute itself. */
+export async function billingEntity(db: DB | Tx): Promise<string> {
+  const { entityName } = await getIncSettings(db);
+  if (entityName) return entityName;
+  return (await db.select({ n: settings.orgName }).from(settings).where(eq(settings.id, 1)))[0]?.n ?? "The institute";
+}
+
+export const deptName = async (db: DB | Tx, code: string) => (await db.select({ n: departments.name }).from(departments).where(eq(departments.code, code)))[0]?.n ?? code;
+
 /** The incubatees' rent bills use Admin's own set-up (state, GST rates, codes, days to pay), under Incubation's department. */
 export async function incBillSettings(db: DB | Tx) {
   const inc = await getIncSettings(db);
-  return { billedHere: inc.billedHere, entityName: inc.entityName, settings: { ...billSettingsOf(await getAdmSettings(db)), deptCode: inc.billDeptCode } };
+  return { billedHere: inc.billedHere, entityName: await billingEntity(db), settings: { ...billSettingsOf(await getAdmSettings(db)), deptCode: inc.billDeptCode } };
 }
 
 /** `id`: the tenant's id for everything about an incubatee, or "settings". */
