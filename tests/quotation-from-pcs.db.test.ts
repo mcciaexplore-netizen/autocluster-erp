@@ -152,6 +152,19 @@ describe.skipIf(skip)("Outsourced work: the approved PCS on the customer's quota
     expect("error" in off ? null : off.outsourced).toEqual([]);
   });
 
+  it("each line keeps its HSN / SAC code: the facility's, or the one typed; a facility without one never takes the usual code (Issue #164)", async () => {
+    const lead = await newLead();
+    const line = (facility: string, hsnSac?: string) => ({ testDetails: "Demo part", facility, ratePaise: 10_000, hours: 1, hsnSac });
+    const make = (lines: QuoteSheetInput["lines"]) => createAcdriQuotation(db, sheet(lead, lines, { sacCode: "998346" }), quoter);
+    await expect(make([line("Demo plain rig", "12ab")])).rejects.toThrow(/Line 1: An HSN\/SAC code is 4 to 8 digits/);
+    const q = await make([line("Demo printed parts", "1234"), line("Demo plain rig"), line("Demo plain rig", "8466 1010"), line("Demo name not on the list")]);
+    const c1 = await contentOfQuotation(db, q.id);
+    expect(c1.lines.map((l) => l.hsnSac ?? null)).toEqual(["39269099", "", "84661010", null]);
+    const printed = (content: typeof c1) => buildSheet({ content, quoteNo: "X", revLabel: "", org: {} as never, signs: [], discountLabels: {} }).sacCode;
+    expect(printed(c1)).toBe("39269099, 84661010, 998346");
+    expect(printed({ ...c1, lines: [c1.lines[1]] })).toBe("");
+  });
+
   it("some parts in-house, some by a vendor: one quotation holds both, and the project carries who does each part", async () => {
     const lead = await newLead();
     const [f] = await db.update(s.labFeasibility).set({ decision: WITH_VENDOR, reason: "Other", reasonNote: "no shaker here", status: "CHECKED" }).where(eq(s.labFeasibility.leadId, lead)).returning();

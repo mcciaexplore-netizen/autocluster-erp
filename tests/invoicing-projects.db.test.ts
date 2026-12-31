@@ -188,7 +188,7 @@ describe.skipIf(skip)("Invoicing on the Projects board (database)", () => {
     }
   });
 
-  it("the HSN / SAC code fills in by itself: the quotation's own, else the usual one in Settings; an order confirmed without one passes it to its invoice", async () => {
+  it("the HSN / SAC code fills in by itself: the quotation's own, else the usual one in Settings; an invoice without one is refused, never filled with the usual code", async () => {
     await db.update(s.settings).set({ quoteSacCode: "998399" }).where(eq(s.settings.id, 1));
     try {
       const codes = async (id: string) => [...new Set((await db.select().from(s.salesOrderLines).where(eq(s.salesOrderLines.salesOrderId, id))).map((l) => l.hsnSac))];
@@ -198,10 +198,12 @@ describe.skipIf(skip)("Invoicing on the Projects board (database)", () => {
       await db.update(s.quotations).set({ sacCode: "" }).where(eq(s.quotations.id, none.id));
       const so = await startSalesOrder(db, none.id, kit.rita.id);
       expect(await codes(so.id)).toEqual(["998399"]);
-      await db.update(s.salesOrderLines).set({ hsnSac: "" }).where(eq(s.salesOrderLines.salesOrderId, so.id));
       await confirmSalesOrder(db, so.id, kit.rita.id);
+      await db.update(s.salesOrderLines).set({ hsnSac: "" }).where(eq(s.salesOrderLines.salesOrderId, so.id));
       const inv = await startInvoiceDraft(db, so.id, "TAX", kit.rita.id);
-      expect([...new Set((await db.select().from(s.invoiceDocLines).where(eq(s.invoiceDocLines.docId, inv.id))).map((l) => l.hsnSac))]).toEqual(["998399"]);
+      expect([...new Set((await db.select().from(s.invoiceDocLines).where(eq(s.invoiceDocLines.docId, inv.id))).map((l) => l.hsnSac))]).toEqual([""]);
+      await expect(raiseInvoiceDoc(db, inv.id, kit.rita.id)).rejects.toThrow(/HSN\/SAC code needed/);
+      await db.update(s.invoiceDocLines).set({ hsnSac: "998399" }).where(eq(s.invoiceDocLines.docId, inv.id));
       await expect(raiseInvoiceDoc(db, inv.id, kit.rita.id)).resolves.toMatchObject({ number: expect.any(String) });
     } finally {
       await db.update(s.settings).set({ quoteSacCode: "" }).where(eq(s.settings.id, 1));

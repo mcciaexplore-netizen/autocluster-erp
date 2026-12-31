@@ -24,6 +24,7 @@ import { belowVendorPrice, outsourcedNeedsApproval } from "@/lib/quotes/outsourc
 import { hoursTimesSamples, unitOf } from "@/lib/quotes/units";
 import { pctText, witnessOf, type WitnessTerms } from "@/lib/quotes/witness";
 import { customerPlace, effectiveTaxRate, quoteTaxMode, splitTax, taxStateProblem, type QuoteTaxMode, type TaxSplit } from "@/lib/quotes/tax";
+import { CODE_WRONG, codeOfLine, readCode } from "@/lib/quotes/line-codes";
 import { authorisedRate, certificateProblem, DISCOUNT_KINDS, isDeviation, sameFacility, type Authorised, type RateRow } from "@/lib/quotes/rates";
 import { todayInIndia } from "@/lib/tickets";
 import type { DB, Tx } from "./client";
@@ -52,6 +53,7 @@ import {
   quotationItems,
   quotations,
   quoteDiscountKinds,
+  invoiceFacilityCodes,
   quoteFacilities,
   quoteNegotiations,
   quoteRates,
@@ -106,7 +108,7 @@ export interface QuoteSheetInput {
    * `hours` is the quantity in the line's unit, or for hours x samples the hours. `unitCode` is only read for a facility that is not on
    * the list (a list facility has its own unit); `samples` only for an hours x samples line.
    */
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null; /** Outsourced work: the approved PCS this line is priced from; the rate is then for the whole job. */ pcsId?: string | null }[];
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; unitCode?: string | null; samples?: number | null; /** Outsourced work: the approved PCS this line is priced from; the rate is then for the whole job. */ pcsId?: string | null; /** The HSN / SAC code typed on a line whose facility has none. */ hsnSac?: string | null }[];
   discountKinds: string[];
   specialDiscountPct: number | null;
   /** Issue #112: the "Witness charges" tick box. Left out = not ticked. */
@@ -179,6 +181,8 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
   const rateRows: RateRow[] = rates.map((r) => ({ kind: r.kind as RateRow["kind"], facility: r.facility, deptCode: r.deptCode, ratePaise: toPaise(r.ratePerHour), validFrom: r.validFrom, validTo: r.validTo, status: r.status }));
   const facilities = await tx.select().from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, input.deptCode), eq(quoteFacilities.isActive, true)));
 
+  const codes = new Map((await tx.select().from(invoiceFacilityCodes)).map((x) => [x.facilityId, x.code]));
+
   // Which of the facility list's two rates this customer gets (Issue #113): by the enquiry's (else the company's) customer type. Nothing is guessed.
   const kindOfCustomer = await rateKindForQuotation(tx, company.id, input.leadId, company.name);
   const listKinds = new Set<"MSME" | "OEM">();
@@ -218,6 +222,10 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     // The customer's kind is known but the facility has no rate of that kind (only the other one): a list-rate line is refused, nothing is borrowed.
     const noRate = listPaise && !auth ? missingKindRateProblem(kindForLine, l.facility, listPaise) : "";
     if (noRate) throw new UserFacingError(`Line ${i + 1}: ${noRate}`);
+    // A listed facility gives its code; one without a code needs it typed on the line, and never takes the usual one (Issue #164).
+    const facCode = fac ? (codes.get(fac.id) ?? "") : undefined;
+    if (fac && !facCode && readCode(l.hsnSac) === null) throw new UserFacingError(`Line ${i + 1}: ${CODE_WRONG}`);
+    const hsnSac = codeOfLine(facCode, l.hsnSac);
     const dev = isDeviation(l.ratePaise, auth);
     if (dev && auth) deviations.push({ facility: l.facility.trim(), ratePaise: l.ratePaise, authorisedPaise: auth.ratePaise, per: unit.per });
     // Nothing authorises the typed rate: the facility has no list rate, or its name is not on the department's list (else a slightly different
@@ -227,7 +235,7 @@ async function buildContent(tx: Tx | DB, input: QuoteSheetInput, prior?: Prior):
     // The kind belongs only to a line that really was priced at a list rate: a typed-over, special or customer-rate-card line has none.
     const rateKind = rateSource === "LIST" ? kindForLine : null;
     if (rateKind) listKinds.add(rateKind);
-    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource, rateKind });
+    lines.push({ testDetails: l.testDetails.trim(), facility: l.facility.trim(), ratePaise: l.ratePaise, hours: quantity, unitCode: unit.code, samples: unit.twoBoxes ? l.samples ?? null : null, authorisedRatePaise: auth?.ratePaise ?? null, rateSource, rateKind, hsnSac });
   }
 
   // Discounts: tick boxes that combine; MCCIA and MSME need a certificate that has not run out.
@@ -424,6 +432,7 @@ function itemRows(content: QuoteContent, quotationId: string) {
     authorisedRate: l.authorisedRatePaise != null ? money(l.authorisedRatePaise) : null,
     pcsId: l.pcsId ?? null,
     vendorPrice: l.vendorPaise != null ? money(l.vendorPaise) : null,
+    hsnSac: l.hsnSac ?? null,
   }));
 }
 
@@ -467,6 +476,7 @@ export async function contentOfQuotation(tx: Tx | DB, id: string): Promise<Quote
       authorisedRatePaise: it.authorisedRate != null ? toPaise(it.authorisedRate) : null,
       rateSource: it.rateSource ?? "TYPED",
       rateKind: it.rateKind === "MSME" || it.rateKind === "OEM" ? it.rateKind : null,
+      ...(it.hsnSac != null ? { hsnSac: it.hsnSac } : {}),
       ...(it.pcsId ? { pcsId: it.pcsId, vendorPaise: it.vendorPrice != null ? toPaise(it.vendorPrice) : null } : {}),
     })),
     rateKind: q.rateKind === "MSME" || q.rateKind === "OEM" ? q.rateKind : null,

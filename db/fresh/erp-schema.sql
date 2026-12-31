@@ -2007,7 +2007,8 @@ CREATE TABLE "quotation_items" (
 	"rate_kind" text,
 	"authorised_rate" numeric(14, 2),
 	"pcs_id" uuid,
-	"vendor_price" numeric(14, 2)
+	"vendor_price" numeric(14, 2),
+	"hsn_sac" text
 );
 
 CREATE TABLE "quotations" (

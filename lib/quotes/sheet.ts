@@ -3,6 +3,7 @@
  * always match, and an earlier revision is drawn the same way from its saved content. Every word of the header and footer comes from
  * Settings > Quotations; nothing about the institute is written here. Plain functions: safe in the browser, the server and the tests.
  */
+import { printedCodes } from "./line-codes";
 import type { QuoteContent } from "@/db/schema";
 import { halvesMode, lineValuePaise, sheetTotals, type Totals } from "./lines";
 import { withRevision } from "./number";
@@ -99,7 +100,7 @@ export function buildSheet(a: { content: QuoteContent; quoteNo: string; revLabel
     org: a.org,
     refNo: withRevision(a.quoteNo, a.revLabel),
     date: c.quoteDate,
-    sacCode: c.sacCode,
+    sacCode: printedCodes(c.lines, c.sacCode),
     to: { name: c.company.name, addressLines: [...c.company.addressLines, [c.company.city, c.company.pincode].filter(Boolean).join(" ")].filter(Boolean), gstin: c.company.gstin ?? "" },
     refEmail,
     kindAttention: c.kindAttention,

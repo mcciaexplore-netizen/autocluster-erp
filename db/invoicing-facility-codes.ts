@@ -1,7 +1,7 @@
 /**
  * The SAC code of each facility on the rate card (the facilities of Settings > Quotations). Accounts assigns the codes in Settings >
- * Invoicing; a sales order made from a quotation takes the code of the facility each line used, and falls back to the quotation's own
- * code when the facility has none. A code must be one that is in the HSN / SAC list. Kept free of Next.js imports.
+ * Invoicing; a sales order made from a quotation takes the code of the facility each line used. A facility with no code does not take the
+ * quotation's: its code is typed on the line (Issue #164). A code must be one that is in the HSN / SAC list. Kept free of Next.js imports.
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DB, Tx } from "./client";
@@ -61,6 +61,11 @@ export async function saveFacilityCode(db: DB, facilityId: string, rawCode: stri
       .onConflictDoUpdate({ target: invoiceFacilityCodes.facilityId, set: { code, updatedAt: new Date() } });
     await invLog(tx, { type: SETTING_ENTITY, id: "invoicing" }, "changed", `Set the SAC code of the facility ${f.name} (${f.deptCode}) to ${code}.`);
   });
+}
+
+/** The facilities on a department's list, by name. */
+export async function facilityNamesOf(db: DB | Tx, deptCode: string): Promise<Set<string>> {
+  return new Set((await db.select({ name: quoteFacilities.name }).from(quoteFacilities).where(and(eq(quoteFacilities.deptCode, deptCode), eq(quoteFacilities.isActive, true)))).map((r) => facilityKey(r.name)));
 }
 
 /** The code of each facility of a department, by facility name: what a line that used the facility takes. */

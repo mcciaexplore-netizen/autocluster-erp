@@ -537,9 +537,9 @@ function FacilityCodes({ data }: { data: InvoicingSettingsData }) {
   const shown = data.facilities.filter((f) => f.isActive && (!dept || f.deptCode === dept));
   const codeOf = (f: (typeof data.facilities)[number]) => typed[f.id] ?? f.code;
   return (
-    <Panel title="SAC code of each facility">
+    <Panel title="HSN / SAC code of each facility">
       <p className="mb-3 text-sm text-muted-foreground">
-        A sales order made from a quotation gives each line the code of the facility it used. A facility with no code here takes the code of the quotation. The code must be one from the HSN / SAC list on this tab.
+        A sales order made from a quotation gives each line the code of the facility it used. A facility with no code here never takes the usual one: its code is typed on the quotation&apos;s line, and an order or invoice waits until every line has a code. The code must be one from the HSN / SAC list on this tab.
       </p>
       <select className={cn(selectCls, "mb-3 sm:max-w-xs")} value={dept} aria-label="Department" onChange={(e) => setDept(e.target.value)}>
         <option value="">All departments</option>

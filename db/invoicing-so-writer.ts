@@ -5,6 +5,7 @@
  * decides (row 5) and which needs a reason. This module never calls the older Orders & Billing writers.
  * Kept free of Next.js imports so scripts and tests can use it.
  */
+import { missingCodeProblem } from "@/lib/quotes/line-codes";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { toRupeeString, toPaise } from "@/lib/invoicing/calc";
@@ -19,7 +20,7 @@ import type { DB, Tx } from "./client";
 import { raiseCancelRequest } from "./invoicing-approval";
 import { checkInvoiceFiles, getInvoiceSettings, invLog } from "./invoicing-common";
 import { docOnOrder } from "./invoicing-orders";
-import { facilityCodesOf, facilityKey } from "./invoicing-facility-codes";
+import { facilityCodesOf, facilityKey, facilityNamesOf } from "./invoicing-facility-codes";
 import { defaultPlace, loadHome, personName, priceLines, rateForCode, totalsColumns } from "./invoicing-doc-common";
 import { takeDocNumber } from "./invoicing-numbers";
 import { lockPurchaseOrder, otherOrdersOnPoPaise, overrideColumns, type Override } from "./invoicing-po";
@@ -141,15 +142,17 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   if (!q.companyId || !q.deptCode) throw new UserFacingError("This quotation has no company or department. Please check the quotation first.");
   const [company] = await db.select().from(crmCompanies).where(eq(crmCompanies.id, q.companyId));
   if (!company) throw new UserFacingError("The company of this quotation could not be found.");
-  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string; unit_code: string | null }>(
-    sql`select description, facility, hours, billable_qty, final_rate, unit_code from quotation_items where quotation_id = ${quotationId} order by sort_order`,
+  const items = await db.execute<{ description: string; facility: string | null; hours: string | null; billable_qty: string; final_rate: string; unit_code: string | null; hsn_sac: string | null }>(
+    sql`select description, facility, hours, billable_qty, final_rate, unit_code, hsn_sac from quotation_items where quotation_id = ${quotationId} order by sort_order`,
   );
   if (!items.rows.length) throw new UserFacingError("This quotation has no lines.");
   const home = await loadHome(db);
   const inv = await getInvoiceSettings(db);
   const tickedAndSpecial = Math.min(100, Number(q.memberDiscountPct) + Number(q.specialDiscountPct ?? 0));
   const sac = (q.sacCode ?? "").trim() || home.quoteSacCode; // a quotation saved before the usual code was set takes the one in Settings > Quotations
-  // A line takes the SAC code of the facility it used (Settings > Invoicing); the quotation's own code is the fallback.
+  // A line takes the code it was quoted with, else its facility's (Settings > Invoicing). A listed facility with no code never takes the usual one: the line
+  // stays empty and the order cannot be confirmed until its code is typed (Issue #164). Other lines (outsourced work, a name not on the list) take the quotation's.
+  const listed = await facilityNamesOf(db, q.deptCode);
   const facilityCodes = await facilityCodesOf(db, q.deptCode);
   const gstFor = async (code: string, ofFacility: boolean) => q.taxRate ?? (ofFacility ? ((await rateForCode(db, code)) ?? home.quoteTaxRate) : (home.quoteTaxRate ?? (await rateForCode(db, code)))) ?? home.defaultGstPct;
   const billTo = partyFromCompany(company);
@@ -168,8 +171,9 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
   const [proj] = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.quotationId, quotationId), ne(projects.status, "CANCELLED"))).limit(1);
   const lines: RawLine[] = [];
   for (const it of items.rows) {
-    const ofFacility = facilityCodes.get(facilityKey(it.facility));
-    const code = ofFacility ?? sac;
+    const key = facilityKey(it.facility);
+    const own = it.hsn_sac?.trim() || facilityCodes.get(key) || (it.hsn_sac === "" || listed.has(key) ? "" : null);
+    const code = own ?? sac;
     lines.push({
       description: [it.description, it.facility?.trim()].filter(Boolean).join(" — "),
       hsnSac: code,
@@ -177,7 +181,7 @@ export async function formFromQuotation(db: DB | Tx, quotationId: string, today:
       qty: String(it.hours ?? it.billable_qty),
       unitPrice: it.final_rate,
       discountPct: String(tickedAndSpecial),
-      gstPct: String(await gstFor(code, !!ofFacility)),
+      gstPct: String(await gstFor(code, own !== null)),
       dueOn: today,
     });
   }
@@ -327,6 +331,8 @@ export async function confirmSalesOrder(db: DB, id: string, userId: string, over
     if (so.status !== "DRAFT") throw new UserFacingError(so.status === "CONFIRMED" ? "This sales order is already confirmed." : "This sales order was cancelled.");
     const lines = await tx.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, id)).orderBy(asc(salesOrderLines.lineNo));
     if (!lines.length) throw new UserFacingError("Please add at least one line.");
+    const noCode = missingCodeProblem(lines, "A sales order");
+    if (noCode) throw new UserFacingError(noCode);
     const parties = checkParties({ billTo: so.billTo, shipTo: so.shipTo, placeOfSupplyCode: so.placeOfSupplyCode });
     if (!parties.ok) throw new UserFacingError(parties.message);
     const po = purchaseOrderProblem({ number: so.poNumber, date: so.poDate, amount: so.poAmount ?? "" });

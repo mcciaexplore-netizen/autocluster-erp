@@ -18,7 +18,7 @@ import { WitnessPanel } from "@/components/quotations/acdri/witness-panel";
 import { createQuotationAction, reviseQuotationAction, updateQuotationAction } from "@/lib/actions/quotes-acdri";
 import { addDaysIso } from "@/lib/format";
 import { formatINR } from "@/lib/pricing";
-import { lineCode, startingCode } from "@/lib/quotes/line-codes";
+import { CODE_NEEDED, CODE_WRONG, codeOfLine, readCode, startingCode } from "@/lib/quotes/line-codes";
 import { cn } from "@/lib/utils";
 import { RATE_KIND_LABEL, hasAnyListRate, listRateFor, missingKindRateProblem } from "@/lib/quotes/rate-kind";
 import { DEFAULT_QUOTE_UNIT, hoursTimesSamples, QUOTE_UNIT_CODES, QUOTE_UNITS, unitOf } from "@/lib/quotes/units";
@@ -58,6 +58,8 @@ interface FormLine {
   samples: string;
   /** The unit of a facility that is not on the list (a list facility has its own). */
   unitCode: string;
+  /** The HSN / SAC code typed for a listed facility that has none. */
+  hsn?: string;
   /** Outsourced work: the approved PCS the line is priced from, the vendor's price, and what ACDRI adds. The rate is then worked out, not typed. */
   pcs?: { id: string; vendorPaise: number; addKind: AddKind; addText: string };
 }
@@ -116,6 +118,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
         hours: unitOf(l.unitCode).twoBoxes && l.samples ? String(Math.round((l.hours / l.samples) * 1000) / 1000) : String(l.hours),
         samples: l.samples ? String(l.samples) : "",
         unitCode: l.unitCode ?? "",
+        hsn: l.hsnSac ?? "",
         // The vendor's price of now when the statement is approved, else the one the line was saved with; what ACDRI adds stays as it was.
         ...(l.pcsId && l.vendorPaise != null
           ? { pcs: { id: l.pcsId, vendorPaise: data.outsourced.find((p) => p.pcsId === l.pcsId)?.vendorPaise ?? l.vendorPaise, addKind: "RS" as const, addText: paiseToRupees(Math.max(0, l.ratePaise - l.vendorPaise)) } }
@@ -202,7 +205,9 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
   });
   const certs = data.company.certificates;
   const linesDiscountPct = tickedPct + (specialPct ?? 0);
-  const sacCode = typedSac ?? startingCode(lines.filter((l) => !l.pcs && l.facility.trim()).map((l) => facilityOf(l.facility)?.hsnSac ?? ""), data.defaults.sacCode);
+  /** The line's own code, "" while it is needed, null when the quotation's applies (outsourced work, a facility not on the list). */
+  const codeOf = (l: FormLine) => codeOfLine(l.pcs ? undefined : facilityOf(l.facility)?.hsnSac, l.hsn);
+  const sacCode = typedSac ?? startingCode(lines.map(codeOf), data.defaults.sacCode);
 
   const removeLine = (key: number) => setLines((ls) => ls.filter((x) => x.key !== key));
   const setLine = (key: number, patch: Partial<FormLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -241,7 +246,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
     contactEmail,
     refEmailSubject,
     refEmailDate: refEmailDate || null,
-    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, pcsId: l.pcs?.id ?? null, unitCode: l.pcs ? null : unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null })),
+    lines: lines.map((l, i) => ({ testDetails: l.testDetails, facility: l.facility, ratePaise: parsed[i].ratePaise, hours: parsed[i].typed, pcsId: l.pcs?.id ?? null, unitCode: l.pcs ? null : unitOfLine(l).code, samples: unitOfLine(l).twoBoxes ? parsed[i].samples : null, hsnSac: codeOf(l) === null ? null : (l.hsn ?? "") })),
     discountKinds: ticked,
     specialDiscountPct: specialPct,
     witness: witness && witnessTerms != null,
@@ -271,6 +276,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
       for (const [i, l] of lines.entries()) {
         const p = qtyProblem(l);
         if (p) return void toast.error(`Line ${i + 1}: ${p}`);
+        if (codeOf(l) === "" && readCode(l.hsn) === null) return void toast.error(`Line ${i + 1}: ${CODE_WRONG}`);
       }
       if (mode === "new") {
         let reason: string | undefined;
@@ -441,7 +447,7 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
           <Labelled label="Valid until">
             <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
           </Labelled>
-          <Labelled label="HSN/SAC code" hint="The code of the facilities below when they share one, else the one in Settings > Quotations. Change it here for this quotation if needed.">
+          <Labelled label="HSN/SAC code" hint="For outsourced work and facilities that are not on the list. The other lines show their own code below.">
             <Input value={sacCode} onChange={(e) => setTypedSac(e.target.value)} maxLength={40} />
           </Labelled>
           <Labelled label="Lead time (days)" hint="Shown in the terms.">
@@ -512,14 +518,20 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                       const v = e.target.value;
                       if (l.pcs) return setLine(l.key, { facility: v });
                       const auth = v.trim() ? authorisedRate(v, deptCode || null, quoteDate, data.rateRows, listRateOf(v)) : null;
-                      setLine(l.key, { facility: v, ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
+                      setLine(l.key, { facility: v, ...(sameFacility(v, l.facility) ? {} : { hsn: "" }), ...(auth && !l.rate ? { rate: paiseToRupees(auth.ratePaise) } : {}) });
                     }}
                     maxLength={200}
                   />
                 </LineCell>
-                <LineCell label="HSN/SAC" as="div">
-                  <LineValue>{lineCode(facilityOf(l.facility)?.hsnSac, sacCode || data.defaults.sacCode) || "–"}</LineValue>
-                </LineCell>
+                {onList && !facilityOf(l.facility)!.hsnSac ? (
+                  <LineCell label="HSN/SAC">
+                    <Input className={cn(LINE_INPUT, !codeOf(l) && "border-amber-500")} inputMode="numeric" value={l.hsn ?? ""} maxLength={10} placeholder="Needed" aria-invalid={readCode(l.hsn) === null} onChange={(e) => setLine(l.key, { hsn: e.target.value })} />
+                  </LineCell>
+                ) : (
+                  <LineCell label="HSN/SAC" as="div">
+                    <LineValue>{(codeOf(l) ?? (sacCode || data.defaults.sacCode)) || "–"}</LineValue>
+                  </LineCell>
+                )}
                 {l.facility.trim() && !onList && !l.pcs ? (
                   <LineCell label="Unit of this line">
                     <select className={cn(selectCls, LINE_INPUT, "xl:px-1")} value={l.unitCode} onChange={(e) => setLine(l.key, { unitCode: e.target.value })} aria-label={`Unit of line ${i + 1}`}>
@@ -579,6 +591,11 @@ export function QuotationBuilder({ data }: { data: BuilderData }) {
                 <LineNotes>
                 {l.pcs ? <OutsourcedNotes vendorPaise={l.pcs.vendorPaise} from={statement ? `PCS ${statement.pcsNo}, ${statement.vendorName}` : ""} addKind={l.pcs.addKind} addText={l.pcs.addText} discountPct={linesDiscountPct} /> : null}
                 {l.facility.trim() && !onList && !l.pcs ? <p className="mt-2 text-sm text-muted-foreground">A facility that is not on the list is charged per hour unless you choose another unit.</p> : null}
+                {onList && codeOf(l) === "" ? (
+                  <p role="status" className="mt-2 text-sm font-medium text-amber-800">
+                    {readCode(l.hsn) === null ? CODE_WRONG : `${CODE_NEEDED}: this facility has none in Settings, so type it on the line. The quotation can be saved without it; the sales order and the invoice cannot be made final.`}
+                  </p>
+                ) : null}
                 {rateProblem(l) ? (
                   <p role="alert" className="mt-2 text-sm text-destructive">
                     {rateProblem(l)}

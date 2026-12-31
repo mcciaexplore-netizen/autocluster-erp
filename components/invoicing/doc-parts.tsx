@@ -1,5 +1,6 @@
 "use client";
 
+import { CODE_NEEDED } from "@/lib/quotes/line-codes";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { FormDialog, Tag } from "@/components/projects/ui";
@@ -137,7 +138,7 @@ export function LinesEditor({
               <textarea className={textareaCls} rows={2} maxLength={DOC_LIMIT.description} value={l.description} disabled={disabled} onChange={(e) => set(i, { description: e.target.value })} />
             </Labelled>
             <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <Labelled label="HSN / SAC" className="sm:col-span-1">
+              <Labelled label="HSN / SAC" className="sm:col-span-1" hint={!disabled && !l.hsnSac.trim() ? <span className="font-medium text-amber-800">{CODE_NEEDED}</span> : undefined}>
                 <div className="flex gap-1">
                   <Input value={l.hsnSac} maxLength={DOC_LIMIT.hsnSac} className="uppercase" disabled={disabled} onChange={(e) => set(i, { hsnSac: e.target.value.toUpperCase() })} />
                   {!disabled ? (

@@ -6,6 +6,7 @@
  * Accounts types the e-invoice details (IRN and the rest) afterwards: this system does not connect to the e-invoice portal.
  * Never calls the older Orders & Billing writers. Kept free of Next.js imports so scripts and tests can use it.
  */
+import { missingCodeProblem } from "@/lib/quotes/line-codes";
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { reportActivity } from "../lib/auth/actor";
 import { dueDateOf, toRupeeString } from "@/lib/invoicing/calc";
@@ -29,7 +30,7 @@ import { orderRest } from "./invoicing-rest";
 import { ensureCustomerForCompany } from "./quote-acdri-writer";
 import { syncStepsOfInvoice } from "./project-auto-steps";
 import { UserFacingError } from "./quote-writer";
-import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, quotations, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
+import { crmCompanies, customers, followUps, invoiceDocLines, invoiceDocs, invoices, payments, salesOrderLines, salesOrders, type InvoiceDoc, type InvoiceDocLine } from "./schema";
 
 export const DOC_ENTITY = "invoice_doc";
 export const DOC_CANCEL_SUBJECT = "invoice_doc_cancel";
@@ -103,14 +104,11 @@ export async function formFromSalesOrder(db: DB | Tx, salesOrderId: string, toda
   const lines = await db.select().from(salesOrderLines).where(eq(salesOrderLines.salesOrderId, salesOrderId)).orderBy(asc(salesOrderLines.lineNo));
   const billed = await billedQtyByLine(db, salesOrderId);
   const home = await loadHome(db);
-  // An order confirmed before the code was set: its lines take the quotation's code, then the usual one in Settings > Quotations.
-  const [q] = await db.select({ sac: quotations.sacCode }).from(quotations).where(eq(quotations.id, so.quotationId));
-  const usualSac = (q?.sac ?? "").trim() || home.quoteSacCode;
   const left: RawLine[] = [];
   for (const l of lines) {
     const remaining = Number(l.qty) - (billed.get(l.id) ?? 0);
     if (remaining <= 0.0005) continue;
-    left.push({ salesOrderLineId: l.id, description: l.description, hsnSac: l.hsnSac || usualSac, uom: l.uom, qty: qty3(remaining), unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct });
+    left.push({ salesOrderLineId: l.id, description: l.description, hsnSac: l.hsnSac, uom: l.uom, qty: qty3(remaining), unitPrice: l.unitPrice, discountPct: l.discountPct, gstPct: l.gstPct });
   }
   if (!left.length) throw new UserFacingError("Everything on this sales order has already been billed.");
   const inv = await getInvoiceSettings(db);
@@ -389,8 +387,8 @@ export async function raiseInvoiceDoc(db: DB, id: string, userId: string, today:
       const gate = buyerGate(c.billTo);
       if (!gate.ok) throw new UserFacingError(gate.message);
       unregistered = gate.unregistered;
-      const missing = c.lines.findIndex((l) => !l.hsnSac);
-      if (missing >= 0) throw new UserFacingError(`Line ${missing + 1}: please fill in the HSN / SAC code. A tax invoice needs it on every line. The usual code is set in Settings > Quotations.`);
+      const noCode = missingCodeProblem(c.lines, "A tax invoice");
+      if (noCode) throw new UserFacingError(noCode);
     }
     let poId: string | null = null;
     if (d.salesOrderId) {

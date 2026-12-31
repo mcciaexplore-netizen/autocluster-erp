@@ -33,6 +33,8 @@ export const sheetSchema = z.object({
         samples: num.min(0).max(100_000).nullable().optional(),
         /** Outsourced work: the approved PCS the line is priced from. The vendor's price is read again on the server, never taken from the form. */
         pcsId: uuid.nullable().optional(),
+        /** The HSN / SAC code typed on a line whose facility has none (Issue #164). */
+        hsnSac: z.string().max(20).nullable().optional(),
       }),
     )
     .min(1, { message: "Please add at least one line." })
@@ -68,6 +70,7 @@ export const SHEET_NAMES: PlainNames = {
     hours: "hours",
     samples: "the number of samples",
     unitCode: "the unit",
+    hsnSac: "the HSN/SAC code",
     specialDiscountPct: { name: "the special discount", tooBig: "A discount cannot be more than 100%.", tooSmall: "A discount cannot be less than 0%." },
     terms: "the terms",
   },

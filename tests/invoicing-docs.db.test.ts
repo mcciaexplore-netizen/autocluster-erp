@@ -746,7 +746,7 @@ describe.skipIf(skip)("Invoicing stage 2: sales orders and tax invoices (databas
       const { id } = await startInvoiceDraft(db, o.id, "TAX", rita.id);
       await db.update(s.invoiceDocLines).set({ hsnSac: "" }).where(eq(s.invoiceDocLines.docId, id));
       const before = (await db.select().from(s.invoices)).length;
-      await expect(raiseInvoiceDoc(db, id, rita.id)).rejects.toThrow(/Line 1: please fill in the HSN \/ SAC code/);
+      await expect(raiseInvoiceDoc(db, id, rita.id)).rejects.toThrow(/Line 1 .*HSN\/SAC code needed.*A tax invoice needs it on every line/);
       expect((await db.select().from(s.invoices)).length).toBe(before);
       expect(await getDoc(id)).toMatchObject({ status: "DRAFT", number: null, invoiceId: null });
       await db.update(s.invoiceDocLines).set({ hsnSac: "998346" }).where(eq(s.invoiceDocLines.docId, id));

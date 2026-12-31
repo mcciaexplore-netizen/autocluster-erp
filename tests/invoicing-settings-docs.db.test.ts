@@ -11,10 +11,10 @@ import { and, eq } from "drizzle-orm";
 import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook, which History reads
-import { creditDaysFor, formFromSalesOrder } from "@/db/invoicing-doc-writer";
+import { creditDaysFor, formFromSalesOrder, raiseInvoiceDoc, startInvoiceDraft } from "@/db/invoicing-doc-writer";
 import { facilityCodesOf, listFacilityCodes, saveFacilityCode } from "@/db/invoicing-facility-codes";
 import { importTaxCodes, previewTaxCodes, saveInvoiceSettings, saveTaxCode } from "@/db/invoicing-settings-writer";
-import { startSalesOrder } from "@/db/invoicing-so-writer";
+import { confirmSalesOrder, startSalesOrder } from "@/db/invoicing-so-writer";
 import * as s from "@/db/schema";
 import { getInvoicePdfModel } from "@/lib/invoicing-pdf-data";
 import { readTaxCodeSheet } from "@/lib/invoicing/tax-codes-excel";
@@ -76,16 +76,34 @@ describe.skipIf(skip)("Invoicing correction, stage 3: facility SAC codes, paymen
       expect(log.filter((l) => /Took away the SAC code of the facility UTM 100 kN/.test(l))).toHaveLength(1);
     });
 
-    it("a sales order line takes the code of the facility it used and the code's GST rate; a facility with no code falls back to the quotation's code", async () => {
+    it("a sales order line takes the code of the facility it used and the code's GST rate; a facility with no code never takes the usual one: the order and the invoice wait for it (Issue #164)", async () => {
       await saveFacilityCode(db, utm, "998347");
       try {
         const q = await kit.acceptedQuotation();
         await db.update(s.quotations).set({ taxRate: null }).where(eq(s.quotations.id, q.id)); // the quotation has no rate of its own
         const { id } = await startSalesOrder(db, q.id, kit.rita.id);
-        expect(await orderLines(id)).toEqual([["998346", 18], ["998347", 12]]); // salt spray: the quotation's code; UTM: its own code and rate
+        expect(await orderLines(id)).toEqual([["", 18], ["998347", 12]]); // salt spray has no code; UTM: its own code and rate
+        await expect(confirmSalesOrder(db, id, kit.rita.id)).rejects.toThrow(/Line 1 \(Salt spray.*HSN\/SAC code needed\. Please type the code on the line\. A sales order needs it on every line/);
+        await db.update(s.salesOrderLines).set({ hsnSac: "84661010" }).where(and(eq(s.salesOrderLines.salesOrderId, id), eq(s.salesOrderLines.lineNo, 1)));
+        await expect(confirmSalesOrder(db, id, kit.rita.id)).resolves.toMatchObject({ number: expect.any(String) });
+        // An order without a code (made final before this rule) gives an invoice draft without it, and the invoice is refused.
+        await db.update(s.salesOrderLines).set({ hsnSac: "" }).where(and(eq(s.salesOrderLines.salesOrderId, id), eq(s.salesOrderLines.lineNo, 1)));
+        const inv = await startInvoiceDraft(db, id, "TAX", kit.rita.id);
+        await expect(raiseInvoiceDoc(db, inv.id, kit.rita.id)).rejects.toThrow(/Line 1 .*HSN\/SAC code needed.*A tax invoice needs it on every line/);
+        // The code typed on the quotation's line reaches the order.
+        const typed = await kit.acceptedQuotation();
+        const [first] = await db.select().from(s.quotationItems).where(eq(s.quotationItems.quotationId, typed.id)).orderBy(s.quotationItems.sortOrder);
+        await db.update(s.quotationItems).set({ hsnSac: "84661010" }).where(eq(s.quotationItems.id, first.id));
+        expect((await orderLines((await startSalesOrder(db, typed.id, kit.rita.id)).id))[0][0]).toBe("84661010");
       } finally {
         await saveFacilityCode(db, utm, "");
       }
+    });
+
+    it("once the facility has its code, the order takes it", async () => {
+      await saveFacilityCode(db, await facility("Salt spray chamber", "ENV"), "998346");
+      const { id } = await startSalesOrder(db, (await kit.acceptedQuotation()).id, kit.rita.id);
+      expect((await orderLines(id))[0][0]).toBe("998346");
     });
 
     it("the rate the customer was quoted wins: a quotation with its own tax rate keeps it on every line, whatever the code's rate", async () => {
@@ -112,6 +130,7 @@ describe.skipIf(skip)("Invoicing correction, stage 3: facility SAC codes, paymen
   });
 
   describe("the payment days a new invoice starts with", () => {
+    beforeAll(() => saveFacilityCode(db, utm, "998347")); // an order is confirmed only when every line has its code
     const setDays = (n: number) => db.update(s.settings).set({ defaultCreditDays: n }).where(eq(s.settings.id, 1));
     it("the usual days in Settings, unless the company is already a customer with days of its own; a customer made only to hold a quotation has none", async () => {
       await setDays(45);

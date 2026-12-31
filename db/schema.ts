@@ -343,6 +343,8 @@ export const quotationItems = pgTable(
     /** Outsourced work: the approved price comparison statement (pur_pcs) this line is priced from, and the vendor's price it was saved with. Staff only, never printed. */
     pcsId: uuid("pcs_id"),
     vendorPrice: money("vendor_price"),
+    /** The line's HSN / SAC code (Issue #164): its facility's, or typed when the facility has none; "" while still needed; null when the quotation's own code applies. */
+    hsnSac: text("hsn_sac"),
   },
   (t) => [index("quotation_items_quotation_idx").on(t.quotationId)],
 );
@@ -2555,7 +2557,7 @@ export type QuoteContent = {
    * code of lib/quotes/units.ts; empty on a line saved before units, which was per hour. `samples` is the second number of an
    * hours-times-samples line (then `hours` is the product).
    */
-  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null; /** Issue #113: the list rate this line used ("MSME" or "OEM"); empty on a line with another rate and on a line saved before it. */ rateKind?: "MSME" | "OEM" | null; /** Outsourced work: the approved PCS the line is priced from. */ pcsId?: string | null; /** The vendor's approved price when saved; staff only, never printed. */ vendorPaise?: number | null }[];
+  lines: { testDetails: string; facility: string; ratePaise: number; hours: number; authorisedRatePaise: number | null; rateSource: string; unitCode?: string | null; samples?: number | null; /** Issue #113: the list rate this line used ("MSME" or "OEM"); empty on a line with another rate and on a line saved before it. */ rateKind?: "MSME" | "OEM" | null; /** Outsourced work: the approved PCS the line is priced from. */ pcsId?: string | null; /** The vendor's approved price when saved; staff only, never printed. */ vendorPaise?: number | null; /** Issue #164: the line's HSN / SAC code; "" while it is still needed; empty (null) when the quotation's own applies. */ hsnSac?: string | null }[];
   /** Issue #113: which of the facility list's two rates the list-rate lines were made at, "MSME" or "OEM"; empty when none, or when the lines differ (each line then says). The older way of saying it, kept for quotations saved before the lines said. */
   rateKind?: "MSME" | "OEM" | null;
   discountKinds: string[];
