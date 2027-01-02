@@ -292,6 +292,11 @@ export const admRentBills = pgTable(
     electricityPending: boolean("electricity_pending").notNull().default(false),
     /** What the person should look at on the draft (a rent that starts or ends or changes in the month, a reading that was missing). */
     notes: text("notes").notNull().default(""),
+    /** The meter readings the electricity line runs from and to (and the days they were read); empty when the bill has no meter electricity. A RAISED bill's readings decide where the next bill starts (Issue #165). */
+    meterFromReading: numeric("meter_from_reading", { precision: 14, scale: 2 }),
+    meterFromOn: date("meter_from_on"),
+    meterToReading: numeric("meter_to_reading", { precision: 14, scale: 2 }),
+    meterToOn: date("meter_to_on"),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

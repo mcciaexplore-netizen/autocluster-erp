@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Field } from "@/components/forms/field";
 import { FormDialog, fieldCls, useAct } from "@/components/projects/ui";
 import { Textarea } from "@/components/ui/textarea";
@@ -173,7 +174,10 @@ export function ReadingDialog({ a, today, onOpenChange }: { a: AgreementRow; tod
         if (!isIsoDay(day)) return setError("Please choose the day of the reading.");
         if (!reading.trim()) return setError("Please enter what the meter shows.");
         setError(null);
-        run(() => addMeterReadingAction({ agreementId: a.id, readOn: day, reading, note }), "Reading saved", () => onOpenChange(false));
+        run(() => addMeterReadingAction({ agreementId: a.id, readOn: day, reading, note }), "Reading saved", (d) => {
+          if (d.warning) toast.warning(d.warning, { duration: 15000 });
+          onOpenChange(false);
+        });
       }}
     >
       <Field label="Day of the reading" required>
@@ -207,7 +211,10 @@ export function CorrectReadingDialog({ line, onOpenChange }: { line: ReadingLine
         if (!reading.trim()) return setError("Please enter the right reading.");
         if (reason.trim().length < 5) return setError("Please write why it is corrected (at least 5 letters).");
         setError(null);
-        run(() => correctMeterReadingAction({ id: line.id, reading, reason: reason.trim() }), "Reading corrected", () => onOpenChange(false));
+        run(() => correctMeterReadingAction({ id: line.id, reading, reason: reason.trim() }), "Reading corrected", (d) => {
+          if (d.warning) toast.warning(d.warning, { duration: 15000 });
+          onOpenChange(false);
+        });
       }}
     >
       <Field label="The right reading" required>

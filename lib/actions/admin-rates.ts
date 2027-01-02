@@ -50,7 +50,6 @@ const correction = z.object({ id: uuid, reading: text(40), reason: text(5000) })
 
 export async function correctMeterReadingAction(data: unknown) {
   return runAdmin(async (me) => {
-    await correctMeterReading(db, me.id, correction.parse(data));
-    return {};
+    return correctMeterReading(db, me.id, correction.parse(data));
   });
 }

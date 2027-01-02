@@ -7,8 +7,8 @@
  * Built on an agreement of a party, the settings it is handed and a tag name, so a second kind of party (an incubatee) uses the same functions.
  * Kept free of Next.js imports so scripts and tests can use it.
  */
-import { and, asc, eq } from "drizzle-orm";
-import { anchorDay, billMoney, buildRentBill, electricityOf, isMonthStart, monthLabel, monthOf, rentNarration, settingsProblem, type BillAgreement, type BillSettings } from "../lib/admin/rent-bill";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { anchorDay, billMoney, buildRentBill, electricityOf, isMonthStart, monthLabel, monthOf, rentNarration, settingsProblem, type BillAgreement, type BillSettings, type MeterSpan, type RaisedMeter } from "../lib/admin/rent-bill";
 import { formatDate } from "../lib/format";
 import { todayInIndia } from "../lib/tickets";
 import type { DB, Tx } from "./client";
@@ -58,6 +58,12 @@ export async function loadBillable(tx: DB | Tx, agreementId: string): Promise<Bi
   const periods = await tx.select().from(admAgreementPeriods).where(eq(admAgreementPeriods.agreementId, agreementId)).orderBy(asc(admAgreementPeriods.fromDate));
   const terms = await tx.select().from(admElectricityTerms).where(eq(admElectricityTerms.agreementId, agreementId)).orderBy(asc(admElectricityTerms.fromDate));
   const readings = await tx.select().from(admMeterReadings).where(eq(admMeterReadings.agreementId, agreementId)).orderBy(asc(admMeterReadings.readOn));
+  // The bills already raised, with the meter readings each started and ended on: the next bill starts where the last raised one ended (Issue #165).
+  const raised = await tx
+    .select({ month: admRentBills.month, fromReading: admRentBills.meterFromReading, fromOn: admRentBills.meterFromOn, toReading: admRentBills.meterToReading, toOn: admRentBills.meterToOn })
+    .from(admRentBills)
+    .innerJoin(invoiceDocs, eq(invoiceDocs.id, admRentBills.docId))
+    .where(and(eq(admRentBills.agreementId, agreementId), eq(invoiceDocs.status, "RAISED"), isNotNull(admRentBills.meterFromReading), isNotNull(admRentBills.meterFromOn), isNotNull(admRentBills.meterToReading), isNotNull(admRentBills.meterToOn)));
   return {
     agreementId,
     tenantId: r.tenantId,
@@ -73,9 +79,18 @@ export async function loadBillable(tx: DB | Tx, agreementId: string): Promise<Bi
       periods: periods.map((p) => ({ fromDate: p.fromDate, toDate: p.toDate, monthlyRentPaise: p.monthlyRentPaise })),
       terms: terms.map((t) => ({ fromDate: t.fromDate, toDate: t.toDate, mode: t.mode as "FIXED" | "METER", fixedMonthlyPaise: t.fixedMonthlyPaise, unitRatePaise: t.unitRatePaise })),
       readings: readings.map((x) => ({ id: x.id, readOn: x.readOn, reading: x.reading, note: x.note, byName: x.byName })),
+      raisedMeters: raised.map((r): RaisedMeter => ({ month: r.month, fromReading: r.fromReading as string, fromOn: r.fromOn as string, toReading: r.toReading as string, toOn: r.toOn as string })),
     },
   };
 }
+
+/** The four columns a bill keeps its meter readings in (all empty when the bill has no meter electricity). */
+export const meterColumns = (m: MeterSpan | null) => ({ meterFromReading: m?.fromReading ?? null, meterFromOn: m?.fromOn ?? null, meterToReading: m?.toReading ?? null, meterToOn: m?.toOn ?? null });
+
+const sameMeter = (row: { meterFromReading: string | null; meterFromOn: string | null; meterToReading: string | null; meterToOn: string | null }, m: MeterSpan | null): boolean =>
+  m == null
+    ? row.meterFromReading == null && row.meterToReading == null
+    : row.meterFromReading != null && row.meterToReading != null && Number(row.meterFromReading) === Number(m.fromReading) && row.meterFromOn === m.fromOn && Number(row.meterToReading) === Number(m.toReading) && row.meterToOn === m.toOn;
 
 export interface MadeDraft {
   agreementId: string;
@@ -200,6 +215,7 @@ async function makeOne(
     electricityPaise: bill.electricityPaise,
     electricityPending: bill.electricityPending,
     notes: bill.warnings.join("\n"),
+    ...meterColumns(bill.meter),
     createdBy: userId,
   });
   await admLog(tx, { kind: "agreement", id: found.agreementId }, "rent bill", `A draft rent bill for ${monthLabel(month)} was made in Invoicing.${bill.electricityPending ? " It waits for the electricity." : ""}`, userId);
@@ -233,7 +249,7 @@ export async function addElectricityToBill(db: DB, billId: string, userId: strin
     }
     await tx
       .update(admRentBills)
-      .set({ electricityPending: false, electricityPaise: e.kind === "line" ? e.paise : 0, notes: rebuilt.ok ? rebuilt.bill.warnings.join("\n") : b.notes })
+      .set({ electricityPending: false, electricityPaise: e.kind === "line" ? e.paise : 0, notes: rebuilt.ok ? rebuilt.bill.warnings.join("\n") : b.notes, ...meterColumns(e.kind === "line" ? (e.meter ?? null) : null) })
       .where(eq(admRentBills.id, b.id));
     await admLog(tx, { kind: "agreement", id: b.agreementId }, "rent bill", `The electricity of ${monthLabel(b.month)} was added to the draft rent bill.`, userId);
   });
@@ -252,7 +268,7 @@ export async function leaveElectricityOut(db: DB, billId: string, reason: string
     const found = await loadBillable(tx, b.agreementId);
     const e = found ? electricityOf(b.month, found.data, billSettingsOf(await getAdmSettings(tx))) : null;
     const kept = b.notes.split("\n").filter((l) => !(e && e.kind === "pending" && l === e.message)).join("\n");
-    await tx.update(admRentBills).set({ electricityPending: false, notes: kept }).where(eq(admRentBills.id, b.id));
+    await tx.update(admRentBills).set({ electricityPending: false, notes: kept, ...meterColumns(null) }).where(eq(admRentBills.id, b.id));
     await admLog(tx, { kind: "agreement", id: b.agreementId }, "rent bill", `The electricity of ${monthLabel(b.month)} was left out of the draft rent bill.`, userId, why);
   });
 }
@@ -287,7 +303,7 @@ export async function refreshRentBill(db: DB, billId: string, userId: string, to
     const kept: string[] = [];
 
     // The buyer's GST details, from the company as it is now.
-    const buyer = await rentBillBuyer(tx, doc.id, form.billTo, form.shipTo);
+    const buyer = await rentBillBuyer(tx, doc.id, form.billTo, form.shipTo, { refresh: true });
     if (buyer) changes.push("the buyer's GST number, registration and state were taken from the company as it is now");
 
     // The electricity.
@@ -321,6 +337,9 @@ export async function refreshRentBill(db: DB, billId: string, userId: string, to
       kept.push(`There is no electricity to bill for ${label}.`);
     }
 
+    // The readings the bill is now made from (left as they are while the electricity still waits for a reading).
+    const meterNow: MeterSpan | null | undefined = leftOut ? null : e.kind === "line" ? (e.meter ?? null) : e.kind === "none" && at < 0 ? null : undefined;
+    if (meterNow !== undefined && !sameMeter(b, meterNow)) await tx.update(admRentBills).set(meterColumns(meterNow)).where(eq(admRentBills.id, b.id));
     if (!changes.length) return { changes, kept };
     const add = ` Refreshed on ${formatDate(today)}: ${changes.join("; ")}.`;
     const notes = `${doc.notes.trim().slice(0, Math.max(0, 500 - add.length))}${add}`.trim();

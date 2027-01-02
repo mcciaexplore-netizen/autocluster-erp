@@ -13,6 +13,9 @@
  *    three decimals). So every unit is counted in exactly one month, consecutive months chain on the same reading, and readings in between are neither
  *    counted twice nor dropped. A tenant's first month has no earlier reading: the first reading on file is the opening, and the bill says so.
  *    A raised bill never changes; a draft can be worked out again (db/admin-rent-bill-writer.ts, refreshRentBill).
+ *  - A raised bill REMEMBERS the meter reading it started on and the one it ended on (Issue #165). The next bill starts from the reading the last raised bill
+ *    ended on, even when a reading dated inside that month was added or corrected after the bill was raised (those units go on the next bill, and it says
+ *    so), and a month never takes units that a LATER raised bill already covers (the draft then waits, like a month with no reading).
  *  - A meter month with no usable reading still gets its draft, with the rent line only; the draft is held (electricityPending) until the electricity line
  *    is added from a later reading or left out with a reason.
  *  - Money is whole paise.
@@ -53,6 +56,21 @@ export interface BillAgreement {
   periods: BillPeriod[];
   terms: ElectricityTerm[];
   readings: ReadingInput[];
+  /** The bills of this agreement that are raised and by the meter, with the readings they started and ended on (none when it has none). */
+  raisedMeters?: RaisedMeter[];
+}
+
+/** The meter readings a bill started on and ended on (the reading and the day it was read). */
+export interface MeterSpan {
+  fromReading: string;
+  fromOn: string;
+  toReading: string;
+  toOn: string;
+}
+
+/** A raised bill's meter span, with the month it is for. */
+export interface RaisedMeter extends MeterSpan {
+  month: string;
 }
 
 export interface RentBill {
@@ -65,13 +83,15 @@ export interface RentBill {
   electricityPending: boolean;
   /** What to look at on the draft, in plain words. */
   warnings: string[];
+  /** The meter readings the electricity line runs from and to; null when there is no meter electricity on the draft. */
+  meter: MeterSpan | null;
 }
 
 export type BillResult = { ok: true; bill: RentBill } | { ok: false; reason: string };
 
 export type ElectricityResult =
   | { kind: "none" }
-  | { kind: "line"; line: RawLine; paise: number; warnings: string[] }
+  | { kind: "line"; line: RawLine; paise: number; warnings: string[]; meter?: MeterSpan }
   | { kind: "pending"; message: string }
   | { kind: "problem"; reason: string };
 
@@ -155,10 +175,24 @@ export function electricityOf(month: string, a: BillAgreement, s: BillSettings):
   const firstOnFile = before < 0;
   const opening = firstOnFile ? 0 : before;
   if (opening === at) return { kind: "pending", message: `Only one meter reading is on file (the starting one), so the units used in ${wanted} cannot be worked out. Add the next reading, then add the electricity to the draft, or leave it out and say why.` };
-  const prev = sorted[opening];
+  let prev: { readOn: string; reading: string } = sorted[opening];
+  // A reading dated inside a month whose bill is already raised: that bill ended on ITS reading, and this one starts there, so a reading added or corrected in
+  // that month since leaves no unit unbilled (its units are on this bill).
+  const raised = (a.raisedMeters ?? []).filter((r) => r.month !== month);
+  const openedIn = firstOnFile ? undefined : raised.find((r) => r.month === monthOf(prev.readOn));
+  if (openedIn) {
+    const moved = Number(prev.reading) !== Number(openedIn.toReading) || prev.readOn !== openedIn.toOn;
+    if (moved) warnings.push(`This bill starts from meter ${openedIn.toReading} on ${formatDate(openedIn.toOn)}, where the raised bill of ${monthLabel(openedIn.month)} ended. The reading of ${formatDate(prev.readOn)} (${prev.reading}) was added or changed after that bill was raised, so its units are on this bill and none is lost.`);
+    prev = { readOn: openedIn.toOn, reading: openedIn.toReading };
+  }
   const last = sorted[at];
   const units = unitsBetween(prev.reading, last.reading);
   if (units == null) return { kind: "pending", message: `The meter reading of ${formatDate(last.readOn)} is lower than the one before it. Please correct the reading, then add the electricity to the draft, or leave it out and say why.` };
+  // A LATER bill that is already raised starts at a reading below this month's last one: those units are on that bill already.
+  const laterBill = raised.filter((r) => r.month > month).sort((x, y) => x.month.localeCompare(y.month))[0];
+  if (laterBill && Number(last.reading) > Number(laterBill.fromReading)) {
+    return { kind: "pending", message: `The units of ${wanted} up to meter ${last.reading} overlap the bill of ${monthLabel(laterBill.month)}, which is already raised and starts from meter ${laterBill.fromReading} (read on ${formatDate(laterBill.fromOn)}), so some of these units are billed there already. Leave the electricity out of this draft and say why (its units are on that bill), or cancel that bill in Invoicing and make the months again.` };
+  }
   const paise = amountForUnits(units, term.unitRatePaise ?? "0");
   if (paise <= 0) return { kind: "none" };
   if (firstOnFile) warnings.push(`No meter reading dated before ${wanted} is on file, so the first reading on file (${formatDate(prev.readOn)}) is taken as the opening.`);
@@ -167,6 +201,7 @@ export function electricityOf(month: string, a: BillAgreement, s: BillSettings):
     kind: "line",
     paise,
     warnings,
+    meter: { fromReading: prev.reading, fromOn: prev.readOn, toReading: last.reading, toOn: last.readOn },
     line: { ...base, description: `Electricity charges for ${wanted}: ${Number(units).toLocaleString("en-IN")} units at ${unitRateText(term.unitRatePaise ?? "0")} a unit (meter ${prev.reading} on ${formatDate(prev.readOn)} to ${last.reading} on ${formatDate(last.readOn)}${firstOnFile ? "; the first reading on file is the opening" : ""})`, unitPrice: toRupeeString(paise), gstPct: s.electricityGstPct },
   };
 }
@@ -193,17 +228,19 @@ export function buildRentBill(month: string, a: BillAgreement, s: BillSettings):
   const lines = [rent];
   let electricityPaise = 0;
   let electricityPending = false;
+  let meter: MeterSpan | null = null;
   const e = electricityOf(month, a, s);
   if (e.kind === "problem") return { ok: false, reason: e.reason };
   if (e.kind === "line") {
     lines.push(e.line);
     electricityPaise = e.paise;
+    meter = e.meter ?? null;
     warnings.push(...e.warnings);
   } else if (e.kind === "pending") {
     electricityPending = true;
     warnings.push(e.message);
   }
-  return { ok: true, bill: { month, lines, rentPaise: period.monthlyRentPaise, electricityPaise, electricityPending, warnings } };
+  return { ok: true, bill: { month, lines, rentPaise: period.monthlyRentPaise, electricityPaise, electricityPending, warnings, meter } };
 }
 
 /**

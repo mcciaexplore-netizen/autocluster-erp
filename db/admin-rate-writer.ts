@@ -6,9 +6,10 @@
  * arrangement is set up once, here, like the agreement's first rent; every change after that is asked for. Meter readings are added and, if wrong,
  * corrected with a reason; none is deleted. Kept free of Next.js imports.
  */
-import { and, asc, desc, eq, inArray, lt, gt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lt, gt } from "drizzle-orm";
 import { ADMIN_DEPT_CODES } from "../lib/admin/access";
 import { amountForUnits, describeTerm, parseReading, parseUnitRate, sameTerm, unitsBetween, type ElectricityMode } from "../lib/admin/electricity";
+import { monthLabel, monthOf } from "../lib/admin/rent-bill";
 import { ADM_LIMIT, isIsoDay } from "../lib/admin/rules";
 import { formatDate } from "../lib/format";
 import { parseRupees } from "../lib/money-input";
@@ -18,8 +19,8 @@ import { MAX_RENT_PAISE } from "./admin-tenant-writer";
 import type { DB, Tx } from "./client";
 import { cancelFlow, raiseFlow } from "./flow-writer";
 import { UserFacingError } from "./quote-writer";
-import { departments, flowSteps, type FlowRequest } from "./schema";
-import { admAgreementPeriods, admAgreements, admElectricityTerms, admMeterReadings, admRateRequests, admSpaces, admTenants, type AdmElectricityTerm, type AdmRateRequest } from "./schema-admin";
+import { departments, flowSteps, invoiceDocs, type FlowRequest } from "./schema";
+import { admAgreementPeriods, admAgreements, admElectricityTerms, admMeterReadings, admRateRequests, admRentBills, admSpaces, admTenants, type AdmElectricityTerm, type AdmRateRequest } from "./schema-admin";
 
 /** The kind of request in the approval flow, and the approval table's row for it. */
 export const RATE_SUBJECT = "adm_rate_change";
@@ -304,7 +305,25 @@ function checkAgainstNeighbours(reading: string, n: { prev: { reading: string; r
   if (n.next && unitsBetween(reading, n.next.reading) == null) throw new UserFacingError(`The reading is higher than the one on ${formatDate(n.next.readOn)} (${Number(n.next.reading).toLocaleString("en-IN")}). Please check it.`);
 }
 
-export async function addMeterReading(db: DB, userId: string, input: MeterReadingInput): Promise<{ id: string }> {
+/**
+ * A plain warning when a reading is dated in a month whose rent bill is already raised (that bill does not change: the units after the reading it ended on go
+ * on the next bill), or before a raised bill that starts below it (those units are on that bill already); null when neither applies. Issue #165.
+ */
+export async function billedMonthWarning(tx: DB | Tx, agreementId: string, readOn: string, reading: string): Promise<string | null> {
+  const raised = await tx
+    .select({ month: admRentBills.month, from: admRentBills.meterFromReading, to: admRentBills.meterToReading, toOn: admRentBills.meterToOn })
+    .from(admRentBills)
+    .innerJoin(invoiceDocs, eq(invoiceDocs.id, admRentBills.docId))
+    .where(and(eq(admRentBills.agreementId, agreementId), eq(invoiceDocs.status, "RAISED"), isNotNull(admRentBills.meterFromReading), isNotNull(admRentBills.meterToReading)));
+  const month = monthOf(readOn);
+  const inMonth = raised.find((r) => r.month === month);
+  if (inMonth) return `The rent bill of ${monthLabel(month)} is already raised, up to meter ${Number(inMonth.to)} (read on ${formatDate(inMonth.toOn as string)}). It does not change: the units after that reading go on the next bill, so none is lost.`;
+  const later = raised.filter((r) => r.month > month).sort((x, y) => x.month.localeCompare(y.month))[0];
+  if (later && Number(reading) > Number(later.from)) return `The raised bill of ${monthLabel(later.month)} already starts from meter ${Number(later.from)}, so the units up to this reading are billed there. The draft of ${monthLabel(month)} will not take them: leave its electricity out and say why.`;
+  return null;
+}
+
+export async function addMeterReading(db: DB, userId: string, input: MeterReadingInput): Promise<{ id: string; warning: string | null }> {
   const reading = sentenceOf(() => parseReading(input.reading));
   const note = told(() => String(input.note ?? "").replace(/\s+/g, " ").trim());
   if (note.length > ADM_LIMIT.short) throw new UserFacingError(`Please keep the note under ${ADM_LIMIT.short} characters.`);
@@ -323,7 +342,7 @@ export async function addMeterReading(db: DB, userId: string, input: MeterReadin
     const [row] = await tx.insert(admMeterReadings).values({ agreementId: ag.a.id, readOn: input.readOn, reading, note, createdBy: userId, byName: by }).returning({ id: admMeterReadings.id });
     const units = n.prev ? unitsBetween(n.prev.reading, reading) : null;
     await admLog(tx, { kind: "agreement", id: ag.a.id }, "meter reading", `Meter reading of ${ag.tenantName}, ${ag.spaceName} on ${input.readOn}: ${Number(reading).toLocaleString("en-IN")}${units != null ? ` (${Number(units).toLocaleString("en-IN")} units since ${n.prev!.readOn})` : " (the starting reading)"}.`, userId);
-    return { id: row.id };
+    return { id: row.id, warning: await billedMonthWarning(tx, ag.a.id, input.readOn, reading) };
   });
 }
 
@@ -334,11 +353,11 @@ export interface MeterCorrection {
 }
 
 /** A wrong reading is corrected, with a reason that stays in History (the old number too). It must still fit between its neighbours. */
-export async function correctMeterReading(db: DB, userId: string, input: MeterCorrection): Promise<void> {
+export async function correctMeterReading(db: DB, userId: string, input: MeterCorrection): Promise<{ warning: string | null }> {
   if (!uuidLike(input.id)) throw new UserFacingError("This reading could not be found.");
   const reading = sentenceOf(() => parseReading(input.reading));
   const why = needReason(input.reason);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [cur] = await tx.select().from(admMeterReadings).where(eq(admMeterReadings.id, input.id));
     if (!cur) throw new UserFacingError("This reading could not be found.");
     const ag = await loadAgreement(tx, cur.agreementId);
@@ -347,6 +366,7 @@ export async function correctMeterReading(db: DB, userId: string, input: MeterCo
     checkAgainstNeighbours(reading, await neighbours(tx, cur.agreementId, cur.readOn));
     await tx.update(admMeterReadings).set({ reading, updatedAt: new Date() }).where(eq(admMeterReadings.id, cur.id));
     await admLog(tx, { kind: "agreement", id: cur.agreementId }, "meter reading corrected", `Corrected the meter reading of ${ag.tenantName}, ${ag.spaceName} on ${cur.readOn} from ${Number(cur.reading).toLocaleString("en-IN")} to ${Number(reading).toLocaleString("en-IN")}.`, userId, why);
+    return { warning: await billedMonthWarning(tx, cur.agreementId, cur.readOn, reading) };
   });
 }
 

@@ -117,3 +117,4 @@
 2026-12-incubation-permissions.sql
 2026-12-admin-expenses.sql
 2026-12-admin-vendor-bills.sql
+2026-12-admin-rent-meter.sql

@@ -227,3 +227,64 @@ describe("the HSN / SAC codes still missing from the settings", () => {
     expect(missingCodes("99900001", "99900002")).toEqual([]);
   });
 });
+
+describe("the meter of a raised bill decides where the next bill starts (Issue #165)", () => {
+  // Ten rupees a unit; nothing else on the agreement.
+  const ten = meter({ unitRatePaise: "1000.00" });
+  const raisedNov = { month: "2026-11-01", fromReading: "1000.00", fromOn: "2026-10-31", toReading: "1200.00", toOn: "2026-11-20" };
+  const units = (r: ReturnType<typeof electricityOf>) => (r.kind === "line" ? r.paise / 1000 : r.kind);
+  const A = (readings: ReturnType<typeof reading>[], raisedMeters: BillAgreement["raisedMeters"] = []) => agreement({ terms: [ten], readings, raisedMeters });
+
+  it("a reading added inside a month that is already raised: the next bill starts from the raised bill's reading, so no unit is left on no bill", () => {
+    // November was raised from 1000 to 1200 (read on 20 Nov); 1300 was added for 30 Nov afterwards; December ends at 1450.
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-20", "1200"), reading("2026-11-30", "1300"), reading("2026-12-20", "1450")], [raisedNov]);
+    const dec = electricityOf("2026-12-01", a, SETTINGS);
+    expect(units(dec)).toBe(250); // 1450 - 1200: the 100 units between 1200 and 1300 are on December's bill
+    if (dec.kind !== "line") throw new Error("expected a line");
+    expect(dec.meter).toEqual({ fromReading: "1200.00", fromOn: "2026-11-20", toReading: "1450", toOn: "2026-12-20" });
+    expect(dec.warnings.join(" ")).toMatch(/starts from meter 1200\.00 on 20 Nov 2026, where the raised bill of November 2026 ended.*30 Nov 2026 \(1300\).*none is lost/);
+    // Without the raised bill's readings the old rule starts at 1300 and 100 units would be on no bill.
+    expect(units(electricityOf("2026-12-01", A(a.readings), SETTINGS))).toBe(150);
+  });
+
+  it("a reading corrected inside a raised month: the raised bill keeps its own ending, and the next bill takes the difference", () => {
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-20", "1250"), reading("2026-12-20", "1400")], [raisedNov]);
+    expect(units(electricityOf("2026-12-01", a, SETTINGS))).toBe(200); // 1400 - 1200; the 50 units between 1200 and 1250 are on this bill
+    expect(units(electricityOf("2026-12-01", A(a.readings), SETTINGS))).toBe(150); // the old rule: 1400 - 1250, so 50 units are on no bill
+  });
+
+  it("the bill is unchanged when nothing was added or changed after the raised bill: no warning, the same numbers as before", () => {
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-20", "1200"), reading("2026-12-20", "1450")], [raisedNov]);
+    const dec = electricityOf("2026-12-01", a, SETTINGS);
+    expect(units(dec)).toBe(250);
+    expect(dec.kind === "line" ? dec.warnings.join(" ") : "x").not.toMatch(/where the raised bill/);
+    expect(units(electricityOf("2026-12-01", A(a.readings), SETTINGS))).toBe(250);
+  });
+
+  it("a month never takes units that a LATER raised bill already has: it waits, and says so", () => {
+    // October ended at 1000. November had no reading, so December was raised from 1000 to 1300. Now 1200 is added for 30 Nov: November's draft would run 1000 to 1200.
+    const dec = { month: "2026-12-01", fromReading: "1000.00", fromOn: "2026-10-31", toReading: "1300.00", toOn: "2026-12-20" };
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-30", "1200"), reading("2026-12-20", "1300")], [dec]);
+    const nov = electricityOf("2026-11-01", a, SETTINGS);
+    expect(nov.kind).toBe("pending");
+    expect(nov.kind === "pending" ? nov.message : "").toMatch(/overlap the bill of December 2026.*already raised and starts from meter 1000\.00.*Leave the electricity out of this draft and say why/);
+    // Without that raised bill November bills its 200 units, as before.
+    expect(units(electricityOf("2026-11-01", A(a.readings), SETTINGS))).toBe(200);
+    // A month that ends exactly where the later bill starts is fine.
+    const fine = A([reading("2026-10-31", "1000"), reading("2026-11-30", "1000"), reading("2026-12-20", "1300")], [dec]);
+    expect(electricityOf("2026-11-01", fine, SETTINGS).kind).not.toBe("pending");
+  });
+
+  it("a raised bill of the month itself is not its own neighbour, and a bill with no readings kept is ignored (the old rule)", () => {
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-20", "1200"), reading("2026-11-30", "1300")], [raisedNov]);
+    expect(units(electricityOf("2026-11-01", a, SETTINGS))).toBe(300); // November itself: its own raised record is left out
+    expect(units(electricityOf("2026-12-01", A([reading("2026-11-20", "1200"), reading("2026-11-30", "1300"), reading("2026-12-20", "1450")]), SETTINGS))).toBe(150);
+  });
+
+  it("the bill carries the readings it ran from and to, and none for a fixed amount or a held month", () => {
+    const a = A([reading("2026-10-31", "1000"), reading("2026-11-20", "1200")]);
+    expect(built("2026-11-01", a).meter).toEqual({ fromReading: "1000", fromOn: "2026-10-31", toReading: "1200", toOn: "2026-11-20" });
+    expect(built("2026-11-01", agreement({ terms: [term()] })).meter).toBeNull();
+    expect(built("2026-12-01", A([reading("2026-10-31", "1000")])).meter).toBeNull();
+  });
+});
