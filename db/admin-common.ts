@@ -1,6 +1,6 @@
 /** Admin's settings (Module 10, part 1). Kept free of Next.js imports so scripts, jobs and tests can use it. */
 import { eq, inArray } from "drizzle-orm";
-import { DEFAULT_FY_START_MONTH, fyMonthName, isFyStartMonth } from "../lib/admin/financial-year";
+import { DEFAULT_FY_START_MONTH } from "../lib/admin/financial-year";
 import { reportActivity } from "../lib/auth/actor";
 import { cleanReason, withReason } from "../lib/reason";
 import type { DB, Tx } from "./client";
@@ -67,33 +67,12 @@ export async function checkAdmFiles(db: DB | Tx, ids: (string | null | undefined
 
 /**
  * The month the financial year starts in, which every year total and year filter in Admin follows. It is Invoicing's own setting (invoice_settings.fy_start_month,
- * also the month of the year code in invoice numbers), so Admin keeps no second copy; April when nothing has been saved yet.
+ * also the month of the year code in invoice numbers), so Admin keeps no second copy and has NO way to change it: it is changed in Settings > Invoicing only.
+ * April when nothing has been saved yet.
  */
 export async function getFyStartMonth(db: DB | Tx): Promise<number> {
   const [r] = await db.select({ m: invoiceSettings.fyStartMonth }).from(invoiceSettings).where(eq(invoiceSettings.id, 1));
   return r?.m ?? DEFAULT_FY_START_MONTH;
-}
-
-/**
- * Saves the month the financial year starts in (Admin and Accounts may). It changes only what Admin's totals show, never what is stored; it is the same month
- * Invoicing uses for the year code of its numbers, so it is changed there too. Saving the month that is already set does nothing.
- */
-export async function saveFyStartMonth(db: DB, month: unknown): Promise<{ changed: boolean }> {
-  if (!isFyStartMonth(month)) throw new UserFacingError("Please choose the month the financial year starts in, from the list.");
-  return db.transaction(async (tx) => {
-    await tx.insert(invoiceSettings).values({ id: 1 }).onConflictDoNothing();
-    const cur = await getFyStartMonth(tx);
-    if (cur === month) return { changed: false };
-    await tx.update(invoiceSettings).set({ fyStartMonth: month, updatedAt: new Date() }).where(eq(invoiceSettings.id, 1));
-    await reportActivity(tx, {
-      area: ADMIN_AREA,
-      action: "financial year start changed",
-      summary: `The financial year now starts in ${fyMonthName(month)} (was ${fyMonthName(cur)}). It is the same setting Invoicing uses for the year code of its numbers.`,
-      entityType: "invoice_settings",
-      entityId: "1",
-    });
-    return { changed: true };
-  });
 }
 
 /** The settings row, made on first use (a database made from the schema alone has none). */

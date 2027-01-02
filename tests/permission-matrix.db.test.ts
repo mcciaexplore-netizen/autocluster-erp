@@ -244,7 +244,7 @@ const NEEDS: Record<string, Need[]> = {
   // AMC contracts: the contract carries the amount, so every change is maintenance.amc
   saveAmcAction: p("maintenance.amc"), cancelAmcAction: p("maintenance.amc"), addAmcVisitAction: p("maintenance.amc"),
   // Admin (Module 10): Settings > Admin
-  saveAdminSettingsAction: p("admin.settings"), saveFinancialYearStartAction: p("admin.settings", "invoicing.settings"),
+  saveAdminSettingsAction: p("admin.settings"),
   // Admin (Module 10): spaces, tenants and agreements (also limited to the Admin department inside the action)
   saveSpaceAction: p("admin.manage"), saveTenantAction: p("admin.manage"), setTenantStatusAction: p("admin.manage"), addTenantNoteAction: p("admin.manage"),
   addAgreementAction: p("admin.manage"), updateAgreementAction: p("admin.manage"), endAgreementAction: p("admin.manage"),

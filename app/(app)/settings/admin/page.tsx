@@ -25,7 +25,7 @@ export default function AdminSettingsPage() {
   return (
     <AreaGate perm={["admin.settings", "invoicing.settings"]} module="admin" area="the Admin settings">
       <div className="mx-auto max-w-3xl">
-        <PageHeader title="Admin" description="When the Admin department is reminded, the month the financial year starts, and the tax parts of the monthly rent bills." />
+        <PageHeader title="Admin" description="When the Admin department is reminded, the month the financial year starts (shown here, set in Settings > Invoicing), and the tax parts of the monthly rent bills." />
         <Suspense fallback={<FormSkeleton />}>
           <Body />
         </Suspense>
