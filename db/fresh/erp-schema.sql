@@ -2591,6 +2591,7 @@ CREATE TABLE "venue_bookings" (
 	"end_time" text,
 	"internal" boolean DEFAULT false NOT NULL,
 	"meal_included" boolean DEFAULT false NOT NULL,
+	"rate_kind" text DEFAULT 'STANDARD' NOT NULL,
 	"event_name" text NOT NULL,
 	"event_description" text,
 	"expo_type" text,
@@ -2634,7 +2635,8 @@ CREATE TABLE "venue_bookings" (
 	"created_by" text NOT NULL,
 	"created_by_user_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "venue_bookings_rate_kind_check" CHECK ("venue_bookings"."rate_kind" in ('STANDARD', 'EXHIBITION'))
 );
 
 CREATE TABLE "venue_counters" (
@@ -2675,6 +2677,7 @@ CREATE TABLE "venue_halls" (
 	"hall_type" text DEFAULT 'standard' NOT NULL,
 	"pricing_mode" text DEFAULT 'day' NOT NULL,
 	"day_price_paise" bigint,
+	"exhibition_day_price_paise" bigint,
 	"setup_day_price_paise" bigint,
 	"hourly_tiers" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"open_from" text DEFAULT '08:00' NOT NULL,
@@ -4426,6 +4429,37 @@ CREATE TABLE "adm_rent_bills" (
 	CONSTRAINT "adm_rent_bills_amounts_check" CHECK ("adm_rent_bills"."rent_paise" >= 0 and "adm_rent_bills"."electricity_paise" >= 0)
 );
 
+CREATE TABLE "adm_request_lists" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"kind" text NOT NULL,
+	"name" text NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_request_lists_kind_check" CHECK ("adm_request_lists"."kind" in ('CATEGORY', 'PLACE'))
+);
+
+CREATE TABLE "adm_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"no" serial NOT NULL,
+	"category_id" uuid NOT NULL,
+	"place_id" uuid,
+	"where_text" text DEFAULT '' NOT NULL,
+	"title" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"status" text DEFAULT 'OPEN' NOT NULL,
+	"action_taken" text DEFAULT '' NOT NULL,
+	"done_on" date,
+	"file_id" uuid,
+	"raised_by" uuid,
+	"raised_by_name" text DEFAULT '' NOT NULL,
+	"raised_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "adm_requests_status_check" CHECK ("adm_requests"."status" in ('OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED')),
+	CONSTRAINT "adm_requests_done_check" CHECK ("adm_requests"."status" <> 'DONE' or "adm_requests"."done_on" is not null)
+);
+
 CREATE TABLE "adm_settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
 	"expiry_reminder_first_days" integer DEFAULT 60 NOT NULL,
@@ -5683,6 +5717,11 @@ ALTER TABLE "adm_rate_requests" ADD CONSTRAINT "adm_rate_requests_requested_by_a
 ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_doc_id_invoice_docs_id_fk" FOREIGN KEY ("doc_id") REFERENCES "public"."invoice_docs"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "adm_rent_bills" ADD CONSTRAINT "adm_rent_bills_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_request_lists" ADD CONSTRAINT "adm_request_lists_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_requests" ADD CONSTRAINT "adm_requests_category_id_adm_request_lists_id_fk" FOREIGN KEY ("category_id") REFERENCES "public"."adm_request_lists"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "adm_requests" ADD CONSTRAINT "adm_requests_place_id_adm_request_lists_id_fk" FOREIGN KEY ("place_id") REFERENCES "public"."adm_request_lists"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "adm_requests" ADD CONSTRAINT "adm_requests_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_requests" ADD CONSTRAINT "adm_requests_raised_by_app_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_settings" ADD CONSTRAINT "adm_settings_bill_dept_code_departments_code_fk" FOREIGN KEY ("bill_dept_code") REFERENCES "public"."departments"("code") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_spaces" ADD CONSTRAINT "adm_spaces_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_tenant_notes" ADD CONSTRAINT "adm_tenant_notes_tenant_id_adm_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."adm_tenants"("id") ON DELETE cascade ON UPDATE no action;
@@ -6115,6 +6154,10 @@ CREATE INDEX "adm_rate_requests_agreement_idx" ON "adm_rate_requests" USING btre
 CREATE INDEX "adm_rate_requests_flow_idx" ON "adm_rate_requests" USING btree ("flow_request_id");
 CREATE UNIQUE INDEX "adm_rent_bills_month_key" ON "adm_rent_bills" USING btree ("agreement_id","month");
 CREATE INDEX "adm_rent_bills_doc_idx" ON "adm_rent_bills" USING btree ("doc_id");
+CREATE UNIQUE INDEX "adm_request_lists_name_key" ON "adm_request_lists" USING btree ("kind",lower("name"));
+CREATE UNIQUE INDEX "adm_requests_no_key" ON "adm_requests" USING btree ("no");
+CREATE INDEX "adm_requests_status_idx" ON "adm_requests" USING btree ("status","raised_at");
+CREATE INDEX "adm_requests_raised_by_idx" ON "adm_requests" USING btree ("raised_by");
 CREATE UNIQUE INDEX "adm_spaces_name_key" ON "adm_spaces" USING btree ("name");
 CREATE INDEX "adm_tenant_notes_tenant_idx" ON "adm_tenant_notes" USING btree ("tenant_id","created_at");
 CREATE INDEX "adm_tenants_status_idx" ON "adm_tenants" USING btree ("status");
