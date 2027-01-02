@@ -10,6 +10,7 @@ import { isMonthStart, monthOf } from "../lib/admin/rent-bill";
 import { ADM_LIMIT, cleanLine, cleanText, dayTooOld, DATE_YEARS_BACK, HISTORY_QUOTE_MAX, isIsoDay, monthTooOld } from "../lib/admin/rules";
 import { adviceStateText, describeBillChange, MAX_BILL_PAISE, vendorListsService, type BillFacts, type BillLine } from "../lib/admin/vendor-bills";
 import type { ExpensePeriod } from "../lib/admin/expenses";
+import { DEFAULT_FY_START_MONTH, fyMonths, fyRange } from "../lib/admin/financial-year";
 import { parseRupees } from "../lib/money-input";
 import { todayInIndia } from "../lib/tickets";
 import { admLog, checkAdmFiles, needReason, told, uuidLike } from "./admin-common";
@@ -273,23 +274,25 @@ export async function vendorBillLinesIn(db: DB | Tx, period: Pick<ExpensePeriod,
     .where(and(gte(admVendorBills.month, period.start), lt(admVendorBills.month, period.end)));
 }
 
-/** What the bills of each month of a year came to, for the year view. */
-export async function billMonthTotalsOfYear(db: DB | Tx, year: number): Promise<{ month: string; totalPaise: number }[]> {
+/**
+ * What the bills of each month of a FINANCIAL year came to, for the year view (by the month a bill COVERS): `startYear` is the calendar year the financial year
+ * starts in, and all twelve of its months are listed in order.
+ */
+export async function billMonthTotalsOfYear(db: DB | Tx, startYear: number, fyStartMonth: number = DEFAULT_FY_START_MONTH): Promise<{ month: string; totalPaise: number }[]> {
+  const { start, end } = fyRange(startYear, fyStartMonth);
   const rows = await db
     .select({ month: sql<string>`to_char(${admVendorBills.month}, 'YYYY-MM-01')`, total: sql<string>`sum(${admVendorBills.amountPaise})` })
     .from(admVendorBills)
-    .where(and(gte(admVendorBills.month, `${year}-01-01`), lt(admVendorBills.month, `${year + 1}-01-01`)))
+    .where(and(gte(admVendorBills.month, start), lt(admVendorBills.month, end)))
     .groupBy(sql`1`);
   const by = new Map(rows.map((r) => [r.month, Number(r.total)]));
-  return Array.from({ length: 12 }, (_, i) => {
-    const month = `${year}-${String(i + 1).padStart(2, "0")}-01`;
-    return { month, totalPaise: by.get(month) ?? 0 };
-  });
+  return fyMonths(startYear, fyStartMonth).map((month) => ({ month, totalPaise: by.get(month) ?? 0 }));
 }
 
-export async function firstBillYear(db: DB | Tx): Promise<number | null> {
+/** The oldest month a bill covers (yyyy-mm-01), or null when there is none (the list of financial years starts in the year that holds it). */
+export async function firstBillMonth(db: DB | Tx): Promise<string | null> {
   const [r] = await db.select({ d: sql<string | null>`min(${admVendorBills.month})` }).from(admVendorBills);
-  return r?.d ? Number(r.d.slice(0, 4)) : null;
+  return r?.d ?? null;
 }
 
 /** The vendors that can be chosen (the active ones in Purchase's list), with the services Purchase lists for each and whether it is approved there. */

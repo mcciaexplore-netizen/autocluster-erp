@@ -266,9 +266,13 @@ describe.skipIf(skip)("Admin: the housekeeping and security bills register (data
       const nov = billTotals(await vendorBillLinesIn(db, { start: "2026-11-01", end: "2026-12-01" }));
       expect(nov.grandPaise).toBe(50_000);
       expect(nov.byService.map((x) => [x.name, x.totalPaise])).toEqual([["Housekeeping", 20_000], ["Security", 30_000]]);
-      const year = billTotals(await vendorBillLinesIn(db, { start: "2026-01-01", end: "2027-01-01" }));
-      expect(year.grandPaise).toBe(100_000);
-      expect((await billMonthTotalsOfYear(db, 2026)).filter((m) => m.totalPaise).map((m) => [m.month, m.totalPaise])).toEqual([["2026-10-01", 10_000], ["2026-11-01", 50_000], ["2026-12-01", 40_000]]);
+      // a year is the FINANCIAL year, April 2026 to March 2027: the bill covering January 2027 is in it
+      const year = billTotals(await vendorBillLinesIn(db, { start: "2026-04-01", end: "2027-04-01" }));
+      expect(year.grandPaise).toBe(150_000);
+      expect((await billMonthTotalsOfYear(db, 2026)).filter((m) => m.totalPaise).map((m) => [m.month, m.totalPaise])).toEqual([["2026-10-01", 10_000], ["2026-11-01", 50_000], ["2026-12-01", 40_000], ["2027-01-01", 50_000]]);
+      expect((await billMonthTotalsOfYear(db, 2026)).map((m) => m.month)[0]).toBe("2026-04-01");
+      // with the month set to January it is the calendar year
+      expect((await billMonthTotalsOfYear(db, 2026, 1)).reduce((n, m) => n + m.totalPaise, 0)).toBe(100_000);
     });
   });
 

@@ -13,6 +13,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "@/lib/activity"; // registers the Activity log hook
 import { addExpense, changeExpense, expenseLinesIn, expenseRowsIn, expenseTotals, monthTotalsOfYear, saveExpenseHead } from "@/db/admin-expense-writer";
+import { expensePeriod } from "@/lib/admin/expenses";
 import { saveSpace } from "@/db/admin-tenant-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
@@ -213,12 +214,18 @@ describe.skipIf(skip)("Admin: space-wise expenses (database)", () => {
       expect(t.bySpace.map((x) => [x.name, x.totalPaise])).toEqual([["Demo Expense Hall A", 40_000], ["Demo Expense Shop 1", 50_000], ["Whole building", 100_000]]);
       expect(t.byHead.map((x) => [x.name, x.totalPaise])).toEqual([["Cleaning material", 30_000], ["Demo Totals head", 60_000], ["Lift", 100_000]]);
       expect(expenseTotals(await expenseLinesIn(db, { start: "2026-10-01", end: "2026-11-01" })).grandPaise).toBe(10_000);
-      const year = expenseTotals(await expenseLinesIn(db, { start: "2026-01-01", end: "2027-01-01" }));
-      expect(year.grandPaise).toBe(10_000 + 190_000 + 50_000);
+      // a year is the FINANCIAL year, 1 April 2026 to 31 March 2027: January 2027 is in it
+      const fy = expensePeriod({ year: "2026" }, "2027-03-31");
+      const year = expenseTotals(await expenseLinesIn(db, fy));
+      expect(year.grandPaise).toBe(10_000 + 190_000 + 50_000 + 70_000);
       const months = await monthTotalsOfYear(db, 2026);
       expect(months).toHaveLength(12);
-      expect(months.filter((m) => m.totalPaise).map((m) => [m.month, m.totalPaise])).toEqual([["2026-10-01", 10_000], ["2026-11-01", 190_000], ["2026-12-01", 50_000]]);
-      expect((await monthTotalsOfYear(db, 2027)).find((m) => m.month === "2027-01-01")?.totalPaise).toBe(70_000);
+      expect(months[0].month).toBe("2026-04-01");
+      expect(months[11].month).toBe("2027-03-01");
+      expect(months.filter((m) => m.totalPaise).map((m) => [m.month, m.totalPaise])).toEqual([["2026-10-01", 10_000], ["2026-11-01", 190_000], ["2026-12-01", 50_000], ["2027-01-01", 70_000]]);
+      // with the month set to January it is the calendar year
+      expect((await monthTotalsOfYear(db, 2027, 1)).filter((m) => m.totalPaise).map((m) => [m.month, m.totalPaise])).toEqual([["2027-01-01", 70_000]]);
+      expect((await monthTotalsOfYear(db, 2026, 1)).reduce((n, m) => n + m.totalPaise, 0)).toBe(10_000 + 190_000 + 50_000);
     });
   });
 

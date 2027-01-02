@@ -170,10 +170,10 @@ export function ExpensesView({ data }: { data: ExpensesPageData }) {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Whole years">
+              <optgroup label="Financial years">
                 {data.years.map((y) => (
-                  <option key={y} value={`y:${y}`}>
-                    Year {y}
+                  <option key={y.value} value={`y:${y.value}`}>
+                    {y.label}
                   </option>
                 ))}
               </optgroup>
@@ -199,7 +199,7 @@ export function ExpensesView({ data }: { data: ExpensesPageData }) {
           </p>
         ) : null}
       </div>
-      <Section title={`Totals: ${data.period.label}`} hint="Plain totals by space and by head. A cost of the whole building is its own line and is not split between spaces.">
+      <Section title={`Totals: ${data.period.label}`} hint={`${data.period.detail ? `${data.period.detail}. ` : ""}Plain totals by space and by head. A cost of the whole building is its own line and is not split between spaces.`}>
         <Totals data={data} />
       </Section>
       {data.period.kind === "year" ? (

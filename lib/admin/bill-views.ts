@@ -50,6 +50,11 @@ export interface TenantBillingView {
   totals: { billedPaise: number; receivedPaise: number; owedPaise: number; advancePaise: number };
 }
 
+/** The month the financial year starts in (Invoicing's own setting), for Settings > Admin > Financial year. */
+export interface FinancialYearView {
+  month: number;
+}
+
 export interface BillSettingsView {
   deptCode: string;
   placeOfSupplyCode: string;

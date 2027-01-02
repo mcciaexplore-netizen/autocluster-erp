@@ -3,7 +3,8 @@ import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import { forbidden } from "next/navigation";
 import { db } from "@/db";
-import { expenseLinesIn, expenseRowsIn, firstExpenseYear, monthTotalsOfYear } from "@/db/admin-expense-writer";
+import { getFyStartMonth } from "@/db/admin-common";
+import { expenseLinesIn, expenseRowsIn, firstExpenseDay, monthTotalsOfYear } from "@/db/admin-expense-writer";
 import { admExpenseHeads, admExpenses, admSpaces } from "@/db/schema-admin";
 import { files } from "@/db/schema";
 import { needAdminOn } from "@/lib/admin-module-data";
@@ -16,22 +17,23 @@ import { need } from "@/lib/auth/guard";
 import { moduleOn } from "@/lib/module-switches";
 import { todayInIndia } from "@/lib/tickets";
 
-/** /admin/expenses: one month's expenses (or a year's totals) with the totals per space and per head. */
+/** /admin/expenses: one month's expenses (or a financial year's totals) with the totals per space and per head. */
 export async function getExpensesPage(params: { month?: string; year?: string } = {}): Promise<ExpensesPageData> {
   const me = await needAdminOn("admin.view");
   const today = todayInIndia();
-  const period = expensePeriod(params, today);
+  const fyStartMonth = await getFyStartMonth(db);
+  const period = expensePeriod(params, today, fyStartMonth);
   const [lines, spaces, heads, first] = await Promise.all([
     expenseLinesIn(db, period),
     db.select({ id: admSpaces.id, name: admSpaces.name }).from(admSpaces).orderBy(admSpaces.name),
     db.select({ id: admExpenseHeads.id, name: admExpenseHeads.name, isActive: admExpenseHeads.isActive }).from(admExpenseHeads).orderBy(admExpenseHeads.name),
-    firstExpenseYear(db),
+    firstExpenseDay(db),
   ]);
   const rows = period.kind === "month" ? await expenseRowsIn(db, period) : [];
   const fileIds = rows.flatMap((r) => [r.fileId, ...r.history.map((h) => h.fileId)]).filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
-  const choices = periodChoices(today, first);
-  const monthTotals = period.kind === "year" ? (await monthTotalsOfYear(db, Number(period.value))).map((m) => ({ ...m, label: monthLabel(m.month) })) : [];
+  const choices = periodChoices(today, first, fyStartMonth);
+  const monthTotals = period.kind === "year" ? (await monthTotalsOfYear(db, Number(period.value), fyStartMonth)).map((m) => ({ ...m, label: monthLabel(m.month) })) : [];
   return {
     can: { manage: canAdmin(me, "admin.manage") },
     today,

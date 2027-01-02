@@ -30,7 +30,8 @@ export interface VendorBillsPageData {
   today: string;
   period: ExpensePeriod;
   months: { value: string; label: string }[];
-  years: string[];
+  /** The financial years offered: `value` is the calendar year it starts in, `label` like "Financial year 2026-27". */
+  years: { value: string; label: string }[];
   vendors: { id: string; name: string; approved: boolean; services: string[] }[];
   /** Services that can be chosen for a new bill; a bill being revised also keeps its own. */
   services: { id: string; name: string; isActive: boolean }[];

@@ -3,7 +3,8 @@ import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import { forbidden } from "next/navigation";
 import { db } from "@/db";
-import { billMonthTotalsOfYear, firstBillYear, vendorBillLinesIn, vendorBillRowsIn, vendorChoices } from "@/db/admin-vendor-bill-writer";
+import { getFyStartMonth } from "@/db/admin-common";
+import { billMonthTotalsOfYear, firstBillMonth, vendorBillLinesIn, vendorBillRowsIn, vendorChoices } from "@/db/admin-vendor-bill-writer";
 import { files } from "@/db/schema";
 import { admBillServices, admVendorBills } from "@/db/schema-admin";
 import { needAdminOn } from "@/lib/admin-module-data";
@@ -17,22 +18,23 @@ import { blobEnv } from "@/lib/blob";
 import { moduleOn } from "@/lib/module-switches";
 import { todayInIndia } from "@/lib/tickets";
 
-/** /admin/vendor-bills: the bills that cover one month (or the totals of a year), with the totals per service and vendor. */
+/** /admin/vendor-bills: the bills that cover one month (or the totals of a financial year), with the totals per service and vendor. */
 export async function getVendorBillsPage(params: { month?: string; year?: string } = {}): Promise<VendorBillsPageData> {
   const me = await needAdminOn("admin.view");
   const today = todayInIndia();
-  const period = expensePeriod(params, today);
+  const fyStartMonth = await getFyStartMonth(db);
+  const period = expensePeriod(params, today, fyStartMonth);
   const [lines, vendors, services, first] = await Promise.all([
     vendorBillLinesIn(db, period),
     vendorChoices(db),
     db.select({ id: admBillServices.id, name: admBillServices.name, isActive: admBillServices.isActive }).from(admBillServices).orderBy(admBillServices.name),
-    firstBillYear(db),
+    firstBillMonth(db),
   ]);
   const rows = period.kind === "month" ? await vendorBillRowsIn(db, period) : [];
   const fileIds = rows.flatMap((r) => [r.fileId, ...r.history.map((h) => h.fileId)]).filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
-  const choices = periodChoices(today, first);
-  const monthTotals = period.kind === "year" ? (await billMonthTotalsOfYear(db, Number(period.value))).map((m) => ({ ...m, label: monthLabel(m.month) })) : [];
+  const choices = periodChoices(today, first, fyStartMonth);
+  const monthTotals = period.kind === "year" ? (await billMonthTotalsOfYear(db, Number(period.value), fyStartMonth)).map((m) => ({ ...m, label: monthLabel(m.month) })) : [];
   return {
     can: { manage: canAdmin(me, "admin.manage") },
     today,

@@ -3,6 +3,7 @@
  * to an expense says in plain words. No database, no Next.js. Money is whole paise; dates are yyyy-mm-dd.
  */
 import { rupees } from "./format";
+import { DEFAULT_FY_START_MONTH, fyLabel, fyRange, fyRangeText, fyStartYearOf } from "./financial-year";
 import { isMonthStart, monthLabel, monthOf, nextMonth } from "./rent-bill";
 import { narrationChange } from "./rules";
 
@@ -67,30 +68,38 @@ export function expenseTotals(lines: readonly ExpenseLine[]): ExpenseTotals {
   return { grandPaise, bySpace, byHead: [...heads.values()].sort(byName) };
 }
 
-/** The period a page shows: one month, or one calendar year, never one that has not started. `end` is the first day AFTER the period. */
+/**
+ * The period a page shows: one month, or one FINANCIAL year (April to March unless the setting says otherwise), never one that has not started. `end` is the
+ * first day AFTER the period.
+ */
 export interface ExpensePeriod {
   kind: "month" | "year";
-  /** yyyy-mm-01 for a month, yyyy for a year. */
+  /** yyyy-mm-01 for a month; for a year the calendar year it STARTS in (2026 for "Financial year 2026-27"). */
   value: string;
   label: string;
+  /** A year only: in words, "April 2026 to March 2027". */
+  detail?: string;
   start: string;
   end: string;
 }
 
 const isYear = (v: unknown): v is string => typeof v === "string" && /^\d{4}$/.test(v) && Number(v) >= 2000;
 
-export function expensePeriod(params: { month?: string; year?: string }, today: string): ExpensePeriod {
+export function expensePeriod(params: { month?: string; year?: string }, today: string, fyStartMonth: number = DEFAULT_FY_START_MONTH): ExpensePeriod {
   const current = monthOf(today);
-  if (isYear(params.year) && Number(params.year) <= Number(today.slice(0, 4))) {
+  if (isYear(params.year) && Number(params.year) <= fyStartYearOf(today, fyStartMonth)) {
     const y = Number(params.year);
-    return { kind: "year", value: params.year, label: `Year ${y}`, start: `${y}-01-01`, end: `${y + 1}-01-01` };
+    return { kind: "year", value: params.year, label: fyLabel(y, fyStartMonth), detail: fyRangeText(y, fyStartMonth), ...fyRange(y, fyStartMonth) };
   }
   const month = isMonthStart(params.month) && params.month <= current ? params.month : current;
   return { kind: "month", value: month, label: monthLabel(month), start: month, end: nextMonth(month) };
 }
 
-/** The months (newest first) and years the period picker offers: the last 18 months and every year since the first expense (or this one). */
-export function periodChoices(today: string, firstYear: number | null): { months: { value: string; label: string }[]; years: string[] } {
+/**
+ * The months (newest first) and financial years the period picker offers: the last 18 months and every financial year since the first entry (`firstDay`, a day
+ * or month of the oldest one, or null for none) up to the one that holds today.
+ */
+export function periodChoices(today: string, firstDay: string | null, fyStartMonth: number = DEFAULT_FY_START_MONTH): { months: { value: string; label: string }[]; years: { value: string; label: string }[] } {
   const months: { value: string; label: string }[] = [];
   let m = monthOf(today);
   for (let i = 0; i < 18; i++) {
@@ -99,9 +108,10 @@ export function periodChoices(today: string, firstYear: number | null): { months
     const mm = Number(m.slice(5, 7));
     m = mm === 1 ? `${y - 1}-12-01` : `${y}-${String(mm - 1).padStart(2, "0")}-01`;
   }
-  const thisYear = Number(today.slice(0, 4));
-  const years: string[] = [];
-  for (let y = thisYear; y >= Math.min(firstYear ?? thisYear, thisYear); y--) years.push(String(y));
+  const thisYear = fyStartYearOf(today, fyStartMonth);
+  const oldest = firstDay ? Math.min(fyStartYearOf(firstDay, fyStartMonth), thisYear) : thisYear;
+  const years: { value: string; label: string }[] = [];
+  for (let y = thisYear; y >= oldest; y--) years.push({ value: String(y), label: fyLabel(y, fyStartMonth) });
   return { months, years };
 }
 

@@ -23,7 +23,8 @@ export interface ExpensesPageData {
   today: string;
   period: ExpensePeriod;
   months: { value: string; label: string }[];
-  years: string[];
+  /** The financial years offered: `value` is the calendar year it starts in, `label` like "Financial year 2026-27". */
+  years: { value: string; label: string }[];
   spaces: { id: string; name: string }[];
   /** Heads that can be chosen for a new expense (active ones); a row being changed also offers its own head. */
   heads: { id: string; name: string; isActive: boolean }[];

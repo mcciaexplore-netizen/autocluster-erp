@@ -185,10 +185,10 @@ export function VendorBillsView({ data }: { data: VendorBillsPageData }) {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Whole years">
+              <optgroup label="Financial years">
                 {data.years.map((y) => (
-                  <option key={y} value={`y:${y}`}>
-                    Year {y}
+                  <option key={y.value} value={`y:${y.value}`}>
+                    {y.label}
                   </option>
                 ))}
               </optgroup>
@@ -226,7 +226,7 @@ export function VendorBillsView({ data }: { data: VendorBillsPageData }) {
           </ul>
         </section>
       ) : null}
-      <Section title={`Totals: ${data.period.label}`} hint="By service, and by vendor within each. Only what the bills say: nothing here is paid or approved.">
+      <Section title={`Totals: ${data.period.label}`} hint={`${data.period.detail ? `${data.period.detail}. ` : ""}By service, and by vendor within each. Only what the bills say: nothing here is paid or approved.`}>
         <Totals data={data} />
       </Section>
       {data.period.kind === "year" ? (

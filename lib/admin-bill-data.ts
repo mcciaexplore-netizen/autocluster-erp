@@ -6,7 +6,7 @@ import "server-only";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { agreementsWithoutBill } from "@/db/admin-bill-notices";
-import { getAdmSettings } from "@/db/admin-common";
+import { getAdmSettings, getFyStartMonth } from "@/db/admin-common";
 import { companiesWithName } from "@/db/admin-party-company";
 import { billRowsWhere, tenantBillTotals } from "@/db/admin-rent-bill-read";
 import { billSettingsOf } from "@/db/admin-rent-bill-writer";
@@ -15,7 +15,7 @@ import { admAgreements, admRentBills, admTenants } from "@/db/schema-admin";
 import { partyIs } from "@/db/admin-party";
 import { needAdmin } from "@/lib/admin-module-data";
 import { canAdmin } from "@/lib/admin/access";
-import type { BillSettingsView, BillsPageData, TenantBillingView } from "@/lib/admin/bill-views";
+import type { BillSettingsView, BillsPageData, FinancialYearView, TenantBillingView } from "@/lib/admin/bill-views";
 import { isMonthStart, monthLabel, monthOf, settingsProblem } from "@/lib/admin/rent-bill";
 import { can } from "@/lib/auth/can";
 import { need } from "@/lib/auth/guard";
@@ -98,6 +98,12 @@ async function needAdminSettings() {
 export async function getAdminSettingsAccess(): Promise<{ canReminders: boolean }> {
   const me = await needAdminSettings();
   return { canReminders: can(me, "admin.settings") };
+}
+
+/** The month the financial year starts in, for the form on Settings > Admin (Admin and Accounts both see and set it). */
+export async function getFinancialYearView(): Promise<FinancialYearView> {
+  await needAdminSettings();
+  return { month: await getFyStartMonth(db) };
 }
 
 /** The rent bill settings for the form on Settings > Admin. */

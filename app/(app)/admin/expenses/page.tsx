@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Space-wise expenses" };
 export default function Route({ searchParams }: { searchParams: Promise<{ month?: string; year?: string }> }) {
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="Space-wise expenses" description="What the building costs, by space and by head, for a month or a year. A record and a report only: nothing goes on a bill." />
+      <PageHeader title="Space-wise expenses" description="What the building costs, by space and by head, for a month or a financial year. A record and a report only: nothing goes on a bill." />
       <Suspense fallback={<Skeleton className="h-40 w-full" />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { describeExpenseChange, expenseTotals, MAX_EXPENSE_PAISE, type ExpenseFacts, type ExpenseLine, type ExpensePeriod } from "../lib/admin/expenses";
+import { DEFAULT_FY_START_MONTH, fyMonths, fyRange } from "../lib/admin/financial-year";
 import { rupees } from "../lib/admin/format";
 import { ADM_LIMIT, cleanLine, cleanText, dayTooOld, DATE_YEARS_BACK, HISTORY_QUOTE_MAX, isIsoDay } from "../lib/admin/rules";
 import { parseRupees } from "../lib/money-input";
@@ -205,24 +206,26 @@ export async function expenseLinesIn(db: DB | Tx, period: Pick<ExpensePeriod, "s
   return rows.map((r) => ({ spaceId: r.spaceId, spaceName: r.spaceName ?? "A space", headId: r.headId, headName: r.headName, amountPaise: r.amountPaise }));
 }
 
-/** What each month of a year came to, for the year view (every month of the year, including those with nothing). */
-export async function monthTotalsOfYear(db: DB | Tx, year: number): Promise<{ month: string; totalPaise: number }[]> {
+/**
+ * What each month of a FINANCIAL year came to, for the year view: `startYear` is the calendar year it starts in (2026 for "Financial year 2026-27"), and every
+ * one of its twelve months is listed in order, including those with nothing. An expense of 31 March 2027 is in the year that began in 2026, one of 1 April 2027
+ * in the next.
+ */
+export async function monthTotalsOfYear(db: DB | Tx, startYear: number, fyStartMonth: number = DEFAULT_FY_START_MONTH): Promise<{ month: string; totalPaise: number }[]> {
+  const { start, end } = fyRange(startYear, fyStartMonth);
   const rows = await db
     .select({ month: sql<string>`to_char(${admExpenses.spentOn}, 'YYYY-MM-01')`, total: sql<string>`sum(${admExpenses.amountPaise})` })
     .from(admExpenses)
-    .where(and(gte(admExpenses.spentOn, `${year}-01-01`), lt(admExpenses.spentOn, `${year + 1}-01-01`)))
+    .where(and(gte(admExpenses.spentOn, start), lt(admExpenses.spentOn, end)))
     .groupBy(sql`1`);
   const by = new Map(rows.map((r) => [r.month, Number(r.total)]));
-  return Array.from({ length: 12 }, (_, i) => {
-    const month = `${year}-${String(i + 1).padStart(2, "0")}-01`;
-    return { month, totalPaise: by.get(month) ?? 0 };
-  });
+  return fyMonths(startYear, fyStartMonth).map((month) => ({ month, totalPaise: by.get(month) ?? 0 }));
 }
 
-/** The year of the oldest expense, or null when there is none (the year list starts there). */
-export async function firstExpenseYear(db: DB | Tx): Promise<number | null> {
+/** The date of the oldest expense, or null when there is none (the list of financial years starts in the year that holds it). */
+export async function firstExpenseDay(db: DB | Tx): Promise<string | null> {
   const [r] = await db.select({ d: sql<string | null>`min(${admExpenses.spentOn})` }).from(admExpenses);
-  return r?.d ? Number(r.d.slice(0, 4)) : null;
+  return r?.d ?? null;
 }
 
 export { expenseTotals };

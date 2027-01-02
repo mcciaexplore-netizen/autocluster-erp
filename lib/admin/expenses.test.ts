@@ -41,22 +41,22 @@ describe("which period a page shows", () => {
     expect(expensePeriod({ month: "2026-10-01" }, today)).toEqual({ kind: "month", value: "2026-10-01", label: "October 2026", start: "2026-10-01", end: "2026-11-01" });
     expect(expensePeriod({ month: "2026-12-01" }, today).end).toBe("2027-01-01");
   });
-  it("a year", () => {
-    expect(expensePeriod({ year: "2026" }, today)).toEqual({ kind: "year", value: "2026", label: "Year 2026", start: "2026-01-01", end: "2027-01-01" });
-    expect(expensePeriod({ year: "2025" }, today).start).toBe("2025-01-01");
+  it("a financial year, April to March", () => {
+    expect(expensePeriod({ year: "2026" }, today)).toEqual({ kind: "year", value: "2026", label: "Financial year 2026-27", detail: "April 2026 to March 2027", start: "2026-04-01", end: "2027-04-01" });
+    expect(expensePeriod({ year: "2025" }, today).start).toBe("2025-04-01");
   });
   it("this month when nothing sensible is asked: a month that has not started, a year to come, text that is not a period", () => {
     for (const p of [{}, { month: "2027-01-01" }, { month: "2026-10-15" }, { month: "nonsense" }, { year: "2027" }, { year: "26" }, { year: "1999" }]) {
       expect(expensePeriod(p, today)).toMatchObject({ kind: "month", value: "2026-12-01" });
     }
   });
-  it("the choices: the last 18 months, and the years from the first expense to this one", () => {
-    const c = periodChoices(today, 2024);
+  it("the choices: the last 18 months, and the financial years from the first expense to this one", () => {
+    const c = periodChoices(today, "2024-06-15");
     expect(c.months).toHaveLength(18);
     expect(c.months[0]).toEqual({ value: "2026-12-01", label: "December 2026" });
     expect(c.months[17].value).toBe("2025-07-01");
-    expect(c.years).toEqual(["2026", "2025", "2024"]);
-    expect(periodChoices(today, null).years).toEqual(["2026"]);
+    expect(c.years.map((y) => y.label)).toEqual(["Financial year 2026-27", "Financial year 2025-26", "Financial year 2024-25"]);
+    expect(periodChoices(today, null).years.map((y) => y.value)).toEqual(["2026"]);
   });
 });
 
