@@ -4,10 +4,10 @@
  * website upload: only when it is attached to a CRM enquiry the person may see (an HOD: their departments' enquiries).
  * A company's NDA and certificate files are narrower still (mayOpenCompanyDocuments below).
  */
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { appUsers, crmCertificates, crmNdas, deptPeople, inwardEntries, jobApplications, leadInwards, invoiceSettings, labFeasibilityRows, labJobCardFiles, labReportVersions, labReports, labSignoffs, leadFiles, leads, orgLeaders, projectVendorReports, quoteRateContracts, quoteRevisions, quoteSignoffs, roles, salesOrders, settings, userDepartments, userRoles, type files, mntAmcVisits, mntAmcs, mntCalibrations, mntEquipment } from "@/db/schema";
-import { admAgreements, admExpenses, admVendorBills } from "@/db/schema-admin";
+import { admAgreements, admExpenses, admHistory, admVendorBills } from "@/db/schema-admin";
 import { docSettings } from "@/db/schema-documents";
 import { incProfiles } from "@/db/schema-incubation";
 import { incNeedNotes } from "@/db/schema-incubation-more";
@@ -205,15 +205,18 @@ async function mayOpenModule10File(db: DB, me: Me, fileId: string): Promise<bool
  * What Admin keeps besides a tenant's agreement (Module 10, part 1), uploaded with the same box. Each file is judged by what it is attached to, and only while
  * Admin is switched on:
  *  - the bill or voucher of an expense (stage A4) and a vendor's bill in the register of housekeeping and security bills (stage A5) open for whoever may see
- *    Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD.
+ *    Admin's pages (admin.view): the Admin department, Accounts (Level 11), the AGM and the MD. So does the OLD bill of either, kept in its History when a
+ *    change replaced or removed it (Issues #189, #190).
  * A head of another department, an Assistant Manager of another department, an execution-level login and everyone else are refused.
  */
 async function mayOpenAdminFile(db: DB, me: Me, fileId: string): Promise<boolean> {
-  const [expenses, bills] = await Promise.all([
+  const [expenses, bills, replaced] = await Promise.all([
     db.select({ id: admExpenses.id }).from(admExpenses).where(eq(admExpenses.fileId, fileId)).limit(1),
     db.select({ id: admVendorBills.id }).from(admVendorBills).where(eq(admVendorBills.fileId, fileId)).limit(1),
+    // The old bill of an expense or a bill that a change replaced or removed stays with that change in History (Issues #189, #190).
+    db.select({ id: admHistory.id }).from(admHistory).where(and(eq(admHistory.fileId, fileId), inArray(admHistory.entityKind, ["expense", "vendor_bill"]))).limit(1),
   ]);
-  if (!expenses.length && !bills.length) return false;
+  if (!expenses.length && !bills.length && !replaced.length) return false;
   if (!(await moduleIsOn(db, "admin"))) return false;
   return canAdmin(me, "admin.view");
 }

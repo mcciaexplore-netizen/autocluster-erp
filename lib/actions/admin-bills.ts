@@ -13,7 +13,7 @@ export async function makeRentDraftsAction(data: unknown) {
   return runAdmin(async (me) => {
     const v = z.object({ month: z.string().regex(/^\d{4}-\d{2}-01$/, "Please choose a month.") }).parse(data);
     return makeRentDrafts(db, me.id, { month: v.month });
-  });
+  }, "admin.manage", "make or change rent bills");
 }
 
 export async function addElectricityToBillAction(data: unknown) {
@@ -21,7 +21,7 @@ export async function addElectricityToBillAction(data: unknown) {
     const v = z.object({ billId: uuid }).parse(data);
     await addElectricityToBill(db, v.billId, me.id);
     return {};
-  });
+  }, "admin.manage", "make or change rent bills");
 }
 
 /** Works a draft's electricity and the buyer's GST number out again (only a draft that is not raised). */
@@ -29,7 +29,7 @@ export async function refreshRentBillAction(data: unknown) {
   return runAdmin(async (me) => {
     const v = z.object({ billId: uuid }).parse(data);
     return refreshRentBill(db, v.billId, me.id);
-  });
+  }, "admin.manage", "make or change rent bills");
 }
 
 export async function leaveElectricityOutAction(data: unknown) {
@@ -37,7 +37,7 @@ export async function leaveElectricityOutAction(data: unknown) {
     const v = z.object({ billId: uuid, reason: z.string().max(1000) }).parse(data);
     await leaveElectricityOut(db, v.billId, v.reason, me.id);
     return {};
-  });
+  }, "admin.manage", "make or change rent bills");
 }
 
 export async function linkTenantCompanyAction(data: unknown) {
@@ -45,7 +45,7 @@ export async function linkTenantCompanyAction(data: unknown) {
     const v = z.object({ tenantId: uuid, companyId: uuid }).parse(data);
     await linkTenantCompany(db, v.tenantId, v.companyId, me.id);
     return {};
-  });
+  }, "admin.manage", "link a tenant to a company");
 }
 
 /** Admin and Accounts may both set these (Accounts own the tax parts). */

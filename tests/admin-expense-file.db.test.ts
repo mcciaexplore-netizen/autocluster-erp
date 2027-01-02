@@ -58,11 +58,16 @@ describe.skipIf(!!process.env.SKIP_DB_TESTS)("the bill of an expense (database)"
     for (const k of ["admin", "accounts"] as const) expect(await download(id[k], loose), k).toBe(REFUSED);
   });
 
-  it("follows the expense: once the bill is replaced, the old file opens for nobody", async () => {
+  it("follows the expense: once the bill is replaced, the old file stays in History and opens with the same right (Issue #189)", async () => {
     const [e] = await db.select().from(admExpenses).where(eq(admExpenses.id, expenseId));
     const next = await demoFile(db, "expense-bill-2");
     await changeExpense(db, id.admin, expenseId, { spaceId: e.spaceId, headId: e.headId, spentOn: e.spentOn, amount: "1,250.00", narration: e.narration, fileId: next }, "Demo: the right bill");
     expect(await download(id.admin, next)).toBe(ALLOWED);
+    for (const k of ["admin", "adminHead", "accounts", "agm", "md"] as const) expect(await download(id[k], billFile), k).toBe(ALLOWED);
+    for (const k of ["envHead", "envAssistant", "worker", "nobody"] as const) expect(await download(id[k], billFile), k).toBe(REFUSED);
+    expect(await download(null, billFile)).toBe(SIGN_IN);
+    await setOff(["admin"]);
     expect(await download(id.admin, billFile)).toBe(REFUSED);
+    await setOff([]);
   });
 });

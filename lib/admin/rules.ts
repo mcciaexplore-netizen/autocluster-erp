@@ -20,6 +20,29 @@ export const ADM_LIMIT = {
   reason: 500,
 } as const;
 
+/** How many years back the date of an expense or a bill may be. Further back is almost always a slip of the year (0206 for 2026) and would be saved out of sight. */
+export const DATE_YEARS_BACK = 5;
+
+/** Is the day (yyyy-mm-dd) more than DATE_YEARS_BACK years before today? */
+export function dayTooOld(day: string, today: string): boolean {
+  return day < `${Number(today.slice(0, 4)) - DATE_YEARS_BACK}${today.slice(4)}`;
+}
+
+/** Is the month (yyyy-mm-01) before the month DATE_YEARS_BACK years ago? */
+export function monthTooOld(month: string, today: string): boolean {
+  return month < `${Number(today.slice(0, 4)) - DATE_YEARS_BACK}${today.slice(4, 7)}-01`;
+}
+
+/** What a change of narration says in History: the old and the new words are both kept, so nothing is lost (Issues #189, #190). */
+export function narrationChange(before: string, after: string): string {
+  if (!before) return `narration added: "${after}"`;
+  if (!after) return `narration removed (it was "${before}")`;
+  return `narration changed from "${before}" to "${after}"`;
+}
+
+/** The longest an entry of History may be when it quotes two narrations of up to ADM_LIMIT.text letters each. */
+export const HISTORY_QUOTE_MAX = 6000;
+
 export const tooLong = (what: string, max: number) => `Please keep ${what} under ${max.toLocaleString("en-IN")} characters.`;
 
 /** Trims, squeezes blank lines and checks the length. Throws a plain message (the writers wrap it in a UserFacingError). */

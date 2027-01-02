@@ -65,10 +65,14 @@ describe("what a change says", () => {
   it("names only what changed, with the old and the new value", () => {
     expect(describeExpenseChange(before, { ...before, amountPaise: 60_000 })).toEqual(["amount ₹500.00 to ₹600.00"]);
     expect(describeExpenseChange(before, { ...before, spaceName: "Whole building", spentOn: "2026-12-02" })).toEqual(["space Demo Shop 1 to Whole building", "date 2026-12-01 to 2026-12-02"]);
-    expect(describeExpenseChange(before, { ...before, narration: "" })).toEqual(["narration removed"]);
     expect(describeExpenseChange(before, { ...before, fileId: "f1" })).toEqual(["bill attached"]);
-    expect(describeExpenseChange({ ...before, fileId: "f1" }, { ...before, fileId: "f2" })).toEqual(["bill replaced"]);
-    expect(describeExpenseChange({ ...before, fileId: "f1" }, before)).toEqual(["bill removed"]);
+    expect(describeExpenseChange({ ...before, fileId: "f1" }, { ...before, fileId: "f2" })).toEqual(["bill replaced (the old bill stays in History)"]);
+    expect(describeExpenseChange({ ...before, fileId: "f1" }, before)).toEqual(["bill removed (the old bill stays in History)"]);
+  });
+  it("keeps the old and the new narration, not just that it changed (Issue #189)", () => {
+    expect(describeExpenseChange(before, { ...before, narration: "Tap and washer" })).toEqual(['narration changed from "Tap" to "Tap and washer"']);
+    expect(describeExpenseChange(before, { ...before, narration: "" })).toEqual(['narration removed (it was "Tap")']);
+    expect(describeExpenseChange({ ...before, narration: "" }, before)).toEqual(['narration added: "Tap"']);
   });
   it("nothing changed: nothing said", () => {
     expect(describeExpenseChange(before, { ...before })).toEqual([]);

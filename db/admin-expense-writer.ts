@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { describeExpenseChange, expenseTotals, MAX_EXPENSE_PAISE, type ExpenseFacts, type ExpenseLine, type ExpensePeriod } from "../lib/admin/expenses";
 import { rupees } from "../lib/admin/format";
-import { ADM_LIMIT, cleanLine, cleanText, isIsoDay } from "../lib/admin/rules";
+import { ADM_LIMIT, cleanLine, cleanText, dayTooOld, DATE_YEARS_BACK, HISTORY_QUOTE_MAX, isIsoDay } from "../lib/admin/rules";
 import { parseRupees } from "../lib/money-input";
 import { todayInIndia } from "../lib/tickets";
 import { admLog, checkAdmFiles, needReason, told, uuidLike } from "./admin-common";
@@ -80,6 +80,7 @@ async function check(tx: DB | Tx, input: ExpenseInput, today: string, mustBeActi
   if (input.spaceId !== null && !uuidLike(input.spaceId)) throw new UserFacingError("Please choose the space, or the whole building.");
   if (!isIsoDay(input.spentOn)) throw new UserFacingError("Please choose the date of the expense.");
   if (input.spentOn > today) throw new UserFacingError("The date of an expense cannot be in the future. Please choose today or an earlier day.");
+  if (dayTooOld(input.spentOn, today)) throw new UserFacingError(`The date of an expense is more than ${DATE_YEARS_BACK} years ago. Please check the year.`);
   const paise = parseRupees(String(input.amount ?? ""));
   if (paise == null || paise <= 0) throw new UserFacingError("Please enter the amount as a number above zero, for example 1250 or 1250.50.");
   if (paise > MAX_EXPENSE_PAISE) throw new UserFacingError("The amount looks too large. Please check it (the most that can be saved is 10,00,00,000 rupees for one expense).");
@@ -138,7 +139,9 @@ export async function changeExpense(db: DB, userId: string, id: string, input: E
       .update(admExpenses)
       .set({ spaceId: v.spaceId, headId: v.headId, spentOn: v.spentOn, amountPaise: v.amountPaise, narration: v.narration, fileId: v.fileId, updatedAt: new Date() })
       .where(eq(admExpenses.id, id));
-    await admLog(tx, { kind: "expense", id }, "changed", `Changed the expense: ${parts.join("; ")}.`, userId, why);
+    // The old bill stays with this entry when it was replaced or removed, and opens with the same right as the expense's own bill.
+    const oldBill = cur.fileId && cur.fileId !== v.fileId ? cur.fileId : null;
+    await admLog(tx, { kind: "expense", id }, "changed", `Changed the expense: ${parts.join("; ")}.`, userId, why, { fileId: oldBill, detailMax: HISTORY_QUOTE_MAX });
     return { changed: true };
   });
 }
@@ -156,7 +159,7 @@ export interface ExpenseRow {
   narration: string;
   fileId: string | null;
   createdByName: string;
-  history: { id: number; detail: string; reason: string | null; by: string; at: string }[];
+  history: { id: number; detail: string; reason: string | null; by: string; at: string; fileId: string | null }[];
 }
 
 /** The expenses dated in the period, newest first, each with what was done to it. */
@@ -186,7 +189,7 @@ export async function expenseRowsIn(db: DB | Tx, period: Pick<ExpensePeriod, "st
       ...r,
       spaceName: r.spaceId ? (r.spaceName ?? "A space") : "Whole building",
       createdByName: mine.find((h) => h.action === "added")?.byName ?? "",
-      history: mine.map((h) => ({ id: h.id, detail: h.detail, reason: h.reason, by: h.byName, at: h.at.toISOString() })),
+      history: mine.map((h) => ({ id: h.id, detail: h.detail, reason: h.reason, by: h.byName, at: h.at.toISOString(), fileId: h.fileId })),
     };
   });
 }

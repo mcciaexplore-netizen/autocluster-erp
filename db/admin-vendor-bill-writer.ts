@@ -7,7 +7,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { rupees } from "../lib/admin/format";
 import { isMonthStart, monthOf } from "../lib/admin/rent-bill";
-import { ADM_LIMIT, cleanLine, cleanText, isIsoDay } from "../lib/admin/rules";
+import { ADM_LIMIT, cleanLine, cleanText, dayTooOld, DATE_YEARS_BACK, HISTORY_QUOTE_MAX, isIsoDay, monthTooOld } from "../lib/admin/rules";
 import { adviceStateText, describeBillChange, MAX_BILL_PAISE, vendorListsService, type BillFacts, type BillLine } from "../lib/admin/vendor-bills";
 import type { ExpensePeriod } from "../lib/admin/expenses";
 import { parseRupees } from "../lib/money-input";
@@ -102,10 +102,12 @@ async function check(tx: DB | Tx, input: VendorBillInput, today: string, own: { 
   if (!uuidLike(input.serviceId)) throw new UserFacingError("Please choose the service.");
   if (!isMonthStart(input.month)) throw new UserFacingError("Please choose the month the bill covers.");
   if (input.month > monthOf(today)) throw new UserFacingError("The month a bill covers cannot be a month that has not started.");
+  if (monthTooOld(input.month, today)) throw new UserFacingError(`The month a bill covers is more than ${DATE_YEARS_BACK} years ago. Please check the year.`);
   const billNo = lineOf(input.billNo, BILL_NO_MAX, "the bill number");
   if (!billNo) throw new UserFacingError("Please enter the bill number.");
   if (!isIsoDay(input.billDate)) throw new UserFacingError("Please choose the date of the bill.");
   if (input.billDate > today) throw new UserFacingError("The date of a bill cannot be in the future. Please choose today or an earlier day.");
+  if (dayTooOld(input.billDate, today)) throw new UserFacingError(`The date of a bill is more than ${DATE_YEARS_BACK} years ago. Please check the year.`);
   const paise = parseRupees(String(input.amount ?? ""));
   if (paise == null || paise <= 0) throw new UserFacingError("Please enter the amount as a number above zero, for example 12500 or 12500.50.");
   if (paise > MAX_BILL_PAISE) throw new UserFacingError("The amount looks too large. Please check it (the most that can be saved is 10,00,00,000 rupees for one bill).");
@@ -184,7 +186,9 @@ export async function reviseVendorBill(db: DB, userId: string, id: string, input
       .update(admVendorBills)
       .set({ vendorId: v.vendorId, serviceId: v.serviceId, month: v.month, billNo: v.billNo, billDate: v.billDate, amountPaise: v.amountPaise, narration: v.narration, fileId: v.fileId, paymentRequestId: v.paymentRequestId, updatedAt: new Date() })
       .where(eq(admVendorBills.id, id));
-    await admLog(tx, { kind: "vendor_bill", id }, "revised", `Revised the bill: ${parts.join("; ")}.`, userId, why);
+    // The old bill file stays with this entry when it was replaced or removed, and opens with the same right as the bill's own file.
+    const oldFile = cur.fileId && cur.fileId !== v.fileId ? cur.fileId : null;
+    await admLog(tx, { kind: "vendor_bill", id }, "revised", `Revised the bill: ${parts.join("; ")}.`, userId, why, { fileId: oldFile, detailMax: HISTORY_QUOTE_MAX });
     return { changed: true, warnings };
   });
 }
@@ -207,7 +211,7 @@ export interface VendorBillRow {
   /** The linked Payment Desk request's state in plain words, read only; null when there is no link. */
   adviceState: string | null;
   createdByName: string;
-  history: { id: number; detail: string; reason: string | null; by: string; at: string }[];
+  history: { id: number; detail: string; reason: string | null; by: string; at: string; fileId: string | null }[];
 }
 
 /** The bills that cover a month inside the period, newest month first, each with the state of its Payment Desk request and what was done to it. */
@@ -255,7 +259,7 @@ export async function vendorBillRowsIn(db: DB | Tx, period: Pick<ExpensePeriod, 
       adviceNo: req?.serialNo ?? "",
       adviceState: req ? adviceStateText({ status: req.status, paymentDoneAt: req.paymentDoneAt ? req.paymentDoneAt.toISOString() : null }) : null,
       createdByName: mine.find((h) => h.action === "added")?.byName ?? "",
-      history: mine.map((h) => ({ id: h.id, detail: h.detail, reason: h.reason, by: h.byName, at: h.at.toISOString() })),
+      history: mine.map((h) => ({ id: h.id, detail: h.detail, reason: h.reason, by: h.byName, at: h.at.toISOString(), fileId: h.fileId })),
     };
   });
 }

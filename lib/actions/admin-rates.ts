@@ -37,13 +37,13 @@ export async function withdrawRateChangeAction(rateRequestId: string, reason: st
 const setup = electricity.extend({ from: text(10) });
 
 export async function setupElectricityAction(data: unknown) {
-  return runAdmin(async (me) => setupElectricity(db, me.id, setup.parse(data)));
+  return runAdmin(async (me) => setupElectricity(db, me.id, setup.parse(data)), "admin.manage", "set up electricity");
 }
 
 const reading = z.object({ agreementId: uuid, readOn: text(10), reading: text(40), note: text(2000) });
 
 export async function addMeterReadingAction(data: unknown) {
-  return runAdmin(async (me) => addMeterReading(db, me.id, reading.parse(data)));
+  return runAdmin(async (me) => addMeterReading(db, me.id, reading.parse(data)), "admin.manage", "add or correct meter readings");
 }
 
 const correction = z.object({ id: uuid, reading: text(40), reason: text(5000) });
@@ -51,5 +51,5 @@ const correction = z.object({ id: uuid, reading: text(40), reason: text(5000) })
 export async function correctMeterReadingAction(data: unknown) {
   return runAdmin(async (me) => {
     return correctMeterReading(db, me.id, correction.parse(data));
-  });
+  }, "admin.manage", "add or correct meter readings");
 }

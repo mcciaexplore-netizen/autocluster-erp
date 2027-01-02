@@ -21,7 +21,8 @@ export interface VendorBillRowView {
   /** The linked Payment Desk request's state, read only. */
   adviceState: string | null;
   by: string;
-  history: { id: number; detail: string; reason: string | null; by: string; at: string }[];
+  /** `file`: the old bill, when the change replaced or removed it (it opens with the same right as the current one). */
+  history: { id: number; detail: string; reason: string | null; by: string; at: string; file: FileRef | null }[];
 }
 
 export interface VendorBillsPageData {

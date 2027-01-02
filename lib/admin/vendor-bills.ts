@@ -2,7 +2,9 @@
  * The register of housekeeping and security bills (Module 10, part 1, stage A5): the pure parts. What a period's totals are, what a revision says in plain
  * words, and how a Payment Desk request's state is put. No database, no Next.js. Money is whole paise; dates are yyyy-mm-dd.
  */
+import { formatDate } from "../format";
 import { rupees } from "./format";
+import { narrationChange } from "./rules";
 
 /** The most one bill may be: 10 crore rupees, in paise. */
 export const MAX_BILL_PAISE = 10_000_000_000;
@@ -76,15 +78,16 @@ export function describeBillChange(before: BillFacts, after: BillFacts): string[
   if (before.billNo !== after.billNo) out.push(`bill number ${before.billNo} to ${after.billNo}`);
   if (before.billDate !== after.billDate) out.push(`bill date ${before.billDate} to ${after.billDate}`);
   if (before.amountPaise !== after.amountPaise) out.push(`amount ${rupees(before.amountPaise)} to ${rupees(after.amountPaise)}`);
-  if (before.narration !== after.narration) out.push(after.narration ? "narration changed" : "narration removed");
-  if (before.fileId !== after.fileId) out.push(!after.fileId ? "bill file removed" : before.fileId ? "bill file replaced" : "bill file attached");
+  if (before.narration !== after.narration) out.push(narrationChange(before.narration, after.narration));
+  if (before.fileId !== after.fileId) out.push(!after.fileId ? "bill file removed (the old file stays in History)" : before.fileId ? "bill file replaced (the old file stays in History)" : "bill file attached");
   if (before.adviceNo !== after.adviceNo) out.push(!after.adviceNo ? `link to Payment Desk request ${before.adviceNo} removed` : before.adviceNo ? `Payment Desk request ${before.adviceNo} to ${after.adviceNo}` : `linked to Payment Desk request ${after.adviceNo}`);
   return out;
 }
 
 /** The state of a Payment Desk request in plain words, for the register to show. Read only: nothing here changes it. */
 export function adviceStateText(a: { status: string; paymentDoneAt: string | null }): string {
-  if (a.paymentDoneAt) return `Paid on ${a.paymentDoneAt.slice(0, 10)}`;
+  // The day in India, written like the other dates ("10 Dec 2026"); the stored time is UTC, so its first ten letters can be the day before (Issue #190).
+  if (a.paymentDoneAt) return `Paid on ${formatDate(a.paymentDoneAt)}`;
   switch (a.status) {
     case "APPROVED":
       return "Approved, payment not done yet";
@@ -99,12 +102,17 @@ export function adviceStateText(a: { status: string; paymentDoneAt: string | nul
   }
 }
 
-/** Does a vendor's list of services in Purchase mention the service (ignoring capitals; either word may contain the other)? */
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Does a vendor's list of services in Purchase mention the service? Whole words only, ignoring capitals: every word of the one must be among the words of
+ * the other ("Housekeeping and cleaning" lists "Housekeeping"; "IT" does not list "Security", although "security" contains the letters "it": Issue #190).
+ */
 export function vendorListsService(labels: readonly string[], service: string): boolean {
-  const s = service.trim().toLowerCase();
-  if (!s) return false;
+  const s = wordsOf(service);
+  if (!s.length) return false;
   return labels.some((l) => {
-    const t = l.trim().toLowerCase();
-    return !!t && (t.includes(s) || s.includes(t));
+    const t = wordsOf(l);
+    return t.length > 0 && (s.every((w) => t.includes(w)) || t.every((w) => s.includes(w)));
   });
 }

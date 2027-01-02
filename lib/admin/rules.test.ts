@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { ADM_LIMIT, agreementState, cleanLine, cleanText, daysBetween, isIsoDay, parseArea, rangesOverlap, reminderDue } from "./rules";
+import { ADM_LIMIT, agreementState, cleanLine, cleanText, daysBetween, dayTooOld, isIsoDay, monthTooOld, narrationChange, parseArea, rangesOverlap, reminderDue } from "./rules";
+
+describe("a date a long way back is a slip of the year (Issues #189, #190)", () => {
+  it("refuses a day more than five years before today, and keeps the day exactly five years back", () => {
+    expect(dayTooOld("0206-12-01", "2026-12-20")).toBe(true);
+    expect(dayTooOld("2001-01-01", "2026-12-20")).toBe(true);
+    expect(dayTooOld("2021-12-19", "2026-12-20")).toBe(true);
+    expect(dayTooOld("2021-12-20", "2026-12-20")).toBe(false);
+    expect(dayTooOld("2026-12-20", "2026-12-20")).toBe(false);
+    expect(dayTooOld("2022-01-01", "2027-01-02")).toBe(true);
+    expect(dayTooOld("2022-01-02", "2027-01-02")).toBe(false);
+  });
+  it("does the same for a month: the month five years back is still allowed, the one before it is not", () => {
+    expect(monthTooOld("0206-12-01", "2026-12-20")).toBe(true);
+    expect(monthTooOld("2021-11-01", "2026-12-20")).toBe(true);
+    expect(monthTooOld("2021-12-01", "2026-12-20")).toBe(false);
+    expect(monthTooOld("2026-12-01", "2026-12-20")).toBe(false);
+  });
+  it("a change of narration keeps the old and the new words", () => {
+    expect(narrationChange("a", "b")).toBe('narration changed from "a" to "b"');
+    expect(narrationChange("", "b")).toBe('narration added: "b"');
+    expect(narrationChange("a", "")).toBe('narration removed (it was "a")');
+  });
+});
 
 describe("text, days and areas", () => {
   it("cleans a text and refuses one that is too long, in plain words", () => {

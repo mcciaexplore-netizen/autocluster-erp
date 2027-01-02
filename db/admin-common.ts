@@ -19,8 +19,17 @@ export async function nameOf(db: DB | Tx, userId: string | null): Promise<string
 }
 
 /** One thing that happened: kept in Admin's History (the panels read it) and in the Activity log. `userId` null means the system (a job). */
-export async function admLog(tx: DB | Tx, entity: { kind: AdmEntity; id: string }, action: string, detail: string, userId: string | null, reason?: string | null) {
-  await tx.insert(admHistory).values({ entityKind: entity.kind, entityId: entity.id, action, detail: detail.slice(0, 1000), reason: reason ?? null, byUserId: userId, byName: await nameOf(tx, userId) });
+export async function admLog(
+  tx: DB | Tx,
+  entity: { kind: AdmEntity; id: string },
+  action: string,
+  detail: string,
+  userId: string | null,
+  reason?: string | null,
+  /** `fileId`: a file kept with the entry (the old bill). `detailMax`: a longer limit than 1,000 letters, for an entry that quotes a narration. */
+  keep: { fileId?: string | null; detailMax?: number } = {},
+) {
+  await tx.insert(admHistory).values({ entityKind: entity.kind, entityId: entity.id, action, detail: detail.slice(0, keep.detailMax ?? 1000), reason: reason ?? null, byUserId: userId, byName: await nameOf(tx, userId), fileId: keep.fileId ?? null });
   await reportActivity(tx, { area: ADMIN_AREA, action, summary: reason ? withReason(detail, reason) : detail, entityType: `adm_${entity.kind}`, entityId: entity.id });
 }
 

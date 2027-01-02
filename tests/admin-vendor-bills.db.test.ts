@@ -197,7 +197,7 @@ describe.skipIf(skip)("Admin: the housekeeping and security bills register (data
       expect(rows[0]).toMatchObject({ adviceNo, adviceState: "Waiting for approval" });
       // Payment Desk approves and pays it: the register follows, without anyone typing anything here
       await db.update(pa.paRequests).set({ status: "APPROVED", paymentDoneAt: new Date("2026-12-15T09:00:00Z") }).where(eq(pa.paRequests.id, adviceId));
-      expect((await vendorBillRowsIn(db, { start: "2026-08-01", end: "2026-09-01" }))[0].adviceState).toBe("Paid on 2026-12-15");
+      expect((await vendorBillRowsIn(db, { start: "2026-08-01", end: "2026-09-01" }))[0].adviceState).toBe("Paid on 15 Dec 2026");
       await db.update(pa.paRequests).set({ status: before.status, paymentDoneAt: null }).where(eq(pa.paRequests.id, adviceId));
       // the request itself was never written by the register
       expect((await db.select().from(pa.paRequests).where(eq(pa.paRequests.id, adviceId)))[0]).toMatchObject({ status: before.status, totalPaid: before.totalPaid, amount: before.amount });

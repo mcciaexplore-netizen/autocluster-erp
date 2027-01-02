@@ -29,7 +29,7 @@ export async function getVendorBillsPage(params: { month?: string; year?: string
     firstBillYear(db),
   ]);
   const rows = period.kind === "month" ? await vendorBillRowsIn(db, period) : [];
-  const fileIds = rows.map((r) => r.fileId).filter((x): x is string => !!x);
+  const fileIds = rows.flatMap((r) => [r.fileId, ...r.history.map((h) => h.fileId)]).filter((x): x is string => !!x);
   const names = new Map((fileIds.length ? await db.select({ id: files.id, name: files.fileName }).from(files).where(inArray(files.id, fileIds)) : []).map((f) => [f.id, f.name]));
   const choices = periodChoices(today, first);
   const monthTotals = period.kind === "year" ? (await billMonthTotalsOfYear(db, Number(period.value))).map((m) => ({ ...m, label: monthLabel(m.month) })) : [];
@@ -41,7 +41,12 @@ export async function getVendorBillsPage(params: { month?: string; year?: string
     years: choices.years,
     vendors,
     services,
-    rows: rows.map((r) => ({ ...r, file: r.fileId ? { id: r.fileId, name: names.get(r.fileId) ?? "File" } : null, by: r.createdByName })),
+    rows: rows.map((r) => ({
+      ...r,
+      file: r.fileId ? { id: r.fileId, name: names.get(r.fileId) ?? "File" } : null,
+      by: r.createdByName,
+      history: r.history.map(({ fileId, ...h }) => ({ ...h, file: fileId ? { id: fileId, name: names.get(fileId) ?? "File" } : null })),
+    })),
     totals: billTotals(lines),
     monthTotals,
     uploadEnv: blobEnv(),

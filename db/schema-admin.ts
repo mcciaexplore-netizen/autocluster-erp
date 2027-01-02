@@ -177,6 +177,8 @@ export const admHistory = pgTable(
     byUserId: uuid("by_user_id").references(() => appUsers.id, { onDelete: "set null" }),
     byName: text("by_name").notNull().default(""),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** A file kept with the entry: the old bill of an expense or a vendor bill when a change replaced or removed it (Issues #189, #190). */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
   },
   (t) => [index("adm_history_entity_idx").on(t.entityKind, t.entityId)],
 );

@@ -285,6 +285,11 @@ export function VendorBillsView({ data }: { data: VendorBillsPageData }) {
                         <li key={h.id} className="p-2">
                           <p className="wrap-anywhere">{h.detail}</p>
                           {h.reason ? <p className="wrap-anywhere text-muted-foreground">Reason: {h.reason}</p> : null}
+                          {h.file ? (
+                            <a href={`/api/files/${h.file.id}`} target="_blank" rel="noopener" className={fileLink}>
+                              <ExternalLink className="size-4 shrink-0" aria-hidden /> Old bill file: {h.file.name}
+                            </a>
+                          ) : null}
                           <p className="text-xs text-muted-foreground">
                             {stamp(h.at)} · {h.by}
                           </p>

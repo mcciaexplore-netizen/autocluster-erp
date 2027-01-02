@@ -4,6 +4,7 @@
  */
 import { rupees } from "./format";
 import { isMonthStart, monthLabel, monthOf, nextMonth } from "./rent-bill";
+import { narrationChange } from "./rules";
 
 /** The most one expense may be: 10 crore rupees, in paise. */
 export const MAX_EXPENSE_PAISE = 10_000_000_000;
@@ -120,7 +121,7 @@ export function describeExpenseChange(before: ExpenseFacts, after: ExpenseFacts)
   if (before.headName !== after.headName) out.push(`head ${before.headName} to ${after.headName}`);
   if (before.spentOn !== after.spentOn) out.push(`date ${before.spentOn} to ${after.spentOn}`);
   if (before.amountPaise !== after.amountPaise) out.push(`amount ${rupees(before.amountPaise)} to ${rupees(after.amountPaise)}`);
-  if (before.narration !== after.narration) out.push(after.narration ? "narration changed" : "narration removed");
-  if (before.fileId !== after.fileId) out.push(!after.fileId ? "bill removed" : before.fileId ? "bill replaced" : "bill attached");
+  if (before.narration !== after.narration) out.push(narrationChange(before.narration, after.narration));
+  if (before.fileId !== after.fileId) out.push(!after.fileId ? "bill removed (the old bill stays in History)" : before.fileId ? "bill replaced (the old bill stays in History)" : "bill attached");
   return out;
 }
