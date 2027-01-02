@@ -38,6 +38,8 @@ import * as pa from "@/db/schema-payadv";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { pipelineStageInfo } from "@/lib/payadv/pipeline";
 import { identityCookieName } from "@/lib/payadv/dashboard/authority-identity";
+import { financialYearFor } from "@/lib/payadv/serial";
+import { todayInIndia } from "@/lib/tickets";
 import { REVISION_CHANGED_MESSAGE } from "@/lib/payadv/dashboard/authority-state";
 import { decideApprovalLevelAction, recommendRequestAction, rejectByAuthorityAction, sendBackByAuthorityAction } from "@/lib/payadv/actions/approvals";
 import { getApprovalDetail, getApprovalsPage, getMyRequestsPage, getTeamPage } from "@/lib/payadv/data/approvals";
@@ -85,6 +87,10 @@ let seq = 0;
 const uniq = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
 const DAY = 24 * 60 * 60 * 1000;
 const future = () => new Date(Date.now() + 30 * DAY);
+// The fixtures are dated in the month the test runs in (the dashboards count "this month"), so the tests hold on any date.
+const THIS_MONTH = todayInIndia().slice(0, 7);
+const FIRST_OF_MONTH = `${THIS_MONTH}-01`;
+const onDay = (day: number) => new Date(`${THIS_MONTH}-${String(day).padStart(2, "0")}T10:00:00Z`);
 
 interface Person {
   user: CurrentUser;
@@ -144,13 +150,13 @@ async function insertRequest(orgId: string, authorityId: string, over: Partial<t
       orgId,
       requestType: "PAYMENT_ADVICE",
       serialNo: `T/${n}`,
-      financialYear: "2026-27",
+      financialYear: financialYearFor(new Date()),
       status: "SUBMITTED",
-      formDate: "2026-12-01",
+      formDate: FIRST_OF_MONTH,
       payeeName: "Acme Printers",
       payeeAddress: "Pune",
       billNo: "B1",
-      billDate: "2026-12-01",
+      billDate: FIRST_OF_MONTH,
       amount: "1000.00",
       natureOfExpenditure: "Printing",
       paymentMode: "NEFT",
@@ -159,7 +165,7 @@ async function insertRequest(orgId: string, authorityId: string, over: Partial<t
       submittedByDepartment: "Sales",
       branch: "Pune",
       recommendingAuthorityId: authorityId,
-      submittedAt: new Date("2026-12-01T10:00:00Z"),
+      submittedAt: onDay(1),
       authorityToken: `tok-${n}`,
       authorityTokenExpiresAt: future(),
       stagePlan: planWith(),
@@ -495,7 +501,7 @@ describe.skipIf(skip)("Payment Desk authority flow and dashboards (database)", (
       expect(vi.mocked(notify.notifySubmissionRecommended)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(notify.notifySubmissionRecommended)).toHaveBeenCalledWith(
         expect.objectContaining({ id: A.org.id, name: "Org APA" }),
-        { displayNo: r.serialNo, documentLabel: "Payment Advice", submittedByName: "Asha Kulkarni", recommendedBy: "Route Authority", payeeName: "Acme Printers", amount: "1,000.00", formDate: "2026-12-01" },
+        { displayNo: r.serialNo, documentLabel: "Payment Advice", submittedByName: "Asha Kulkarni", recommendedBy: "Route Authority", payeeName: "Acme Printers", amount: "1,000.00", formDate: FIRST_OF_MONTH },
         "asha@a.test",
         { requestId: r.id },
       );
@@ -788,9 +794,9 @@ describe.skipIf(skip)("Payment Desk authority flow and dashboards (database)", (
       const mine = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/PENDING/1" });
       const notMine = await insertRequest(A.org.id, authOther.id, { serialNo: "VIS/OTHERAUTH/1" });
       const finance = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/SENTBACK/1", status: "SENT_BACK", sentBackAt: new Date(), adminRemarks: "x" });
-      const done = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/DONE/1", authorityApprovedAt: new Date("2026-12-02T10:00:00Z") });
-      const back = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/BACK/1", status: "SENT_BACK", authorityRejectedAt: new Date("2026-12-03T10:00:00Z"), authorityRemarks: "fix", sentBackAt: new Date() });
-      const closed = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/CLOSED/1", status: "REJECTED", rejectedAt: new Date("2026-12-04T10:00:00Z"), rejectionRemarks: "no" });
+      const done = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/DONE/1", authorityApprovedAt: onDay(2) });
+      const back = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/BACK/1", status: "SENT_BACK", authorityRejectedAt: onDay(3), authorityRemarks: "fix", sentBackAt: new Date() });
+      const closed = await insertRequest(A.org.id, authRao.id, { serialNo: "VIS/CLOSED/1", status: "REJECTED", rejectedAt: onDay(4), rejectionRemarks: "no" });
       const foreign = await insertRequest(B.org.id, authB.id, { serialNo: "VIS/ORGB/1" });
       void notMine, finance, foreign;
 
@@ -1039,7 +1045,7 @@ describe.skipIf(skip)("Payment Desk authority flow and dashboards (database)", (
       const authority = await addAuthority(A.org.id, "Report Authority");
       const person = await makePerson(A.org.id, [A.roleId("AUTHORITY")], "Report Person", { authorityId: authority.id });
       const t = uniq();
-      const recommended = await insertRequest(A.org.id, authority.id, { serialNo: `RP/${t}/1`, authorityApprovedAt: new Date("2026-12-02T10:00:00Z"), amount: "2500.50", authorityRemarks: "fine" });
+      const recommended = await insertRequest(A.org.id, authority.id, { serialNo: `RP/${t}/1`, authorityApprovedAt: onDay(2), amount: "2500.50", authorityRemarks: "fine" });
       const sentBack = await insertRequest(A.org.id, authority.id, { serialNo: `RP/${t}/2`, status: "SENT_BACK", authorityRejectedAt: new Date(), authorityRemarks: "fix", sentBackAt: new Date(), adminRemarks: "fix" });
       await insertRequest(A.org.id, authority.id, { serialNo: `RP/${t}/PENDING` }); // pending is not History
       await insertRequest(A.org.id, authRao.id, { serialNo: `RP/${t}/OTHERAUTH`, authorityApprovedAt: new Date() });

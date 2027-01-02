@@ -49,10 +49,13 @@ const web = (company: string, hallSlug: string, date: string): WebsiteBookingInp
 
 describe.skipIf(skip)("Venues calendar: the month grid and the day panel (database)", () => {
   // One date with two bookings on the auditorium (by the hour) and one on a hall of the exhibition floor, a block on another hall, and one date of the month outside the week.
-  const DATE = D(210);
+  // A Wednesday, so the two days after it (the dismantling day and the blocked day) are in the same week whatever day the test runs on.
+  const wednesdayOnOrAfter = (d: string) => addDaysTo(d, (3 - new Date(`${d}T00:00:00Z`).getUTCDay() + 7) % 7);
+  const DATE = wednesdayOnOrAfter(D(210));
   const week = weekOf(DATE);
   const grid = monthGrid(DATE);
-  const OUTSIDE = [grid.first, grid.last].find((d) => !week.includes(d))!;
+  // A day of the month at least two days away from the week (an exhibition booking also holds the day before and the day after it), so it is on the grid but not in the week.
+  const OUTSIDE = grid.days.find((d) => d.slice(0, 7) === DATE.slice(0, 7) && [-1, 0, 1].every((n) => !week.includes(addDaysTo(d, n))))!;
   let morning: Awaited<ReturnType<typeof createWebsiteBooking>>["booking"];
   let afternoon: Awaited<ReturnType<typeof createWebsiteBooking>>["booking"];
   let floor: Awaited<ReturnType<typeof createWebsiteBooking>>["booking"];
