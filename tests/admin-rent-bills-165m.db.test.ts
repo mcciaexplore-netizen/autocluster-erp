@@ -16,7 +16,7 @@ import { saveBillSettings } from "@/db/admin-bill-settings";
 import { addMeterReading, correctMeterReading, setupElectricity } from "@/db/admin-rate-writer";
 import { addElectricityToBill, leaveElectricityOut, makeRentDrafts, refreshRentBill } from "@/db/admin-rent-bill-writer";
 import { addAgreement, saveSpace, saveTenant } from "@/db/admin-tenant-writer";
-import { docForm, raiseInvoiceDoc, saveInvoiceDraft } from "@/db/invoicing-doc-writer";
+import { applyInvoiceCancel, docForm, raiseInvoiceDoc, saveInvoiceDraft } from "@/db/invoicing-doc-writer";
 import { saveInvoiceSettings, saveNumberRule } from "@/db/invoicing-settings-writer";
 import { ensureFoundation } from "@/db/org-writer";
 import { ensureDefaultRoles } from "@/db/role-writer";
@@ -47,6 +47,9 @@ const billOf = async (agreementId: string, month: string) => (await db.select().
 const docOf = async (id: string) => (await db.select().from(s.invoiceDocs).where(eq(s.invoiceDocs.id, id)))[0];
 const linesOf = (id: string) => db.select().from(s.invoiceDocLines).where(eq(s.invoiceDocLines.docId, id)).orderBy(s.invoiceDocLines.lineNo);
 const formOf = async (id: string) => docForm(await docOf(id), await linesOf(id));
+/** The bill of a month as a person cancels it in Invoicing once the approval is given (the step the approval table ends with). */
+const cancelBill = (docId: string) => db.transaction((tx) => applyInvoiceCancel(tx, docId, "Made for the wrong month (demo)", finance));
+const billOfDoc = async (docId: string) => (await db.select().from(admRentBills).where(eq(admRentBills.docId, docId)))[0];
 const reasonOf = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -235,6 +238,73 @@ describe.skipIf(skip)("Admin rent bills: the two open Mediums of Issue #165 (dat
       // Refresh, and December runs from 1300 to 1400; it is raised.
       await refreshRentBill(db, (await billOf(a.agreement, "2026-12-01")).id, adminRole, TODAY);
       expect((await electricity(dec.docId))?.rupees).toBe(1000);
+      await raiseInvoiceDoc(db, dec.docId, finance, TODAY);
+      expect((await docOf(dec.docId)).status).toBe("RAISED");
+    });
+
+    it("a CANCELLED raised bill is not the last raised bill: the next bill starts from the readings on file again, and the month can be made again", async () => {
+      const a = await make("Demo M165 Cancelled Earlier", { meter: true });
+      await read(a.agreement, "2026-10-31", "1000");
+      await read(a.agreement, "2026-11-20", "1200");
+      const nov = await draftFor(a.agreement, "2026-11-01");
+      await raiseInvoiceDoc(db, nov.docId, finance, TODAY);
+      await read(a.agreement, "2026-11-30", "1300");
+      await read(a.agreement, "2026-12-04", "1450");
+      // (While November is raised, December would start from where it ended, 1200: see (a).)
+      await cancelBill(nov.docId);
+      expect((await docOf(nov.docId)).status).toBe("CANCELLED");
+      // November is cancelled: December starts from the last reading before it (1300), and no "raised bill" is named.
+      const dec = await draftFor(a.agreement, "2026-12-01");
+      expect((await electricity(dec.docId))?.rupees).toBe(1500);
+      expect(dec.warnings.join(" ")).not.toMatch(/where the raised bill/);
+      expect(await billOfDoc(dec.docId)).toMatchObject({ meterFromReading: "1300.00", meterFromOn: "2026-11-30", meterToReading: "1450.00" });
+      // November is made again and takes everything up to its last reading (1000 to 1300): no unit on no bill, none on two.
+      const novAgain = await draftFor(a.agreement, "2026-11-01");
+      expect((await electricity(novAgain.docId))?.rupees).toBe(3000);
+      expect(await billOfDoc(novAgain.docId)).toMatchObject({ meterFromReading: "1000.00", meterToReading: "1300.00" });
+      await raiseInvoiceDoc(db, novAgain.docId, finance, TODAY);
+      await raiseInvoiceDoc(db, dec.docId, finance, TODAY);
+      expect([(await docOf(novAgain.docId)).status, (await docOf(dec.docId)).status]).toEqual(["RAISED", "RAISED"]);
+    });
+
+    it("a CANCELLED later bill does not block an earlier month as an overlap: the month takes its units, and a reading added before it gives no warning", async () => {
+      const a = await make("Demo M165 Cancelled Later", { meter: true });
+      await read(a.agreement, "2026-10-31", "1000");
+      const nov = await draftFor(a.agreement, "2026-11-01"); // no reading in November: held
+      await read(a.agreement, "2026-12-04", "1300");
+      const dec = await draftFor(a.agreement, "2026-12-01");
+      await raiseInvoiceDoc(db, dec.docId, finance, TODAY);
+      await read(a.agreement, "2026-11-30", "1200");
+      const bill = await billOfDoc(nov.docId);
+      // While December is raised, November cannot take the units (as in (b)).
+      expect(await reasonOf(addElectricityToBill(db, bill.id, adminRole, TODAY))).toMatch(/overlap the bill of December 2026/);
+      await cancelBill(dec.docId);
+      expect((await docOf(dec.docId)).status).toBe("CANCELLED");
+      // December is cancelled: November takes its units (1000 to 1200), and a reading added inside the old stretch says nothing.
+      expect((await read(a.agreement, "2026-11-25", "1100")).warning).toBeNull();
+      await addElectricityToBill(db, bill.id, adminRole, TODAY);
+      expect((await electricity(nov.docId))?.rupees).toBe(2000);
+      expect(await billOfDoc(nov.docId)).toMatchObject({ meterFromReading: "1000.00", meterToReading: "1200.00" });
+      await raiseInvoiceDoc(db, nov.docId, finance, TODAY);
+      expect((await docOf(nov.docId)).status).toBe("RAISED");
+      // December made again now starts from November's bill (1200): its 100 units are on neither bill twice.
+      const decAgain = await draftFor(a.agreement, "2026-12-01");
+      expect((await electricity(decAgain.docId))?.rupees).toBe(1000);
+    });
+
+    it("a CANCELLED earlier bill does not stop a stale draft from being raised", async () => {
+      const a = await make("Demo M165 Cancelled Stale", { meter: true });
+      await read(a.agreement, "2026-10-31", "1000");
+      await read(a.agreement, "2026-11-20", "1200");
+      await read(a.agreement, "2026-12-04", "1400");
+      const nov = await draftFor(a.agreement, "2026-11-01"); // 1000 to 1200
+      const dec = await draftFor(a.agreement, "2026-12-01"); // 1200 to 1400
+      await read(a.agreement, "2026-11-30", "1300");
+      await refreshRentBill(db, (await billOfDoc(nov.docId)).id, adminRole, TODAY);
+      await raiseInvoiceDoc(db, nov.docId, finance, TODAY);
+      expect(await reasonOf(raiseInvoiceDoc(db, dec.docId, finance, TODAY))).toMatch(/already ends at 1300/);
+      await cancelBill(nov.docId);
+      // November no longer ends at 1300 on any raised bill, so December's draft has nothing to overlap.
       await raiseInvoiceDoc(db, dec.docId, finance, TODAY);
       expect((await docOf(dec.docId)).status).toBe("RAISED");
     });
