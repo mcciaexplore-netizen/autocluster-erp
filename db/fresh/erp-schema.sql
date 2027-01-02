@@ -4371,7 +4371,8 @@ CREATE TABLE "adm_history" (
 	"reason" text,
 	"by_user_id" uuid,
 	"by_name" text DEFAULT '' NOT NULL,
-	"at" timestamp with time zone DEFAULT now() NOT NULL
+	"at" timestamp with time zone DEFAULT now() NOT NULL,
+	"file_id" uuid
 );
 
 CREATE TABLE "adm_meter_readings" (
@@ -5673,6 +5674,7 @@ ALTER TABLE "adm_expenses" ADD CONSTRAINT "adm_expenses_head_id_adm_expense_head
 ALTER TABLE "adm_expenses" ADD CONSTRAINT "adm_expenses_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_expenses" ADD CONSTRAINT "adm_expenses_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_history" ADD CONSTRAINT "adm_history_by_user_id_app_users_id_fk" FOREIGN KEY ("by_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "adm_history" ADD CONSTRAINT "adm_history_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_meter_readings" ADD CONSTRAINT "adm_meter_readings_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE restrict ON UPDATE no action;
 ALTER TABLE "adm_meter_readings" ADD CONSTRAINT "adm_meter_readings_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "adm_rate_requests" ADD CONSTRAINT "adm_rate_requests_agreement_id_adm_agreements_id_fk" FOREIGN KEY ("agreement_id") REFERENCES "public"."adm_agreements"("id") ON DELETE restrict ON UPDATE no action;
